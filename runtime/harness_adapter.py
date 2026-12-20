@@ -87,8 +87,8 @@ def run_opencode_native(
     staging_dir: Path | None = None,
     inventory: InventoryStore | None = None,
     title: str = "aiops",
-    timeout: int = 300,
-    steps: int = 16,
+    timeout: int = 3600,
+    steps: int = 120,
     trajectory_out: Path | None = None,
     on_event: Any = None,
 ) -> dict[str, Any]:
@@ -193,7 +193,7 @@ class NativeHarnessAdapter:
             self.inventory = None
         raw_model = get_active_model(base_url, timeout=5)
         self.oc_model = _oc_model_id(raw_model)
-        ch = ChannelSpec(kind="opencode", model=self.oc_model, effort="high", steps=16, timeout=300)
+        ch = ChannelSpec(kind="opencode", model=self.oc_model, effort="high", steps=120, timeout=3600)
         self.substrate = OpencodeSubstrate(launcher=self._native_launcher)
         self.spec = BenchSpec(
             name="operational-lab",
@@ -277,7 +277,7 @@ class NativeHarnessAdapter:
     def execute(self, task_id: str, harness_dir: Path | None, run_id: str, *, timeout: int | None = None) -> Path:
         src = harness_dir if harness_dir is not None else self.base_harness()
         install = self.substrate.materialise(src, self.spec, {})
-        dirs = self.substrate.execute(task_id, install, [run_id], int(timeout or 300))
+        dirs = self.substrate.execute(task_id, install, [run_id], int(timeout or 3600))
         return dirs[0]
 
     def delivered(self, run_dir: Path) -> bool:
