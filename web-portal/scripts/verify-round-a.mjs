@@ -96,14 +96,18 @@ try {
   await page.getByRole('button', { name: 'Gửi' }).click()
   await page.getByText('Đã xử lý yêu cầu trong chế độ').waitFor({ timeout: 10000 })
 
-  // Open Evidence Sheet & test Permission + Question + Busy lock
+  // Open Evidence Side Panel & capture desktop-chat-panel.png, then test Permission + Question + Busy lock
   await page.getByRole('button', { name: 'Mở bảng bằng chứng và tài nguyên' }).click()
+  await page.getByText('Tổng quan & Bằng chứng').waitFor({ timeout: 5000 })
+  await page.screenshot({
+    path: path.join(SCREENSHOT_DIR, 'desktop-chat-panel.png'),
+    fullPage: false,
+  })
   await page.getByRole('button', { name: 'Kích hoạt yêu cầu cấp quyền (Permission)' }).click()
   await page.getByText('Yêu cầu cấp quyền thực thi').waitFor({ timeout: 5000 })
   await page.getByRole('button', { name: 'Cho phép 1 lần' }).click()
   await page.getByText('Đã nhận phê duyệt').waitFor({ timeout: 5000 })
 
-  await page.getByRole('button', { name: 'Mở bảng bằng chứng và tài nguyên' }).click()
   await page.getByRole('button', { name: 'Kích hoạt câu hỏi (Question)' }).click()
   await page.getByText('Câu hỏi xác nhận từ tác nhân OpenCode').waitFor({ timeout: 5000 })
   await page.getByRole('button', { name: '15 phút gần nhất' }).click()
@@ -111,7 +115,6 @@ try {
   await page.getByText('Đã ghi nhận phản hồi câu hỏi').waitFor({ timeout: 5000 })
 
   // Busy lock test
-  await page.getByRole('button', { name: 'Mở bảng bằng chứng và tài nguyên' }).click()
   await page.getByRole('button', { name: /Đổi khóa trạng thái/ }).click()
   await page.waitForFunction(() => {
     const el = document.querySelector('textarea[aria-label="Ô nhập nội dung hội thoại AIOps"]')

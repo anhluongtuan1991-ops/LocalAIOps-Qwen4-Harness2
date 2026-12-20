@@ -11,33 +11,42 @@ import {
 } from '@assistant-ui/react-opencode'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Activity,
   AlertTriangle,
-  Cpu,
   PanelRight,
   SendHorizontal,
+  ShieldAlert,
+  Slash,
   Square,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Separator } from '@/components/ui/separator'
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet'
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
 import { adminApi } from '@/lib/admin-api'
 import { mockOpenCodeServer } from '@/mocks/opencode-mock-fetch'
 import {
+  EvidenceSidePanel,
+  type EvidenceTab,
+} from './components/evidence-side-panel'
+import {
   AssistantMessageView,
+  OpenSidePanelContext,
   UserMessageView,
 } from './components/message-parts'
 import { OpenCodeInteractionsBar } from './components/opencode-interactions'
 import { TargetPicker, type SelectedTarget } from './components/target-picker'
+
+const SLASH_COMMANDS = [
+  { cmd: '/plan', desc: 'Lập kế hoạch kiểm tra từng bước' },
+  { cmd: '/compact', desc: 'Tóm tắt ngữ cảnh phiên hiện tại' },
+  { cmd: '/skill', desc: 'Tra cứu kỹ năng vận hành phù hợp' },
+]
 
 export function AiopsChatPage() {
   const aui = useAui()
@@ -47,9 +56,17 @@ export function AiopsChatPage() {
   const queryClient = useQueryClient()
 
   const [evidenceOpen, setEvidenceOpen] = useState(false)
+  const [evidenceTab, setEvidenceTab] = useState<EvidenceTab>('evidence')
+  const [showQuickApproval, setShowQuickApproval] = useState(true)
+  const [slashOpen, setSlashOpen] = useState(false)
   const [selectedTargets, setSelectedTargets] = useState<SelectedTarget[]>([])
   const [targetPickerOpen, setTargetPickerOpen] = useState(false)
   const [draftText, setDraftText] = useState('')
+
+  const openPanelTo = useCallback((tab: EvidenceTab) => {
+    setEvidenceTab(tab)
+    setEvidenceOpen(true)
+  }, [])
 
   const { data: statusData } = useQuery({
     queryKey: ['admin-status'],
@@ -116,10 +133,10 @@ export function AiopsChatPage() {
           </div>
           <Button
             type='button'
-            variant='outline'
+            variant={evidenceOpen ? 'secondary' : 'outline'}
             size='sm'
             className='h-8 gap-1.5 border-slate-200 text-xs'
-            onClick={() => setEvidenceOpen(true)}
+            onClick={() => setEvidenceOpen((v) => !v)}
             aria-label='Mở bảng bằng chứng và tài nguyên'
           >
             <PanelRight className='size-3.5' />
@@ -129,252 +146,243 @@ export function AiopsChatPage() {
       </Header>
 
       <Main fixed fluid className='flex flex-col bg-white p-0'>
-        <ThreadPrimitive.Root className='flex min-h-0 flex-1 flex-col'>
-          <ThreadPrimitive.Viewport className='flex-1 overflow-y-auto py-2'>
-            <ThreadPrimitive.Empty>
-              <div className='flex h-full w-full flex-col items-center justify-center p-6 text-center'>
-                <h2 className='text-lg font-semibold text-slate-900'>
-                  Trợ lý Vận hành AIOps Qwen4
-                </h2>
-                <p className='mt-1 max-w-xl text-sm text-slate-500'>
-                  Chọn máy chủ mục tiêu bằng nút @ bên dưới hoặc nhập yêu cầu
-                  kiểm tra hệ thống.
-                </p>
-              </div>
-            </ThreadPrimitive.Empty>
+        <OpenSidePanelContext.Provider value={openPanelTo}>
+          <div className='flex min-h-0 flex-1 overflow-hidden'>
+            <ThreadPrimitive.Root className='flex min-w-0 flex-1 flex-col bg-white'>
+              <ThreadPrimitive.Viewport className='flex-1 overflow-y-auto py-2'>
+                <ThreadPrimitive.Empty>
+                  <div className='flex h-full w-full flex-col items-center justify-center p-6 text-center'>
+                    <h2 className='text-lg font-semibold text-slate-900'>
+                      Trợ lý Vận hành AIOps Qwen4
+                    </h2>
+                    <p className='mt-1 max-w-xl text-sm text-slate-500'>
+                      Chọn máy chủ mục tiêu bằng nút @ bên dưới hoặc nhập yêu
+                      cầu kiểm tra hệ thống.
+                    </p>
+                  </div>
+                </ThreadPrimitive.Empty>
 
-            <ThreadPrimitive.Messages
-              components={{
-                UserMessage: UserMessageView,
-                AssistantMessage: AssistantMessageView,
-              }}
-            />
-          </ThreadPrimitive.Viewport>
-
-          <div className='w-full px-4 md:px-6'>
-            <OpenCodeInteractionsBar />
-          </div>
-
-          <div className='w-full border-t border-slate-100 bg-slate-50/60 px-4 py-3 md:px-6'>
-            {isBusyLock && (
-              <div className='mb-2 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800'>
-                <AlertTriangle className='size-4 shrink-0 text-amber-600' />
-                <span>
-                  Trạng thái hạ tầng đang <strong>Đang bận</strong> (
-                  {statusData?.detail}). Nút gửi tạm khóa trên giao diện; khóa
-                  thực thi do máy chủ kiểm soát.
-                </span>
-              </div>
-            )}
-
-            <ComposerPrimitive.Root
-              className='rounded-xl border border-slate-200 bg-white px-3 py-2 focus-within:border-slate-300'
-              onSubmit={(e) => {
-                e.preventDefault()
-                handleSendWithTargets()
-              }}
-            >
-              <textarea
-                value={draftText}
-                disabled={isBusyLock}
-                rows={1}
-                placeholder={
-                  isBusyLock
-                    ? 'Hệ thống đang bận — tạm khóa gửi tin nhắn...'
-                    : 'Nhập lệnh hoặc câu hỏi AIOps... (gõ @ để chọn mục tiêu)'
-                }
-                aria-label='Ô nhập nội dung hội thoại AIOps'
-                className='min-h-[36px] w-full resize-none border-0 bg-transparent px-1 py-1 text-sm text-slate-900 placeholder:text-slate-400 outline-none disabled:cursor-not-allowed disabled:opacity-60'
-                onChange={(e) => {
-                  const val = e.target.value
-                  setDraftText(val)
-                  if (val.endsWith('@')) {
-                    setTargetPickerOpen(true)
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault()
-                    handleSendWithTargets()
-                  }
-                }}
-              />
-
-              <div className='mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-1.5'>
-                <TargetPicker
-                  groups={inventory?.groups ?? []}
-                  systems={inventory?.systems ?? []}
-                  selected={selectedTargets}
-                  onChange={setSelectedTargets}
-                  open={targetPickerOpen}
-                  onOpenChange={setTargetPickerOpen}
+                <ThreadPrimitive.Messages
+                  components={{
+                    UserMessage: UserMessageView,
+                    AssistantMessage: AssistantMessageView,
+                  }}
                 />
+              </ThreadPrimitive.Viewport>
 
-                {isStreaming ? (
-                  <Button
-                    type='button'
-                    size='sm'
-                    className='h-7 gap-1.5 bg-rose-600 px-3 text-xs text-white hover:bg-rose-700'
-                    onClick={() => aui.thread().cancelRun()}
-                  >
-                    <Square className='size-3 fill-current' />
-                    <span>Dừng</span>
-                  </Button>
-                ) : (
-                  <Button
-                    type='button'
-                    size='sm'
-                    className={`h-7 gap-1.5 px-3 text-xs ${
-                      draftText.trim() && !isBusyLock
-                        ? 'bg-slate-900 text-white hover:bg-slate-800'
-                        : 'bg-slate-100 text-slate-400'
-                    }`}
-                    disabled={isBusyLock || !draftText.trim()}
-                    onClick={handleSendWithTargets}
-                  >
-                    <SendHorizontal className='size-3.5' />
-                    <span>Gửi</span>
-                  </Button>
+              <div className='w-full px-4 md:px-6'>
+                <OpenCodeInteractionsBar />
+              </div>
+
+              {/* Thanh composer liền khối + thanh duyệt nhanh */}
+              <div className='w-full border-t border-slate-100 bg-slate-50/60 px-4 py-3 md:px-6'>
+                {isBusyLock && (
+                  <div className='mb-2 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800'>
+                    <AlertTriangle className='size-4 shrink-0 text-amber-600' />
+                    <span>
+                      Trạng thái hạ tầng đang <strong>Đang bận</strong> (
+                      {statusData?.detail}). Nút gửi tạm khóa trên giao diện;
+                      khóa thực thi do máy chủ kiểm soát.
+                    </span>
+                  </div>
                 )}
-              </div>
-            </ComposerPrimitive.Root>
-          </div>
-        </ThreadPrimitive.Root>
-      </Main>
 
-      {/* Sheet Bằng chứng & Tài nguyên trượt ra khi bấm */}
-      <Sheet open={evidenceOpen} onOpenChange={setEvidenceOpen}>
-        <SheetContent side='right' className='w-80 overflow-y-auto sm:w-96'>
-          <SheetHeader>
-            <SheetTitle className='text-sm'>Bằng chứng & Tài nguyên</SheetTitle>
-            <SheetDescription className='text-xs'>
-              Thông số phiên OpenCode hiện tại và kiểm thử nhanh Vòng A.
-            </SheetDescription>
-          </SheetHeader>
+                <div className='overflow-hidden rounded-xl border border-slate-200 bg-white focus-within:border-slate-300'>
+                  {showQuickApproval && (
+                    <div className='flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50/80 px-3 py-1.5 text-xs'>
+                      <div className='flex items-center gap-1.5 text-amber-900'>
+                        <ShieldAlert className='size-3.5 shrink-0 text-amber-600' />
+                        <span>
+                          Chờ xác nhận: chạy lệnh kiểm tra trên{' '}
+                          <strong>Lab Linux 01</strong>
+                        </span>
+                      </div>
+                      <div className='flex items-center gap-1.5'>
+                        <Button
+                          type='button'
+                          size='sm'
+                          className='h-6 bg-emerald-600 px-2.5 text-[11px] text-white hover:bg-emerald-700'
+                          onClick={() => {
+                            toast.success('Đã cho phép lệnh kiểm tra (Mock)')
+                            setShowQuickApproval(false)
+                          }}
+                        >
+                          Cho phép
+                        </Button>
+                        <Button
+                          type='button'
+                          size='sm'
+                          variant='outline'
+                          className='h-6 border-amber-300 bg-white px-2.5 text-[11px] text-amber-900 hover:bg-amber-100'
+                          onClick={() => {
+                            toast.info('Đã từ chối lệnh kiểm tra (Mock)')
+                            setShowQuickApproval(false)
+                          }}
+                        >
+                          Từ chối
+                        </Button>
+                      </div>
+                    </div>
+                  )}
 
-          <div className='mt-4 space-y-4 text-xs'>
-            <div>
-              <div className='mb-1.5 flex items-center gap-1.5 font-semibold text-slate-800'>
-                <Cpu className='size-3.5 text-slate-500' />
-                <span>Tài nguyên (/api/telemetry)</span>
-              </div>
-              <div className='space-y-1 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5'>
-                <div className='flex justify-between'>
-                  <span className='text-slate-500'>Máy chủ:</span>
-                  <span className='font-mono text-slate-800'>
-                    {telemetry?.hostname ?? '—'}
-                  </span>
-                </div>
-                <div className='flex justify-between'>
-                  <span className='text-slate-500'>CPU / RAM:</span>
-                  <span className='text-slate-800'>
-                    {telemetry
-                      ? `${telemetry.cpu_percent}% · ${telemetry.ram_used_gb}/${telemetry.ram_total_gb} GB`
-                      : '—'}
-                  </span>
-                </div>
-                <div className='flex justify-between'>
-                  <span className='text-slate-500'>Strata:</span>
-                  <span className='text-slate-800'>
-                    --parallel {telemetry?.strata_parallel ?? 1}
-                  </span>
-                </div>
-                <div className='text-[11px] text-slate-500'>
-                  {telemetry?.gpu_summary ?? 'Không có dữ liệu'}
-                </div>
-              </div>
-            </div>
-
-            <Separator className='bg-slate-200' />
-
-            <div>
-              <div className='mb-1.5 flex items-center gap-1.5 font-semibold text-slate-800'>
-                <Activity className='size-3.5 text-slate-500' />
-                <span>Phiên OpenCode hiện tại</span>
-              </div>
-              <div className='space-y-1 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5'>
-                <div className='flex justify-between gap-2'>
-                  <span className='text-slate-500'>Session ID:</span>
-                  <span className='truncate font-mono text-slate-800'>
-                    {session?.id ?? threadState.sessionId ?? 'Chưa gắn'}
-                  </span>
-                </div>
-                <div className='flex justify-between'>
-                  <span className='text-slate-500'>Trạng thái run:</span>
-                  <Badge
-                    variant='outline'
-                    className='border-slate-200 bg-white text-[10px] text-slate-700'
+                  <ComposerPrimitive.Root
+                    className='px-3 py-2'
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      handleSendWithTargets()
+                    }}
                   >
-                    {threadState.runState.type}
-                  </Badge>
-                </div>
-                <div className='flex justify-between'>
-                  <span className='text-slate-500'>Số tin nhắn:</span>
-                  <span className='text-slate-800'>
-                    {threadState.messageOrder.length}
-                  </span>
-                </div>
-              </div>
-            </div>
+                    <textarea
+                      value={draftText}
+                      disabled={isBusyLock}
+                      rows={1}
+                      placeholder={
+                        isBusyLock
+                          ? 'Hệ thống đang bận — tạm khóa gửi tin nhắn...'
+                          : 'Nhập lệnh hoặc câu hỏi AIOps... (gõ @ chọn mục tiêu, / gợi ý lệnh)'
+                      }
+                      aria-label='Ô nhập nội dung hội thoại AIOps'
+                      className='min-h-[36px] w-full resize-none border-0 bg-transparent px-1 py-1 text-sm text-slate-900 placeholder:text-slate-400 outline-none disabled:cursor-not-allowed disabled:opacity-60'
+                      onChange={(e) => {
+                        const val = e.target.value
+                        setDraftText(val)
+                        if (val.endsWith('@')) {
+                          setTargetPickerOpen(true)
+                        } else if (val === '/') {
+                          setSlashOpen(true)
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault()
+                          handleSendWithTargets()
+                        }
+                      }}
+                    />
 
-            <Separator className='bg-slate-200' />
+                    <div className='mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-1.5'>
+                      <div className='flex flex-wrap items-center gap-1'>
+                        <TargetPicker
+                          groups={inventory?.groups ?? []}
+                          systems={inventory?.systems ?? []}
+                          selected={selectedTargets}
+                          onChange={setSelectedTargets}
+                          open={targetPickerOpen}
+                          onOpenChange={setTargetPickerOpen}
+                        />
 
-            <div>
-              <div className='mb-1.5 font-semibold text-slate-800'>
-                Kiểm thử nhanh tương tác
+                        <Popover open={slashOpen} onOpenChange={setSlashOpen}>
+                          <PopoverTrigger asChild>
+                            <Button
+                              type='button'
+                              variant='ghost'
+                              size='sm'
+                              className='h-7 gap-1 px-2 text-xs text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                              aria-label='Gợi ý lệnh nhanh'
+                            >
+                              <Slash className='size-3' />
+                              <span className='hidden sm:inline'>Lệnh</span>
+                            </Button>
+                          </PopoverTrigger>
+                          <PopoverContent className='w-64 p-1' align='start'>
+                            {SLASH_COMMANDS.map((item) => (
+                              <button
+                                key={item.cmd}
+                                type='button'
+                                className='flex w-full flex-col rounded-md px-2.5 py-1.5 text-start text-xs hover:bg-slate-100'
+                                onClick={() => {
+                                  setDraftText((prev) =>
+                                    prev === '/' ? `${item.cmd} ` : `${item.cmd} ${prev}`
+                                  )
+                                  setSlashOpen(false)
+                                }}
+                              >
+                                <span className='font-mono font-medium text-slate-900'>
+                                  {item.cmd}
+                                </span>
+                                <span className='text-[11px] text-slate-500'>
+                                  {item.desc}
+                                </span>
+                              </button>
+                            ))}
+                          </PopoverContent>
+                        </Popover>
+
+                        <Badge
+                          variant='outline'
+                          className='border-slate-200 bg-slate-50 px-1.5 py-0 font-mono text-[10px] font-normal text-slate-500'
+                        >
+                          Qwen4-35B
+                        </Badge>
+                      </div>
+
+                      {isStreaming ? (
+                        <Button
+                          type='button'
+                          size='sm'
+                          className='h-7 gap-1.5 bg-rose-600 px-3 text-xs text-white hover:bg-rose-700'
+                          onClick={() => aui.thread().cancelRun()}
+                        >
+                          <Square className='size-3 fill-current' />
+                          <span>Dừng</span>
+                        </Button>
+                      ) : (
+                        <Button
+                          type='button'
+                          size='sm'
+                          className={`h-7 gap-1.5 px-3 text-xs ${
+                            draftText.trim() && !isBusyLock
+                              ? 'bg-slate-900 text-white hover:bg-slate-800'
+                              : 'bg-slate-100 text-slate-400'
+                          }`}
+                          disabled={isBusyLock || !draftText.trim()}
+                          onClick={handleSendWithTargets}
+                        >
+                          <SendHorizontal className='size-3.5' />
+                          <span>Gửi</span>
+                        </Button>
+                      )}
+                    </div>
+                  </ComposerPrimitive.Root>
+                </div>
               </div>
-              <div className='grid grid-cols-1 gap-1.5'>
-                <Button
-                  type='button'
-                  variant='outline'
-                  size='sm'
-                  className='h-8 justify-start border-slate-200 text-xs'
-                  onClick={() => {
-                    const sid = session?.id ?? threadState.sessionId
-                    if (sid) mockOpenCodeServer.triggerDemoPermission(sid)
-                    setEvidenceOpen(false)
-                  }}
-                >
-                  Kích hoạt yêu cầu cấp quyền (Permission)
-                </Button>
-                <Button
-                  type='button'
-                  variant='outline'
-                  size='sm'
-                  className='h-8 justify-start border-slate-200 text-xs'
-                  onClick={() => {
-                    const sid = session?.id ?? threadState.sessionId
-                    if (sid) mockOpenCodeServer.triggerDemoQuestion(sid)
-                    setEvidenceOpen(false)
-                  }}
-                >
-                  Kích hoạt câu hỏi (Question)
-                </Button>
-                <Button
-                  type='button'
-                  variant='outline'
-                  size='sm'
-                  className='h-8 justify-start border-slate-200 text-xs'
-                  onClick={async () => {
-                    const next =
-                      statusData?.lock_state === 'busy'
-                        ? 'unknown'
-                        : statusData?.lock_state === 'unknown'
-                          ? 'idle'
-                          : 'busy'
-                    await adminApi.setMockLockState(next)
-                    await queryClient.invalidateQueries({
-                      queryKey: ['admin-status'],
-                    })
-                  }}
-                >
-                  Đổi khóa trạng thái ({statusData?.lock_state ?? 'idle'})
-                </Button>
-              </div>
-            </div>
+            </ThreadPrimitive.Root>
+
+            <EvidenceSidePanel
+              open={evidenceOpen}
+              activeTab={evidenceTab}
+              onTabChange={setEvidenceTab}
+              onClose={() => setEvidenceOpen(false)}
+              telemetry={telemetry}
+              statusData={statusData}
+              sessionId={session?.id ?? threadState.sessionId}
+              runStateType={threadState.runState.type}
+              messageCount={threadState.messageOrder.length}
+              onTriggerPermission={() => {
+                const sid = session?.id ?? threadState.sessionId
+                if (sid) mockOpenCodeServer.triggerDemoPermission(sid)
+              }}
+              onTriggerQuestion={() => {
+                const sid = session?.id ?? threadState.sessionId
+                if (sid) mockOpenCodeServer.triggerDemoQuestion(sid)
+              }}
+              onToggleLock={async () => {
+                const next =
+                  statusData?.lock_state === 'busy'
+                    ? 'unknown'
+                    : statusData?.lock_state === 'unknown'
+                      ? 'idle'
+                      : 'busy'
+                await adminApi.setMockLockState(next)
+                await queryClient.invalidateQueries({
+                  queryKey: ['admin-status'],
+                })
+              }}
+              onToggleQuickApproval={() => setShowQuickApproval((v) => !v)}
+            />
           </div>
-        </SheetContent>
-      </Sheet>
+        </OpenSidePanelContext.Provider>
+      </Main>
     </>
   )
 }

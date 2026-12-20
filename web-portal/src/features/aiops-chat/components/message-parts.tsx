@@ -1,18 +1,22 @@
-import { useState, type ReactNode } from 'react'
+import { createContext, useContext, useState, type ReactNode } from 'react'
 import {
   ActionBarPrimitive,
   MessagePrimitive,
+  useAuiState,
   type ToolCallMessagePartProps,
 } from '@assistant-ui/react'
 import { MarkdownTextPrimitive } from '@assistant-ui/react-markdown'
 import {
   AlertCircle,
   AtSign,
+  BookOpenCheck,
   Check,
   ChevronDown,
   ChevronRight,
+  ClipboardList,
   Copy,
   FileText,
+  Play,
   Terminal,
   Wrench,
 } from 'lucide-react'
@@ -20,6 +24,11 @@ import remarkGfm from 'remark-gfm'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import type { EvidenceTab } from './evidence-side-panel'
+
+export const OpenSidePanelContext = createContext<(tab: EvidenceTab) => void>(
+  () => {}
+)
 
 function CopyIconButton({
   text,
@@ -139,7 +148,7 @@ export function ToolCallCard(props: ToolCallMessagePartProps) {
           <span className='shrink-0 font-mono'>{props.toolName}</span>
           {cmdPreview && (
             <span className='min-w-0 truncate font-mono text-[11px] font-normal text-slate-400'>
-              {cmdPreview}
+              · {cmdPreview}
             </span>
           )}
           <Badge
@@ -233,20 +242,93 @@ export function FilePartCard({
   filename?: string
   mimeType?: string
 }) {
+  const openPanel = useContext(OpenSidePanelContext)
   return (
-    <div className='my-1.5 inline-flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs'>
-      <FileText className='size-3.5 text-slate-500' />
-      <span className='font-medium text-slate-800'>
-        {filename || 'Tệp đính kèm'}
-      </span>
-      {mimeType && (
-        <Badge
+    <div className='my-1.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs'>
+      <div className='flex items-center gap-2'>
+        <FileText className='size-3.5 text-slate-500' />
+        <span className='font-medium text-slate-800'>
+          {filename || 'Tệp đính kèm'}
+        </span>
+        {mimeType && (
+          <Badge
+            variant='outline'
+            className='border-slate-200 bg-white text-[10px] text-slate-600'
+          >
+            {mimeType}
+          </Badge>
+        )}
+      </div>
+      <Button
+        type='button'
+        size='sm'
+        variant='outline'
+        className='h-7 border-slate-200 bg-white px-2.5 text-xs'
+        onClick={() => openPanel('evidence')}
+      >
+        Mở xem
+      </Button>
+    </div>
+  )
+}
+
+function InlineAntigravityArtifacts() {
+  const openPanel = useContext(OpenSidePanelContext)
+  const hasFilePart = useAuiState((s) =>
+    s.message.content.some((p) => p.type === 'file')
+  )
+  if (!hasFilePart) return null
+
+  return (
+    <div className='mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2'>
+      <div className='flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs'>
+        <div className='flex min-w-0 items-center gap-2'>
+          <BookOpenCheck className='size-4 shrink-0 text-emerald-600' />
+          <div className='min-w-0'>
+            <div className='truncate font-medium text-slate-900'>
+              Báo cáo kiểm tra · Walkthrough
+            </div>
+            <div className='text-[11px] text-slate-500'>
+              Tổng hợp đĩa & dịch vụ Lab-01
+            </div>
+          </div>
+        </div>
+        <Button
+          type='button'
+          size='sm'
           variant='outline'
-          className='border-slate-200 bg-white text-[10px] text-slate-600'
+          className='h-7 shrink-0 border-slate-200 bg-white px-2.5 text-xs'
+          onClick={() => openPanel('evidence')}
         >
-          {mimeType}
-        </Badge>
-      )}
+          Mở xem
+        </Button>
+      </div>
+
+      <div className='flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs'>
+        <div className='flex min-w-0 items-center gap-2'>
+          <ClipboardList className='size-4 shrink-0 text-sky-600' />
+          <div className='min-w-0'>
+            <div className='truncate font-medium text-slate-900'>
+              Kế hoạch xử lý
+            </div>
+            <div className='text-[11px] text-slate-500'>
+              2 thay đổi cấu hình đề xuất
+            </div>
+          </div>
+        </div>
+        <Button
+          type='button'
+          size='sm'
+          className='h-7 shrink-0 gap-1 bg-slate-900 px-2.5 text-xs text-white hover:bg-slate-800'
+          onClick={() => {
+            toast.info('Đang mở xem trước thay đổi (Mock Vòng A)')
+            openPanel('changes')
+          }}
+        >
+          <Play className='size-3 fill-current' />
+          <span>Tiến hành</span>
+        </Button>
+      </div>
     </div>
   )
 }
@@ -330,6 +412,7 @@ export function AssistantMessageView() {
               },
             }}
           />
+          <InlineAntigravityArtifacts />
         </div>
 
         <MessagePrimitive.Error>
