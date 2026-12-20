@@ -1,0 +1,1 @@
+Luôn kiểm chứng đầu ra lệnh/SQL thực tế trước khi kết luận. Bảo vệ dữ liệu ngoài Lab (/data/jupyter).
