@@ -25,6 +25,7 @@ from .strata_substrate import STRATA_SURFACE
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 PORT = int(os.environ.get("AIOPS_WEB_PORT", "18000"))
+DEFAULT_OPENCODE_TIMEOUT = int(os.environ.get("AIOPS_OPENCODE_TIMEOUT", "3600"))
 DB_PATH = DEFAULT_DATA_DIR / "data" / "sessions.db"
 STORE = SessionStore(DB_PATH)
 INVENTORY = InventoryStore(DB_PATH)
@@ -335,10 +336,11 @@ class Handler(BaseHTTPRequestHandler):
                 def _worker() -> None:
                     try:
                         prior = STORE.get_messages(sid)
+                        oc_sid = STORE.get_oc_session_id(sid)
                         title_update = prompt.splitlines()[0][:60] if not prior else None
                         STORE.append_message(sid, "user", prompt, update_title=title_update)
                         eff = f"[Target được chọn từ danh mục: {target_hint}]\n{prompt}" if target_hint else prompt
-                        if prior:
+                        if prior and not oc_sid:
                             hist = "\n".join(f"[{m['role']}]: {m['content']}" for m in prior)
                             eff = f"Lịch sử hội thoại đầy đủ:\n{hist}\n\nYêu cầu hiện tại:\n{eff}"
 
@@ -390,19 +392,31 @@ class Handler(BaseHTTPRequestHandler):
                             staging_dir=h_dir,
                             inventory=INVENTORY,
                             title=sid,
-                            timeout=300,
+                            timeout=DEFAULT_OPENCODE_TIMEOUT,
+                            session=oc_sid or None,
                             trajectory_out=traj_path,
                             on_event=_on_oc_event,
                         )
+                        if run_res.get("oc_session_id"):
+                            STORE.set_oc_session_id(sid, run_res["oc_session_id"])
                         ans = extract_opencode_text(traj_path)
                         status = "DONE" if (run_res["ok"] and ans) else ("ERROR" if not run_res["ok"] else "INCOMPLETE")
-                        if not ans and run_res.get("stderr"):
-                            ans = f"[OpenCode rc={run_res['exit_code']}] {run_res['stderr'][:1000]}"
+                        if not run_res["ok"]:
+                            err_note = run_res.get("stderr") or ", ".join(run_res.get("callback_errors") or [])
+                            if not ans:
+                                ans = f"[OpenCode rc={run_res['exit_code']}] {err_note}".strip()
+                            elif err_note:
+                                ans = f"{ans}\n\n[OpenCode rc={run_res['exit_code']}] {err_note}".strip()
                         stats = {
                             "steps": max(1, steps_cnt),
                             "prompt_tokens": tok_in,
                             "completion_tokens": tok_out,
                             "elapsed_s": run_res["elapsed_s"],
+                            "exit_code": run_res["exit_code"],
+                            "timed_out": run_res.get("timed_out", False),
+                            "callback_errors": run_res.get("callback_errors", []),
+                            "oc_session_id": run_res.get("oc_session_id", oc_sid),
+                            "timeout_s": DEFAULT_OPENCODE_TIMEOUT,
                             "executor": "opencode-native",
                             "model": model_id,
                             "trajectory_path": str(traj_path),

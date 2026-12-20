@@ -65,11 +65,26 @@ class SessionStore:
         db_path.parent.mkdir(parents=True, exist_ok=True)
         with contextlib.closing(sqlite3.connect(self.db_path)) as conn:
             conn.execute(
-                "CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, title TEXT NOT NULL, domain TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL)"
+                "CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, title TEXT NOT NULL, domain TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL, oc_session_id TEXT DEFAULT '')"
             )
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(sessions)").fetchall()}
+            if "oc_session_id" not in cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN oc_session_id TEXT DEFAULT ''")
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, reasoning TEXT DEFAULT '', tool_traces TEXT DEFAULT '[]', stats TEXT DEFAULT '{}', created_at REAL NOT NULL)"
             )
+            conn.commit()
+
+    def get_oc_session_id(self, session_id: str) -> str:
+        with contextlib.closing(sqlite3.connect(self.db_path)) as conn:
+            row = conn.execute("SELECT oc_session_id FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        return str(row[0] or "") if row else ""
+
+    def set_oc_session_id(self, session_id: str, oc_session_id: str) -> None:
+        if not oc_session_id:
+            return
+        with contextlib.closing(sqlite3.connect(self.db_path)) as conn:
+            conn.execute("UPDATE sessions SET oc_session_id = ? WHERE id = ?", (oc_session_id, session_id))
             conn.commit()
 
     def create_session(self, title: str = "Phiên làm việc mới", domain: str = "aiops") -> dict[str, Any]:

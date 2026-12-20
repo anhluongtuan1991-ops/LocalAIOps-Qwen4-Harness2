@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -80,6 +81,53 @@ def build_opencode_agents_md(staging_dir: Path, inventory: InventoryStore | None
     return "\n\n---\n\n".join(parts)
 
 
+def _sync_opencode_config(oc_cfg_path: Path, steps: int) -> None:
+    """Synchronize agent.build.steps in opencode.json while preserving existing keys/settings."""
+    cfg: dict[str, Any] = {}
+    if oc_cfg_path.is_file():
+        try:
+            loaded = json.loads(oc_cfg_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                cfg = loaded
+        except (OSError, json.JSONDecodeError):
+            backup = oc_cfg_path.with_suffix(".json.corrupt.bak")
+            shutil.copy2(oc_cfg_path, backup)
+            cfg = {}
+    agent = cfg.get("agent")
+    if not isinstance(agent, dict):
+        agent = {}
+        cfg["agent"] = agent
+    build = agent.get("build")
+    if not isinstance(build, dict):
+        build = {}
+        agent["build"] = build
+    if build.get("steps") != steps:
+        build["steps"] = steps
+        oc_cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def _kill_process_tree(proc: subprocess.Popen[str]) -> None:
+    """Terminate only the process tree belonging to this subprocess run."""
+    if proc.poll() is not None:
+        return
+    try:
+        if os.name == "posix":
+            os.killpg(proc.pid, signal.SIGKILL)
+        elif os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                capture_output=True,
+                timeout=5,
+            )
+    except OSError:
+        pass
+    try:
+        if proc.poll() is None:
+            proc.kill()
+    except OSError:
+        pass
+
+
 def run_opencode_native(
     prompt: str,
     workspace: Path,
@@ -90,6 +138,7 @@ def run_opencode_native(
     title: str = "aiops",
     timeout: int = 3600,
     steps: int = 120,
+    session: str | None = None,
     trajectory_out: Path | None = None,
     on_event: Any = None,
 ) -> dict[str, Any]:
@@ -115,13 +164,11 @@ def run_opencode_native(
             encoding="utf-8",
         )
 
-    oc_cfg_path = workspace / "opencode.json"
-    if not oc_cfg_path.is_file():
-        oc_cfg_path.write_text(json.dumps({"agent": {"build": {"steps": steps}}}, indent=2), encoding="utf-8")
+    _sync_opencode_config(workspace / "opencode.json", steps)
 
     oc_model = _oc_model_id(model)
     app_root = Path(__file__).resolve().parent.parent
-    argv = substrate.run_argv(prompt, workspace, oc_model, title=title, variant="high")
+    argv = substrate.run_argv("", workspace, oc_model, title=title, variant="high", session=session)
     env = substrate.run_env(os.environ, workspace, extra_allowed=(str(app_root),), model=oc_model)
     env["XDG_DATA_HOME"] = str(workspace / ".ocdata")
     env["XDG_STATE_HOME"] = str(workspace / ".ocstate")
@@ -131,67 +178,131 @@ def run_opencode_native(
         env["AIOPS_DB_PATH"] = str(inventory.db_path)
 
     t0 = time.monotonic()
-    proc = subprocess.Popen(
-        argv,
-        cwd=workspace,
-        env=env,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
+    popen_kwargs: dict[str, Any] = {
+        "cwd": workspace,
+        "env": env,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "stdin": subprocess.PIPE,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+    }
+    if os.name == "posix":
+        popen_kwargs["start_new_session"] = True
+    elif os.name == "nt":
+        popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+
+    proc = subprocess.Popen(argv, **popen_kwargs)
     raw_lines: list[str] = []
+    stderr_lines: list[str] = []
+    callback_errors: list[str] = []
+    captured_oc_sid = session or ""
     timed_out = False
-    assert proc.stdout is not None
+    timeout_lock = threading.Lock()
+
+    def _write_stdin() -> None:
+        if proc.stdin is None:
+            return
+        try:
+            proc.stdin.write(prompt)
+            proc.stdin.flush()
+        except OSError:
+            pass
+        finally:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
 
     def _read_stdout() -> None:
-        assert proc.stdout is not None
+        nonlocal captured_oc_sid
+        if proc.stdout is None:
+            return
         try:
             for raw_line in proc.stdout:
                 raw_lines.append(raw_line)
-                if on_event is not None:
-                    s = raw_line.strip()
-                    if s.startswith("{"):
-                        try:
-                            on_event(json.loads(s))
-                        except json.JSONDecodeError:
-                            pass
-        except Exception:
+                s = raw_line.strip()
+                if s.startswith("{"):
+                    try:
+                        ev = json.loads(s)
+                    except json.JSONDecodeError:
+                        ev = None
+                    if isinstance(ev, dict):
+                        sid_val = ev.get("sessionID") or (ev.get("part") or {}).get("sessionID")
+                        if sid_val and not captured_oc_sid:
+                            captured_oc_sid = str(sid_val)
+                        if on_event is not None:
+                            try:
+                                on_event(ev)
+                            except Exception as exc:
+                                callback_errors.append(f"{type(exc).__name__}: {exc}")
+        except (OSError, ValueError):
+            pass
+
+    def _read_stderr() -> None:
+        if proc.stderr is None:
+            return
+        try:
+            for raw_line in proc.stderr:
+                stderr_lines.append(raw_line)
+        except (OSError, ValueError):
             pass
 
     def _on_timeout() -> None:
         nonlocal timed_out
-        timed_out = True
-        try:
-            proc.kill()
-        except OSError:
-            pass
+        with timeout_lock:
+            if timed_out:
+                return
+            timed_out = True
+        _kill_process_tree(proc)
 
-    reader = threading.Thread(target=_read_stdout, daemon=True)
+    writer = threading.Thread(target=_write_stdin, daemon=True)
+    reader_out = threading.Thread(target=_read_stdout, daemon=True)
+    reader_err = threading.Thread(target=_read_stderr, daemon=True)
     timer = threading.Timer(timeout, _on_timeout)
-    reader.start()
+    reader_out.start()
+    reader_err.start()
+    writer.start()
     timer.start()
     try:
         rc = proc.wait(timeout=timeout + 2)
     except subprocess.TimeoutExpired:
         _on_timeout()
-        rc = -1
+        try:
+            rc = proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            rc = -1
     finally:
         timer.cancel()
-    reader.join(timeout=2)
-    stderr = proc.stderr.read() if (proc.stderr is not None and not timed_out) else ""
+        writer.join(timeout=2)
+        reader_out.join(timeout=2)
+        reader_err.join(timeout=2)
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            if stream is not None:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+
+    stderr = "".join(stderr_lines)
     if timed_out:
         rc = -1
-        stderr = f"OpenCode timed out after {timeout}s"
+        timeout_msg = f"OpenCode timed out after {timeout}s"
+        stderr = f"{stderr}\n{timeout_msg}".strip() if stderr else timeout_msg
 
     raw_text = "".join(raw_lines)
     if trajectory_out is not None:
         trajectory_out.parent.mkdir(parents=True, exist_ok=True)
         trajectory_out.write_text(raw_text, encoding="utf-8")
     return {
-        "ok": rc == 0,
+        "ok": rc == 0 and not timed_out and not callback_errors,
         "exit_code": rc,
         "stdout": raw_text,
         "stderr": stderr,
+        "timed_out": timed_out,
+        "callback_errors": callback_errors,
+        "oc_session_id": captured_oc_sid,
         "elapsed_s": round(time.monotonic() - t0, 3),
     }
 
@@ -247,7 +358,17 @@ class NativeHarnessAdapter:
             run_dir.mkdir(parents=True, exist_ok=True)
             traj_path = run_dir / "trajectory.jsonl"
             ans_path = run_dir / "answer.md"
-            if not traj_path.is_file():
+            if not self.delivered(run_dir):
+                if traj_path.is_file() or (run_dir / "result.json").is_file():
+                    attempt = 1
+                    while (run_dir / f"trajectory.attempt{attempt}.jsonl").exists():
+                        attempt += 1
+                    if traj_path.is_file():
+                        shutil.move(str(traj_path), run_dir / f"trajectory.attempt{attempt}.jsonl")
+                    if (run_dir / "result.json").is_file():
+                        shutil.move(str(run_dir / "result.json"), run_dir / f"result.attempt{attempt}.json")
+                    if (run_dir / "stderr.log").is_file():
+                        shutil.move(str(run_dir / "stderr.log"), run_dir / f"stderr.attempt{attempt}.log")
                 ws = run_dir / "workspace"
                 run_res = run_opencode_native(
                     prompt,
@@ -263,13 +384,17 @@ class NativeHarnessAdapter:
                 if not ans_txt and (ws / "answer.md").is_file():
                     ans_txt = (ws / "answer.md").read_text(encoding="utf-8", errors="replace").strip()
                 ans_path.write_text(ans_txt, encoding="utf-8")
+                (run_dir / "stderr.log").write_text(run_res["stderr"], encoding="utf-8")
                 (run_dir / "result.json").write_text(
                     json.dumps(
                         {
                             "ok": run_res["ok"],
                             "exit_code": run_res["exit_code"],
+                            "timed_out": run_res.get("timed_out", False),
+                            "callback_errors": run_res.get("callback_errors", []),
+                            "oc_session_id": run_res.get("oc_session_id", ""),
                             "elapsed_s": run_res["elapsed_s"],
-                            "stderr": run_res["stderr"][:2000],
+                            "stderr": run_res["stderr"],
                         },
                         ensure_ascii=False,
                         indent=2,
