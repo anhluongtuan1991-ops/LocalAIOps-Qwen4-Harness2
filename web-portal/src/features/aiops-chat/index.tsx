@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import {
   ComposerPrimitive,
   ThreadPrimitive,
@@ -12,11 +12,14 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
+  FileText,
   PanelRight,
+  Paperclip,
   SendHorizontal,
   ShieldAlert,
   Slash,
   Square,
+  X,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
@@ -43,6 +46,10 @@ import {
 } from './components/message-parts'
 import { OpenCodeInteractionsBar } from './components/opencode-interactions'
 import { TargetPicker, type SelectedTarget } from './components/target-picker'
+import {
+  ALLOWED_ATTACHMENT_EXTENSIONS,
+  useChatAttachments,
+} from './hooks/use-chat-attachments'
 
 const SLASH_COMMANDS = [
   { cmd: '/plan', desc: 'Lập kế hoạch kiểm tra từng bước' },
@@ -112,6 +119,15 @@ export function AiopsChatPage() {
   const [selectedTargets, setSelectedTargets] = useState<SelectedTarget[]>([])
   const [targetPickerOpen, setTargetPickerOpen] = useState(false)
   const [draftText, setDraftText] = useState('')
+  const [isDraggingFile, setIsDraggingFile] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const {
+    attachments,
+    addFiles,
+    removeAttachment,
+    clearAttachments,
+    preparePayloadContext,
+  } = useChatAttachments()
 
   const activeSessionId =
     session?.id ?? threadState.sessionId ?? 'ses_demo_lab_01'
@@ -211,21 +227,39 @@ export function AiopsChatPage() {
   const isStreaming =
     isRunning || threadState.runState.type === 'streaming'
 
-  const handleSendWithTargets = useCallback(() => {
+  const handleSendWithTargets = useCallback(async () => {
     const trimmed = draftText.trim()
-    if (!trimmed || isBusyLock || isStreaming) return
+    if ((!trimmed && attachments.length === 0) || isBusyLock || isStreaming) {
+      return
+    }
 
-    const prefix =
+    const targetPrefix =
       selectedTargets.length > 0
         ? `[Target được chọn từ danh mục: ${selectedTargets.map((t) => t.label).join(', ')}] `
         : ''
+    const filePrefix = await preparePayloadContext()
 
     aui.thread().append({
       role: 'user',
-      content: [{ type: 'text', text: `${prefix}${trimmed}` }],
+      content: [
+        {
+          type: 'text',
+          text: `${targetPrefix}${filePrefix}${trimmed || 'Đã đính kèm tập tin để phân tích.'}`,
+        },
+      ],
     })
     setDraftText('')
-  }, [aui, draftText, isBusyLock, isStreaming, selectedTargets])
+    clearAttachments()
+  }, [
+    attachments.length,
+    aui,
+    clearAttachments,
+    draftText,
+    isBusyLock,
+    isStreaming,
+    preparePayloadContext,
+    selectedTargets,
+  ])
 
   return (
     <>
@@ -294,7 +328,25 @@ export function AiopsChatPage() {
                   </div>
                 )}
 
-                <div className='overflow-hidden rounded-xl border border-slate-200 bg-white focus-within:border-slate-300'>
+                <div
+                  className={`overflow-hidden rounded-xl border bg-white transition-colors focus-within:border-slate-300 ${
+                    isDraggingFile
+                      ? 'border-blue-400 ring-2 ring-blue-100'
+                      : 'border-slate-200'
+                  }`}
+                  onDragOver={(e) => {
+                    e.preventDefault()
+                    setIsDraggingFile(true)
+                  }}
+                  onDragLeave={() => setIsDraggingFile(false)}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    setIsDraggingFile(false)
+                    if (e.dataTransfer.files?.length) {
+                      addFiles(e.dataTransfer.files)
+                    }
+                  }}
+                >
                   {showQuickApproval && (
                     <div className='flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50/80 px-3 py-1.5 text-xs'>
                       <div className='flex items-center gap-1.5 text-amber-900'>
@@ -336,17 +388,67 @@ export function AiopsChatPage() {
                     className='px-3 py-2'
                     onSubmit={(e) => {
                       e.preventDefault()
-                      handleSendWithTargets()
+                      void handleSendWithTargets()
                     }}
                   >
+                    {attachments.length > 0 && (
+                      <div className='mb-1.5 flex flex-wrap gap-1.5'>
+                        {attachments.map((att) => (
+                          <div
+                            key={att.id}
+                            className='inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs text-slate-700'
+                          >
+                            <FileText className='size-3.5 shrink-0 text-slate-500' />
+                            <span className='max-w-[160px] truncate font-medium'>
+                              {att.name}
+                            </span>
+                            <span className='text-[11px] text-slate-400'>
+                              {att.sizeLabel}
+                            </span>
+                            <Badge
+                              variant='outline'
+                              className='border-slate-200 bg-white px-1 py-0 text-[10px] text-slate-500'
+                            >
+                              Mock Vòng A
+                            </Badge>
+                            <button
+                              type='button'
+                              aria-label={`Gỡ tệp ${att.name}`}
+                              className='rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700'
+                              onClick={() => removeAttachment(att.id)}
+                            >
+                              <X className='size-3' />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <input
+                      ref={fileInputRef}
+                      type='file'
+                      multiple
+                      accept={ALLOWED_ATTACHMENT_EXTENSIONS.join(',')}
+                      className='hidden'
+                      aria-label='Chọn tập tin đính kèm'
+                      onChange={(e) => {
+                        if (e.target.files?.length) {
+                          addFiles(e.target.files)
+                          e.target.value = ''
+                        }
+                      }}
+                    />
+
                     <textarea
                       value={draftText}
                       disabled={isBusyLock}
                       rows={1}
                       placeholder={
-                        isBusyLock
-                          ? 'Hệ thống đang bận — tạm khóa gửi tin nhắn...'
-                          : 'Nhập lệnh hoặc câu hỏi AIOps... (gõ @ chọn mục tiêu, / gợi ý lệnh)'
+                        isDraggingFile
+                          ? 'Thả tập tin vào đây để đính kèm...'
+                          : isBusyLock
+                            ? 'Hệ thống đang bận — tạm khóa gửi tin nhắn...'
+                            : 'Nhập lệnh hoặc câu hỏi AIOps... (gõ @ chọn mục tiêu, / gợi ý lệnh, hoặc kéo thả tệp)'
                       }
                       aria-label='Ô nhập nội dung hội thoại AIOps'
                       className='min-h-[36px] w-full resize-none border-0 bg-transparent px-1 py-1 text-sm text-slate-900 placeholder:text-slate-400 outline-none disabled:cursor-not-allowed disabled:opacity-60'
@@ -362,7 +464,7 @@ export function AiopsChatPage() {
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && !e.shiftKey) {
                           e.preventDefault()
-                          handleSendWithTargets()
+                          void handleSendWithTargets()
                         }
                       }}
                     />
@@ -377,6 +479,18 @@ export function AiopsChatPage() {
                           open={targetPickerOpen}
                           onOpenChange={setTargetPickerOpen}
                         />
+
+                        <Button
+                          type='button'
+                          variant='ghost'
+                          size='sm'
+                          className='h-7 gap-1 px-2 text-xs text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                          aria-label='Đính kèm tập tin'
+                          onClick={() => fileInputRef.current?.click()}
+                        >
+                          <Paperclip className='size-3.5' />
+                          <span className='hidden sm:inline'>Đính kèm</span>
+                        </Button>
 
                         <Popover open={slashOpen} onOpenChange={setSlashOpen}>
                           <PopoverTrigger asChild>
@@ -440,12 +554,16 @@ export function AiopsChatPage() {
                           type='button'
                           size='sm'
                           className={`h-7 gap-1.5 px-3 text-xs ${
-                            draftText.trim() && !isBusyLock
+                            (draftText.trim() || attachments.length > 0) &&
+                            !isBusyLock
                               ? 'bg-slate-900 text-white hover:bg-slate-800'
                               : 'bg-slate-100 text-slate-400'
                           }`}
-                          disabled={isBusyLock || !draftText.trim()}
-                          onClick={handleSendWithTargets}
+                          disabled={
+                            isBusyLock ||
+                            (!draftText.trim() && attachments.length === 0)
+                          }
+                          onClick={() => void handleSendWithTargets()}
                         >
                           <SendHorizontal className='size-3.5' />
                           <span>Gửi</span>

@@ -416,31 +416,64 @@ function InlineAntigravityArtifacts() {
 }
 
 function UserTextPart({ text }: { text: string }) {
-  const match = text.match(/^\[Target được chọn từ danh mục:\s*([^\]]+)\]\s*(.*)$/s)
-  if (!match) {
+  let remaining = text
+  const targetMatch = remaining.match(
+    /^\[Target được chọn từ danh mục:\s*([^\]]+)\]\s*(.*)$/s
+  )
+  const targets = targetMatch
+    ? targetMatch[1]
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : []
+  if (targetMatch) {
+    remaining = targetMatch[2]
+  }
+
+  const fileMatch = remaining.match(
+    /^\[Tệp đính kèm \(Mock Vòng A\):\s*([^\]]+)\]\s*(.*)$/s
+  )
+  const files = fileMatch
+    ? fileMatch[1]
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : []
+  if (fileMatch) {
+    remaining = fileMatch[2]
+  }
+
+  if (targets.length === 0 && files.length === 0) {
     return <p className='whitespace-pre-wrap'>{text}</p>
   }
-  const targets = match[1]
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-  const body = match[2]
 
   return (
     <div className='space-y-1.5'>
-      <div className='flex flex-wrap gap-1'>
-        {targets.map((t) => (
-          <Badge
-            key={t}
-            variant='outline'
-            className='gap-1 border-slate-200 bg-white px-2 py-0 text-[11px] font-normal text-slate-700'
-          >
-            <AtSign className='size-3 text-slate-400' />
-            <span>{t}</span>
-          </Badge>
-        ))}
-      </div>
-      {body && <p className='whitespace-pre-wrap'>{body}</p>}
+      {(targets.length > 0 || files.length > 0) && (
+        <div className='flex flex-wrap gap-1'>
+          {targets.map((t) => (
+            <Badge
+              key={t}
+              variant='outline'
+              className='gap-1 border-slate-200 bg-white px-2 py-0 text-[11px] font-normal text-slate-700'
+            >
+              <AtSign className='size-3 text-slate-400' />
+              <span>{t}</span>
+            </Badge>
+          ))}
+          {files.map((f) => (
+            <Badge
+              key={f}
+              variant='outline'
+              className='gap-1 border-slate-200 bg-white px-2 py-0 text-[11px] font-normal text-slate-700'
+            >
+              <FileText className='size-3 text-slate-400' />
+              <span>{f}</span>
+            </Badge>
+          ))}
+        </div>
+      )}
+      {remaining && <p className='whitespace-pre-wrap'>{remaining}</p>}
     </div>
   )
 }
