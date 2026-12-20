@@ -56,7 +56,7 @@ try {
     { path: '/chat', name: 'chat', heading: 'Trợ lý AIOps' },
     { path: '/inventory', name: 'inventory', heading: 'Danh mục Hệ thống' },
     { path: '/ppc', name: 'ppc', heading: 'Tối ưu Harness (PPC)' },
-    { path: '/trajectories', name: 'trajectories', heading: 'Nhật ký Quỹ đạo' },
+    { path: '/trajectories', name: 'trajectories', heading: 'Lịch sử thực thi' },
   ]
 
   for (const r of routes) {
@@ -118,7 +118,7 @@ try {
 
   // Interactive Inventory check
   await page.goto(`${BASE_URL}/inventory`, { waitUntil: 'networkidle' })
-  await page.getByRole('tab', { name: /Tài khoản tái sử dụng/ }).click()
+  await page.getByRole('tab', { name: /Tài khoản dùng chung/ }).click()
   await page.getByText('fernet-k2-mock-01').first().waitFor({ timeout: 5000 })
 
   // 2. Mobile (390x844)

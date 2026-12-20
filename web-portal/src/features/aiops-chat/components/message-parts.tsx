@@ -64,9 +64,11 @@ export function MarkdownText() {
 }
 
 export function ToolCallCard(props: ToolCallMessagePartProps) {
-  const [expanded, setExpanded] = useState(true)
   const isError = props.isError || props.status?.type === 'incomplete'
   const isRunning = props.status?.type === 'running'
+  const isCompletedSsh =
+    props.toolName === 'ssh_exec' && !isError && !isRunning
+  const [expanded, setExpanded] = useState(!isCompletedSsh)
   const resultText =
     typeof props.result === 'string'
       ? props.result
@@ -75,26 +77,30 @@ export function ToolCallCard(props: ToolCallMessagePartProps) {
         : ''
 
   return (
-    <div className='my-2 overflow-hidden rounded-lg border bg-card'>
-      <div className='flex items-center justify-between gap-2 border-b bg-muted/40 px-3 py-2'>
+    <div className='my-1.5 overflow-hidden rounded-lg border border-slate-200 bg-white'>
+      <div className='flex items-center justify-between gap-2 bg-slate-50/80 px-3 py-1.5'>
         <button
           type='button'
-          className='flex min-w-0 flex-1 items-center gap-2 text-start text-xs font-medium'
+          className='flex min-w-0 flex-1 items-center gap-2 text-start text-xs font-medium text-slate-700'
           onClick={() => setExpanded((v) => !v)}
           aria-expanded={expanded}
         >
           {expanded ? (
-            <ChevronDown className='size-3.5 shrink-0 text-muted-foreground' />
+            <ChevronDown className='size-3.5 shrink-0 text-slate-400' />
           ) : (
-            <ChevronRight className='size-3.5 shrink-0 text-muted-foreground' />
+            <ChevronRight className='size-3.5 shrink-0 text-slate-400' />
           )}
-          <Terminal className='size-3.5 shrink-0 text-muted-foreground' />
+          <Terminal className='size-3.5 shrink-0 text-slate-500' />
           <span className='truncate font-mono'>{props.toolName}</span>
           <Badge
-            variant={
-              isError ? 'destructive' : isRunning ? 'secondary' : 'outline'
+            variant='outline'
+            className={
+              isError
+                ? 'border-rose-200 bg-rose-50 text-[10px] text-rose-700'
+                : isRunning
+                  ? 'border-amber-200 bg-amber-50 text-[10px] text-amber-700'
+                  : 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
             }
-            className='text-[10px]'
           >
             {isError ? 'Lỗi' : isRunning ? 'Đang chạy' : 'Hoàn tất'}
           </Badge>
@@ -107,28 +113,28 @@ export function ToolCallCard(props: ToolCallMessagePartProps) {
         )}
       </div>
       {expanded && (
-        <div className='space-y-2 p-3 text-xs'>
+        <div className='space-y-2 border-t border-slate-200 p-3 text-xs'>
           {props.argsText && (
             <div>
-              <div className='mb-1 flex items-center gap-1 text-[11px] font-medium text-muted-foreground'>
+              <div className='mb-1 flex items-center gap-1 text-[11px] font-medium text-slate-500'>
                 <Wrench className='size-3' />
                 <span>Tham số đầu vào</span>
               </div>
-              <pre className='overflow-x-auto rounded bg-muted/60 p-2 font-mono text-[11px]'>
+              <pre className='overflow-x-auto rounded bg-slate-50 p-2 font-mono text-[11px] text-slate-800'>
                 {props.argsText}
               </pre>
             </div>
           )}
           {resultText && (
             <div>
-              <div className='mb-1 text-[11px] font-medium text-muted-foreground'>
+              <div className='mb-1 text-[11px] font-medium text-slate-500'>
                 {isError ? 'Chi tiết lỗi' : 'Kết quả thực thi'}
               </div>
               <pre
                 className={`max-h-64 overflow-auto rounded p-2 font-mono text-[11px] whitespace-pre-wrap ${
                   isError
-                    ? 'border border-destructive/30 bg-destructive/5 text-destructive'
-                    : 'bg-muted/40 text-foreground'
+                    ? 'border border-rose-200 bg-rose-50 text-rose-700'
+                    : 'bg-slate-50 text-slate-800'
                 }`}
               >
                 {resultText}
@@ -189,8 +195,8 @@ export function FilePartCard({
 
 export function UserMessageView() {
   return (
-    <MessagePrimitive.Root className='flex w-full justify-end px-4 py-2'>
-      <div className='max-w-4xl rounded-xl border bg-primary/5 px-4 py-2.5 text-sm text-foreground'>
+    <MessagePrimitive.Root className='mx-auto flex w-full max-w-[820px] justify-end px-4 py-2'>
+      <div className='max-w-2xl rounded-xl border border-slate-200 bg-slate-100 px-4 py-2.5 text-sm text-slate-900'>
         <MessagePrimitive.Parts />
       </div>
     </MessagePrimitive.Root>
@@ -199,21 +205,19 @@ export function UserMessageView() {
 
 export function AssistantMessageView() {
   return (
-    <MessagePrimitive.Root className='group w-full px-4 py-3'>
-      <div className='w-full rounded-xl border bg-card p-4 shadow-2xs'>
+    <MessagePrimitive.Root className='group mx-auto w-full max-w-[820px] px-4 py-2.5'>
+      <div className='w-full rounded-xl border border-slate-200 bg-white p-4'>
         <div className='mb-2 flex items-center justify-between gap-2'>
-          <div className='flex items-center gap-2'>
-            <Badge variant='secondary' className='text-[11px]'>
-              AIOps Qwen4
-            </Badge>
-          </div>
+          <span className='text-xs font-semibold text-slate-700'>
+            AIOps Qwen4
+          </span>
           <ActionBarPrimitive.Root className='flex items-center gap-1'>
             <ActionBarPrimitive.Copy asChild>
               <Button
                 type='button'
                 variant='ghost'
                 size='icon'
-                className='size-7'
+                className='size-7 text-slate-500 hover:text-slate-900'
                 aria-label='Sao chép phản hồi'
                 title='Sao chép phản hồi'
               >
@@ -237,7 +241,7 @@ export function AssistantMessageView() {
         </div>
 
         <MessagePrimitive.Error>
-          <div className='mt-2 flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive'>
+          <div className='mt-2 flex items-start gap-2 rounded-md border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700'>
             <AlertCircle className='mt-0.5 size-4 shrink-0' />
             <span>
               Phiên xử lý gặp lỗi hoặc đã bị dừng. Kiểm tra thông tin chi tiết

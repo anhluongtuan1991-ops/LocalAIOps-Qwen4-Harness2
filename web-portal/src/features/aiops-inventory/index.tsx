@@ -1,9 +1,12 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   FolderPlus,
   KeyRound,
+  MoreHorizontal,
   Pencil,
   Plug,
   Plus,
@@ -16,12 +19,11 @@ import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -39,6 +41,14 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { Header } from '@/components/layout/header'
@@ -57,12 +67,92 @@ const DEFAULT_PORT: Record<InventoryEndpoint['protocol'], number> = {
   HTTPS: 443,
 }
 
+function EndpointStatusBadge({
+  status,
+}: {
+  status: InventoryEndpoint['last_check_status']
+}) {
+  if (status === 'OK') {
+    return (
+      <Badge
+        variant='outline'
+        className='gap-1.5 border-emerald-200 bg-emerald-50 text-[11px] font-medium text-emerald-700'
+      >
+        <span className='size-1.5 rounded-full bg-emerald-500' />
+        <span>OK</span>
+      </Badge>
+    )
+  }
+  if (status === 'FAIL') {
+    return (
+      <Badge
+        variant='outline'
+        className='gap-1.5 border-rose-200 bg-rose-50 text-[11px] font-medium text-rose-700'
+      >
+        <span className='size-1.5 rounded-full bg-rose-500' />
+        <span>Lỗi</span>
+      </Badge>
+    )
+  }
+  return (
+    <Badge
+      variant='outline'
+      className='gap-1.5 border-amber-200 bg-amber-50 text-[11px] font-medium text-amber-700'
+    >
+      <span className='size-1.5 rounded-full bg-amber-500' />
+      <span>Chưa kiểm tra</span>
+    </Badge>
+  )
+}
+
+function SystemStatusBadge({ sys }: { sys: InventorySystem }) {
+  const hasFail = sys.endpoints.some((e) => e.last_check_status === 'FAIL')
+  const allOk =
+    sys.endpoints.length > 0 &&
+    sys.endpoints.every((e) => e.last_check_status === 'OK')
+
+  if (hasFail) {
+    return (
+      <Badge
+        variant='outline'
+        className='gap-1.5 border-rose-200 bg-rose-50 text-[11px] font-medium text-rose-700'
+      >
+        <span className='size-1.5 rounded-full bg-rose-500' />
+        <span>Lỗi</span>
+      </Badge>
+    )
+  }
+  if (allOk) {
+    return (
+      <Badge
+        variant='outline'
+        className='gap-1.5 border-emerald-200 bg-emerald-50 text-[11px] font-medium text-emerald-700'
+      >
+        <span className='size-1.5 rounded-full bg-emerald-500' />
+        <span>Sẵn sàng</span>
+      </Badge>
+    )
+  }
+  return (
+    <Badge
+      variant='outline'
+      className='gap-1.5 border-amber-200 bg-amber-50 text-[11px] font-medium text-amber-700'
+    >
+      <span className='size-1.5 rounded-full bg-amber-500' />
+      <span>Chưa kiểm tra</span>
+    </Badge>
+  )
+}
+
 export function AiopsInventoryPage() {
   const queryClient = useQueryClient()
   const [search, setSearch] = useState('')
   const [groupFilter, setGroupFilter] = useState<string>('all')
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({
+    sys_lab_app_01: true,
+  })
 
-  // Sheet states (chỉ mở khi cần, không hiện form thường trực)
+  // Sheet states
   const [groupSheetOpen, setGroupSheetOpen] = useState(false)
   const [groupForm, setGroupForm] = useState({
     name: '',
@@ -125,7 +215,7 @@ export function AiopsInventoryPage() {
   const createGroupMut = useMutation({
     mutationFn: () => adminApi.createGroup(groupForm),
     onSuccess: () => {
-      toast.success('Đã thêm nhóm hệ thống (Mock)')
+      toast.success('Đã thêm nhóm hệ thống')
       setGroupSheetOpen(false)
       setGroupForm({ name: '', environment: 'Lab', description: '' })
       void invalidate()
@@ -136,7 +226,7 @@ export function AiopsInventoryPage() {
   const deleteGroupMut = useMutation({
     mutationFn: (id: string) => adminApi.deleteGroup(id),
     onSuccess: () => {
-      toast.success('Đã xóa nhóm (Mock)')
+      toast.success('Đã xóa nhóm')
       void invalidate()
     },
     onError: (e: Error) => toast.error(e.message),
@@ -158,7 +248,7 @@ export function AiopsInventoryPage() {
     },
     onSuccess: () => {
       toast.success(
-        editingSystem ? 'Đã cập nhật máy chủ (Mock)' : 'Đã thêm máy chủ (Mock)'
+        editingSystem ? 'Đã cập nhật máy chủ' : 'Đã thêm máy chủ'
       )
       setSystemSheetOpen(false)
       void invalidate()
@@ -169,7 +259,7 @@ export function AiopsInventoryPage() {
   const deleteSystemMut = useMutation({
     mutationFn: (id: string) => adminApi.deleteSystem(id),
     onSuccess: () => {
-      toast.success('Đã xóa máy chủ (Mock)')
+      toast.success('Đã xóa máy chủ')
       void invalidate()
     },
   })
@@ -191,7 +281,7 @@ export function AiopsInventoryPage() {
         enabled: true,
       }),
     onSuccess: () => {
-      toast.success('Đã lưu điểm kết nối (Mock)')
+      toast.success('Đã lưu điểm kết nối')
       setEndpointSheetOpen(false)
       void invalidate()
     },
@@ -221,7 +311,7 @@ export function AiopsInventoryPage() {
       endpointId: string
     }) => adminApi.deleteEndpoint(systemId, endpointId),
     onSuccess: () => {
-      toast.success('Đã xóa điểm kết nối (Mock)')
+      toast.success('Đã xóa điểm kết nối')
       void invalidate()
     },
   })
@@ -229,7 +319,7 @@ export function AiopsInventoryPage() {
   const createCredMut = useMutation({
     mutationFn: () => adminApi.createCredential(credForm),
     onSuccess: () => {
-      toast.success('Đã tạo tài khoản mã hóa giả lập (không lưu plaintext)')
+      toast.success('Đã lưu tài khoản (bí mật được che an toàn)')
       setCredSheetOpen(false)
       setCredForm({
         label: '',
@@ -244,7 +334,7 @@ export function AiopsInventoryPage() {
   const deleteCredMut = useMutation({
     mutationFn: (id: string) => adminApi.deleteCredential(id),
     onSuccess: () => {
-      toast.success('Đã xóa tài khoản (Mock)')
+      toast.success('Đã xóa tài khoản')
       void invalidate()
     },
     onError: (e: Error) => toast.error(e.message),
@@ -274,6 +364,10 @@ export function AiopsInventoryPage() {
     }
     return counts
   }, [data?.systems])
+
+  const toggleExpand = (id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }))
+  }
 
   const openNewSystemSheet = () => {
     setEditingSystem(null)
@@ -318,21 +412,16 @@ export function AiopsInventoryPage() {
 
   return (
     <>
-      <Header fixed>
+      <Header fixed className='border-b border-slate-200 bg-white'>
         <div className='flex w-full items-center justify-between gap-2'>
-          <div className='flex items-center gap-2'>
-            <h1 className='text-sm font-semibold sm:text-base'>
-              Danh mục Hệ thống
-            </h1>
-            <Badge variant='secondary' className='text-xs'>
-              Mock Vòng A
-            </Badge>
-          </div>
+          <h1 className='text-sm font-semibold text-slate-900 sm:text-base'>
+            Danh mục Hệ thống
+          </h1>
           <div className='flex items-center gap-2'>
             <Button
               size='sm'
               variant='outline'
-              className='h-8 gap-1.5 text-xs'
+              className='h-8 gap-1.5 border-slate-200 text-xs'
               onClick={() => setGroupSheetOpen(true)}
             >
               <FolderPlus className='size-3.5' />
@@ -340,7 +429,7 @@ export function AiopsInventoryPage() {
             </Button>
             <Button
               size='sm'
-              className='h-8 gap-1.5 text-xs'
+              className='h-8 gap-1.5 bg-blue-600 text-xs text-white hover:bg-blue-700'
               onClick={openNewSystemSheet}
             >
               <Plus className='size-3.5' />
@@ -350,9 +439,9 @@ export function AiopsInventoryPage() {
         </div>
       </Header>
 
-      <Main fluid className='space-y-4'>
+      <Main fluid className='space-y-4 bg-slate-50'>
         <Tabs defaultValue='systems' className='w-full'>
-          <TabsList className='h-auto w-full flex-wrap justify-start'>
+          <TabsList className='h-auto w-fit flex-wrap justify-start'>
             <TabsTrigger value='systems'>
               Máy chủ & Kết nối ({data?.systems.length ?? 0})
             </TabsTrigger>
@@ -360,23 +449,23 @@ export function AiopsInventoryPage() {
               Nhóm ({data?.groups.length ?? 0})
             </TabsTrigger>
             <TabsTrigger value='credentials'>
-              Tài khoản tái sử dụng ({data?.credentials.length ?? 0})
+              Tài khoản dùng chung ({data?.credentials.length ?? 0})
             </TabsTrigger>
           </TabsList>
 
-          <TabsContent value='systems' className='mt-4 space-y-4'>
+          <TabsContent value='systems' className='mt-4 space-y-3'>
             <div className='flex flex-col gap-2 sm:flex-row sm:items-center'>
               <div className='relative flex-1'>
-                <Search className='absolute start-2.5 top-2.5 size-4 text-muted-foreground' />
+                <Search className='absolute start-2.5 top-2.5 size-4 text-slate-400' />
                 <Input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder='Tìm theo tên máy chủ, hostname, hệ điều hành...'
-                  className='ps-8'
+                  className='border-slate-200 bg-white ps-8'
                 />
               </div>
               <Select value={groupFilter} onValueChange={setGroupFilter}>
-                <SelectTrigger className='w-full sm:w-56'>
+                <SelectTrigger className='w-full border-slate-200 bg-white sm:w-56'>
                   <SelectValue placeholder='Lọc theo nhóm' />
                 </SelectTrigger>
                 <SelectContent>
@@ -391,218 +480,358 @@ export function AiopsInventoryPage() {
             </div>
 
             {isLoading ? (
-              <div className='rounded-lg border p-6 text-sm text-muted-foreground'>
+              <div className='rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500'>
                 Đang tải danh mục hệ thống...
               </div>
             ) : filteredSystems.length === 0 ? (
-              <div className='rounded-lg border p-6 text-center text-sm text-muted-foreground'>
+              <div className='rounded-lg border border-slate-200 bg-white p-6 text-center text-sm text-slate-500'>
                 Không có máy chủ nào phù hợp với bộ lọc.
               </div>
             ) : (
-              <div className='grid grid-cols-1 gap-4 xl:grid-cols-2'>
-                {filteredSystems.map((sys) => {
-                  const group = data?.groups.find((g) => g.id === sys.group_id)
-                  return (
-                    <Card key={sys.id}>
-                      <CardHeader className='pb-3'>
-                        <div className='flex flex-wrap items-start justify-between gap-2'>
-                          <div className='min-w-0'>
-                            <CardTitle className='flex items-center gap-2 text-base'>
-                              <Server className='size-4 shrink-0 text-muted-foreground' />
-                              <span className='truncate'>
-                                {sys.display_name}
-                              </span>
-                            </CardTitle>
-                            <CardDescription className='mt-1 font-mono text-xs'>
-                              {sys.hostname} · {sys.os_type}
-                            </CardDescription>
-                          </div>
-                          <div className='flex items-center gap-1'>
-                            <Badge variant='outline' className='text-xs'>
-                              {group?.name ?? 'Chưa phân nhóm'}
-                            </Badge>
-                            <Button
-                              size='icon'
-                              variant='ghost'
-                              className='size-7'
-                              aria-label={`Sửa ${sys.display_name}`}
-                              onClick={() => openEditSystemSheet(sys)}
-                            >
-                              <Pencil className='size-3.5' />
-                            </Button>
-                            <Button
-                              size='icon'
-                              variant='ghost'
-                              className='size-7'
-                              aria-label={`Xóa ${sys.display_name}`}
-                              onClick={() => deleteSystemMut.mutate(sys.id)}
-                            >
-                              <Trash2 className='size-3.5 text-destructive' />
-                            </Button>
-                          </div>
-                        </div>
-                        {sys.notes && (
-                          <p className='mt-1 text-xs text-muted-foreground'>
-                            {sys.notes}
-                          </p>
-                        )}
-                      </CardHeader>
-                      <CardContent className='space-y-2'>
-                        <div className='flex items-center justify-between'>
-                          <span className='text-xs font-medium text-muted-foreground'>
-                            Điểm kết nối ({sys.endpoints.length})
-                          </span>
-                          <Button
-                            size='sm'
-                            variant='outline'
-                            className='h-7 gap-1 text-xs'
-                            onClick={() => openEndpointSheet(sys)}
-                          >
-                            <Plug className='size-3' />
-                            <span>Thêm kết nối</span>
-                          </Button>
-                        </div>
+              <div className='overflow-x-auto rounded-lg border border-slate-200 bg-white'>
+                <Table>
+                  <TableHeader>
+                    <TableRow className='bg-slate-50/70 hover:bg-slate-50/70'>
+                      <TableHead className='w-10' />
+                      <TableHead>Tên máy chủ</TableHead>
+                      <TableHead>Hostname</TableHead>
+                      <TableHead className='hidden md:table-cell'>
+                        Hệ điều hành
+                      </TableHead>
+                      <TableHead className='hidden sm:table-cell'>
+                        Nhóm
+                      </TableHead>
+                      <TableHead className='text-center'>Kết nối</TableHead>
+                      <TableHead>Trạng thái</TableHead>
+                      <TableHead className='w-12 text-end' />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredSystems.map((sys) => {
+                      const group = data?.groups.find(
+                        (g) => g.id === sys.group_id
+                      )
+                      const isExpanded = !!expandedIds[sys.id]
+                      return (
+                        <Fragment key={sys.id}>
+                          <TableRow className='hover:bg-slate-50/60'>
+                            <TableCell>
+                              <Button
+                                type='button'
+                                variant='ghost'
+                                size='icon'
+                                className='size-7 text-slate-500'
+                                aria-label={`Mở rộng kết nối của ${sys.display_name}`}
+                                aria-expanded={isExpanded}
+                                onClick={() => toggleExpand(sys.id)}
+                              >
+                                {isExpanded ? (
+                                  <ChevronDown className='size-4' />
+                                ) : (
+                                  <ChevronRight className='size-4' />
+                                )}
+                              </Button>
+                            </TableCell>
+                            <TableCell className='font-medium text-slate-900'>
+                              <div className='flex items-center gap-2'>
+                                <Server className='size-4 shrink-0 text-slate-400' />
+                                <span>{sys.display_name}</span>
+                              </div>
+                            </TableCell>
+                            <TableCell className='font-mono text-xs text-slate-600'>
+                              {sys.hostname}
+                            </TableCell>
+                            <TableCell className='hidden text-xs text-slate-600 md:table-cell'>
+                              {sys.os_type}
+                            </TableCell>
+                            <TableCell className='hidden sm:table-cell'>
+                              <Badge
+                                variant='outline'
+                                className='border-slate-200 bg-slate-50 text-xs font-normal text-slate-700'
+                              >
+                                {group?.name ?? 'Chưa phân nhóm'}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className='text-center font-mono text-xs text-slate-700'>
+                              {sys.endpoints.length}
+                            </TableCell>
+                            <TableCell>
+                              <SystemStatusBadge sys={sys} />
+                            </TableCell>
+                            <TableCell className='text-end'>
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button
+                                    type='button'
+                                    variant='ghost'
+                                    size='icon'
+                                    className='size-7 text-slate-500'
+                                    aria-label={`Tùy chọn ${sys.display_name}`}
+                                  >
+                                    <MoreHorizontal className='size-4' />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align='end'>
+                                  <DropdownMenuItem
+                                    onClick={() => openEndpointSheet(sys)}
+                                  >
+                                    <Plug className='me-2 size-3.5' />
+                                    <span>Thêm kết nối</span>
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem
+                                    onClick={() => openEditSystemSheet(sys)}
+                                  >
+                                    <Pencil className='me-2 size-3.5' />
+                                    <span>Sửa máy chủ</span>
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem
+                                    className='text-rose-600 focus:text-rose-600'
+                                    onClick={() => deleteSystemMut.mutate(sys.id)}
+                                  >
+                                    <Trash2 className='me-2 size-3.5' />
+                                    <span>Xóa máy chủ</span>
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </TableCell>
+                          </TableRow>
 
-                        {sys.endpoints.length === 0 ? (
-                          <div className='rounded border border-dashed p-3 text-xs text-muted-foreground'>
-                            Chưa có điểm kết nối nào.
-                          </div>
-                        ) : (
-                          <div className='space-y-2'>
-                            {sys.endpoints.map((ep) => {
-                              const cred = data?.credentials.find(
-                                (c) => c.id === ep.credential_id
-                              )
-                              return (
-                                <div
-                                  key={ep.id}
-                                  className='flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/20 p-2.5 text-xs'
-                                >
-                                  <div className='min-w-0 space-y-0.5'>
-                                    <div className='flex flex-wrap items-center gap-1.5'>
-                                      <Badge
-                                        variant='secondary'
-                                        className='text-[10px]'
-                                      >
-                                        {ep.protocol}
-                                      </Badge>
-                                      <span className='font-medium'>
-                                        {ep.display_name}
-                                      </span>
-                                      <span className='font-mono text-muted-foreground'>
-                                        {ep.address}:{ep.port}
-                                      </span>
-                                    </div>
-                                    <div className='flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground'>
-                                      <span>
-                                        Tài khoản:{' '}
-                                        {cred ? cred.label : 'Không gắn'}
-                                      </span>
-                                      <span>·</span>
-                                      <span>
-                                        Kiểm tra: {ep.last_check_status}
-                                      </span>
-                                    </div>
-                                  </div>
-                                  <div className='flex items-center gap-1'>
+                          {isExpanded && (
+                            <TableRow className='bg-slate-50/70 hover:bg-slate-50/70'>
+                              <TableCell colSpan={8} className='p-3'>
+                                <div className='space-y-2 ps-4 sm:ps-8'>
+                                  <div className='flex items-center justify-between gap-2'>
+                                    <span className='text-xs font-medium text-slate-600'>
+                                      Điểm kết nối ({sys.endpoints.length})
+                                    </span>
                                     <Button
                                       size='sm'
                                       variant='outline'
-                                      className='h-7 px-2 text-xs'
-                                      onClick={() =>
-                                        checkEndpointMut.mutate({
-                                          systemId: sys.id,
-                                          endpointId: ep.id,
-                                        })
-                                      }
+                                      className='h-7 gap-1 border-slate-200 bg-white text-xs'
+                                      onClick={() => openEndpointSheet(sys)}
                                     >
-                                      <CheckCircle2 className='me-1 size-3' />
-                                      <span>Thử (Mock)</span>
-                                    </Button>
-                                    <Button
-                                      size='icon'
-                                      variant='ghost'
-                                      className='size-7'
-                                      aria-label={`Sửa kết nối ${ep.display_name}`}
-                                      onClick={() => openEndpointSheet(sys, ep)}
-                                    >
-                                      <Pencil className='size-3' />
-                                    </Button>
-                                    <Button
-                                      size='icon'
-                                      variant='ghost'
-                                      className='size-7'
-                                      aria-label={`Xóa kết nối ${ep.display_name}`}
-                                      onClick={() =>
-                                        deleteEndpointMut.mutate({
-                                          systemId: sys.id,
-                                          endpointId: ep.id,
-                                        })
-                                      }
-                                    >
-                                      <Trash2 className='size-3 text-destructive' />
+                                      <Plug className='size-3' />
+                                      <span>Thêm kết nối</span>
                                     </Button>
                                   </div>
+
+                                  {sys.endpoints.length === 0 ? (
+                                    <div className='rounded-md border border-dashed border-slate-200 bg-white p-3 text-xs text-slate-500'>
+                                      Chưa có điểm kết nối nào.
+                                    </div>
+                                  ) : (
+                                    <div className='overflow-x-auto rounded-md border border-slate-200 bg-white'>
+                                      <Table>
+                                        <TableHeader>
+                                          <TableRow className='bg-slate-50/60 hover:bg-slate-50/60'>
+                                            <TableHead className='text-xs'>
+                                              Giao thức
+                                            </TableHead>
+                                            <TableHead className='text-xs'>
+                                              Tên kết nối
+                                            </TableHead>
+                                            <TableHead className='text-xs'>
+                                              Địa chỉ
+                                            </TableHead>
+                                            <TableHead className='hidden text-xs sm:table-cell'>
+                                              Tài khoản
+                                            </TableHead>
+                                            <TableHead className='text-xs'>
+                                              Trạng thái
+                                            </TableHead>
+                                            <TableHead className='text-end text-xs'>
+                                              Thao tác
+                                            </TableHead>
+                                          </TableRow>
+                                        </TableHeader>
+                                        <TableBody>
+                                          {sys.endpoints.map((ep) => {
+                                            const cred = data?.credentials.find(
+                                              (c) => c.id === ep.credential_id
+                                            )
+                                            return (
+                                              <TableRow key={ep.id}>
+                                                <TableCell>
+                                                  <Badge
+                                                    variant='outline'
+                                                    className='border-slate-200 bg-slate-50 text-[10px] text-slate-700'
+                                                  >
+                                                    {ep.protocol}
+                                                  </Badge>
+                                                </TableCell>
+                                                <TableCell className='text-xs font-medium text-slate-800'>
+                                                  {ep.display_name}
+                                                </TableCell>
+                                                <TableCell className='font-mono text-xs text-slate-600'>
+                                                  {ep.address}:{ep.port}
+                                                </TableCell>
+                                                <TableCell className='hidden text-xs text-slate-600 sm:table-cell'>
+                                                  {cred ? cred.label : 'Không gắn'}
+                                                </TableCell>
+                                                <TableCell>
+                                                  <EndpointStatusBadge
+                                                    status={ep.last_check_status}
+                                                  />
+                                                </TableCell>
+                                                <TableCell className='text-end'>
+                                                  <div className='inline-flex items-center gap-1'>
+                                                    <Button
+                                                      size='sm'
+                                                      variant='outline'
+                                                      className='h-7 border-slate-200 px-2 text-xs'
+                                                      onClick={() =>
+                                                        checkEndpointMut.mutate({
+                                                          systemId: sys.id,
+                                                          endpointId: ep.id,
+                                                        })
+                                                      }
+                                                    >
+                                                      <CheckCircle2 className='me-1 size-3 text-slate-500' />
+                                                      <span>Kiểm tra</span>
+                                                    </Button>
+                                                    <DropdownMenu>
+                                                      <DropdownMenuTrigger asChild>
+                                                        <Button
+                                                          type='button'
+                                                          size='icon'
+                                                          variant='ghost'
+                                                          className='size-7 text-slate-500'
+                                                          aria-label={`Tùy chọn kết nối ${ep.display_name}`}
+                                                        >
+                                                          <MoreHorizontal className='size-3.5' />
+                                                        </Button>
+                                                      </DropdownMenuTrigger>
+                                                      <DropdownMenuContent align='end'>
+                                                        <DropdownMenuItem
+                                                          onClick={() =>
+                                                            openEndpointSheet(
+                                                              sys,
+                                                              ep
+                                                            )
+                                                          }
+                                                        >
+                                                          <Pencil className='me-2 size-3.5' />
+                                                          <span>Sửa kết nối</span>
+                                                        </DropdownMenuItem>
+                                                        <DropdownMenuItem
+                                                          className='text-rose-600 focus:text-rose-600'
+                                                          onClick={() =>
+                                                            deleteEndpointMut.mutate(
+                                                              {
+                                                                systemId: sys.id,
+                                                                endpointId:
+                                                                  ep.id,
+                                                              }
+                                                            )
+                                                          }
+                                                        >
+                                                          <Trash2 className='me-2 size-3.5' />
+                                                          <span>Xóa kết nối</span>
+                                                        </DropdownMenuItem>
+                                                      </DropdownMenuContent>
+                                                    </DropdownMenu>
+                                                  </div>
+                                                </TableCell>
+                                              </TableRow>
+                                            )
+                                          })}
+                                        </TableBody>
+                                      </Table>
+                                    </div>
+                                  )}
                                 </div>
-                              )
-                            })}
-                          </div>
-                        )}
-                      </CardContent>
-                    </Card>
-                  )
-                })}
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </Fragment>
+                      )
+                    })}
+                  </TableBody>
+                </Table>
               </div>
             )}
           </TabsContent>
 
           <TabsContent value='groups' className='mt-4'>
-            <div className='grid grid-cols-1 gap-3 md:grid-cols-3'>
-              {(data?.groups ?? []).map((g) => {
-                const count =
-                  data?.systems.filter((s) => s.group_id === g.id).length ?? 0
-                return (
-                  <Card key={g.id}>
-                    <CardHeader className='pb-2'>
-                      <div className='flex items-start justify-between gap-2'>
-                        <div>
-                          <CardTitle className='text-sm'>{g.name}</CardTitle>
-                          <CardDescription className='text-xs'>
-                            Môi trường: {g.environment} · {count} máy chủ
-                          </CardDescription>
-                        </div>
-                        <Button
-                          size='icon'
-                          variant='ghost'
-                          className='size-7'
-                          aria-label={`Xóa nhóm ${g.name}`}
-                          onClick={() => deleteGroupMut.mutate(g.id)}
-                        >
-                          <Trash2 className='size-3.5 text-destructive' />
-                        </Button>
-                      </div>
-                    </CardHeader>
-                    <CardContent className='text-xs text-muted-foreground'>
-                      {g.description || 'Không có mô tả.'}
-                    </CardContent>
-                  </Card>
-                )
-              })}
+            <div className='overflow-x-auto rounded-lg border border-slate-200 bg-white'>
+              <Table>
+                <TableHeader>
+                  <TableRow className='bg-slate-50/70 hover:bg-slate-50/70'>
+                    <TableHead>Tên nhóm</TableHead>
+                    <TableHead>Môi trường</TableHead>
+                    <TableHead className='text-center'>Số máy chủ</TableHead>
+                    <TableHead className='hidden sm:table-cell'>Mô tả</TableHead>
+                    <TableHead className='w-12 text-end' />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(data?.groups ?? []).map((g) => {
+                    const count =
+                      data?.systems.filter((s) => s.group_id === g.id).length ??
+                      0
+                    return (
+                      <TableRow key={g.id}>
+                        <TableCell className='font-medium text-slate-900'>
+                          {g.name}
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant='outline'
+                            className='border-slate-200 bg-slate-50 text-xs text-slate-700'
+                          >
+                            {g.environment}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className='text-center font-mono text-xs'>
+                          {count}
+                        </TableCell>
+                        <TableCell className='hidden text-xs text-slate-500 sm:table-cell'>
+                          {g.description || 'Không có mô tả.'}
+                        </TableCell>
+                        <TableCell className='text-end'>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                type='button'
+                                size='icon'
+                                variant='ghost'
+                                className='size-7 text-slate-500'
+                                aria-label={`Tùy chọn nhóm ${g.name}`}
+                              >
+                                <MoreHorizontal className='size-4' />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align='end'>
+                              <DropdownMenuItem
+                                className='text-rose-600 focus:text-rose-600'
+                                onClick={() => deleteGroupMut.mutate(g.id)}
+                              >
+                                <Trash2 className='me-2 size-3.5' />
+                                <span>Xóa nhóm</span>
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
             </div>
           </TabsContent>
 
           <TabsContent value='credentials' className='mt-4 space-y-3'>
-            <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2.5 text-xs'>
-              <div className='flex items-center gap-2 text-muted-foreground'>
+            <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs'>
+              <div className='flex items-center gap-2 text-slate-600'>
                 <ShieldCheck className='size-4 text-emerald-600' />
                 <span>
-                  Bí mật được che hoàn toàn; giao diện không bao giờ lưu hoặc
-                  hiển thị plaintext secret / giá trị giải mã Fernet.
+                  Bí mật được che hoàn toàn; giao diện không lưu hoặc hiển thị
+                  plaintext secret / giá trị giải mã Fernet.
                 </span>
               </div>
               <Button
                 size='sm'
-                className='h-8 gap-1.5 text-xs'
+                className='h-8 gap-1.5 bg-blue-600 text-xs text-white hover:bg-blue-700'
                 onClick={() => setCredSheetOpen(true)}
               >
                 <KeyRound className='size-3.5' />
@@ -610,48 +839,77 @@ export function AiopsInventoryPage() {
               </Button>
             </div>
 
-            <div className='grid grid-cols-1 gap-3 md:grid-cols-3'>
-              {(data?.credentials ?? []).map((c) => (
-                <Card key={c.id}>
-                  <CardHeader className='pb-2'>
-                    <div className='flex items-start justify-between gap-2'>
-                      <div>
-                        <CardTitle className='text-sm'>{c.label}</CardTitle>
-                        <CardDescription className='font-mono text-xs'>
-                          {c.username} · {c.secret_type}
-                        </CardDescription>
-                      </div>
-                      <Button
-                        size='icon'
-                        variant='ghost'
-                        className='size-7'
-                        aria-label={`Xóa tài khoản ${c.label}`}
-                        onClick={() => deleteCredMut.mutate(c.id)}
-                      >
-                        <Trash2 className='size-3.5 text-destructive' />
-                      </Button>
-                    </div>
-                  </CardHeader>
-                  <CardContent className='space-y-1 text-xs'>
-                    <div className='flex justify-between'>
-                      <span className='text-muted-foreground'>Key ID:</span>
-                      <span className='font-mono'>{c.key_id}</span>
-                    </div>
-                    <div className='flex justify-between'>
-                      <span className='text-muted-foreground'>Bí mật:</span>
-                      <span className='font-mono'>{c.masked_preview}</span>
-                    </div>
-                    <div className='flex justify-between'>
-                      <span className='text-muted-foreground'>
-                        Đang tái sử dụng:
-                      </span>
-                      <Badge variant='outline' className='text-[10px]'>
-                        {credUsageCount.get(c.id) ?? 0} kết nối
-                      </Badge>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
+            <div className='overflow-x-auto rounded-lg border border-slate-200 bg-white'>
+              <Table>
+                <TableHeader>
+                  <TableRow className='bg-slate-50/70 hover:bg-slate-50/70'>
+                    <TableHead>Nhãn tài khoản</TableHead>
+                    <TableHead>Tên đăng nhập</TableHead>
+                    <TableHead className='hidden sm:table-cell'>
+                      Loại bí mật
+                    </TableHead>
+                    <TableHead className='hidden md:table-cell'>
+                      Key ID
+                    </TableHead>
+                    <TableHead>Bí mật</TableHead>
+                    <TableHead className='text-center'>Đang dùng</TableHead>
+                    <TableHead className='w-12 text-end' />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(data?.credentials ?? []).map((c) => (
+                    <TableRow key={c.id}>
+                      <TableCell className='font-medium text-slate-900'>
+                        {c.label}
+                      </TableCell>
+                      <TableCell className='font-mono text-xs text-slate-700'>
+                        {c.username}
+                      </TableCell>
+                      <TableCell className='hidden text-xs text-slate-600 sm:table-cell'>
+                        {c.secret_type}
+                      </TableCell>
+                      <TableCell className='hidden font-mono text-xs text-slate-500 md:table-cell'>
+                        {c.key_id}
+                      </TableCell>
+                      <TableCell className='font-mono text-xs text-slate-500'>
+                        {c.masked_preview}
+                      </TableCell>
+                      <TableCell className='text-center'>
+                        <Badge
+                          variant='outline'
+                          className='border-slate-200 bg-slate-50 text-[11px] text-slate-700'
+                        >
+                          {credUsageCount.get(c.id) ?? 0} kết nối
+                        </Badge>
+                      </TableCell>
+                      <TableCell className='text-end'>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              type='button'
+                              size='icon'
+                              variant='ghost'
+                              className='size-7 text-slate-500'
+                              aria-label={`Tùy chọn tài khoản ${c.label}`}
+                            >
+                              <MoreHorizontal className='size-4' />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align='end'>
+                            <DropdownMenuItem
+                              className='text-rose-600 focus:text-rose-600'
+                              onClick={() => deleteCredMut.mutate(c.id)}
+                            >
+                              <Trash2 className='me-2 size-3.5' />
+                              <span>Xóa tài khoản</span>
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             </div>
           </TabsContent>
         </Tabs>
@@ -661,7 +919,7 @@ export function AiopsInventoryPage() {
       <Sheet open={groupSheetOpen} onOpenChange={setGroupSheetOpen}>
         <SheetContent>
           <SheetHeader>
-            <SheetTitle>Thêm nhóm hệ thống (Mock)</SheetTitle>
+            <SheetTitle>Thêm nhóm hệ thống</SheetTitle>
             <SheetDescription>
               Phân nhóm máy chủ theo môi trường vận hành Lab.
             </SheetDescription>
@@ -725,10 +983,10 @@ export function AiopsInventoryPage() {
         <SheetContent>
           <SheetHeader>
             <SheetTitle>
-              {editingSystem ? 'Cập nhật máy chủ (Mock)' : 'Thêm máy chủ (Mock)'}
+              {editingSystem ? 'Cập nhật máy chủ' : 'Thêm máy chủ'}
             </SheetTitle>
             <SheetDescription>
-              Thông tin máy chủ trong danh mục kiểm thử Vòng A.
+              Thông tin máy chủ trong danh mục kiểm thử.
             </SheetDescription>
           </SheetHeader>
           <div className='space-y-3 py-4'>
@@ -934,7 +1192,7 @@ export function AiopsInventoryPage() {
             )}
 
             <div className='space-y-1.5'>
-              <Label>Tài khoản tái sử dụng</Label>
+              <Label>Tài khoản dùng chung</Label>
               <Select
                 value={endpointForm.credential_id}
                 onValueChange={(v) =>
@@ -972,7 +1230,7 @@ export function AiopsInventoryPage() {
       <Sheet open={credSheetOpen} onOpenChange={setCredSheetOpen}>
         <SheetContent>
           <SheetHeader>
-            <SheetTitle>Thêm tài khoản tái sử dụng (Mock)</SheetTitle>
+            <SheetTitle>Thêm tài khoản dùng chung</SheetTitle>
             <SheetDescription>
               Giá trị bí mật chỉ dùng để mô phỏng mã hóa, không lưu plaintext.
             </SheetDescription>

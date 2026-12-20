@@ -73,13 +73,13 @@ export function TargetPicker({
         <PopoverTrigger asChild>
           <Button
             type='button'
-            variant='outline'
+            variant='ghost'
             size='sm'
-            className='h-7 gap-1.5 text-xs'
+            className='h-7 gap-1 px-2 text-xs text-slate-600 hover:bg-slate-100 hover:text-slate-900'
             aria-label='Chọn máy chủ hoặc nhóm mục tiêu'
           >
             <AtSign className='size-3.5' />
-            <span>Chọn mục tiêu</span>
+            <span>Mục tiêu</span>
           </Button>
         </PopoverTrigger>
         <PopoverContent className='w-80 p-0' align='start'>
@@ -117,8 +117,8 @@ export function TargetPicker({
       {selected.map((target) => (
         <Badge
           key={target.id}
-          variant='secondary'
-          className='gap-1 py-0.5 text-xs font-normal'
+          variant='outline'
+          className='gap-1 border-slate-200 bg-slate-100 py-0.5 text-xs font-normal text-slate-700'
         >
           <span className='max-w-[200px] truncate'>{target.label}</span>
           <button

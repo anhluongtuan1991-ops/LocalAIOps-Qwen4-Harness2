@@ -21,6 +21,7 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
           <AppSidebar />
           <SidebarInset
             className={cn(
+              'bg-slate-50',
               // Set content container, so we can use container queries
               '@container/content',
 

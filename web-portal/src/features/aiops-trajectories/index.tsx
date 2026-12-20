@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   Activity,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Download,
   FileJson,
@@ -11,13 +13,6 @@ import {
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -30,11 +25,139 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
 import { adminApi } from '@/lib/admin-api'
-import type { TrajectoryRecord } from '@/mocks/admin-fixtures'
+import type {
+  TrajectoryCommand,
+  TrajectoryRecord,
+} from '@/mocks/admin-fixtures'
 
 function formatToken(val: number | null | undefined): string {
   if (val === null || val === undefined) return 'Không có dữ liệu'
   return val.toLocaleString('vi-VN')
+}
+
+function StatusBadge({ status }: { status: TrajectoryRecord['status'] }) {
+  if (status === 'completed') {
+    return (
+      <Badge
+        variant='outline'
+        className='shrink-0 border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+      >
+        Hoàn tất
+      </Badge>
+    )
+  }
+  if (status === 'error') {
+    return (
+      <Badge
+        variant='outline'
+        className='shrink-0 border-rose-200 bg-rose-50 text-[10px] text-rose-700'
+      >
+        Lỗi
+      </Badge>
+    )
+  }
+  return (
+    <Badge
+      variant='outline'
+      className='shrink-0 border-amber-200 bg-amber-50 text-[10px] text-amber-700'
+    >
+      Đã dừng
+    </Badge>
+  )
+}
+
+function CommandAccordionItem({
+  cmd,
+  onCopy,
+}: {
+  cmd: TrajectoryCommand
+  onCopy: (text: string, msg: string) => void
+}) {
+  const isOk = cmd.exit_code === 0
+  const [expanded, setExpanded] = useState(!isOk)
+
+  return (
+    <div className='overflow-hidden rounded-lg border border-slate-200 bg-white'>
+      <div className='flex items-center justify-between gap-2 bg-slate-50/70 px-3 py-2 text-xs'>
+        <button
+          type='button'
+          className='flex min-w-0 flex-1 items-center gap-2 text-start'
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+        >
+          {expanded ? (
+            <ChevronDown className='size-3.5 shrink-0 text-slate-400' />
+          ) : (
+            <ChevronRight className='size-3.5 shrink-0 text-slate-400' />
+          )}
+          <Terminal className='size-3.5 shrink-0 text-slate-500' />
+          <span className='font-mono font-medium text-slate-800'>
+            {cmd.tool}
+          </span>
+          <span className='truncate font-mono text-[11px] text-slate-500'>
+            {cmd.command}
+          </span>
+          <Badge
+            variant='outline'
+            className={
+              isOk
+                ? 'shrink-0 border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                : 'shrink-0 border-rose-200 bg-rose-50 text-[10px] text-rose-700'
+            }
+          >
+            exit: {cmd.exit_code ?? '—'}
+          </Badge>
+          {cmd.duration_ms != null && (
+            <span className='shrink-0 text-[11px] text-slate-400'>
+              {cmd.duration_ms}ms
+            </span>
+          )}
+        </button>
+        <Button
+          type='button'
+          size='icon'
+          variant='ghost'
+          className='size-7 shrink-0 text-slate-500'
+          aria-label={`Sao chép lệnh ${cmd.command}`}
+          onClick={() =>
+            onCopy(
+              cmd.stdout || cmd.stderr || cmd.command,
+              'Đã sao chép kết quả lệnh'
+            )
+          }
+        >
+          <Copy className='size-3.5' />
+        </Button>
+      </div>
+      {expanded && (
+        <div className='space-y-2 border-t border-slate-200 p-3 text-xs'>
+          <pre className='overflow-x-auto rounded bg-slate-50 p-2 font-mono text-[11px] text-slate-800'>
+            {cmd.command}
+          </pre>
+          {cmd.stdout && (
+            <div>
+              <div className='mb-1 text-[11px] font-medium text-slate-500'>
+                stdout (đầy đủ, không cắt)
+              </div>
+              <pre className='overflow-x-auto rounded border border-slate-200 bg-white p-2 font-mono text-[11px] whitespace-pre-wrap text-slate-800'>
+                {cmd.stdout}
+              </pre>
+            </div>
+          )}
+          {cmd.stderr && (
+            <div>
+              <div className='mb-1 text-[11px] font-medium text-rose-700'>
+                stderr
+              </div>
+              <pre className='overflow-x-auto rounded border border-rose-200 bg-rose-50 p-2 font-mono text-[11px] whitespace-pre-wrap text-rose-700'>
+                {cmd.stderr}
+              </pre>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
 }
 
 export function AiopsTrajectoriesPage() {
@@ -63,6 +186,19 @@ export function AiopsTrajectoriesPage() {
   const selected: TrajectoryRecord | undefined =
     filtered.find((t) => t.id === selectedId) ?? filtered[0]
 
+  const cacheHitPct = useMemo(() => {
+    if (!selected) return null
+    const { input, cache_read } = selected.tokens
+    if (
+      input == null ||
+      cache_read == null ||
+      input <= 0
+    ) {
+      return null
+    }
+    return Math.min(100, Math.round((cache_read / input) * 100))
+  }, [selected])
+
   const copyText = async (text: string, msg: string) => {
     try {
       await navigator.clipboard?.writeText(text)
@@ -86,35 +222,30 @@ export function AiopsTrajectoriesPage() {
 
   return (
     <>
-      <Header fixed>
+      <Header fixed className='border-b border-slate-200 bg-white'>
         <div className='flex w-full items-center justify-between gap-2'>
-          <div className='flex items-center gap-2'>
-            <h1 className='text-sm font-semibold sm:text-base'>
-              Nhật ký Quỹ đạo
-            </h1>
-            <Badge variant='secondary' className='text-xs'>
-              Mock Vòng A
-            </Badge>
-          </div>
-          <span className='text-xs text-muted-foreground'>
-            {filtered.length} quỹ đạo
+          <h1 className='text-sm font-semibold text-slate-900 sm:text-base'>
+            Lịch sử thực thi
+          </h1>
+          <span className='text-xs text-slate-500'>
+            {filtered.length} phiên chạy
           </span>
         </div>
       </Header>
 
-      <Main fluid className='space-y-4'>
+      <Main fluid className='space-y-4 bg-slate-50'>
         <div className='flex flex-col gap-2 sm:flex-row sm:items-center'>
           <div className='relative flex-1'>
-            <Search className='absolute start-2.5 top-2.5 size-4 text-muted-foreground' />
+            <Search className='absolute start-2.5 top-2.5 size-4 text-slate-400' />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder='Tìm theo tiêu đề, session ID, máy chủ mục tiêu...'
-              className='ps-8'
+              className='border-slate-200 bg-white ps-8'
             />
           </div>
           <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className='w-full sm:w-48'>
+            <SelectTrigger className='w-full border-slate-200 bg-white sm:w-48'>
               <SelectValue placeholder='Trạng thái' />
             </SelectTrigger>
             <SelectContent>
@@ -126,243 +257,174 @@ export function AiopsTrajectoriesPage() {
           </Select>
         </div>
 
-        <div className='grid grid-cols-1 gap-4 lg:grid-cols-12'>
-          {/* Danh sách */}
-          <div className='space-y-2 lg:col-span-4'>
+        <div className='flex flex-col gap-4 lg:flex-row'>
+          {/* Cột danh sách thu hẹp ~280px */}
+          <div className='w-full shrink-0 lg:w-[280px]'>
             {isLoading ? (
-              <div className='rounded-lg border p-4 text-xs text-muted-foreground'>
-                Đang tải nhật ký quỹ đạo...
+              <div className='rounded-lg border border-slate-200 bg-white p-4 text-xs text-slate-500'>
+                Đang tải lịch sử thực thi...
               </div>
             ) : filtered.length === 0 ? (
-              <div className='rounded-lg border p-4 text-xs text-muted-foreground'>
-                Không có quỹ đạo phù hợp.
+              <div className='rounded-lg border border-slate-200 bg-white p-4 text-xs text-slate-500'>
+                Không có phiên chạy phù hợp.
               </div>
             ) : (
-              filtered.map((traj) => {
-                const active = selected?.id === traj.id
-                return (
-                  <button
-                    key={traj.id}
-                    type='button'
-                    onClick={() => setSelectedId(traj.id)}
-                    className={`w-full rounded-lg border p-3 text-start transition-colors ${
-                      active
-                        ? 'border-primary bg-primary/5'
-                        : 'bg-card hover:bg-muted/40'
-                    }`}
-                  >
-                    <div className='flex items-start justify-between gap-2'>
-                      <span className='text-sm font-medium'>{traj.title}</span>
-                      <Badge
-                        variant={
-                          traj.status === 'error'
-                            ? 'destructive'
-                            : traj.status === 'completed'
-                              ? 'secondary'
-                              : 'outline'
-                        }
-                        className='shrink-0 text-[10px]'
-                      >
-                        {traj.status === 'completed'
-                          ? 'Hoàn tất'
-                          : traj.status === 'error'
-                            ? 'Lỗi'
-                            : 'Đã dừng'}
-                      </Badge>
-                    </div>
-                    <div className='mt-1 truncate text-xs text-muted-foreground'>
-                      {traj.target}
-                    </div>
-                    <div className='mt-1 font-mono text-[11px] text-muted-foreground'>
-                      {traj.session_id}
-                    </div>
-                  </button>
-                )
-              })
+              <div className='divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200 bg-white'>
+                {filtered.map((traj) => {
+                  const active = selected?.id === traj.id
+                  return (
+                    <button
+                      key={traj.id}
+                      type='button'
+                      onClick={() => setSelectedId(traj.id)}
+                      className={`w-full p-3 text-start transition-colors ${
+                        active
+                          ? 'border-l-2 border-l-slate-900 bg-slate-100'
+                          : 'bg-white hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className='flex items-start justify-between gap-2'>
+                        <span className='text-sm font-medium text-slate-900'>
+                          {traj.title}
+                        </span>
+                        <StatusBadge status={traj.status} />
+                      </div>
+                      <div className='mt-1 truncate text-xs text-slate-600'>
+                        {traj.target}
+                      </div>
+                      <div className='mt-1 font-mono text-[11px] text-slate-400'>
+                        {traj.session_id}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
             )}
           </div>
 
-          {/* Chi tiết */}
-          <div className='lg:col-span-8'>
+          {/* Chi tiết phẳng trên nền trắng */}
+          <div className='min-w-0 flex-1'>
             {!selected ? (
-              <div className='rounded-lg border p-6 text-center text-sm text-muted-foreground'>
-                Chọn một quỹ đạo ở danh sách bên trái để xem chi tiết.
+              <div className='rounded-lg border border-slate-200 bg-white p-6 text-center text-sm text-slate-500'>
+                Chọn một phiên chạy ở danh sách bên trái để xem chi tiết.
               </div>
             ) : (
-              <Card>
-                <CardHeader className='pb-3'>
-                  <div className='flex flex-wrap items-start justify-between gap-2'>
-                    <div>
-                      <CardTitle className='flex items-center gap-2 text-base'>
-                        <Activity className='size-4' />
-                        <span>{selected.title}</span>
-                      </CardTitle>
-                      <CardDescription className='mt-1 text-xs'>
-                        Mục tiêu: {selected.target} · Session:{' '}
-                        <span className='font-mono'>{selected.session_id}</span>
-                      </CardDescription>
+              <div className='space-y-4 rounded-lg border border-slate-200 bg-white p-4'>
+                <div className='flex flex-wrap items-start justify-between gap-2'>
+                  <div>
+                    <div className='flex items-center gap-2 text-base font-semibold text-slate-900'>
+                      <Activity className='size-4 text-slate-500' />
+                      <span>{selected.title}</span>
                     </div>
-                    <Button
-                      size='sm'
-                      variant='outline'
-                      className='h-8 gap-1.5 text-xs'
-                      onClick={() => downloadRawJson(selected)}
-                    >
-                      <Download className='size-3.5' />
-                      <span>Tải Raw JSON</span>
-                    </Button>
-                  </div>
-
-                  {/* Phân tách Token rõ ràng, không tự suy diễn khi thiếu */}
-                  <div className='mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4'>
-                    <div className='rounded-md border bg-muted/20 p-2 text-xs'>
-                      <div className='text-[11px] text-muted-foreground'>
-                        Input
-                      </div>
-                      <div className='font-mono font-semibold'>
-                        {formatToken(selected.tokens.input)}
-                      </div>
-                    </div>
-                    <div className='rounded-md border bg-muted/20 p-2 text-xs'>
-                      <div className='text-[11px] text-muted-foreground'>
-                        Cache Read
-                      </div>
-                      <div className='font-mono font-semibold'>
-                        {formatToken(selected.tokens.cache_read)}
-                      </div>
-                    </div>
-                    <div className='rounded-md border bg-muted/20 p-2 text-xs'>
-                      <div className='text-[11px] text-muted-foreground'>
-                        Output
-                      </div>
-                      <div className='font-mono font-semibold'>
-                        {formatToken(selected.tokens.output)}
-                      </div>
-                    </div>
-                    <div className='rounded-md border bg-muted/20 p-2 text-xs'>
-                      <div className='text-[11px] text-muted-foreground'>
-                        Reasoning
-                      </div>
-                      <div className='font-mono font-semibold'>
-                        {formatToken(selected.tokens.reasoning)}
-                      </div>
+                    <div className='mt-1 text-xs text-slate-500'>
+                      Mục tiêu: {selected.target} · Session:{' '}
+                      <span className='font-mono text-slate-700'>
+                        {selected.session_id}
+                      </span>
                     </div>
                   </div>
-                </CardHeader>
+                  <Button
+                    size='sm'
+                    variant='outline'
+                    className='h-8 gap-1.5 border-slate-200 text-xs'
+                    onClick={() => downloadRawJson(selected)}
+                  >
+                    <Download className='size-3.5' />
+                    <span>Tải Raw JSON</span>
+                  </Button>
+                </div>
 
-                <CardContent>
-                  <Tabs defaultValue='commands'>
-                    <TabsList>
-                      <TabsTrigger value='commands'>
-                        Lệnh & Kết quả ({selected.commands.length})
-                      </TabsTrigger>
-                      <TabsTrigger value='raw'>Raw JSON</TabsTrigger>
-                    </TabsList>
-
-                    <TabsContent value='commands' className='mt-3 space-y-3'>
-                      {selected.commands.map((cmd) => (
+                {/* Phân tách Token + Progress tỷ lệ % trúng cache */}
+                <div className='grid grid-cols-2 gap-2.5 sm:grid-cols-4'>
+                  <div className='rounded-md border border-slate-200 bg-slate-50/70 p-2.5 text-xs'>
+                    <div className='text-[11px] text-slate-500'>Input</div>
+                    <div className='mt-0.5 font-mono font-semibold text-slate-900'>
+                      {formatToken(selected.tokens.input)}
+                    </div>
+                  </div>
+                  <div className='rounded-md border border-slate-200 bg-slate-50/70 p-2.5 text-xs'>
+                    <div className='flex items-center justify-between text-[11px] text-slate-500'>
+                      <span>Cache Read</span>
+                      {cacheHitPct !== null && (
+                        <span className='font-mono font-medium text-emerald-700'>
+                          {cacheHitPct}%
+                        </span>
+                      )}
+                    </div>
+                    <div className='mt-0.5 font-mono font-semibold text-slate-900'>
+                      {formatToken(selected.tokens.cache_read)}
+                    </div>
+                    {cacheHitPct !== null && (
+                      <div className='mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200'>
                         <div
-                          key={cmd.id}
-                          className='overflow-hidden rounded-lg border'
-                        >
-                          <div className='flex items-center justify-between gap-2 border-b bg-muted/30 px-3 py-2 text-xs'>
-                            <div className='flex min-w-0 items-center gap-2'>
-                              <Terminal className='size-3.5 shrink-0 text-muted-foreground' />
-                              <span className='font-mono font-medium'>
-                                {cmd.tool}
-                              </span>
-                              <Badge
-                                variant={
-                                  cmd.exit_code === 0
-                                    ? 'outline'
-                                    : 'destructive'
-                                }
-                                className='text-[10px]'
-                              >
-                                exit: {cmd.exit_code ?? '—'}
-                              </Badge>
-                              {cmd.duration_ms != null && (
-                                <span className='text-[11px] text-muted-foreground'>
-                                  {cmd.duration_ms}ms
-                                </span>
-                              )}
-                            </div>
-                            <Button
-                              type='button'
-                              size='icon'
-                              variant='ghost'
-                              className='size-7'
-                              aria-label={`Sao chép lệnh ${cmd.command}`}
-                              onClick={() =>
-                                copyText(
-                                  cmd.stdout || cmd.stderr || cmd.command,
-                                  'Đã sao chép kết quả lệnh'
-                                )
-                              }
-                            >
-                              <Copy className='size-3.5' />
-                            </Button>
-                          </div>
-                          <div className='space-y-2 p-3 text-xs'>
-                            <pre className='overflow-x-auto rounded bg-muted p-2 font-mono text-[11px]'>
-                              {cmd.command}
-                            </pre>
-                            {cmd.stdout && (
-                              <div>
-                                <div className='mb-1 text-[11px] font-medium text-muted-foreground'>
-                                  stdout (đầy đủ, không cắt)
-                                </div>
-                                <pre className='overflow-x-auto rounded border bg-background p-2 font-mono text-[11px] whitespace-pre-wrap'>
-                                  {cmd.stdout}
-                                </pre>
-                              </div>
-                            )}
-                            {cmd.stderr && (
-                              <div>
-                                <div className='mb-1 text-[11px] font-medium text-destructive'>
-                                  stderr
-                                </div>
-                                <pre className='overflow-x-auto rounded border border-destructive/30 bg-destructive/5 p-2 font-mono text-[11px] text-destructive whitespace-pre-wrap'>
-                                  {cmd.stderr}
-                                </pre>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </TabsContent>
-
-                    <TabsContent value='raw' className='mt-3'>
-                      <div className='relative rounded-lg border bg-muted/30 p-3'>
-                        <div className='mb-2 flex items-center justify-between'>
-                          <span className='flex items-center gap-1.5 text-xs font-medium'>
-                            <FileJson className='size-3.5' />
-                            <span>Dữ liệu gốc (Raw JSON)</span>
-                          </span>
-                          <Button
-                            type='button'
-                            size='icon'
-                            variant='ghost'
-                            className='size-7'
-                            aria-label='Sao chép Raw JSON'
-                            onClick={() =>
-                              copyText(
-                                JSON.stringify(selected.raw_json, null, 2),
-                                'Đã sao chép Raw JSON'
-                              )
-                            }
-                          >
-                            <Copy className='size-3.5' />
-                          </Button>
-                        </div>
-                        <pre className='max-h-96 overflow-auto font-mono text-xs'>
-                          {JSON.stringify(selected.raw_json, null, 2)}
-                        </pre>
+                          className='h-full rounded-full bg-emerald-500'
+                          style={{ width: `${cacheHitPct}%` }}
+                        />
                       </div>
-                    </TabsContent>
-                  </Tabs>
-                </CardContent>
-              </Card>
+                    )}
+                  </div>
+                  <div className='rounded-md border border-slate-200 bg-slate-50/70 p-2.5 text-xs'>
+                    <div className='text-[11px] text-slate-500'>Output</div>
+                    <div className='mt-0.5 font-mono font-semibold text-slate-900'>
+                      {formatToken(selected.tokens.output)}
+                    </div>
+                  </div>
+                  <div className='rounded-md border border-slate-200 bg-slate-50/70 p-2.5 text-xs'>
+                    <div className='text-[11px] text-slate-500'>Reasoning</div>
+                    <div className='mt-0.5 font-mono font-semibold text-slate-900'>
+                      {formatToken(selected.tokens.reasoning)}
+                    </div>
+                  </div>
+                </div>
+
+                <Tabs defaultValue='commands'>
+                  <TabsList className='h-auto w-fit flex-wrap justify-start'>
+                    <TabsTrigger value='commands'>
+                      Lệnh & Kết quả ({selected.commands.length})
+                    </TabsTrigger>
+                    <TabsTrigger value='raw'>Raw JSON</TabsTrigger>
+                  </TabsList>
+
+                  <TabsContent value='commands' className='mt-3 space-y-2'>
+                    {selected.commands.map((cmd) => (
+                      <CommandAccordionItem
+                        key={cmd.id}
+                        cmd={cmd}
+                        onCopy={copyText}
+                      />
+                    ))}
+                  </TabsContent>
+
+                  <TabsContent value='raw' className='mt-3'>
+                    <div className='relative rounded-lg border border-slate-200 bg-slate-50 p-3'>
+                      <div className='mb-2 flex items-center justify-between'>
+                        <span className='flex items-center gap-1.5 text-xs font-medium text-slate-700'>
+                          <FileJson className='size-3.5' />
+                          <span>Dữ liệu gốc (Raw JSON)</span>
+                        </span>
+                        <Button
+                          type='button'
+                          size='icon'
+                          variant='ghost'
+                          className='size-7 text-slate-500'
+                          aria-label='Sao chép Raw JSON'
+                          onClick={() =>
+                            copyText(
+                              JSON.stringify(selected.raw_json, null, 2),
+                              'Đã sao chép Raw JSON'
+                            )
+                          }
+                        >
+                          <Copy className='size-3.5' />
+                        </Button>
+                      </div>
+                      <pre className='max-h-96 overflow-auto font-mono text-xs text-slate-800'>
+                        {JSON.stringify(selected.raw_json, null, 2)}
+                      </pre>
+                    </div>
+                  </TabsContent>
+                </Tabs>
+              </div>
             )}
           </div>
         </div>

@@ -24,6 +24,7 @@ import {
   SendHorizontal,
   Square,
   Trash2,
+  X,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -96,32 +97,46 @@ function ChatThreadWorkspace({
   }, [aui, draftText, isBusyLock, isStreaming, selectedTargets])
 
   return (
-    <div className='flex min-h-0 flex-1 overflow-hidden rounded-lg border bg-background'>
-      {/* Danh sách phiên hội thoại (có thể thu gọn) */}
+    <div className='flex min-h-0 flex-1 overflow-hidden bg-slate-50'>
+      {/* Danh sách phiên hội thoại (~240px, đóng mở linh hoạt) */}
       {showSessions && (
-        <aside className='flex w-64 shrink-0 flex-col border-e bg-muted/20 max-md:absolute max-md:inset-y-16 max-md:z-30 max-md:bg-background max-md:shadow-lg'>
-          <div className='flex items-center justify-between border-b px-3 py-2.5'>
-            <span className='text-xs font-semibold'>Phiên hội thoại</span>
-            <ThreadListPrimitive.New asChild>
+        <aside className='flex w-60 shrink-0 flex-col border-e border-slate-200 bg-white max-md:absolute max-md:inset-y-16 max-md:z-30 max-md:shadow-md'>
+          <div className='flex items-center justify-between border-b border-slate-200 px-3 py-2'>
+            <span className='text-xs font-semibold text-slate-700'>
+              Phiên hội thoại
+            </span>
+            <div className='flex items-center gap-1'>
+              <ThreadListPrimitive.New asChild>
+                <Button
+                  size='sm'
+                  variant='ghost'
+                  className='h-7 gap-1 px-2 text-xs text-slate-700 hover:bg-slate-100'
+                  onClick={() => {
+                    if (window.innerWidth < 768) onCloseSessions()
+                  }}
+                >
+                  <Plus className='size-3.5' />
+                  <span>Mới</span>
+                </Button>
+              </ThreadListPrimitive.New>
               <Button
-                size='sm'
-                variant='outline'
-                className='h-7 gap-1 px-2 text-xs'
-                onClick={() => {
-                  if (window.innerWidth < 768) onCloseSessions()
-                }}
+                type='button'
+                size='icon'
+                variant='ghost'
+                className='size-7 text-slate-500 hover:bg-slate-100'
+                aria-label='Đóng danh sách phiên'
+                onClick={onCloseSessions}
               >
-                <Plus className='size-3.5' />
-                <span>Mới</span>
+                <X className='size-3.5' />
               </Button>
-            </ThreadListPrimitive.New>
+            </div>
           </div>
           <div className='flex-1 overflow-y-auto p-2'>
             <ThreadListPrimitive.Root className='space-y-1'>
               <ThreadListPrimitive.Items
                 components={{
                   ThreadListItem: () => (
-                    <ThreadListItemPrimitive.Root className='group flex items-center gap-1 rounded-md px-2 py-1.5 text-xs hover:bg-muted data-[active]:bg-accent data-[active]:font-medium'>
+                    <ThreadListItemPrimitive.Root className='group flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-100 data-[active]:border-l-2 data-[active]:border-l-slate-900 data-[active]:bg-slate-100 data-[active]:font-medium data-[active]:text-slate-900'>
                       <ThreadListItemPrimitive.Trigger
                         className='min-w-0 flex-1 truncate text-start'
                         onClick={() => {
@@ -135,10 +150,10 @@ function ChatThreadWorkspace({
                           type='button'
                           variant='ghost'
                           size='icon'
-                          className='size-6 opacity-0 group-hover:opacity-100'
+                          className='size-6 text-slate-400 opacity-0 group-hover:opacity-100 hover:text-slate-700'
                           aria-label='Xóa phiên hội thoại'
                         >
-                          <Trash2 className='size-3 text-muted-foreground' />
+                          <Trash2 className='size-3' />
                         </Button>
                       </ThreadListItemPrimitive.Delete>
                     </ThreadListItemPrimitive.Root>
@@ -150,21 +165,17 @@ function ChatThreadWorkspace({
         </aside>
       )}
 
-      {/* Vùng hội thoại chính full-width */}
-      <ThreadPrimitive.Root className='flex min-w-0 flex-1 flex-col'>
-        <ThreadPrimitive.Viewport className='flex-1 overflow-y-auto py-3'>
+      {/* Vùng hội thoại chính: vùng đọc căn giữa max-width 820px */}
+      <ThreadPrimitive.Root className='flex min-w-0 flex-1 flex-col bg-slate-50'>
+        <ThreadPrimitive.Viewport className='flex-1 overflow-y-auto py-4'>
           <ThreadPrimitive.Empty>
-            <div className='flex h-full flex-col items-center justify-center p-6 text-center'>
-              <Badge variant='secondary' className='mb-3'>
-                OpenCode Native v1.14.18 · Mock Vòng A
-              </Badge>
-              <h2 className='text-lg font-semibold'>
+            <div className='mx-auto flex h-full max-w-[820px] flex-col items-center justify-center p-6 text-center'>
+              <h2 className='text-lg font-semibold text-slate-900'>
                 Trợ lý Vận hành AIOps Qwen4
               </h2>
-              <p className='mt-1 max-w-xl text-sm text-muted-foreground'>
+              <p className='mt-1 max-w-xl text-sm text-slate-500'>
                 Chọn máy chủ mục tiêu bằng nút @ bên dưới hoặc nhập yêu cầu kiểm
-                tra hệ thống. Toàn bộ phản hồi trong Vòng A sử dụng dữ liệu giả
-                lập cục bộ.
+                tra hệ thống.
               </p>
             </div>
           </ThreadPrimitive.Empty>
@@ -178,34 +189,25 @@ function ChatThreadWorkspace({
         </ThreadPrimitive.Viewport>
 
         {/* Thanh tương tác Permission / Question native */}
-        <OpenCodeInteractionsBar />
+        <div className='mx-auto w-full max-w-[820px] px-4'>
+          <OpenCodeInteractionsBar />
+        </div>
 
-        {/* Composer */}
-        <div className='border-t bg-card p-3'>
+        {/* Composer 1 khung liền gọn gàng */}
+        <div className='mx-auto w-full max-w-[820px] px-4 pt-2 pb-4'>
           {isBusyLock && (
-            <div className='mb-2 flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900'>
-              <AlertTriangle className='size-4 shrink-0 text-amber-700' />
+            <div className='mb-2 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800'>
+              <AlertTriangle className='size-4 shrink-0 text-amber-600' />
               <span>
-                Trạng thái hạ tầng đang <strong>Bận</strong> (
-                {statusData?.detail}). Khóa nút gửi trên giao diện để tránh gửi
-                nhầm; khóa thực thi được kiểm soát ở tầng máy chủ.
+                Trạng thái hạ tầng đang <strong>Đang bận</strong> (
+                {statusData?.detail}). Nút gửi tạm khóa trên giao diện; khóa
+                thực thi do máy chủ kiểm soát.
               </span>
             </div>
           )}
 
-          <div className='mb-2'>
-            <TargetPicker
-              groups={inventory?.groups ?? []}
-              systems={inventory?.systems ?? []}
-              selected={selectedTargets}
-              onChange={setSelectedTargets}
-              open={targetPickerOpen}
-              onOpenChange={setTargetPickerOpen}
-            />
-          </div>
-
           <ComposerPrimitive.Root
-            className='flex items-end gap-2'
+            className='rounded-xl border border-slate-200 bg-white p-2.5 focus-within:border-slate-300'
             onSubmit={(e) => {
               e.preventDefault()
               handleSendWithTargets()
@@ -221,7 +223,7 @@ function ChatThreadWorkspace({
                   : 'Nhập lệnh hoặc câu hỏi AIOps... (gõ @ để chọn mục tiêu)'
               }
               aria-label='Ô nhập nội dung hội thoại AIOps'
-              className='min-h-[44px] flex-1 resize-none rounded-lg border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60'
+              className='min-h-[44px] w-full resize-none border-0 bg-transparent px-1.5 py-1 text-sm text-slate-900 placeholder:text-slate-400 outline-none disabled:cursor-not-allowed disabled:opacity-60'
               onChange={(e) => {
                 const val = e.target.value
                 setDraftText(val)
@@ -237,103 +239,122 @@ function ChatThreadWorkspace({
               }}
             />
 
-            {isStreaming ? (
-              <Button
-                type='button'
-                variant='destructive'
-                size='sm'
-                className='h-10 gap-1.5 px-3'
-                onClick={() => aui.thread().cancelRun()}
-              >
-                <Square className='size-3.5 fill-current' />
-                <span>Dừng</span>
-              </Button>
-            ) : (
-              <Button
-                type='button'
-                size='sm'
-                className='h-10 gap-1.5 px-3'
-                disabled={isBusyLock || !draftText.trim()}
-                onClick={handleSendWithTargets}
-              >
-                <SendHorizontal className='size-4' />
-                <span>Gửi</span>
-              </Button>
-            )}
+            <div className='mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2'>
+              <TargetPicker
+                groups={inventory?.groups ?? []}
+                systems={inventory?.systems ?? []}
+                selected={selectedTargets}
+                onChange={setSelectedTargets}
+                open={targetPickerOpen}
+                onOpenChange={setTargetPickerOpen}
+              />
+
+              {isStreaming ? (
+                <Button
+                  type='button'
+                  size='sm'
+                  className='h-8 gap-1.5 bg-rose-600 px-3 text-xs text-white hover:bg-rose-700'
+                  onClick={() => aui.thread().cancelRun()}
+                >
+                  <Square className='size-3 fill-current' />
+                  <span>Dừng</span>
+                </Button>
+              ) : (
+                <Button
+                  type='button'
+                  size='sm'
+                  className='h-8 gap-1.5 bg-blue-600 px-3 text-xs text-white hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400'
+                  disabled={isBusyLock || !draftText.trim()}
+                  onClick={handleSendWithTargets}
+                >
+                  <SendHorizontal className='size-3.5' />
+                  <span>Gửi</span>
+                </Button>
+              )}
+            </div>
           </ComposerPrimitive.Root>
         </div>
       </ThreadPrimitive.Root>
 
       {/* Panel Bằng chứng & Tài nguyên tùy chọn */}
       {showEvidence && (
-        <aside className='flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-s bg-muted/15 p-3 text-xs max-lg:hidden'>
+        <aside className='flex w-72 shrink-0 flex-col gap-3 overflow-y-auto border-s border-slate-200 bg-white p-3 text-xs max-lg:hidden'>
           <div>
-            <div className='mb-1.5 flex items-center gap-1.5 font-semibold'>
-              <Cpu className='size-3.5 text-muted-foreground' />
+            <div className='mb-1.5 flex items-center gap-1.5 font-semibold text-slate-800'>
+              <Cpu className='size-3.5 text-slate-500' />
               <span>Tài nguyên (/api/telemetry)</span>
             </div>
-            <div className='space-y-1 rounded-md border bg-card p-2.5'>
+            <div className='space-y-1 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5'>
               <div className='flex justify-between'>
-                <span className='text-muted-foreground'>Máy chủ:</span>
-                <span className='font-mono'>{telemetry?.hostname ?? '—'}</span>
+                <span className='text-slate-500'>Máy chủ:</span>
+                <span className='font-mono text-slate-800'>
+                  {telemetry?.hostname ?? '—'}
+                </span>
               </div>
               <div className='flex justify-between'>
-                <span className='text-muted-foreground'>CPU / RAM:</span>
-                <span>
+                <span className='text-slate-500'>CPU / RAM:</span>
+                <span className='text-slate-800'>
                   {telemetry
                     ? `${telemetry.cpu_percent}% · ${telemetry.ram_used_gb}/${telemetry.ram_total_gb} GB`
                     : '—'}
                 </span>
               </div>
               <div className='flex justify-between'>
-                <span className='text-muted-foreground'>Strata:</span>
-                <span>--parallel {telemetry?.strata_parallel ?? 1}</span>
+                <span className='text-slate-500'>Strata:</span>
+                <span className='text-slate-800'>
+                  --parallel {telemetry?.strata_parallel ?? 1}
+                </span>
               </div>
-              <div className='text-[11px] text-muted-foreground'>
+              <div className='text-[11px] text-slate-500'>
                 {telemetry?.gpu_summary ?? 'Không có dữ liệu'}
               </div>
             </div>
           </div>
 
-          <Separator />
+          <Separator className='bg-slate-200' />
 
           <div>
-            <div className='mb-1.5 flex items-center gap-1.5 font-semibold'>
-              <Activity className='size-3.5 text-muted-foreground' />
+            <div className='mb-1.5 flex items-center gap-1.5 font-semibold text-slate-800'>
+              <Activity className='size-3.5 text-slate-500' />
               <span>Phiên OpenCode hiện tại</span>
             </div>
-            <div className='space-y-1 rounded-md border bg-card p-2.5'>
+            <div className='space-y-1 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5'>
               <div className='flex justify-between gap-2'>
-                <span className='text-muted-foreground'>Session ID:</span>
-                <span className='truncate font-mono'>
+                <span className='text-slate-500'>Session ID:</span>
+                <span className='truncate font-mono text-slate-800'>
                   {session?.id ?? threadState.sessionId ?? 'Chưa gắn'}
                 </span>
               </div>
               <div className='flex justify-between'>
-                <span className='text-muted-foreground'>Trạng thái run:</span>
-                <Badge variant='outline' className='text-[10px]'>
+                <span className='text-slate-500'>Trạng thái run:</span>
+                <Badge
+                  variant='outline'
+                  className='border-slate-200 bg-white text-[10px] text-slate-700'
+                >
                   {threadState.runState.type}
                 </Badge>
               </div>
               <div className='flex justify-between'>
-                <span className='text-muted-foreground'>Số tin nhắn:</span>
-                <span>{threadState.messageOrder.length}</span>
+                <span className='text-slate-500'>Số tin nhắn:</span>
+                <span className='text-slate-800'>
+                  {threadState.messageOrder.length}
+                </span>
               </div>
             </div>
           </div>
 
-          <Separator />
+          <Separator className='bg-slate-200' />
 
           <div>
-            <div className='mb-1.5 font-semibold'>
-              Kiểm thử nhanh Vòng A (Mock)
+            <div className='mb-1.5 font-semibold text-slate-800'>
+              Kiểm thử nhanh tương tác
             </div>
             <div className='grid grid-cols-1 gap-1.5'>
               <Button
                 type='button'
                 variant='outline'
                 size='sm'
-                className='h-7 justify-start text-xs'
+                className='h-7 justify-start border-slate-200 text-xs'
                 onClick={() => {
                   const sid = session?.id ?? threadState.sessionId
                   if (sid) mockOpenCodeServer.triggerDemoPermission(sid)
@@ -345,7 +366,7 @@ function ChatThreadWorkspace({
                 type='button'
                 variant='outline'
                 size='sm'
-                className='h-7 justify-start text-xs'
+                className='h-7 justify-start border-slate-200 text-xs'
                 onClick={() => {
                   const sid = session?.id ?? threadState.sessionId
                   if (sid) mockOpenCodeServer.triggerDemoQuestion(sid)
@@ -357,7 +378,7 @@ function ChatThreadWorkspace({
                 type='button'
                 variant='outline'
                 size='sm'
-                className='h-7 justify-start text-xs'
+                className='h-7 justify-start border-slate-200 text-xs'
                 onClick={async () => {
                   const next =
                     statusData?.lock_state === 'busy'
@@ -391,7 +412,7 @@ export function AiopsChatPage() {
   const [showEvidence, setShowEvidence] = useState(false)
 
   useEffect(() => {
-    if (window.innerWidth < 768) {
+    if (window.innerWidth < 1024) {
       setShowSessions(false)
     }
   }, [])
@@ -410,42 +431,44 @@ export function AiopsChatPage() {
         ? 'Đang bận'
         : 'Không rõ'
 
+  const lockBadgeClass =
+    lockState === 'idle'
+      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+      : lockState === 'busy'
+        ? 'border-rose-200 bg-rose-50 text-rose-700'
+        : 'border-amber-200 bg-amber-50 text-amber-700'
+
   return (
     <>
-      <Header fixed>
+      <Header fixed className='border-b border-slate-200 bg-white'>
         <div className='flex w-full items-center justify-between gap-2'>
           <div className='flex items-center gap-2'>
-            <h1 className='text-sm font-semibold sm:text-base'>Trợ lý AIOps</h1>
-            <Badge
-              variant={
-                lockState === 'busy'
-                  ? 'destructive'
-                  : lockState === 'idle'
-                    ? 'secondary'
-                    : 'outline'
-              }
-              className='text-xs'
-            >
+            <h1 className='text-sm font-semibold text-slate-900 sm:text-base'>
+              Trợ lý AIOps
+            </h1>
+            <Badge variant='outline' className={`text-xs ${lockBadgeClass}`}>
               {lockLabel}
             </Badge>
           </div>
           <div className='flex items-center gap-1.5'>
-            <Button
-              type='button'
-              variant='outline'
-              size='sm'
-              className='h-8 gap-1.5 text-xs'
-              onClick={() => setShowSessions((v) => !v)}
-              aria-label='Ẩn hoặc hiện danh sách phiên'
-            >
-              <History className='size-3.5' />
-              <span className='hidden sm:inline'>Phiên</span>
-            </Button>
+            {!showSessions && (
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                className='h-8 gap-1.5 border-slate-200 text-xs'
+                onClick={() => setShowSessions(true)}
+                aria-label='Hiện danh sách phiên'
+              >
+                <History className='size-3.5' />
+                <span className='hidden sm:inline'>Phiên</span>
+              </Button>
+            )}
             <Button
               type='button'
               variant={showEvidence ? 'secondary' : 'outline'}
               size='sm'
-              className='hidden h-8 gap-1.5 text-xs lg:inline-flex'
+              className='hidden h-8 gap-1.5 border-slate-200 text-xs lg:inline-flex'
               onClick={() => setShowEvidence((v) => !v)}
               aria-label='Ẩn hoặc hiện bảng bằng chứng và tài nguyên'
             >
@@ -456,7 +479,7 @@ export function AiopsChatPage() {
         </div>
       </Header>
 
-      <Main fixed fluid className='flex flex-col gap-2 py-3'>
+      <Main fixed fluid className='flex flex-col p-0'>
         <AssistantRuntimeProvider runtime={runtime}>
           <ChatThreadWorkspace
             showSessions={showSessions}

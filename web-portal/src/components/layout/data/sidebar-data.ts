@@ -39,7 +39,7 @@ export const sidebarData: SidebarData = {
           icon: Cpu,
         },
         {
-          title: 'Nhật ký Quỹ đạo',
+          title: 'Lịch sử thực thi',
           url: '/trajectories',
           icon: Activity,
         },
