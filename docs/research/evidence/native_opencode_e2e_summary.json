@@ -1,0 +1,315 @@
+{
+  "version": "0af733e19f5b92429e7295a8260a9c831773f47c",
+  "telemetry_before": {
+    "strata_ok": true,
+    "model": "qwen4-35b-a3b-compact",
+    "gpus": [
+      {
+        "index": 0,
+        "name": "NVIDIA GeForce RTX 2070 SUPER",
+        "vram_used_mib": 7213,
+        "vram_total_mib": 8192,
+        "temp_c": 57,
+        "util_pct": 0
+      },
+      {
+        "index": 1,
+        "name": "Quadro P5000",
+        "vram_used_mib": 7,
+        "vram_total_mib": 16384,
+        "temp_c": 50,
+        "util_pct": 0
+      }
+    ],
+    "ram": {
+      "total_gib": 62.78,
+      "used_gib": 23.08
+    },
+    "ppc_running": false
+  },
+  "telemetry_after": {
+    "strata_ok": true,
+    "model": "qwen4-35b-a3b-compact",
+    "gpus": [
+      {
+        "index": 0,
+        "name": "NVIDIA GeForce RTX 2070 SUPER",
+        "vram_used_mib": 7213,
+        "vram_total_mib": 8192,
+        "temp_c": 83,
+        "util_pct": 99
+      },
+      {
+        "index": 1,
+        "name": "Quadro P5000",
+        "vram_used_mib": 7,
+        "vram_total_mib": 16384,
+        "temp_c": 50,
+        "util_pct": 0
+      }
+    ],
+    "ram": {
+      "total_gib": 62.78,
+      "used_gib": 22.96
+    },
+    "ppc_running": false
+  },
+  "native_chat_infra": {
+    "session_id": "ses_183553fa5b08",
+    "elapsed_s": 24.985,
+    "done": {
+      "type": "done",
+      "status": "DONE",
+      "content": "Kết quả kiểm tra trên **lab-infra** (sys_763807c9), thực thi trực tiếp:\n\n| Kiểm tra | Endpoint | Kết quả |\n|---|---|---|\n| Kernel (SSH `uname -r`, ep_42d07b7a) | exit_code=0 | `5.15.0-181-generic` |\n| Nginx HTTP (ep_a83c711a) | 127.0.0.1:18080/health | ONLINE — **HTTP 200** |\n| HAProxy HTTP (ep_46130481) | 127.0.0.1:18081/health | ONLINE — **HTTP 200** |",
+      "stats": {
+        "steps": 3,
+        "prompt_tokens": 5172,
+        "completion_tokens": 375,
+        "elapsed_s": 24.881,
+        "executor": "opencode-native",
+        "model": "qwen4-35b-a3b-compact"
+      },
+      "tool_traces": [
+        {
+          "name": "bash",
+          "args": {
+            "command": "python3 -m runtime.inventory get lab-infra",
+            "description": "Get lab-infra inventory details"
+          },
+          "result": {
+            "ok": true,
+            "output": "{\n  \"ok\": true,\n  \"kind\": \"system\",\n  \"system\": {\n    \"id\": \"sys_763807c9\",\n    \"group_id\": \"grp_03e6cc0f\",\n    \"display_name\": \"Infrastructure Lab\",\n    \"hostname\": \"127.0.0.1\",\n    \"os_type\": \"Ubuntu 22.04\",\n    \"notes\": \"\",\n    \"enabled\": true,\n    \"created_at\": 1797751772.72745,\n    \"group_name\": \"Infrastructure\",\n    \"aliases\": [\n      \"lab-infra\",\n      \"infra-lab\"\n    ],\n    \"tags\": [\n      \"lab\",\n      \"nginx\",\n      \"haproxy\",\n      \"docker\"\n    ],\n    \"endpoints\": [\n      {\n        \"id\": \"ep_46130481\",\n        \"system_id\": \"sys_763807c9\",\n        \"display_name\": \"HAProxy HTTP\",\n        \"protocol\": \"HTTP\",\n        \"address\": \"127.0.0.1\",\n        \"port\": 18081,\n        \"database_name\": \"\",\n        \"default_path\": \"/health\",\n        \"credential_id\": null,\n        \"enabled\": true,\n        \"last_check_status\": \"ONLINE\",\n        \"last_check_at\": 1797759776.17023,\n        \"last_check_detail\": \"HTTP 200 (http://127.0.0.1:18081/health)\",\n        \"credential_label\": null,\n        \"credential_username\": null\n      },\n      {\n        \"id\": \"ep_04510ce2\",\n        \"system_id\": \"sys_763807c9\",\n        \"display_name\": \"HAProxy Stats\",\n        \"protocol\": \"HTTP\",\n        \"address\": \"127.0.0.1\",\n        \"port\": 18404,\n        \"database_name\": \"\",\n        \"default_path\": \"/stats;csv;norefresh\",\n        \"credential_id\": null,\n        \"enabled\": true,\n        \"last_check_status\": \"ONLINE\",\n        \"last_check_at\": 1797758324.1213827,\n        \"last_check_detail\": \"HTTP 200 (http://127.0.0.1:18404/stats;csv;norefresh)\",\n        \"credential_label\": null,\n        \"credential_username\": null\n      },\n      {\n        \"id\": \"ep_a83c711a\",\n        \"system_id\": \"sys_763807c9\",\n        \"display_name\": \"Nginx HTTP\",\n        \"protocol\": \"HTTP\",\n        \"address\": \"127.0.0.1\",\n        \"port\": 18080,\n        \"database_name\": \"\",\n        \"default_path\": \"/health\",\n        \"credential_id\": null,\n        \"enabled\": true,\n        \"last_check_status\": \"ONLINE\",\n        \"last_check_at\": 1797759776.0016456,\n        \"last_check_detail\": \"HTTP 200 (http://127.0.0.1:18080/health)\",\n        \"credential_label\": null,\n        \"credential_username\": null\n      },\n      {\n        \"id\": \"ep_42d07b7a\",\n        \"system_id\": \"sys_763807c9\",\n        \"display_name\": \"SSH Root\",\n        \"protocol\": \"SSH\",\n        \"address\": \"127.0.0.1\",\n        \"port\": 2222,\n        \"database_name\": \"\",\n        \"default_path\": \"\",\n        \"credential_id\": \"cred_68b7880a\",\n        \"enabled\": true,\n        \"last_check_status\": \"ONLINE\",\n        \"last_check_at\": 1797758324.5395088,\n        \"last_check_detail\": \"Linux lab-infra 5.15.0-181-generic #191-Ubuntu SMP Fri May 22 19:09:02 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux\",\n        \"credential_label\": \"lab-infra-root\",\n        \"credential_username\": \"root\"\n      }\n    ]\n  }\n}\n",
+            "metadata": {
+              "output": "{\n  \"ok\": true,\n  \"kind\": \"system\",\n  \"system\": {\n    \"id\": \"sys_763807c9\",\n    \"group_id\": \"grp_03e6cc0f\",\n    \"display_name\": \"Infrastructure Lab\",\n    \"hostname\": \"127.0.0.1\",\n    \"os_type\": \"Ubuntu 22.04\",\n    \"notes\": \"\",\n    \"enabled\": true,\n    \"created_at\": 1797751772.72745,\n    \"group_name\": \"Infrastructure\",\n    \"aliases\": [\n      \"lab-infra\",\n      \"infra-lab\"\n    ],\n    \"tags\": [\n      \"lab\",\n      \"nginx\",\n      \"haproxy\",\n      \"docker\"\n    ],\n    \"endpoints\": [\n      {\n        \"id\": \"ep_46130481\",\n        \"system_id\": \"sys_763807c9\",\n        \"display_name\": \"HAProxy HTTP\",\n        \"protocol\": \"HTTP\",\n        \"address\": \"127.0.0.1\",\n        \"port\": 18081,\n        \"database_name\": \"\",\n        \"default_path\": \"/health\",\n        \"credential_id\": null,\n        \"enabled\": true,\n        \"last_check_status\": \"ONLINE\",\n        \"last_check_at\": 1797759776.17023,\n        \"last_check_detail\": \"HTTP 200 (http://127.0.0.1:18081/health)\",\n        \"credential_label\": null,\n        \"credential_username\": null\n      },\n      {\n        \"id\": \"ep_04510ce2\",\n        \"system_id\": \"sys_763807c9\",\n        \"display_name\": \"HAProxy Stats\",\n        \"protocol\": \"HTTP\",\n        \"address\": \"127.0.0.1\",\n        \"port\": 18404,\n        \"database_name\": \"\",\n        \"default_path\": \"/stats;csv;norefresh\",\n        \"credential_id\": null,\n        \"enabled\": true,\n        \"last_check_status\": \"ONLINE\",\n        \"last_check_at\": 1797758324.1213827,\n        \"last_check_detail\": \"HTTP 200 (http://127.0.0.1:18404/stats;csv;norefresh)\",\n        \"credential_label\": null,\n        \"credential_username\": null\n      },\n      {\n        \"id\": \"ep_a83c711a\",\n        \"system_id\": \"sys_763807c9\",\n        \"display_name\": \"Nginx HTTP\",\n        \"protocol\": \"HTTP\",\n        \"address\": \"127.0.0.1\",\n        \"port\": 18080,\n        \"database_name\": \"\",\n        \"default_path\": \"/health\",\n        \"credential_id\": null,\n        \"enabled\": true,\n        \"last_check_status\": \"ONLINE\",\n        \"last_check_at\": 1797759776.0016456,\n        \"last_check_detail\": \"HTTP 200 (http://127.0.0.1:18080/health)\",\n        \"credential_label\": null,\n        \"credential_username\": null\n      },\n      {\n        \"id\": \"ep_42d07b7a\",\n        \"system_id\": \"sys_763807c9\",\n        \"display_name\": \"SSH Root\",\n        \"protocol\": \"SSH\",\n        \"address\": \"127.0.0.1\",\n        \"port\": 2222,\n        \"database_name\": \"\",\n        \"default_path\": \"\",\n        \"credential_id\": \"cred_68b7880a\",\n        \"enabled\": true,\n        \"last_check_status\": \"ONLINE\",\n        \"last_check_at\": 1797758324.5395088,\n        \"last_check_detail\": \"Linux lab-infra 5.15.0-181-generic #191-Ubuntu SMP Fri May 22 19:09:02 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux\",\n        \"credential_label\": \"lab-infra-root\",\n        \"credential_username\": \"root\"\n      }\n    ]\n  }\n}\n",
+              "exit": 0,
+              "description": "Get lab-infra inventory details",
+              "truncated": false
+            }
+          }
+        },
+        {
+          "name": "bash",
+          "args": {
+            "command": "python3 -m runtime.inventory exec ep_42d07b7a \"uname -r\"",
+            "description": "Check kernel version via SSH endpoint"
+          },
+          "result": {
+            "ok": true,
+            "output": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"5.15.0-181-generic\\n\",\n  \"total_chars\": 19,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.296\n}\n",
+            "metadata": {
+              "output": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"5.15.0-181-generic\\n\",\n  \"total_chars\": 19,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.296\n}\n",
+              "exit": 0,
+              "description": "Check kernel version via SSH endpoint",
+              "truncated": false
+            }
+          }
+        },
+        {
+          "name": "bash",
+          "args": {
+            "command": "python3 -m runtime.inventory test ep_a83c711a && python3 -m runtime.inventory test ep_46130481",
+            "description": "Test Nginx and HAProxy HTTP endpoints"
+          },
+          "result": {
+            "ok": true,
+            "output": "{\n  \"endpoint_id\": \"ep_a83c711a\",\n  \"status\": \"ONLINE\",\n  \"checked_at\": 1797760734.320303,\n  \"detail\": \"HTTP 200 (http://127.0.0.1:18080/health)\"\n}\n{\n  \"endpoint_id\": \"ep_46130481\",\n  \"status\": \"ONLINE\",\n  \"checked_at\": 1797760734.4742308,\n  \"detail\": \"HTTP 200 (http://127.0.0.1:18081/health)\"\n}\n",
+            "metadata": {
+              "output": "{\n  \"endpoint_id\": \"ep_a83c711a\",\n  \"status\": \"ONLINE\",\n  \"checked_at\": 1797760734.320303,\n  \"detail\": \"HTTP 200 (http://127.0.0.1:18080/health)\"\n}\n{\n  \"endpoint_id\": \"ep_46130481\",\n  \"status\": \"ONLINE\",\n  \"checked_at\": 1797760734.4742308,\n  \"detail\": \"HTTP 200 (http://127.0.0.1:18081/health)\"\n}\n",
+              "exit": 0,
+              "description": "Test Nginx and HAProxy HTTP endpoints",
+              "truncated": false
+            }
+          }
+        }
+      ]
+    }
+  },
+  "native_chat_db": {
+    "session_id": "ses_9f2143193108",
+    "elapsed_s": 23.47,
+    "done": {
+      "type": "done",
+      "status": "DONE",
+      "content": "Kết quả kiểm tra thực tế qua `runtime.inventory exec` (2 lệnh chạy song song, exit `ok: true`):\n\n**PostgreSQL Lab** (`ep_c9ae9c17`, câu lệnh `SELECT version();`)\n- `PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0`\n\n**SQL Server Lab** (`ep_0e752282`, câu lệnh `SELECT @@VERSION;`)\n- `Microsoft SQL Server 2022 (RTM-CU28-GDR) (KB5133578) - 16.0.4335.5 (X64)`, Developer Edition (64-bit) on Linux (Ubuntu 22.04.5 LTS)\n\nTất cả khớp với danh mục đã cấu hình (lab-pg: PostgreSQL 14, lab-mssql: SQL Server 2022).",
+      "stats": {
+        "steps": 2,
+        "prompt_tokens": 4146,
+        "completion_tokens": 370,
+        "elapsed_s": 23.37,
+        "executor": "opencode-native",
+        "model": "qwen4-35b-a3b-compact"
+      },
+      "tool_traces": [
+        {
+          "name": "bash",
+          "args": {
+            "command": "python3 -m runtime.inventory exec ep_c9ae9c17 \"SELECT version();\"",
+            "description": "Query PostgreSQL version via inventory"
+          },
+          "result": {
+            "ok": true,
+            "output": "{\n  \"ok\": true,\n  \"protocol\": \"PostgreSQL\",\n  \"columns\": [\n    \"version\"\n  ],\n  \"rows\": [\n    [\n      \"PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.083\n}\n",
+            "metadata": {
+              "output": "{\n  \"ok\": true,\n  \"protocol\": \"PostgreSQL\",\n  \"columns\": [\n    \"version\"\n  ],\n  \"rows\": [\n    [\n      \"PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.083\n}\n",
+              "exit": 0,
+              "description": "Query PostgreSQL version via inventory",
+              "truncated": false
+            }
+          }
+        },
+        {
+          "name": "bash",
+          "args": {
+            "command": "python3 -m runtime.inventory exec ep_0e752282 \"SELECT @@VERSION;\"",
+            "description": "Query SQL Server version via inventory"
+          },
+          "result": {
+            "ok": true,
+            "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"columns\": [\n    \"\"\n  ],\n  \"rows\": [\n    [\n      \"Microsoft SQL Server 2022 (RTM-CU28-GDR) (KB5133578) - 16.0.4335.5 (X64) \\n\\tDec  2 2026 22:26:39 \\n\\tCopyright (C) 2022 Microsoft Corporation\\n\\tDeveloper Edition (64-bit) on Linux (Ubuntu 22.04.5 LTS) <X64>\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.047\n}\n",
+            "metadata": {
+              "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"columns\": [\n    \"\"\n  ],\n  \"rows\": [\n    [\n      \"Microsoft SQL Server 2022 (RTM-CU28-GDR) (KB5133578) - 16.0.4335.5 (X64) \\n\\tDec  2 2026 22:26:39 \\n\\tCopyright (C) 2022 Microsoft Corporation\\n\\tDeveloper Edition (64-bit) on Linux (Ubuntu 22.04.5 LTS) <X64>\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.047\n}\n",
+              "exit": 0,
+              "description": "Query SQL Server version via inventory",
+              "truncated": false
+            }
+          }
+        }
+      ]
+    }
+  },
+  "native_schedule_ppc": {
+    "http_status": 200,
+    "response": {
+      "ok": true,
+      "status": "ok",
+      "task_id": "native_oc_ppc_v1",
+      "errors": [],
+      "result": {
+        "task_id": "native_oc_ppc_v1",
+        "domain": "aiops",
+        "k": 1,
+        "seed": null,
+        "status": "ok",
+        "inputs": "8068fb08ec3c5f92",
+        "base": [
+          {
+            "label": "base1",
+            "run_id": "operational-lab-oc-agg1/native_oc_ppc_v1/base1",
+            "run_dir": "/data/aiops-qwen4/harness_runs/rollouts/native_oc_ppc_v1/operational-lab-oc-agg1/native_oc_ppc_v1/base1"
+          }
+        ],
+        "modes": {
+          "seq": {
+            "mode": "seq",
+            "task_id": "native_oc_ppc_v1",
+            "k": 1,
+            "finals": [
+              "c1"
+            ],
+            "ok": true,
+            "fell_back": [],
+            "kept_base": [
+              "inv1",
+              "dom1",
+              "c1"
+            ],
+            "stages": [
+              {
+                "label": "inv1",
+                "dim": "INV",
+                "fell_back": false,
+                "kept_base": true,
+                "execution_failed": false,
+                "attempts": 2,
+                "usd": 0.0,
+                "cached": false,
+                "notes": "KEEP_BASE\n\n- The only rollout (base1.md) completed the task correctly in 3 steps: endpoint test on ep_42d07b7a returned the kernel string `Linux lab-infra 5.15.0-181-generic #191-Ubuntu ...` in `detail` (line 6), `runtime.inventory exec ep_c9ae9c17 \"SELECT version();\"` returned `PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1) ...` (lines 10-25), and the final answer (line 27) plus the surviving artifact `deliverables/base1/answer.md.txt` carry exactly those two values. No tool error, no timeout, no permission failure, no repetition.\n- The one visible divergence -- the agent hardcoded `ep_42d07b7a`/`ep_c9ae9c17` instead of re-deriving them via `inventory_list` -- is already covered verbatim by LongTermMEMORY.md (\"id có thể đổi giữa các phiên — luôn lấy id từ inventory_list/inventory_get, không hardcode\") and tool_guidance.md. A second run cannot disagree with one run, and restating the rule would only dilute the always-on text.\n- The library's three prior harnesses (ses_051a9acd7181, ses_a9a74ddcfe76, ses_b3e5fe1bf905) document failures (unquoted `/stats;csv`, pg_settings unit column, missing sshpass) that this task does not touch; their lessons are already carried in the current LongTermMEMORY.md and tool_guidance.md, and nothing in base1.md indicates they need re-adding or copying.\n- No skill, script, subagent, plugin, or prose edit changes any observed moment in this trajectory, so every file in context/harness/ is inherited unchanged.",
+                "error": ""
+              },
+              {
+                "label": "dom1",
+                "dim": "DOM",
+                "fell_back": false,
+                "kept_base": true,
+                "execution_failed": false,
+                "attempts": 2,
+                "usd": 0.0,
+                "cached": false,
+                "notes": "Decision: KEEP_BASE — no edits to `context/harness/`.\n\nEvery DOM element of this practitioner work type (controlling source = the system catalog endpoint, not memory or guesses; required result = the two version strings; report shape = concise Vietnamese answer pairing each environment with its live evidence) is already encoded in the current harness AND already executed correctly in the only trajectory (base1.md). Cited moments:\n\n1. base1.md lines 1-7: the agent probed the SSH endpoint via `runtime.inventory test ep_42d07b7a` and got the real kernel string `5.15.0-181-generic #191-Ubuntu ... x86_64`. This is exactly what `tool_descriptions/tool_guidance.md:3` mandates (\"endpoint_exec theo protocol: SSH → shell command ... Exit code / row trả về là bằng chứng thật\"), and the anchor (endpoint id + kernel + Ubuntu release) is already in `LongTermMEMORY.md:4`. Nothing to add.\n\n2. base1.md lines 9-25: `SELECT version()` on `ep_c9ae9c17` returned the real catalog row `PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1) ...`. The task asked for the version \"from the system catalog\" and the run satisfied that literally; the same fact is already anchored in `LongTermMEMORY.md:5,9` with the caveat that values must be re-run, not assumed. No divergence, no repetition, no omission.\n\n3. base1.md lines 27-28: the final answer is short, in Vietnamese, and pairs each version with its endpoint id and the OS/vendor build string — the practitioner report shape a DOM reader would demand was produced without any harness text. The one addition beyond the asked-for two versions (\"(Ubuntu 22.04.5 LTS)\") came from the verified endpoint detail output, not a guess, and does not violate \"trả lời ngắn gọn\".\n\nWhy no speculative DOM additions: the mission's candidate forms (a skill for the \"version check from the catalog\" work type, an always-on report-shape rule) only justify themselves via a trajectory moment. base1 is a single run that got everything right; there are no divergences to exploit, no repeated concrete failures, and no un-realized risk visible in it. Library lessons (ses_051a9acd7181's `;csv` quoting, ses_a9a74ddcfe76's `pg_settings` unit handling, ses_b3e5fe1bf905's sshpass fallback) belong to other work types (HAProxy backend audit, PG memory/vacuum audit, multi-env health check) — this rollout touched none of them, so encoding any of it here would be the very speculation the mission forbids (\"if you cannot name the moment, the edit is speculation\").\n\nWhat I did NOT change and why it stays: `LongTermMEMORY.md` correctly carries the verified anchors with per-line commands and explicit drift caveats (ids may change between sessions; re-run before use) — the exact DOM property that prevented the run from hardcoding a stale endpoint id; `guardrails.md` already enforces \"verify actual output before concluding\". Adding always-on prose would only compete with the agent's output budget (the most costly failure mode named in the task brief) while buying nothing here.",
+                "error": ""
+              },
+              {
+                "label": "c1",
+                "dim": "COMPOSE",
+                "fell_back": false,
+                "kept_base": true,
+                "execution_failed": false,
+                "attempts": 1,
+                "usd": 0.0,
+                "cached": false,
+                "notes": "kept -> KEEP_BASE, no edits to any file under context/harness/ -> all 3 available rollouts (context/rollouts/base1.md, context/pool/inv1/rollout.md, context/pool/dom1/rollout.md) completed the task against real outputs with zero failures, zero tool errors and zero empty deliveries: each verified the live kernel (5.15.0-181-generic) via an SSH exec on ep_42d07b7a (endpoint test or uname -r, exit_code=0) and the live Postgres version (14.25, Debian build) via SELECT version() on ep_c9ae9c17, then gave the concise Vietnamese two-version answer the task asked for; a set of draws from one distribution is only 1/1 good each, but nothing in any of them marks a defect, so there is no moment for an edit to land on.\nkept -> no INV-dimension edit (pool/inv1) -> inv1/harness.diff is empty and diff -r between context/harness and pool/inv1/harness returns 0 (byte-identical); the only visible divergence in the whole set is base1.md using hardcoded ids ep_42d07b7a/ep_c9ae9c17 from LongTermMEMORY.md:4 instead of re-deriving them via inventory_list, which occurred in 1/1 rollouts, is already covered verbatim by the memory line (\"id có thể đổi giữa các phiên — luôn lấy id từ inventory_list/inventory_get, không hardcode\") and tool_guidance.md:2, and still resolved to ONLINE/ok real outputs; restating it would only dilute always-on text for one non-failing sample.\nkept -> no DOM-dimension edit (pool/dom1) -> dom1/harness.diff is empty and diff -r between context/harness and pool/dom1/harness returns 0 (byte-identical); dom1/rollout.md lines 1-29 show the practitioner evidence-first behavior already mandated (real uname -r stdout before any conclusion, live SELECT version() row before reporting) and lines 31-32 deliver exactly the asked shape — short Vietnamese answer pairing each version with its evidence — so the DOM knowledge this work needs is already encoded and already executed; the library lessons (ses_051a9acd7181 unquoted ';csv', ses_a9a74ddcfe76 pg_settings unit column, ses_b3e5fe1bf905 missing sshpass) belong to other work types that none of these 3 rollouts touched, so citing them would be speculation no moment supports.",
+                "error": ""
+              }
+            ],
+            "similarity": null,
+            "ledger": {
+              "mode": "seq",
+              "task_id": "native_oc_ppc_v1",
+              "k": 1,
+              "R": 4,
+              "expected_R": 4,
+              "P": 3,
+              "session_attempts": 5,
+              "expected_P": 3,
+              "usd": 0.0,
+              "rollout_usd": 0.0,
+              "session_usd": 0.0,
+              "rollouts": [
+                "base1",
+                "inv1",
+                "dom1",
+                "c1"
+              ],
+              "sessions": [
+                "inv1",
+                "dom1",
+                "c1"
+              ]
+            },
+            "errors": []
+          }
+        },
+        "selections": {
+          "seq": {
+            "task_id": "native_oc_ppc_v1",
+            "mode": "seq",
+            "k": 1,
+            "chosen_id": "A",
+            "chosen_label": "c1",
+            "chosen_run_id": "operational-lab-oc-seq1/native_oc_ppc_v1/c1",
+            "chosen_is_base": false,
+            "why": "trivial pool: single final at k=1; delivered without a selector session",
+            "id_map": {
+              "A": "c1"
+            },
+            "dropped": [],
+            "n_candidates": 1,
+            "ok": true,
+            "fallback": false,
+            "error": "",
+            "usd": 0.0,
+            "experience": {},
+            "trivial": true,
+            "evidence": "deliverable",
+            "selected_at": "2026-12-20T10:15:48.640079+00:00",
+            "chosen_run_dir": "/data/aiops-qwen4/harness_runs/rollouts/native_oc_ppc_v1/operational-lab-oc-seq1/native_oc_ppc_v1/c1",
+            "chosen_tree_is_base": true,
+            "harness_fingerprint": "46dbc234b372f6f9"
+          }
+        },
+        "errors": []
+      },
+      "elapsed_s": 985.73
+    }
+  }
+}
