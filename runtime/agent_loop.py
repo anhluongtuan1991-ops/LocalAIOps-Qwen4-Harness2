@@ -291,8 +291,8 @@ def reflect_and_record(
         '{"cue": "khi nào áp dụng", "lesson": "bài học kỹ thuật súc tích", "evidence": "bằng chứng thực tế từ tool/lệnh trong phiên"}.\n\n'
         f"Phiên {session_id}:\n{transcript}"
     )
-    res = stream_chat([{"role": "user", "content": prompt}], base_url=base_url, temperature=0.1, max_tokens=512)
-    raw = res.content.strip()
+    res = stream_chat([{"role": "user", "content": prompt}], base_url=base_url, temperature=0.1, max_tokens=2048)
+    raw = (res.content or res.reasoning or "").strip()
     start = raw.find("{")
     end = raw.rfind("}")
     if start == -1 or end <= start:
