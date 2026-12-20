@@ -1,0 +1,49 @@
+# Mẫu cấu hình Nginx offline cho Vòng B (KHÔNG triển khai trong Vòng A)
+# Mọi giá trị nhạy cảm dùng placeholder; không chứa secret thật.
+
+server {
+    listen 8443 ssl http2;
+    server_name <AI_SERVER_HOST_OR_SAN_IP>;
+
+    ssl_certificate     /etc/nginx/ssl/aiops-portal.crt;
+    ssl_certificate_key /etc/nginx/ssl/aiops-portal.key;
+
+    # Chuyển hướng HTTP gửi nhầm vào cổng HTTPS 8443
+    error_page 497 =301 https://$host:8443$request_uri;
+
+    # Basic Auth chung cho Portal
+    auth_basic "AIOps Portal";
+    auth_basic_user_file /etc/nginx/auth/.htpasswd;
+
+    root /data/aiops-qwen4/web-portal/dist;
+    index index.html;
+
+    # OpenCode Serve v1.14.18 (SSE streaming, cắt prefix /api/opencode/)
+    location /api/opencode/ {
+        proxy_pass http://127.0.0.1:4096/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Connection "";
+
+        # Chèn Authorization Basic của OpenCode từ snippet riêng (root:root, 600)
+        include /etc/nginx/snippets/opencode-auth.conf;
+
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3600s;
+    }
+
+    # Admin / Inventory / PPC / Trajectories REST (:18000/api/)
+    location /api/admin/ {
+        proxy_pass http://127.0.0.1:18000/api/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Authorization "";
+        proxy_read_timeout 120s;
+    }
+
+    # SPA fallback cho 4 route chính
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

@@ -1,0 +1,474 @@
+export type AdminLockState = 'idle' | 'busy' | 'unknown'
+
+export interface AdminStatus {
+  lock_state: AdminLockState
+  holder: 'chat' | 'ppc' | null
+  session_id?: string
+  detail: string
+  updated_at: string
+  is_mock: true
+}
+
+export interface TelemetrySnapshot {
+  hostname: string
+  cpu_percent: number
+  ram_used_gb: number
+  ram_total_gb: number
+  gpu_summary: string
+  strata_parallel: number
+  active_model: string
+  updated_at: string
+  is_mock: true
+}
+
+export interface InventoryGroup {
+  id: string
+  name: string
+  environment: 'Lab' | 'Staging'
+  description: string
+  created_at: number
+}
+
+export interface InventoryCredential {
+  id: string
+  label: string
+  username: string
+  secret_type: 'password' | 'private_key' | 'token'
+  key_id: string
+  masked_preview: string
+  created_at: number
+  updated_at: number
+}
+
+export interface InventoryEndpoint {
+  id: string
+  system_id: string
+  display_name: string
+  protocol: 'SSH' | 'SQL Server' | 'PostgreSQL' | 'HTTP' | 'HTTPS'
+  address: string
+  port: number
+  database_name: string
+  default_path: string
+  credential_id: string | null
+  enabled: boolean
+  last_check_status: 'OK' | 'FAIL' | 'UNCHECKED'
+  last_check_at: number
+  last_check_detail: string
+}
+
+export interface InventorySystem {
+  id: string
+  group_id: string
+  display_name: string
+  hostname: string
+  os_type: string
+  tags: string[]
+  notes: string
+  enabled: boolean
+  created_at: number
+  endpoints: InventoryEndpoint[]
+}
+
+export interface ExperienceEntry {
+  id: string
+  title: string
+  category: string
+  source_session: string
+  mode: 'SEQ' | 'AGG' | 'Selector'
+  status: 'native_fixture' | 'mock_preview'
+  updated_at: string
+  summary: string
+}
+
+export interface HarnessState {
+  harness_files_count: number
+  files: string[]
+  workspace_files: string[]
+  library_index: string
+  ppc_state: {
+    mode: 'SEQ' | 'AGG' | 'IDLE'
+    active_job: string | null
+    selector_strategy: string
+    last_run_at: string
+    note: string
+  }
+  experiences: ExperienceEntry[]
+  is_mock: true
+}
+
+export interface TrajectoryCommand {
+  id: string
+  tool: string
+  command: string
+  exit_code: number | null
+  duration_ms: number | null
+  stdout: string
+  stderr: string
+}
+
+export interface TrajectoryRecord {
+  id: string
+  session_id: string
+  title: string
+  target: string
+  status: 'completed' | 'error' | 'aborted'
+  created_at: string
+  tokens: {
+    input: number | null
+    cache_read: number | null
+    output: number | null
+    reasoning: number | null
+  }
+  commands: TrajectoryCommand[]
+  raw_json: Record<string, unknown>
+}
+
+const ts = Date.now()
+
+export const INITIAL_ADMIN_STATUS: AdminStatus = {
+  lock_state: 'idle',
+  holder: null,
+  detail: 'Sẵn sàng tiếp nhận phiên mới (Mock Vòng A)',
+  updated_at: new Date(ts).toISOString(),
+  is_mock: true,
+}
+
+export const INITIAL_TELEMETRY: TelemetrySnapshot = {
+  hostname: 'dev-mock-workstation',
+  cpu_percent: 24,
+  ram_used_gb: 11.8,
+  ram_total_gb: 32.0,
+  gpu_summary: 'Mock: P5000 OFF / Qwen4-Harness2',
+  strata_parallel: 1,
+  active_model: 'qwen4-harness2 (Mock)',
+  updated_at: new Date(ts).toISOString(),
+  is_mock: true,
+}
+
+export const INITIAL_GROUPS: InventoryGroup[] = [
+  {
+    id: 'grp_lab_linux',
+    name: 'Nhóm Lab Linux',
+    environment: 'Lab',
+    description: 'Các máy chủ Linux phục vụ kiểm thử vận hành AIOps',
+    created_at: ts - 86400_000,
+  },
+  {
+    id: 'grp_lab_db',
+    name: 'Nhóm Lab Cơ sở dữ liệu',
+    environment: 'Lab',
+    description: 'SQL Server và PostgreSQL trong môi trường Lab cô lập',
+    created_at: ts - 86400_000,
+  },
+  {
+    id: 'grp_lab_web',
+    name: 'Nhóm Lab Web & API',
+    environment: 'Lab',
+    description: 'Các dịch vụ HTTP/HTTPS nội bộ phục vụ kiểm thử',
+    created_at: ts - 43200_000,
+  },
+]
+
+export const INITIAL_CREDENTIALS: InventoryCredential[] = [
+  {
+    id: 'cred_lab_ssh',
+    label: 'Tài khoản SSH Lab Chuẩn',
+    username: 'lab_ops',
+    secret_type: 'private_key',
+    key_id: 'fernet-k2-mock-01',
+    masked_preview: '••••••••••••••••••••',
+    created_at: ts - 86400_000,
+    updated_at: ts - 86400_000,
+  },
+  {
+    id: 'cred_lab_sql',
+    label: 'Tài khoản SQL ReadOnly Lab',
+    username: 'sql_readonly',
+    secret_type: 'password',
+    key_id: 'fernet-k2-mock-01',
+    masked_preview: '••••••••••••',
+    created_at: ts - 86400_000,
+    updated_at: ts - 86400_000,
+  },
+  {
+    id: 'cred_lab_pg',
+    label: 'Tài khoản PostgreSQL Lab',
+    username: 'pg_monitor',
+    secret_type: 'password',
+    key_id: 'fernet-k2-mock-01',
+    masked_preview: '••••••••••••',
+    created_at: ts - 43200_000,
+    updated_at: ts - 43200_000,
+  },
+]
+
+export const INITIAL_SYSTEMS: InventorySystem[] = [
+  {
+    id: 'sys_lab_app_01',
+    group_id: 'grp_lab_linux',
+    display_name: 'Lab Linux 01',
+    hostname: 'lab-app-01.internal',
+    os_type: 'Ubuntu 22.04 LTS',
+    tags: ['linux', 'systemd', 'lab'],
+    notes: 'Máy chủ ứng dụng kiểm thử systemd và tài nguyên đĩa',
+    enabled: true,
+    created_at: ts - 86400_000,
+    endpoints: [
+      {
+        id: 'ep_lab_app_01_ssh',
+        system_id: 'sys_lab_app_01',
+        display_name: 'SSH Quản trị Lab-01',
+        protocol: 'SSH',
+        address: 'lab-app-01.internal',
+        port: 22,
+        database_name: '',
+        default_path: '/var/log',
+        credential_id: 'cred_lab_ssh',
+        enabled: true,
+        last_check_status: 'OK',
+        last_check_at: ts - 600_000,
+        last_check_detail: 'Mock TCP/SSH banner OK (12ms)',
+      },
+      {
+        id: 'ep_lab_app_01_http',
+        system_id: 'sys_lab_app_01',
+        display_name: 'Health Endpoint HTTP',
+        protocol: 'HTTP',
+        address: 'lab-app-01.internal',
+        port: 8080,
+        database_name: '',
+        default_path: '/health',
+        credential_id: null,
+        enabled: true,
+        last_check_status: 'OK',
+        last_check_at: ts - 600_000,
+        last_check_detail: 'Mock HTTP 200 OK',
+      },
+    ],
+  },
+  {
+    id: 'sys_lab_sql_01',
+    group_id: 'grp_lab_db',
+    display_name: 'Lab SQL Server',
+    hostname: 'lab-sql-01.internal',
+    os_type: 'Windows Server 2022',
+    tags: ['sqlserver', 'db', 'lab'],
+    notes: 'Máy chủ SQL Server dùng để kiểm thử truy vấn đọc deadlock',
+    enabled: true,
+    created_at: ts - 86400_000,
+    endpoints: [
+      {
+        id: 'ep_lab_sql_01_tds',
+        system_id: 'sys_lab_sql_01',
+        display_name: 'SQL Server 1433',
+        protocol: 'SQL Server',
+        address: 'lab-sql-01.internal',
+        port: 1433,
+        database_name: 'LabHisDb',
+        default_path: '',
+        credential_id: 'cred_lab_sql',
+        enabled: true,
+        last_check_status: 'UNCHECKED',
+        last_check_at: 0,
+        last_check_detail: 'Chưa kiểm tra trong phiên mock',
+      },
+    ],
+  },
+  {
+    id: 'sys_lab_pg_01',
+    group_id: 'grp_lab_db',
+    display_name: 'Lab PostgreSQL',
+    hostname: 'lab-pg-01.internal',
+    os_type: 'Ubuntu 22.04 LTS',
+    tags: ['postgresql', 'lab'],
+    notes: 'Cụm PostgreSQL 16 phục vụ kiểm thử kết nối đọc',
+    enabled: true,
+    created_at: ts - 43200_000,
+    endpoints: [
+      {
+        id: 'ep_lab_pg_01_pg',
+        system_id: 'sys_lab_pg_01',
+        display_name: 'PostgreSQL 5432',
+        protocol: 'PostgreSQL',
+        address: 'lab-pg-01.internal',
+        port: 5432,
+        database_name: 'aiops_lab',
+        default_path: '',
+        credential_id: 'cred_lab_pg',
+        enabled: true,
+        last_check_status: 'OK',
+        last_check_at: ts - 1800_000,
+        last_check_detail: 'Mock PG handshake OK',
+      },
+      {
+        id: 'ep_lab_pg_01_ssh',
+        system_id: 'sys_lab_pg_01',
+        display_name: 'SSH Lab-PG-01 (Tái sử dụng tài khoản)',
+        protocol: 'SSH',
+        address: 'lab-pg-01.internal',
+        port: 22,
+        database_name: '',
+        default_path: '/data/pg_data',
+        credential_id: 'cred_lab_ssh',
+        enabled: true,
+        last_check_status: 'OK',
+        last_check_at: ts - 1800_000,
+        last_check_detail: 'Mock SSH banner OK',
+      },
+    ],
+  },
+]
+
+export const INITIAL_HARNESS_STATE: HarnessState = {
+  harness_files_count: 39,
+  files: [
+    'prompts/system_aiops.md',
+    'prompts/tool_guidelines.md',
+    'selector/default_selector.yaml',
+    'ppc/seq_pipeline.py',
+    'ppc/agg_pipeline.py',
+    'tools/ssh_exec.json',
+    'tools/sql_query_readonly.json',
+  ],
+  workspace_files: [
+    'reports/health-report-lab-01.json',
+    'notes/lab-checklist.md',
+  ],
+  library_index: [
+    '# Experience Library Index (Mock Vòng A)',
+    '- exp_001: Kiểm tra systemd & phân vùng đĩa Linux trước khi khởi động lại dịch vụ',
+    '- exp_002: Truy vấn sys.dm_exec_requests ở chế độ chỉ đọc khi chẩn đoán nghẽn SQL',
+    '- exp_003: Không ghi hoặc suy diễn trường token cache.read khi runtime không trả về',
+  ].join('\n'),
+  ppc_state: {
+    mode: 'IDLE',
+    active_job: null,
+    selector_strategy: 'native-harness2-selector (39/39 upstream intact)',
+    last_run_at: new Date(ts - 7200_000).toISOString(),
+    note: 'Vòng A chỉ hiển thị dữ liệu mock và trạng thái; không kích hoạt PPC engine thật.',
+  },
+  experiences: [
+    {
+      id: 'exp_001',
+      title: 'Quy trình kiểm tra systemd & dung lượng đĩa Linux',
+      category: 'Linux Ops',
+      source_session: 'ses_demo_lab_01',
+      mode: 'SEQ',
+      status: 'native_fixture',
+      updated_at: new Date(ts - 3600_000).toISOString(),
+      summary:
+        'Chạy df -h, systemctl --failed và journalctl -p err trước khi đề xuất thao tác dịch vụ.',
+    },
+    {
+      id: 'exp_002',
+      title: 'Chẩn đoán nghẽn phiên SQL Server chỉ đọc',
+      category: 'Database',
+      source_session: 'ses_demo_sql_02',
+      mode: 'AGG',
+      status: 'mock_preview',
+      updated_at: new Date(ts - 7200_000).toISOString(),
+      summary:
+        'Tổng hợp truy vấn chẩn đoán sys.dm_exec_requests và kiểm tra timeout kết nối Lab.',
+    },
+    {
+      id: 'exp_003',
+      title: 'Lựa chọn công cụ SSH vs HTTP Health Check',
+      category: 'Selector',
+      source_session: 'ses_demo_lab_01',
+      mode: 'Selector',
+      status: 'native_fixture',
+      updated_at: new Date(ts - 10800_000).toISOString(),
+      summary:
+        'Ưu tiên kiểm tra endpoint HTTP health trước khi mở phiên SSH thu thập log chi tiết.',
+    },
+  ],
+  is_mock: true,
+}
+
+export const INITIAL_TRAJECTORIES: TrajectoryRecord[] = [
+  {
+    id: 'traj_demo_001',
+    session_id: 'ses_demo_lab_01',
+    title: 'Kiểm tra dịch vụ & dung lượng Lab-01',
+    target: 'Lab Linux 01 (lab-app-01.internal)',
+    status: 'completed',
+    created_at: new Date(ts - 3470_000).toISOString(),
+    tokens: {
+      input: 1840,
+      cache_read: 1024,
+      output: 412,
+      reasoning: 196,
+    },
+    commands: [
+      {
+        id: 'cmd_01',
+        tool: 'ssh_exec',
+        command: 'df -h / /data',
+        exit_code: 0,
+        duration_ms: 240,
+        stdout:
+          'Filesystem      Size  Used Avail Use% Mounted on\n/dev/sda2        50G   18G   30G  38% /\n/dev/sdb1       500G  142G  358G  29% /data',
+        stderr: '',
+      },
+      {
+        id: 'cmd_02',
+        tool: 'ssh_exec',
+        command: 'systemctl --failed --no-pager',
+        exit_code: 0,
+        duration_ms: 185,
+        stdout: '0 loaded units listed.',
+        stderr: '',
+      },
+      {
+        id: 'cmd_03',
+        tool: 'ssh_exec',
+        command: 'journalctl -p err -n 5 --no-pager',
+        exit_code: 0,
+        duration_ms: 310,
+        stdout: '-- No entries --\nKhông ghi nhận lỗi mức ERR trong 24 giờ qua.',
+        stderr: '',
+      },
+    ],
+    raw_json: {
+      trajectory_id: 'traj_demo_001',
+      session_id: 'ses_demo_lab_01',
+      version: '1.14.18',
+      is_mock: true,
+      tokens: { input: 1840, cache_read: 1024, output: 412, reasoning: 196 },
+    },
+  },
+  {
+    id: 'traj_demo_002',
+    session_id: 'ses_demo_sql_02',
+    title: 'Chẩn đoán hiệu năng SQL Server Lab',
+    target: 'Lab SQL Server (lab-sql-01.internal)',
+    status: 'error',
+    created_at: new Date(ts - 7080_000).toISOString(),
+    tokens: {
+      input: 1420,
+      cache_read: null,
+      output: 280,
+      reasoning: null,
+    },
+    commands: [
+      {
+        id: 'cmd_sql_01',
+        tool: 'sql_query_readonly',
+        command:
+          'SELECT session_id, blocking_session_id FROM sys.dm_exec_requests WHERE blocking_session_id > 0',
+        exit_code: 1,
+        duration_ms: 2005,
+        stdout: '',
+        stderr:
+          'Mock timeout: Kết nối SQL Lab đang ở chế độ giả lập ngoại tuyến (Vòng A).',
+      },
+    ],
+    raw_json: {
+      trajectory_id: 'traj_demo_002',
+      session_id: 'ses_demo_sql_02',
+      version: '1.14.18',
+      is_mock: true,
+      tokens: { input: 1420, cache_read: null, output: 280, reasoning: null },
+    },
+  },
+]
