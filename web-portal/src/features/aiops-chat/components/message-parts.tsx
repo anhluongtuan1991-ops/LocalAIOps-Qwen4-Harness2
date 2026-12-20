@@ -1,4 +1,10 @@
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useState,
+  type PropsWithChildren,
+  type ReactNode,
+} from 'react'
 import {
   ActionBarPrimitive,
   MessagePrimitive,
@@ -18,8 +24,6 @@ import {
   FileText,
   PanelRightOpen,
   Play,
-  Terminal,
-  Wrench,
 } from 'lucide-react'
 import remarkGfm from 'remark-gfm'
 import { toast } from 'sonner'
@@ -55,10 +59,11 @@ function CopyIconButton({
       type='button'
       variant='ghost'
       size='icon'
-      className={`size-7 text-slate-500 hover:text-slate-900 ${className}`}
+      className={`size-6 text-slate-400 hover:text-slate-900 ${className}`}
       aria-label={label}
       title={label}
-      onClick={async () => {
+      onClick={async (e) => {
+        e.stopPropagation()
         try {
           if (navigator.clipboard?.writeText) {
             await navigator.clipboard.writeText(text)
@@ -72,9 +77,9 @@ function CopyIconButton({
       }}
     >
       {copied ? (
-        <Check className='size-3.5 text-emerald-600' />
+        <Check className='size-3 text-emerald-600' />
       ) : (
-        <Copy className='size-3.5' />
+        <Copy className='size-3' />
       )}
     </Button>
   )
@@ -126,14 +131,76 @@ function getCommandPreview(argsText?: string): string {
   return ''
 }
 
+export function FlatToolGroup({
+  startIndex,
+  endIndex,
+  children,
+}: PropsWithChildren<{ startIndex: number; endIndex: number }>) {
+  const summaryKey = useAuiState((s) =>
+    s.message.content
+      .slice(startIndex, endIndex + 1)
+      .filter((p) => p.type === 'tool-call')
+      .map(
+        (p) =>
+          `${p.toolName}:${p.isError ? 'e' : p.result === undefined ? 'r' : 'd'}`
+      )
+      .join('|')
+  )
+  const items = summaryKey ? summaryKey.split('|') : []
+  const count = items.length
+  const parsed = items.map((s) => {
+    const [name, st] = s.split(':')
+    return { name, st }
+  })
+  const hasRunning = parsed.some((p) => p.st === 'r')
+  const hasError = parsed.some((p) => p.st === 'e')
+  const [expanded, setExpanded] = useState(hasRunning || hasError)
+
+  const firstTool = parsed[0]?.name ?? 'công cụ'
+  const allSameTool = parsed.every((p) => p.name === firstTool)
+  const labelTool = allSameTool ? firstTool : 'công cụ'
+
+  const summaryText = hasRunning
+    ? `Đang chạy ${count} lệnh ${labelTool}`
+    : hasError
+      ? `Đã chạy ${count} lệnh ${labelTool} · Có lỗi`
+      : `Đã chạy ${count} lệnh ${labelTool} · Hoàn tất`
+
+  return (
+    <div className='my-1'>
+      <button
+        type='button'
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+        className={`inline-flex items-center gap-1 py-0.5 text-xs transition-colors ${
+          hasError
+            ? 'text-rose-600 hover:text-rose-800'
+            : 'text-slate-500 hover:text-slate-800'
+        }`}
+      >
+        <span>{summaryText}</span>
+        {expanded ? (
+          <ChevronDown className='size-3.5 text-slate-400' />
+        ) : (
+          <ChevronRight className='size-3.5 text-slate-400' />
+        )}
+      </button>
+
+      {expanded && (
+        <div className='mt-1.5 space-y-1.5 border-l border-slate-200 pl-4'>
+          {children}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function ToolCallCard(props: ToolCallMessagePartProps) {
   const { openTerminalCommand } = useContext(OpenSidePanelContext)
   const isError = props.isError || props.status?.type === 'incomplete'
   const isRunning = props.status?.type === 'running'
-  const isCompletedSsh =
-    props.toolName === 'ssh_exec' && !isError && !isRunning
-  const [expanded, setExpanded] = useState(!isCompletedSsh)
-  const cmdPreview = getCommandPreview(props.argsText)
+  const [expanded, setExpanded] = useState(isError)
+  const cmdPreview = getCommandPreview(props.argsText) || props.toolName
   const resultText =
     typeof props.result === 'string'
       ? props.result
@@ -142,41 +209,33 @@ export function ToolCallCard(props: ToolCallMessagePartProps) {
         : ''
 
   return (
-    <div className='group/tool my-1.5 overflow-hidden rounded-lg border border-slate-200 bg-white'>
-      <div className='flex items-center justify-between gap-2 bg-slate-50/70 px-3 py-1.5'>
+    <div className='group/tool'>
+      <div className='flex items-center justify-between gap-2 py-0.5'>
         <button
           type='button'
-          className='flex min-w-0 flex-1 items-center gap-2 text-start text-xs font-medium text-slate-700'
+          className='flex min-w-0 flex-1 items-center gap-1.5 text-start font-mono text-xs text-slate-600 hover:text-slate-900'
           onClick={() => setExpanded((v) => !v)}
           aria-expanded={expanded}
         >
-          {expanded ? (
-            <ChevronDown className='size-3.5 shrink-0 text-slate-400' />
-          ) : (
-            <ChevronRight className='size-3.5 shrink-0 text-slate-400' />
-          )}
-          <Terminal className='size-3.5 shrink-0 text-slate-500' />
-          <span className='shrink-0 font-mono'>{props.toolName}</span>
-          {cmdPreview && (
-            <span className='min-w-0 truncate font-mono text-[11px] font-normal text-slate-400'>
-              · {cmdPreview}
-            </span>
-          )}
-          <Badge
-            variant='outline'
-            className={
+          <span
+            className={`size-1.5 shrink-0 rounded-full ${
               isError
-                ? 'shrink-0 border-rose-200 bg-rose-50 text-[10px] text-rose-700'
+                ? 'bg-rose-500'
                 : isRunning
-                  ? 'shrink-0 border-amber-200 bg-amber-50 text-[10px] text-amber-700'
-                  : 'shrink-0 border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
-            }
-          >
-            {isError ? 'Lỗi' : isRunning ? 'Đang chạy' : 'Hoàn tất'}
-          </Badge>
+                  ? 'bg-amber-500'
+                  : 'bg-emerald-500'
+            }`}
+          />
+          <span className='truncate'>{cmdPreview}</span>
+          {expanded ? (
+            <ChevronDown className='size-3 shrink-0 text-slate-400' />
+          ) : (
+            <ChevronRight className='size-3 shrink-0 text-slate-400' />
+          )}
         </button>
+
         <div
-          className={`flex shrink-0 items-center gap-1 ${
+          className={`flex shrink-0 items-center gap-0.5 ${
             expanded
               ? 'opacity-100'
               : 'opacity-0 transition-opacity group-hover/tool:opacity-100'
@@ -187,13 +246,9 @@ export function ToolCallCard(props: ToolCallMessagePartProps) {
               type='button'
               variant='ghost'
               size='sm'
-              className='h-6 gap-1 px-1.5 text-[11px] text-slate-600 hover:text-slate-900'
+              className='h-6 gap-1 px-1.5 text-[11px] text-slate-500 hover:text-slate-900'
               onClick={() =>
-                openTerminalCommand(
-                  cmdPreview || props.toolName,
-                  resultText,
-                  isError
-                )
+                openTerminalCommand(cmdPreview, resultText, isError)
               }
             >
               <PanelRightOpen className='size-3' />
@@ -208,36 +263,15 @@ export function ToolCallCard(props: ToolCallMessagePartProps) {
           )}
         </div>
       </div>
-      {expanded && (
-        <div className='space-y-2 border-t border-slate-200 p-3 text-xs'>
-          {props.argsText && (
-            <div>
-              <div className='mb-1 flex items-center gap-1 text-[11px] font-medium text-slate-500'>
-                <Wrench className='size-3' />
-                <span>Tham số đầu vào</span>
-              </div>
-              <pre className='overflow-x-auto rounded bg-slate-50 p-2 font-mono text-[11px] text-slate-800'>
-                {props.argsText}
-              </pre>
-            </div>
-          )}
-          {resultText && (
-            <div>
-              <div className='mb-1 text-[11px] font-medium text-slate-500'>
-                {isError ? 'Chi tiết lỗi' : 'Kết quả thực thi'}
-              </div>
-              <pre
-                className={`max-h-64 overflow-auto rounded p-2 font-mono text-[11px] whitespace-pre-wrap ${
-                  isError
-                    ? 'border border-rose-200 bg-rose-50 text-rose-700'
-                    : 'bg-slate-50 text-slate-800'
-                }`}
-              >
-                {resultText}
-              </pre>
-            </div>
-          )}
-        </div>
+
+      {expanded && resultText && (
+        <pre
+          className={`mt-1 max-h-48 overflow-auto border-l border-slate-200 pl-3 font-mono text-[11px] whitespace-pre-wrap ${
+            isError ? 'text-rose-700' : 'text-slate-600'
+          }`}
+        >
+          {resultText}
+        </pre>
       )}
     </div>
   )
@@ -246,22 +280,24 @@ export function ToolCallCard(props: ToolCallMessagePartProps) {
 export function ReasoningBlock({ text }: { text: string }) {
   const [open, setOpen] = useState(false)
   return (
-    <div className='my-1.5 rounded-md border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs'>
+    <div className='my-0.5'>
       <button
         type='button'
-        className='flex w-full items-center gap-1.5 font-medium text-slate-600'
+        className='inline-flex items-center gap-1 py-0.5 text-xs text-slate-500 hover:text-slate-800'
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
       >
-        {open ? (
-          <ChevronDown className='size-3.5' />
-        ) : (
-          <ChevronRight className='size-3.5' />
-        )}
         <span>Quá trình suy luận</span>
+        {open ? (
+          <ChevronDown className='size-3.5 text-slate-400' />
+        ) : (
+          <ChevronRight className='size-3.5 text-slate-400' />
+        )}
       </button>
       {open && (
-        <p className='mt-1.5 whitespace-pre-wrap text-slate-600'>{text}</p>
+        <p className='mt-1 border-l border-slate-200 pl-4 text-xs whitespace-pre-wrap text-slate-500'>
+          {text}
+        </p>
       )}
     </div>
   )
@@ -331,7 +367,7 @@ function InlineAntigravityArtifacts() {
         <div className='flex min-w-0 items-center gap-2'>
           <BookOpenCheck className='size-4 shrink-0 text-emerald-600' />
           <div className='min-w-0'>
-            <div className='font-medium leading-snug text-slate-900'>
+            <div className='leading-snug font-medium text-slate-900'>
               Báo cáo kiểm tra · Walkthrough
             </div>
             <div className='text-[11px] text-slate-500'>
@@ -354,7 +390,7 @@ function InlineAntigravityArtifacts() {
         <div className='flex min-w-0 items-center gap-2'>
           <ClipboardList className='size-4 shrink-0 text-sky-600' />
           <div className='min-w-0'>
-            <div className='truncate font-medium text-slate-900'>
+            <div className='leading-snug font-medium text-slate-900'>
               Kế hoạch xử lý
             </div>
             <div className='text-[11px] text-slate-500'>
@@ -434,7 +470,7 @@ export function AssistantMessageView() {
   return (
     <MessagePrimitive.Root className='group w-full border-b border-slate-100 bg-white px-4 py-4 md:px-6'>
       <div className='w-full'>
-        <div className='mb-2 flex items-center justify-between gap-2'>
+        <div className='mb-1.5 flex items-center justify-between gap-2'>
           <span className='text-xs font-semibold text-slate-700'>
             AIOps Qwen4
           </span>
@@ -460,6 +496,7 @@ export function AssistantMessageView() {
               Text: MarkdownText,
               Reasoning: ReasoningBlock,
               File: FilePartCard,
+              ToolGroup: FlatToolGroup,
               tools: {
                 Fallback: ToolCallCard,
               },

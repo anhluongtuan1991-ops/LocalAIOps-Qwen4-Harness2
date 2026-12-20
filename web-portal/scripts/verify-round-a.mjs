@@ -83,7 +83,7 @@ try {
 
   // Verify 30 sessions in sidebar: click "Xem thêm" and verify no crushed item heights + top nav stays visible
   await page.goto(`${BASE_URL}/chat`, { waitUntil: 'networkidle' })
-  await page.getByText('ssh_exec').first().waitFor({ timeout: 10000 })
+  await page.getByText('Đã chạy 3 lệnh ssh_exec · Hoàn tất').first().waitFor({ timeout: 10000 })
   await page.getByRole('button', { name: /Xem thêm \(20 phiên\)/ }).click()
   const sidebarCheck = await page.evaluate(() => {
     const navVisible = !!document.querySelector('a[href="/trajectories"]')?.getBoundingClientRect().height
