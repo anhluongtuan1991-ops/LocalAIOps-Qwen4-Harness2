@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AIOps Local — Qwen4 + Strata + Harness²</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-title">AIOps Local</div>
+        <div class="brand-sub">Qwen4-35B-A3B + Harness²</div>
+      </div>
+      <button id="newSessionBtn" class="btn-primary">+ Phiên làm việc mới</button>
+      <div class="section-label">Lịch sử hội thoại</div>
+      <div id="sessionList" class="session-list"></div>
+
+      <div class="telemetry-card" id="telemetryCard">
+        <div class="section-label">Tài nguyên AI Server</div>
+        <div id="telemetryBody" class="telemetry-body">Đang tải...</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <span id="activeTitle" class="topbar-title">Chưa chọn phiên</span>
+          <span id="statusBadge" class="badge">Sẵn sàng</span>
+        </div>
+        <div class="topbar-actions">
+          <button id="reflectBtn" class="btn-secondary" title="Rút kinh nghiệm vào Harness² Library">Rút kinh nghiệm (Harness²)</button>
+          <button id="harnessModalBtn" class="btn-secondary">Harness² & Tệp</button>
+        </div>
+      </header>
+
+      <section id="chatFeed" class="chat-feed"></section>
+
+      <footer class="composer">
+        <textarea id="promptInput" rows="2" placeholder="Nhập yêu cầu vận hành, chẩn đoán sự cố, DBA hoặc hỏi đáp... (Enter gửi, Shift+Enter xuống dòng)"></textarea>
+        <button id="sendBtn" class="btn-primary">Gửi</button>
+      </footer>
+    </main>
+  </div>
+
+  <div id="harnessModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <strong>Harness² (c1..c8), Kinh nghiệm & Tệp Workspace</strong>
+        <button id="closeModalBtn" class="btn-secondary">Đóng</button>
+      </div>
+      <div id="harnessBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
