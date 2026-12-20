@@ -128,9 +128,9 @@ export function AiopsChatPage() {
         </div>
       </Header>
 
-      <Main fixed fluid className='flex flex-col bg-slate-50 p-0'>
+      <Main fixed fluid className='flex flex-col bg-white p-0'>
         <ThreadPrimitive.Root className='flex min-h-0 flex-1 flex-col'>
-          <ThreadPrimitive.Viewport className='flex-1 overflow-y-auto py-4'>
+          <ThreadPrimitive.Viewport className='flex-1 overflow-y-auto py-2'>
             <ThreadPrimitive.Empty>
               <div className='flex h-full w-full flex-col items-center justify-center p-6 text-center'>
                 <h2 className='text-lg font-semibold text-slate-900'>
@@ -151,11 +151,11 @@ export function AiopsChatPage() {
             />
           </ThreadPrimitive.Viewport>
 
-          <div className='w-full px-4 sm:px-6'>
+          <div className='w-full px-4 md:px-6'>
             <OpenCodeInteractionsBar />
           </div>
 
-          <div className='w-full px-4 pt-2 pb-4 sm:px-6'>
+          <div className='w-full border-t border-slate-100 bg-slate-50/60 px-4 py-3 md:px-6'>
             {isBusyLock && (
               <div className='mb-2 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800'>
                 <AlertTriangle className='size-4 shrink-0 text-amber-600' />
@@ -168,7 +168,7 @@ export function AiopsChatPage() {
             )}
 
             <ComposerPrimitive.Root
-              className='rounded-xl border border-slate-200 bg-white p-2.5 focus-within:border-slate-300'
+              className='rounded-xl border border-slate-200 bg-white px-3 py-2 focus-within:border-slate-300'
               onSubmit={(e) => {
                 e.preventDefault()
                 handleSendWithTargets()
@@ -177,14 +177,14 @@ export function AiopsChatPage() {
               <textarea
                 value={draftText}
                 disabled={isBusyLock}
-                rows={2}
+                rows={1}
                 placeholder={
                   isBusyLock
                     ? 'Hệ thống đang bận — tạm khóa gửi tin nhắn...'
                     : 'Nhập lệnh hoặc câu hỏi AIOps... (gõ @ để chọn mục tiêu)'
                 }
                 aria-label='Ô nhập nội dung hội thoại AIOps'
-                className='min-h-[44px] w-full resize-none border-0 bg-transparent px-1.5 py-1 text-sm text-slate-900 placeholder:text-slate-400 outline-none disabled:cursor-not-allowed disabled:opacity-60'
+                className='min-h-[36px] w-full resize-none border-0 bg-transparent px-1 py-1 text-sm text-slate-900 placeholder:text-slate-400 outline-none disabled:cursor-not-allowed disabled:opacity-60'
                 onChange={(e) => {
                   const val = e.target.value
                   setDraftText(val)
@@ -200,7 +200,7 @@ export function AiopsChatPage() {
                 }}
               />
 
-              <div className='mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2'>
+              <div className='mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-1.5'>
                 <TargetPicker
                   groups={inventory?.groups ?? []}
                   systems={inventory?.systems ?? []}
@@ -214,7 +214,7 @@ export function AiopsChatPage() {
                   <Button
                     type='button'
                     size='sm'
-                    className='h-8 gap-1.5 bg-rose-600 px-3 text-xs text-white hover:bg-rose-700'
+                    className='h-7 gap-1.5 bg-rose-600 px-3 text-xs text-white hover:bg-rose-700'
                     onClick={() => aui.thread().cancelRun()}
                   >
                     <Square className='size-3 fill-current' />
@@ -224,7 +224,11 @@ export function AiopsChatPage() {
                   <Button
                     type='button'
                     size='sm'
-                    className='h-8 gap-1.5 bg-blue-600 px-3 text-xs text-white hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400'
+                    className={`h-7 gap-1.5 px-3 text-xs ${
+                      draftText.trim() && !isBusyLock
+                        ? 'bg-slate-900 text-white hover:bg-slate-800'
+                        : 'bg-slate-100 text-slate-400'
+                    }`}
                     disabled={isBusyLock || !draftText.trim()}
                     onClick={handleSendWithTargets}
                   >

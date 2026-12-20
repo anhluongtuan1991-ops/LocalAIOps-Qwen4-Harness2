@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   ActionBarPrimitive,
   MessagePrimitive,
@@ -7,6 +7,7 @@ import {
 import { MarkdownTextPrimitive } from '@assistant-ui/react-markdown'
 import {
   AlertCircle,
+  AtSign,
   Check,
   ChevronDown,
   ChevronRight,
@@ -23,9 +24,11 @@ import { Button } from '@/components/ui/button'
 function CopyIconButton({
   text,
   label,
+  className = '',
 }: {
   text: string
   label: string
+  className?: string
 }) {
   const [copied, setCopied] = useState(false)
   return (
@@ -33,7 +36,7 @@ function CopyIconButton({
       type='button'
       variant='ghost'
       size='icon'
-      className='size-7'
+      className={`size-7 text-slate-500 hover:text-slate-900 ${className}`}
       aria-label={label}
       title={label}
       onClick={async () => {
@@ -49,18 +52,59 @@ function CopyIconButton({
         }
       }}
     >
-      {copied ? <Check className='size-3.5 text-emerald-600' /> : <Copy className='size-3.5' />}
+      {copied ? (
+        <Check className='size-3.5 text-emerald-600' />
+      ) : (
+        <Copy className='size-3.5' />
+      )}
     </Button>
   )
+}
+
+const POSITIVE_CELL_VALUES = new Set(['Bình thường', 'Ổn định', 'Sạch'])
+
+function extractNodeText(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(extractNodeText).join('')
+  return ''
 }
 
 export function MarkdownText() {
   return (
     <MarkdownTextPrimitive
       remarkPlugins={[remarkGfm]}
-      className='max-w-none space-y-2 text-sm text-foreground [&_blockquote]:border-s-2 [&_blockquote]:ps-3 [&_blockquote]:text-muted-foreground [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_h3]:text-sm [&_h3]:font-semibold [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:border [&_pre]:bg-muted [&_pre]:p-3 [&_table]:my-2 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_td]:border [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:border [&_th]:bg-muted/60 [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-start [&_th]:font-semibold [&_ul]:list-disc [&_ul]:ps-5'
+      components={{
+        td: ({ children, ...rest }) => {
+          const raw = extractNodeText(children).trim()
+          if (POSITIVE_CELL_VALUES.has(raw)) {
+            return (
+              <td {...rest}>
+                <span className='inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700'>
+                  <span className='size-1.5 rounded-full bg-emerald-500' />
+                  <span>{raw}</span>
+                </span>
+              </td>
+            )
+          }
+          return <td {...rest}>{children}</td>
+        },
+      }}
+      className='max-w-none space-y-2 text-sm text-slate-800 [&_blockquote]:border-s-2 [&_blockquote]:border-slate-200 [&_blockquote]:ps-3 [&_blockquote]:text-slate-500 [&_code]:rounded [&_code]:bg-slate-100 [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-slate-900 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:border [&_pre]:border-slate-200 [&_pre]:bg-slate-50 [&_pre]:p-3 [&_table]:my-2 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_td]:border [&_td]:border-slate-200 [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:border [&_th]:border-slate-200 [&_th]:bg-slate-50 [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-start [&_th]:font-semibold [&_th]:text-slate-700 [&_ul]:list-disc [&_ul]:ps-5'
     />
   )
+}
+
+function getCommandPreview(argsText?: string): string {
+  if (!argsText) return ''
+  try {
+    const parsed = JSON.parse(argsText) as Record<string, unknown>
+    if (typeof parsed.command === 'string') return parsed.command
+    if (typeof parsed.query === 'string') return parsed.query
+    if (typeof parsed.host === 'string') return parsed.host
+  } catch {
+    // ignore
+  }
+  return ''
 }
 
 export function ToolCallCard(props: ToolCallMessagePartProps) {
@@ -69,6 +113,7 @@ export function ToolCallCard(props: ToolCallMessagePartProps) {
   const isCompletedSsh =
     props.toolName === 'ssh_exec' && !isError && !isRunning
   const [expanded, setExpanded] = useState(!isCompletedSsh)
+  const cmdPreview = getCommandPreview(props.argsText)
   const resultText =
     typeof props.result === 'string'
       ? props.result
@@ -77,8 +122,8 @@ export function ToolCallCard(props: ToolCallMessagePartProps) {
         : ''
 
   return (
-    <div className='my-1.5 overflow-hidden rounded-lg border border-slate-200 bg-white'>
-      <div className='flex items-center justify-between gap-2 bg-slate-50/80 px-3 py-1.5'>
+    <div className='group/tool my-1.5 overflow-hidden rounded-lg border border-slate-200 bg-white'>
+      <div className='flex items-center justify-between gap-2 bg-slate-50/70 px-3 py-1.5'>
         <button
           type='button'
           className='flex min-w-0 flex-1 items-center gap-2 text-start text-xs font-medium text-slate-700'
@@ -91,15 +136,20 @@ export function ToolCallCard(props: ToolCallMessagePartProps) {
             <ChevronRight className='size-3.5 shrink-0 text-slate-400' />
           )}
           <Terminal className='size-3.5 shrink-0 text-slate-500' />
-          <span className='truncate font-mono'>{props.toolName}</span>
+          <span className='shrink-0 font-mono'>{props.toolName}</span>
+          {cmdPreview && (
+            <span className='min-w-0 truncate font-mono text-[11px] font-normal text-slate-400'>
+              {cmdPreview}
+            </span>
+          )}
           <Badge
             variant='outline'
             className={
               isError
-                ? 'border-rose-200 bg-rose-50 text-[10px] text-rose-700'
+                ? 'shrink-0 border-rose-200 bg-rose-50 text-[10px] text-rose-700'
                 : isRunning
-                  ? 'border-amber-200 bg-amber-50 text-[10px] text-amber-700'
-                  : 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                  ? 'shrink-0 border-amber-200 bg-amber-50 text-[10px] text-amber-700'
+                  : 'shrink-0 border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
             }
           >
             {isError ? 'Lỗi' : isRunning ? 'Đang chạy' : 'Hoàn tất'}
@@ -109,6 +159,11 @@ export function ToolCallCard(props: ToolCallMessagePartProps) {
           <CopyIconButton
             text={resultText}
             label={`Sao chép kết quả công cụ ${props.toolName}`}
+            className={
+              expanded
+                ? 'opacity-100'
+                : 'opacity-0 transition-opacity group-hover/tool:opacity-100'
+            }
           />
         )}
       </div>
@@ -150,10 +205,10 @@ export function ToolCallCard(props: ToolCallMessagePartProps) {
 export function ReasoningBlock({ text }: { text: string }) {
   const [open, setOpen] = useState(false)
   return (
-    <div className='my-1.5 rounded-md border bg-muted/25 px-3 py-1.5 text-xs'>
+    <div className='my-1.5 rounded-md border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs'>
       <button
         type='button'
-        className='flex w-full items-center gap-1.5 font-medium text-muted-foreground'
+        className='flex w-full items-center gap-1.5 font-medium text-slate-600'
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
       >
@@ -165,9 +220,7 @@ export function ReasoningBlock({ text }: { text: string }) {
         <span>Quá trình suy luận</span>
       </button>
       {open && (
-        <p className='mt-1.5 whitespace-pre-wrap text-muted-foreground'>
-          {text}
-        </p>
+        <p className='mt-1.5 whitespace-pre-wrap text-slate-600'>{text}</p>
       )}
     </div>
   )
@@ -181,11 +234,16 @@ export function FilePartCard({
   mimeType?: string
 }) {
   return (
-    <div className='my-1.5 inline-flex items-center gap-2 rounded-md border bg-muted/40 px-2.5 py-1.5 text-xs'>
-      <FileText className='size-3.5 text-muted-foreground' />
-      <span className='font-medium'>{filename || 'Tệp đính kèm'}</span>
+    <div className='my-1.5 inline-flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs'>
+      <FileText className='size-3.5 text-slate-500' />
+      <span className='font-medium text-slate-800'>
+        {filename || 'Tệp đính kèm'}
+      </span>
       {mimeType && (
-        <Badge variant='outline' className='text-[10px]'>
+        <Badge
+          variant='outline'
+          className='border-slate-200 bg-white text-[10px] text-slate-600'
+        >
           {mimeType}
         </Badge>
       )}
@@ -193,11 +251,45 @@ export function FilePartCard({
   )
 }
 
+function UserTextPart({ text }: { text: string }) {
+  const match = text.match(/^\[Target được chọn từ danh mục:\s*([^\]]+)\]\s*(.*)$/s)
+  if (!match) {
+    return <p className='whitespace-pre-wrap'>{text}</p>
+  }
+  const targets = match[1]
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const body = match[2]
+
+  return (
+    <div className='space-y-1.5'>
+      <div className='flex flex-wrap gap-1'>
+        {targets.map((t) => (
+          <Badge
+            key={t}
+            variant='outline'
+            className='gap-1 border-slate-200 bg-white px-2 py-0 text-[11px] font-normal text-slate-700'
+          >
+            <AtSign className='size-3 text-slate-400' />
+            <span>{t}</span>
+          </Badge>
+        ))}
+      </div>
+      {body && <p className='whitespace-pre-wrap'>{body}</p>}
+    </div>
+  )
+}
+
 export function UserMessageView() {
   return (
-    <MessagePrimitive.Root className='flex w-full justify-end px-4 py-2 sm:px-6'>
-      <div className='max-w-3xl rounded-xl border border-slate-200 bg-slate-100 px-4 py-2.5 text-sm text-slate-900'>
-        <MessagePrimitive.Parts />
+    <MessagePrimitive.Root className='flex w-full justify-end px-4 py-2 md:px-6'>
+      <div className='max-w-[75%] rounded-2xl bg-slate-100 px-4 py-2.5 text-sm text-slate-900'>
+        <MessagePrimitive.Parts
+          components={{
+            Text: UserTextPart,
+          }}
+        />
       </div>
     </MessagePrimitive.Root>
   )
@@ -205,8 +297,8 @@ export function UserMessageView() {
 
 export function AssistantMessageView() {
   return (
-    <MessagePrimitive.Root className='group w-full px-4 py-2 sm:px-6'>
-      <div className='w-full rounded-xl border border-slate-200 bg-white p-4'>
+    <MessagePrimitive.Root className='group w-full border-b border-slate-100 bg-white px-4 py-4 md:px-6'>
+      <div className='w-full'>
         <div className='mb-2 flex items-center justify-between gap-2'>
           <span className='text-xs font-semibold text-slate-700'>
             AIOps Qwen4
@@ -217,7 +309,7 @@ export function AssistantMessageView() {
                 type='button'
                 variant='ghost'
                 size='icon'
-                className='size-7 text-slate-500 hover:text-slate-900'
+                className='size-7 text-slate-400 hover:text-slate-900'
                 aria-label='Sao chép phản hồi'
                 title='Sao chép phản hồi'
               >

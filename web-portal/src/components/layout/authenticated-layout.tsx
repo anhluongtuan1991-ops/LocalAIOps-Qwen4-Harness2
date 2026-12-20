@@ -17,7 +17,10 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
   return (
     <SearchProvider>
       <LayoutProvider>
-        <SidebarProvider defaultOpen={defaultOpen}>
+        <SidebarProvider
+          defaultOpen={defaultOpen}
+          style={{ '--sidebar-width': '248px' } as React.CSSProperties}
+        >
           <OpenCodeProvider>
             <SkipToMain />
             <AppSidebar />

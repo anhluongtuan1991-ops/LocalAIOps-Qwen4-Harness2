@@ -68,7 +68,7 @@ export function AppSidebar() {
               <ThreadListPrimitive.Items
                 components={{
                   ThreadListItem: () => (
-                    <ThreadListItemPrimitive.Root className='group flex items-center gap-1 rounded-md px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-100 data-[active]:border-l-2 data-[active]:border-l-slate-900 data-[active]:bg-slate-100 data-[active]:font-medium data-[active]:text-slate-900'>
+                    <ThreadListItemPrimitive.Root className='group flex items-center gap-1 rounded-md px-2 py-1.5 text-xs text-slate-600 hover:bg-slate-100 data-[active]:bg-slate-100 data-[active]:font-medium data-[active]:text-slate-900'>
                       <ThreadListItemPrimitive.Trigger
                         className='min-w-0 flex-1 truncate text-start'
                         onClick={ensureChatRoute}
