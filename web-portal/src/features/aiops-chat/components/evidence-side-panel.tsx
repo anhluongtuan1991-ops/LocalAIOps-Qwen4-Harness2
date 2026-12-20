@@ -1,314 +1,728 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
-  Activity,
-  Cpu,
   FileCode2,
   FileJson,
+  FileText,
   Maximize2,
   Minimize2,
+  Plus,
+  RefreshCw,
   Terminal,
+  Copy,
   X,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Separator } from '@/components/ui/separator'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
 import type { AdminStatus, TelemetrySnapshot } from '@/mocks/admin-fixtures'
 
-export type EvidenceTab = 'evidence' | 'changes' | 'terminal'
+export type PanelTabKind = 'json' | 'terminal' | 'diff' | 'jsonl'
 
-interface EvidenceSidePanelProps {
+export interface PanelTabItem {
+  id: string
+  kind: PanelTabKind
+  title: string
+  breadcrumb: string
+  terminalPayload?: {
+    command: string
+    output: string
+    isError?: boolean
+  }
+}
+
+export const CATALOG_TABS: Record<
+  'json' | 'terminal' | 'diff' | 'jsonl',
+  PanelTabItem
+> = {
+  json: {
+    id: 'tab_json_health',
+    kind: 'json',
+    title: 'health-report-lab-01.json',
+    breadcrumb: 'Lab Linux 01 › ses_demo_lab_01 › health-report-lab-01.json',
+  },
+  terminal: {
+    id: 'tab_terminal_ssh',
+    kind: 'terminal',
+    title: 'Terminal (ssh_exec)',
+    breadcrumb: 'Lab Linux 01 › ses_demo_lab_01 › Terminal (ssh_exec)',
+  },
+  diff: {
+    id: 'tab_diff_mock',
+    kind: 'diff',
+    title: 'Thay đổi (Diff mock)',
+    breadcrumb: 'Lab Linux 01 › ses_demo_lab_01 › /session/diff (mock)',
+  },
+  jsonl: {
+    id: 'tab_jsonl_mock',
+    kind: 'jsonl',
+    title: 'Bằng chứng JSONL (mock)',
+    breadcrumb: 'Lab Linux 01 › ses_demo_lab_01 › trajectory.jsonl',
+  },
+}
+
+const HEALTH_REPORT_DATA = {
+  host: 'lab-app-01.internal',
+  checked_at: '2026-12-20T22:30:00+07:00',
+  partitions: [
+    { mount: '/', used: '18G', size: '50G', use_pct: 38, status: 'Bình thường' },
+    { mount: '/data', used: '142G', size: '500G', use_pct: 29, status: 'Bình thường' },
+  ],
+  systemd_failed: 0,
+  journal_err_24h: 0,
+}
+
+const TERMINAL_MOCK_COMMANDS = [
+  {
+    command: 'df -h / /data',
+    exitCode: 0,
+    durationMs: 240,
+    stdout:
+      'Filesystem      Size  Used Avail Use% Mounted on\n/dev/sda2        50G   18G   30G  38% /\n/dev/sdb1       500G  142G  358G  29% /data',
+    stderr: '',
+  },
+  {
+    command: 'systemctl --failed --no-pager',
+    exitCode: 0,
+    durationMs: 185,
+    stdout: '0 loaded units listed.',
+    stderr: '',
+  },
+  {
+    command: 'journalctl -p err -n 5 --no-pager',
+    exitCode: 0,
+    durationMs: 310,
+    stdout: '-- No entries --\nKhông ghi nhận lỗi mức ERR trong 24 giờ qua.',
+    stderr: '',
+  },
+]
+
+const JSONL_RAW_LOG = [
+  '{"type":"step_start","session":"ses_demo_lab_01","target":"lab-app-01.internal"}',
+  '{"type":"tool","tool":"ssh_exec","cmd":"df -h / /data","exit":0,"ms":240}',
+  '{"type":"tool","tool":"ssh_exec","cmd":"systemctl --failed --no-pager","exit":0,"ms":185}',
+  '{"type":"tool","tool":"ssh_exec","cmd":"journalctl -p err -n 5 --no-pager","exit":0,"ms":310}',
+  '{"type":"step_finish","tokens":{"input":1840,"cache_read":1024,"output":412,"reasoning":196}}',
+].join('\n')
+
+function TabIcon({ kind }: { kind: PanelTabKind }) {
+  if (kind === 'json') return <FileJson className='size-3.5 shrink-0 text-sky-600' />
+  if (kind === 'terminal') return <Terminal className='size-3.5 shrink-0 text-emerald-600' />
+  if (kind === 'diff') return <FileCode2 className='size-3.5 shrink-0 text-violet-600' />
+  return <FileText className='size-3.5 shrink-0 text-amber-600' />
+}
+
+function JsonSyntaxView({ data }: { data: unknown }) {
+  const lines = JSON.stringify(data, null, 2).split('\n')
+  return (
+    <pre className='overflow-x-auto rounded-lg border border-slate-200 bg-slate-50/70 p-3 font-mono text-[11px] leading-relaxed'>
+      {lines.map((line, i) => {
+        const keyMatch = line.match(/^(\s*)"([^"]+)":(.*)$/)
+        if (!keyMatch) {
+          return (
+            <div key={i} className='text-slate-600'>
+              {line}
+            </div>
+          )
+        }
+        return (
+          <div key={i}>
+            <span>{keyMatch[1]}</span>
+            <span className='text-sky-700'>"{keyMatch[2]}"</span>
+            <span className='text-slate-500'>:</span>
+            <span className='text-emerald-700'>{keyMatch[3]}</span>
+          </div>
+        )
+      })}
+    </pre>
+  )
+}
+
+interface EvidenceSplitPanelProps {
   open: boolean
-  activeTab: EvidenceTab
-  onTabChange: (tab: EvidenceTab) => void
-  onClose: () => void
+  tabs: PanelTabItem[]
+  activeTabId: string | null
+  onSelectTab: (id: string) => void
+  onCloseTab: (id: string) => void
+  onOpenCatalogTab: (kind: 'json' | 'terminal' | 'diff' | 'jsonl') => void
+  onClosePanel: () => void
   telemetry?: TelemetrySnapshot
   statusData?: AdminStatus
-  sessionId?: string
-  runStateType: string
-  messageCount: number
   onTriggerPermission: () => void
   onTriggerQuestion: () => void
   onToggleLock: () => void
   onToggleQuickApproval: () => void
 }
 
-const MOCK_JSON_PREVIEW = `{
-  "host": "lab-app-01.internal",
-  "checked_at": "2026-12-20T22:30:00+07:00",
-  "partitions": [
-    { "mount": "/", "used": "18G", "size": "50G", "use_pct": 38, "status": "Bình thường" },
-    { "mount": "/data", "used": "142G", "size": "500G", "use_pct": 29, "status": "Bình thường" }
-  ],
-  "systemd_failed": 0,
-  "journal_err_24h": 0
-}`
-
-const MOCK_TERMINAL_OUTPUT = `$ ssh lab-app-01.internal "df -h / /data"
-Filesystem      Size  Used Avail Use% Mounted on
-/dev/sda2        50G   18G   30G  38% /
-/dev/sdb1       500G  142G  358G  29% /data
-
-$ ssh lab-app-01.internal "systemctl --failed --no-pager"
-0 loaded units listed.
-
-$ ssh lab-app-01.internal "journalctl -p err -n 5 --no-pager"
--- No entries --`
-
-export function EvidenceSidePanel({
-  open,
+function PanelInner({
+  tabs,
   activeTab,
-  onTabChange,
-  onClose,
+  onSelectTab,
+  onCloseTab,
+  onOpenCatalogTab,
+  onClosePanel,
+  isMaximized,
+  onToggleMaximize,
+  isMobile,
   telemetry,
   statusData,
-  sessionId,
-  runStateType,
-  messageCount,
   onTriggerPermission,
   onTriggerQuestion,
   onToggleLock,
   onToggleQuickApproval,
-}: EvidenceSidePanelProps) {
-  const [expanded, setExpanded] = useState(false)
+}: {
+  tabs: PanelTabItem[]
+  activeTab: PanelTabItem
+  onSelectTab: (id: string) => void
+  onCloseTab: (id: string) => void
+  onOpenCatalogTab: (kind: 'json' | 'terminal' | 'diff' | 'jsonl') => void
+  onClosePanel: () => void
+  isMaximized: boolean
+  onToggleMaximize: () => void
+  isMobile: boolean
+  telemetry?: TelemetrySnapshot
+  statusData?: AdminStatus
+  onTriggerPermission: () => void
+  onTriggerQuestion: () => void
+  onToggleLock: () => void
+  onToggleQuickApproval: () => void
+}) {
+  const [jsonAsTable, setJsonAsTable] = useState(false)
+  const [refreshTick, setRefreshTick] = useState(0)
 
-  if (!open) return null
+  const copyActiveContent = async () => {
+    let text = ''
+    if (activeTab.kind === 'json') {
+      text = JSON.stringify(HEALTH_REPORT_DATA, null, 2)
+    } else if (activeTab.kind === 'terminal') {
+      text = activeTab.terminalPayload
+        ? `$ ${activeTab.terminalPayload.command}\n${activeTab.terminalPayload.output}`
+        : TERMINAL_MOCK_COMMANDS.map(
+            (c) => `$ ${c.command}\n${c.stdout || c.stderr}`
+          ).join('\n\n')
+    } else if (activeTab.kind === 'jsonl') {
+      text = JSONL_RAW_LOG
+    } else {
+      text = 'proxy_read_timeout 3600s; proxy_buffering off;'
+    }
+    try {
+      await navigator.clipboard?.writeText(text)
+      toast.success('Đã sao chép nội dung tab hiện tại')
+    } catch {
+      toast.error('Không thể sao chép trong ngữ cảnh hiện tại')
+    }
+  }
 
   return (
-    <aside
-      className={`flex shrink-0 flex-col border-s border-slate-200 bg-white max-md:fixed max-md:inset-0 max-md:z-40 ${
-        expanded ? 'w-full md:w-[560px]' : 'w-full md:w-[400px]'
-      }`}
-    >
-      <div className='flex items-center justify-between border-b border-slate-200 px-3 py-2.5'>
-        <span className='text-xs font-semibold text-slate-900'>
-          Tổng quan & Bằng chứng
-        </span>
-        <div className='flex items-center gap-1'>
+    <div className='flex min-h-0 flex-1 flex-col bg-white'>
+      {/* Hàng 1 — Tab bar */}
+      <div className='flex items-center border-b border-slate-200 bg-slate-50/50 px-2 pt-1.5'>
+        <div className='flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pb-1.5'>
+          {tabs.map((tab) => {
+            const active = tab.id === activeTab.id
+            return (
+              <div
+                key={tab.id}
+                className={`group flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors ${
+                  active
+                    ? 'border-slate-200 bg-white font-medium text-slate-900'
+                    : 'border-transparent bg-transparent text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <button
+                  type='button'
+                  className='flex items-center gap-1.5 text-start'
+                  onClick={() => onSelectTab(tab.id)}
+                >
+                  <TabIcon kind={tab.kind} />
+                  <span className='max-w-[150px] truncate'>{tab.title}</span>
+                </button>
+                <button
+                  type='button'
+                  aria-label={`Đóng tab ${tab.title}`}
+                  className='rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700'
+                  onClick={() => onCloseTab(tab.id)}
+                >
+                  <X className='size-3' />
+                </button>
+              </div>
+            )
+          })}
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type='button'
+                variant='ghost'
+                size='icon'
+                className='size-7 shrink-0 text-slate-500 hover:bg-slate-200/70 hover:text-slate-900'
+                aria-label='Mở thêm tab bằng chứng'
+                title='Mở thêm tab'
+              >
+                <Plus className='size-3.5' />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align='start'>
+              <DropdownMenuItem onClick={() => onOpenCatalogTab('json')}>
+                <FileJson className='me-2 size-3.5 text-sky-600' />
+                <span>health-report-lab-01.json</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => onOpenCatalogTab('terminal')}>
+                <Terminal className='me-2 size-3.5 text-emerald-600' />
+                <span>Terminal (ssh_exec)</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => onOpenCatalogTab('diff')}>
+                <FileCode2 className='me-2 size-3.5 text-violet-600' />
+                <span>Thay đổi (Diff mock)</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => onOpenCatalogTab('jsonl')}>
+                <FileText className='me-2 size-3.5 text-amber-600' />
+                <span>Bằng chứng JSONL (mock)</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+
+      {/* Hàng 2 — Breadcrumb & Toolbar */}
+      <div className='flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs'>
+        <div className='min-w-0 truncate font-mono text-[11px] text-slate-600'>
+          {activeTab.breadcrumb}
+        </div>
+        <div className='flex shrink-0 items-center gap-0.5'>
           <Button
             type='button'
             variant='ghost'
             size='icon'
-            className='hidden size-7 text-slate-500 hover:text-slate-900 md:inline-flex'
-            aria-label={expanded ? 'Thu nhỏ bảng bằng chứng' : 'Phóng to bảng bằng chứng'}
-            title={expanded ? 'Thu nhỏ' : 'Phóng to'}
-            onClick={() => setExpanded((v) => !v)}
+            className='size-7 text-slate-500 hover:text-slate-900'
+            aria-label='Sao chép nội dung tab'
+            title='Sao chép'
+            onClick={copyActiveContent}
           >
-            {expanded ? (
-              <Minimize2 className='size-3.5' />
-            ) : (
-              <Maximize2 className='size-3.5' />
-            )}
+            <Copy className='size-3.5' />
           </Button>
           <Button
             type='button'
             variant='ghost'
             size='icon'
             className='size-7 text-slate-500 hover:text-slate-900'
-            aria-label='Đóng bảng bằng chứng'
-            title='Đóng'
-            onClick={onClose}
+            aria-label='Làm mới dữ liệu mock'
+            title='Làm mới (mock)'
+            onClick={() => {
+              setRefreshTick((n) => n + 1)
+              toast.success('Đã làm mới dữ liệu giả lập')
+            }}
+          >
+            <RefreshCw className='size-3.5' />
+          </Button>
+          {!isMobile && (
+            <Button
+              type='button'
+              variant='ghost'
+              size='icon'
+              className='size-7 text-slate-500 hover:text-slate-900'
+              aria-label={isMaximized ? 'Thu nhỏ panel' : 'Phóng to panel'}
+              title={isMaximized ? 'Thu nhỏ' : 'Phóng to'}
+              onClick={onToggleMaximize}
+            >
+              {isMaximized ? (
+                <Minimize2 className='size-3.5' />
+              ) : (
+                <Maximize2 className='size-3.5' />
+              )}
+            </Button>
+          )}
+          <Button
+            type='button'
+            variant='ghost'
+            size='icon'
+            className='size-7 text-slate-500 hover:text-slate-900'
+            aria-label='Đóng panel bằng chứng'
+            title='Đóng panel'
+            onClick={onClosePanel}
           >
             <X className='size-3.5' />
           </Button>
         </div>
       </div>
 
-      <Tabs
-        value={activeTab}
-        onValueChange={(v) => onTabChange(v as EvidenceTab)}
-        className='flex min-h-0 flex-1 flex-col'
+      {/* Hàng 3 — Viewer body (cuộn dọc độc lập) */}
+      <div
+        key={`${activeTab.id}-${refreshTick}`}
+        className='flex-1 space-y-3 overflow-y-auto p-3 text-xs'
       >
-        <div className='border-b border-slate-200 px-3 py-2'>
-          <TabsList className='h-8 w-fit justify-start'>
-            <TabsTrigger value='evidence' className='text-xs'>
-              Bằng chứng
-            </TabsTrigger>
-            <TabsTrigger value='changes' className='text-xs'>
-              Thay đổi
-            </TabsTrigger>
-            <TabsTrigger value='terminal' className='text-xs'>
-              Terminal
-            </TabsTrigger>
-          </TabsList>
-        </div>
-
-        <TabsContent
-          value='evidence'
-          className='mt-0 flex-1 space-y-4 overflow-y-auto p-3 text-xs'
-        >
-          <div>
-            <div className='mb-1.5 flex items-center gap-1.5 font-semibold text-slate-800'>
-              <FileJson className='size-3.5 text-slate-500' />
-              <span>health-report-lab-01.json</span>
+        {activeTab.kind === 'json' && (
+          <div className='space-y-2.5'>
+            <div className='flex items-center justify-between'>
+              <span className='font-medium text-slate-700'>
+                Báo cáo kiểm tra hệ thống
+              </span>
+              <Button
+                type='button'
+                size='sm'
+                variant='outline'
+                className='h-6 border-slate-200 px-2 text-[11px]'
+                onClick={() => setJsonAsTable((v) => !v)}
+              >
+                {jsonAsTable ? 'Xem JSON' : 'Xem dạng bảng'}
+              </Button>
             </div>
-            <pre className='overflow-x-auto rounded-lg border border-slate-200 bg-slate-50 p-2.5 font-mono text-[11px] text-slate-800'>
-              {MOCK_JSON_PREVIEW}
-            </pre>
-          </div>
 
-          <Separator className='bg-slate-200' />
-
-          <div>
-            <div className='mb-1.5 flex items-center gap-1.5 font-semibold text-slate-800'>
-              <Cpu className='size-3.5 text-slate-500' />
-              <span>Tài nguyên (/api/telemetry)</span>
-            </div>
-            <div className='space-y-1 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5'>
-              <div className='flex justify-between'>
-                <span className='text-slate-500'>Máy chủ:</span>
-                <span className='font-mono text-slate-800'>
-                  {telemetry?.hostname ?? '—'}
-                </span>
+            {jsonAsTable ? (
+              <div className='overflow-x-auto rounded-lg border border-slate-200'>
+                <table className='w-full border-collapse text-xs'>
+                  <thead>
+                    <tr className='border-b border-slate-200 bg-slate-50 text-start'>
+                      <th className='px-2.5 py-1.5 text-start font-medium text-slate-600'>
+                        Phân vùng
+                      </th>
+                      <th className='px-2.5 py-1.5 text-start font-medium text-slate-600'>
+                        Đã dùng
+                      </th>
+                      <th className='px-2.5 py-1.5 text-start font-medium text-slate-600'>
+                        Trạng thái
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className='divide-y divide-slate-200'>
+                    {HEALTH_REPORT_DATA.partitions.map((p) => (
+                      <tr key={p.mount}>
+                        <td className='px-2.5 py-1.5 font-mono'>{p.mount}</td>
+                        <td className='px-2.5 py-1.5 font-mono'>
+                          {p.used} / {p.size} ({p.use_pct}%)
+                        </td>
+                        <td className='px-2.5 py-1.5'>
+                          <span className='inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] text-emerald-700'>
+                            <span className='size-1.5 rounded-full bg-emerald-500' />
+                            {p.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-              <div className='flex justify-between'>
-                <span className='text-slate-500'>CPU / RAM:</span>
-                <span className='text-slate-800'>
+            ) : (
+              <JsonSyntaxView data={HEALTH_REPORT_DATA} />
+            )}
+
+            <div className='rounded-lg border border-slate-200 bg-slate-50/70 p-2.5'>
+              <div className='mb-1 font-medium text-slate-700'>
+                Tài nguyên (/api/telemetry)
+              </div>
+              <div className='flex flex-wrap justify-between gap-2 text-[11px] text-slate-600'>
+                <span>Host: {telemetry?.hostname ?? '—'}</span>
+                <span>
+                  CPU/RAM:{' '}
                   {telemetry
                     ? `${telemetry.cpu_percent}% · ${telemetry.ram_used_gb}/${telemetry.ram_total_gb} GB`
                     : '—'}
                 </span>
-              </div>
-              <div className='flex justify-between'>
-                <span className='text-slate-500'>Strata:</span>
-                <span className='text-slate-800'>
-                  --parallel {telemetry?.strata_parallel ?? 1}
-                </span>
+                <span>Strata: --parallel {telemetry?.strata_parallel ?? 1}</span>
               </div>
             </div>
           </div>
+        )}
 
-          <div>
-            <div className='mb-1.5 flex items-center gap-1.5 font-semibold text-slate-800'>
-              <Activity className='size-3.5 text-slate-500' />
-              <span>Phiên OpenCode</span>
-            </div>
-            <div className='space-y-1 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5'>
-              <div className='flex justify-between gap-2'>
-                <span className='text-slate-500'>Session ID:</span>
-                <span className='truncate font-mono text-slate-800'>
-                  {sessionId ?? 'Chưa gắn'}
-                </span>
+        {activeTab.kind === 'terminal' && (
+          <div className='space-y-2.5'>
+            {activeTab.terminalPayload ? (
+              <div className='overflow-hidden rounded-lg border border-slate-200'>
+                <div className='flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5'>
+                  <span className='font-mono font-medium text-slate-800'>
+                    $ {activeTab.terminalPayload.command}
+                  </span>
+                  <Badge
+                    variant='outline'
+                    className={
+                      activeTab.terminalPayload.isError
+                        ? 'border-rose-200 bg-rose-50 text-[10px] text-rose-700'
+                        : 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                    }
+                  >
+                    {activeTab.terminalPayload.isError ? 'Lỗi' : 'exit: 0'}
+                  </Badge>
+                </div>
+                <pre className='overflow-x-auto bg-white p-3 font-mono text-[11px] whitespace-pre-wrap text-slate-800'>
+                  {activeTab.terminalPayload.output}
+                </pre>
               </div>
-              <div className='flex justify-between'>
-                <span className='text-slate-500'>Trạng thái:</span>
-                <Badge
-                  variant='outline'
-                  className='border-slate-200 bg-white text-[10px] text-slate-700'
+            ) : (
+              TERMINAL_MOCK_COMMANDS.map((cmd, idx) => (
+                <div
+                  key={idx}
+                  className='overflow-hidden rounded-lg border border-slate-200'
                 >
-                  {runStateType}
-                </Badge>
+                  <div className='flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-1.5'>
+                    <span className='truncate font-mono font-medium text-slate-800'>
+                      $ {cmd.command}
+                    </span>
+                    <div className='flex shrink-0 items-center gap-2'>
+                      <Badge
+                        variant='outline'
+                        className='border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                      >
+                        exit: {cmd.exitCode}
+                      </Badge>
+                      <span className='text-[11px] text-slate-400'>
+                        {cmd.durationMs}ms
+                      </span>
+                    </div>
+                  </div>
+                  {cmd.stdout && (
+                    <pre className='overflow-x-auto bg-white p-2.5 font-mono text-[11px] whitespace-pre-wrap text-slate-800'>
+                      {cmd.stdout}
+                    </pre>
+                  )}
+                  {cmd.stderr && (
+                    <pre className='overflow-x-auto bg-rose-50 p-2.5 font-mono text-[11px] whitespace-pre-wrap text-rose-700'>
+                      {cmd.stderr}
+                    </pre>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {activeTab.kind === 'diff' && (
+          <div className='space-y-3'>
+            <div className='overflow-hidden rounded-lg border border-slate-200 bg-white'>
+              <div className='border-b border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-[11px] font-medium text-slate-700'>
+                /etc/nginx/conf.d/aiops-portal.conf
               </div>
-              <div className='flex justify-between'>
-                <span className='text-slate-500'>Số tin nhắn:</span>
-                <span className='text-slate-800'>{messageCount}</span>
+              <pre className='overflow-x-auto p-2.5 font-mono text-[11px] leading-relaxed'>
+                <span className='block text-slate-500'>@@ -12,4 +12,5 @@</span>
+                <span className='block text-slate-700'>
+                  {'  proxy_http_version 1.1;'}
+                </span>
+                <span className='block bg-rose-50 text-rose-700'>
+                  {'- proxy_read_timeout 60s;'}
+                </span>
+                <span className='block bg-emerald-50 text-emerald-700'>
+                  {'+ proxy_read_timeout 3600s;'}
+                </span>
+                <span className='block bg-emerald-50 text-emerald-700'>
+                  {'+ proxy_buffering off;'}
+                </span>
+              </pre>
+            </div>
+            <div className='overflow-hidden rounded-lg border border-slate-200 bg-white'>
+              <div className='border-b border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-[11px] font-medium text-slate-700'>
+                /etc/systemd/system/opencode-serve.service
+              </div>
+              <pre className='overflow-x-auto p-2.5 font-mono text-[11px] leading-relaxed'>
+                <span className='block text-slate-500'>@@ -6,3 +6,3 @@</span>
+                <span className='block bg-rose-50 text-rose-700'>
+                  {'- Restart=on-failure'}
+                </span>
+                <span className='block bg-emerald-50 text-emerald-700'>
+                  {'+ Restart=always'}
+                </span>
+              </pre>
+            </div>
+          </div>
+        )}
+
+        {activeTab.kind === 'jsonl' && (
+          <div className='space-y-3'>
+            <div className='grid grid-cols-2 gap-2 sm:grid-cols-4'>
+              <div className='rounded-md border border-slate-200 bg-slate-50 p-2'>
+                <div className='text-[10px] text-slate-500'>Input</div>
+                <div className='font-mono font-semibold text-slate-900'>
+                  1.840
+                </div>
+              </div>
+              <div className='rounded-md border border-slate-200 bg-slate-50 p-2'>
+                <div className='text-[10px] text-slate-500'>Cache Read</div>
+                <div className='font-mono font-semibold text-emerald-700'>
+                  1.024
+                </div>
+              </div>
+              <div className='rounded-md border border-slate-200 bg-slate-50 p-2'>
+                <div className='text-[10px] text-slate-500'>Output</div>
+                <div className='font-mono font-semibold text-slate-900'>
+                  412
+                </div>
+              </div>
+              <div className='rounded-md border border-slate-200 bg-slate-50 p-2'>
+                <div className='text-[10px] text-slate-500'>Reasoning</div>
+                <div className='font-mono font-semibold text-slate-900'>
+                  196
+                </div>
+              </div>
+            </div>
+
+            <pre className='overflow-x-auto rounded-lg border border-slate-200 bg-slate-50 p-2.5 font-mono text-[11px] text-slate-800'>
+              {JSONL_RAW_LOG}
+            </pre>
+
+            <div className='space-y-1.5 border-t border-slate-200 pt-2.5'>
+              <div className='font-medium text-slate-700'>
+                Kiểm thử nhanh tương tác (Vòng A)
+              </div>
+              <div className='grid grid-cols-1 gap-1.5'>
+                <Button
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  className='h-7 justify-start border-slate-200 text-xs'
+                  onClick={onTriggerPermission}
+                >
+                  Kích hoạt yêu cầu cấp quyền (Permission)
+                </Button>
+                <Button
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  className='h-7 justify-start border-slate-200 text-xs'
+                  onClick={onTriggerQuestion}
+                >
+                  Kích hoạt câu hỏi (Question)
+                </Button>
+                <Button
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  className='h-7 justify-start border-slate-200 text-xs'
+                  onClick={onToggleLock}
+                >
+                  Đổi khóa trạng thái ({statusData?.lock_state ?? 'idle'})
+                </Button>
+                <Button
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  className='h-7 justify-start border-slate-200 text-xs'
+                  onClick={onToggleQuickApproval}
+                >
+                  Ẩn/hiện thanh duyệt nhanh trên composer
+                </Button>
               </div>
             </div>
           </div>
+        )}
+      </div>
+    </div>
+  )
+}
 
-          <Separator className='bg-slate-200' />
+export function EvidenceSplitPanel(props: EvidenceSplitPanelProps) {
+  const [isDesktop, setIsDesktop] = useState(
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  )
+  const [widthPx, setWidthPx] = useState(560)
+  const [isMaximized, setIsMaximized] = useState(false)
+  const draggingRef = useRef(false)
 
-          <div>
-            <div className='mb-1.5 font-semibold text-slate-800'>
-              Kiểm thử nhanh tương tác
-            </div>
-            <div className='grid grid-cols-1 gap-1.5'>
-              <Button
-                type='button'
-                variant='outline'
-                size='sm'
-                className='h-8 justify-start border-slate-200 text-xs'
-                onClick={onTriggerPermission}
-              >
-                Kích hoạt yêu cầu cấp quyền (Permission)
-              </Button>
-              <Button
-                type='button'
-                variant='outline'
-                size='sm'
-                className='h-8 justify-start border-slate-200 text-xs'
-                onClick={onTriggerQuestion}
-              >
-                Kích hoạt câu hỏi (Question)
-              </Button>
-              <Button
-                type='button'
-                variant='outline'
-                size='sm'
-                className='h-8 justify-start border-slate-200 text-xs'
-                onClick={onToggleLock}
-              >
-                Đổi khóa trạng thái ({statusData?.lock_state ?? 'idle'})
-              </Button>
-              <Button
-                type='button'
-                variant='outline'
-                size='sm'
-                className='h-8 justify-start border-slate-200 text-xs'
-                onClick={onToggleQuickApproval}
-              >
-                Ẩn/hiện thanh duyệt nhanh trên composer
-              </Button>
-            </div>
-          </div>
-        </TabsContent>
+  useEffect(() => {
+    const onResize = () => setIsDesktop(window.innerWidth >= 1024)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
 
-        <TabsContent
-          value='changes'
-          className='mt-0 flex-1 space-y-3 overflow-y-auto p-3 text-xs'
+  useEffect(() => {
+    const onMouseMove = (e: MouseEvent) => {
+      if (!draggingRef.current) return
+      const next = Math.max(380, Math.min(window.innerWidth - 360, window.innerWidth - e.clientX))
+      setWidthPx(next)
+    }
+    const onMouseUp = () => {
+      draggingRef.current = false
+    }
+    window.addEventListener('mousemove', onMouseMove)
+    window.addEventListener('mouseup', onMouseUp)
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove)
+      window.removeEventListener('mouseup', onMouseUp)
+    }
+  }, [])
+
+  if (!props.open || props.tabs.length === 0) return null
+  const activeTab =
+    props.tabs.find((t) => t.id === props.activeTabId) ?? props.tabs[0]
+
+  // Mobile (< 1024px): Sheet toàn/gần toàn màn hình
+  if (!isDesktop) {
+    return (
+      <Sheet open={props.open} onOpenChange={(o) => !o && props.onClosePanel()}>
+        <SheetContent
+          side='right'
+          className='flex w-full max-w-full flex-col p-0 sm:max-w-lg [&>button]:hidden'
         >
-          <div className='rounded-lg border border-slate-200 bg-white'>
-            <div className='flex items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 font-mono text-[11px] font-medium text-slate-700'>
-              <FileCode2 className='size-3.5 text-slate-500' />
-              <span>/etc/nginx/conf.d/aiops-portal.conf</span>
-            </div>
-            <pre className='overflow-x-auto p-2.5 font-mono text-[11px] leading-relaxed'>
-              <span className='block text-slate-500'>@@ -12,4 +12,5 @@</span>
-              <span className='block text-slate-700'>
-                {'  proxy_http_version 1.1;'}
-              </span>
-              <span className='block bg-rose-50 text-rose-700'>
-                {'- proxy_read_timeout 60s;'}
-              </span>
-              <span className='block bg-emerald-50 text-emerald-700'>
-                {'+ proxy_read_timeout 3600s;'}
-              </span>
-              <span className='block bg-emerald-50 text-emerald-700'>
-                {'+ proxy_buffering off;'}
-              </span>
-            </pre>
-          </div>
+          <SheetHeader className='sr-only'>
+            <SheetTitle>Bằng chứng & Tổng quan</SheetTitle>
+            <SheetDescription>Xem chi tiết bằng chứng</SheetDescription>
+          </SheetHeader>
+          <PanelInner
+            tabs={props.tabs}
+            activeTab={activeTab}
+            onSelectTab={props.onSelectTab}
+            onCloseTab={props.onCloseTab}
+            onOpenCatalogTab={props.onOpenCatalogTab}
+            onClosePanel={props.onClosePanel}
+            isMaximized={false}
+            onToggleMaximize={() => {}}
+            isMobile
+            telemetry={props.telemetry}
+            statusData={props.statusData}
+            onTriggerPermission={props.onTriggerPermission}
+            onTriggerQuestion={props.onTriggerQuestion}
+            onToggleLock={props.onToggleLock}
+            onToggleQuickApproval={props.onToggleQuickApproval}
+          />
+        </SheetContent>
+      </Sheet>
+    )
+  }
 
-          <div className='rounded-lg border border-slate-200 bg-white'>
-            <div className='flex items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 font-mono text-[11px] font-medium text-slate-700'>
-              <FileCode2 className='size-3.5 text-slate-500' />
-              <span>/etc/systemd/system/opencode-serve.service</span>
-            </div>
-            <pre className='overflow-x-auto p-2.5 font-mono text-[11px] leading-relaxed'>
-              <span className='block text-slate-500'>@@ -6,3 +6,3 @@</span>
-              <span className='block bg-rose-50 text-rose-700'>
-                {'- Restart=on-failure'}
-              </span>
-              <span className='block bg-emerald-50 text-emerald-700'>
-                {'+ Restart=always'}
-              </span>
-            </pre>
-          </div>
-        </TabsContent>
-
-        <TabsContent
-          value='terminal'
-          className='mt-0 flex-1 space-y-2 overflow-y-auto p-3 text-xs'
-        >
-          <div className='flex items-center gap-1.5 font-medium text-slate-700'>
-            <Terminal className='size-3.5 text-slate-500' />
-            <span>Nhật ký stdout / stderr thô</span>
-          </div>
-          <pre className='overflow-x-auto rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-[11px] whitespace-pre-wrap text-slate-800'>
-            {MOCK_TERMINAL_OUTPUT}
-          </pre>
-        </TabsContent>
-      </Tabs>
+  // Desktop (>= 1024px): Split pane bên phải, kéo giãn độ rộng bằng divider
+  return (
+    <aside
+      style={{
+        width: isMaximized ? '62%' : `${Math.max(380, widthPx)}px`,
+        minWidth: '380px',
+      }}
+      className='relative flex shrink-0 border-l border-slate-200 bg-white'
+    >
+      <div
+        role='separator'
+        aria-orientation='vertical'
+        aria-label='Kéo để thay đổi độ rộng bảng bằng chứng'
+        onMouseDown={() => {
+          draggingRef.current = true
+        }}
+        className='absolute inset-y-0 -start-1 z-10 w-2 cursor-col-resize hover:bg-slate-300/60'
+      />
+      <PanelInner
+        tabs={props.tabs}
+        activeTab={activeTab}
+        onSelectTab={props.onSelectTab}
+        onCloseTab={props.onCloseTab}
+        onOpenCatalogTab={props.onOpenCatalogTab}
+        onClosePanel={props.onClosePanel}
+        isMaximized={isMaximized}
+        onToggleMaximize={() => setIsMaximized((v) => !v)}
+        isMobile={false}
+        telemetry={props.telemetry}
+        statusData={props.statusData}
+        onTriggerPermission={props.onTriggerPermission}
+        onTriggerQuestion={props.onTriggerQuestion}
+        onToggleLock={props.onToggleLock}
+        onToggleQuickApproval={props.onToggleQuickApproval}
+      />
     </aside>
   )
 }

@@ -16,6 +16,7 @@ import {
   ClipboardList,
   Copy,
   FileText,
+  PanelRightOpen,
   Play,
   Terminal,
   Wrench,
@@ -24,11 +25,20 @@ import remarkGfm from 'remark-gfm'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import type { EvidenceTab } from './evidence-side-panel'
 
-export const OpenSidePanelContext = createContext<(tab: EvidenceTab) => void>(
-  () => {}
-)
+export interface SidePanelActions {
+  openCatalogTab: (kind: 'json' | 'terminal' | 'diff' | 'jsonl') => void
+  openTerminalCommand: (
+    command: string,
+    output: string,
+    isError?: boolean
+  ) => void
+}
+
+export const OpenSidePanelContext = createContext<SidePanelActions>({
+  openCatalogTab: () => {},
+  openTerminalCommand: () => {},
+})
 
 function CopyIconButton({
   text,
@@ -117,6 +127,7 @@ function getCommandPreview(argsText?: string): string {
 }
 
 export function ToolCallCard(props: ToolCallMessagePartProps) {
+  const { openTerminalCommand } = useContext(OpenSidePanelContext)
   const isError = props.isError || props.status?.type === 'incomplete'
   const isRunning = props.status?.type === 'running'
   const isCompletedSsh =
@@ -164,17 +175,38 @@ export function ToolCallCard(props: ToolCallMessagePartProps) {
             {isError ? 'Lỗi' : isRunning ? 'Đang chạy' : 'Hoàn tất'}
           </Badge>
         </button>
-        {resultText && (
-          <CopyIconButton
-            text={resultText}
-            label={`Sao chép kết quả công cụ ${props.toolName}`}
-            className={
-              expanded
-                ? 'opacity-100'
-                : 'opacity-0 transition-opacity group-hover/tool:opacity-100'
-            }
-          />
-        )}
+        <div
+          className={`flex shrink-0 items-center gap-1 ${
+            expanded
+              ? 'opacity-100'
+              : 'opacity-0 transition-opacity group-hover/tool:opacity-100'
+          }`}
+        >
+          {resultText && (
+            <Button
+              type='button'
+              variant='ghost'
+              size='sm'
+              className='h-6 gap-1 px-1.5 text-[11px] text-slate-600 hover:text-slate-900'
+              onClick={() =>
+                openTerminalCommand(
+                  cmdPreview || props.toolName,
+                  resultText,
+                  isError
+                )
+              }
+            >
+              <PanelRightOpen className='size-3' />
+              <span className='hidden sm:inline'>Xem ở tab bên phải</span>
+            </Button>
+          )}
+          {resultText && (
+            <CopyIconButton
+              text={resultText}
+              label={`Sao chép kết quả công cụ ${props.toolName}`}
+            />
+          )}
+        </div>
       </div>
       {expanded && (
         <div className='space-y-2 border-t border-slate-200 p-3 text-xs'>
@@ -242,9 +274,20 @@ export function FilePartCard({
   filename?: string
   mimeType?: string
 }) {
-  const openPanel = useContext(OpenSidePanelContext)
+  const { openCatalogTab } = useContext(OpenSidePanelContext)
   return (
-    <div className='my-1.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs'>
+    <div
+      role='button'
+      tabIndex={0}
+      onClick={() => openCatalogTab('json')}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          openCatalogTab('json')
+        }
+      }}
+      className='my-1.5 flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs hover:bg-slate-100/70'
+    >
       <div className='flex items-center gap-2'>
         <FileText className='size-3.5 text-slate-500' />
         <span className='font-medium text-slate-800'>
@@ -264,7 +307,10 @@ export function FilePartCard({
         size='sm'
         variant='outline'
         className='h-7 border-slate-200 bg-white px-2.5 text-xs'
-        onClick={() => openPanel('evidence')}
+        onClick={(e) => {
+          e.stopPropagation()
+          openCatalogTab('json')
+        }}
       >
         Mở xem
       </Button>
@@ -273,7 +319,7 @@ export function FilePartCard({
 }
 
 function InlineAntigravityArtifacts() {
-  const openPanel = useContext(OpenSidePanelContext)
+  const { openCatalogTab } = useContext(OpenSidePanelContext)
   const hasFilePart = useAuiState((s) =>
     s.message.content.some((p) => p.type === 'file')
   )
@@ -298,7 +344,7 @@ function InlineAntigravityArtifacts() {
           size='sm'
           variant='outline'
           className='h-7 shrink-0 border-slate-200 bg-white px-2.5 text-xs'
-          onClick={() => openPanel('evidence')}
+          onClick={() => openCatalogTab('json')}
         >
           Mở xem
         </Button>
@@ -322,7 +368,7 @@ function InlineAntigravityArtifacts() {
           className='h-7 shrink-0 gap-1 bg-slate-900 px-2.5 text-xs text-white hover:bg-slate-800'
           onClick={() => {
             toast.info('Đang mở xem trước thay đổi (Mock Vòng A)')
-            openPanel('changes')
+            openCatalogTab('diff')
           }}
         >
           <Play className='size-3 fill-current' />

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import {
   ComposerPrimitive,
   ThreadPrimitive,
@@ -31,8 +31,9 @@ import { Main } from '@/components/layout/main'
 import { adminApi } from '@/lib/admin-api'
 import { mockOpenCodeServer } from '@/mocks/opencode-mock-fetch'
 import {
-  EvidenceSidePanel,
-  type EvidenceTab,
+  CATALOG_TABS,
+  EvidenceSplitPanel,
+  type PanelTabItem,
 } from './components/evidence-side-panel'
 import {
   AssistantMessageView,
@@ -55,18 +56,88 @@ export function AiopsChatPage() {
   const threadState = useOpenCodeThreadState()
   const queryClient = useQueryClient()
 
-  const [evidenceOpen, setEvidenceOpen] = useState(false)
-  const [evidenceTab, setEvidenceTab] = useState<EvidenceTab>('evidence')
+  const [panelOpen, setPanelOpen] = useState(false)
+  const [tabs, setTabs] = useState<PanelTabItem[]>([])
+  const [activeTabId, setActiveTabId] = useState<string | null>(null)
+
   const [showQuickApproval, setShowQuickApproval] = useState(true)
   const [slashOpen, setSlashOpen] = useState(false)
   const [selectedTargets, setSelectedTargets] = useState<SelectedTarget[]>([])
   const [targetPickerOpen, setTargetPickerOpen] = useState(false)
   const [draftText, setDraftText] = useState('')
 
-  const openPanelTo = useCallback((tab: EvidenceTab) => {
-    setEvidenceTab(tab)
-    setEvidenceOpen(true)
-  }, [])
+  const activeSessionId =
+    session?.id ?? threadState.sessionId ?? 'ses_demo_lab_01'
+
+  const openCatalogTab = useCallback(
+    (kind: 'json' | 'terminal' | 'diff' | 'jsonl') => {
+      const template = CATALOG_TABS[kind]
+      setTabs((prev) => {
+        if (prev.some((t) => t.id === template.id)) return prev
+        return [...prev, template]
+      })
+      setActiveTabId(template.id)
+      setPanelOpen(true)
+    },
+    []
+  )
+
+  const openTerminalCommand = useCallback(
+    (command: string, output: string, isError?: boolean) => {
+      const id = `tab_cmd_${command}`
+      const shortCmd =
+        command.length > 22 ? `${command.slice(0, 22)}…` : command
+      setTabs((prev) => {
+        if (prev.some((t) => t.id === id)) return prev
+        return [
+          ...prev,
+          {
+            id,
+            kind: 'terminal',
+            title: shortCmd,
+            breadcrumb: `Lab Linux 01 › ${activeSessionId} › ${command}`,
+            terminalPayload: { command, output, isError },
+          },
+        ]
+      })
+      setActiveTabId(id)
+      setPanelOpen(true)
+    },
+    [activeSessionId]
+  )
+
+  const closeTab = useCallback(
+    (id: string) => {
+      setTabs((prev) => {
+        const next = prev.filter((t) => t.id !== id)
+        if (next.length === 0) {
+          setPanelOpen(false)
+          setActiveTabId(null)
+        } else if (activeTabId === id) {
+          setActiveTabId(next[next.length - 1].id)
+        }
+        return next
+      })
+    },
+    [activeTabId]
+  )
+
+  const toggleHeaderEvidence = useCallback(() => {
+    if (panelOpen) {
+      setPanelOpen(false)
+      return
+    }
+    if (tabs.length === 0) {
+      openCatalogTab('json')
+    } else {
+      setPanelOpen(true)
+    }
+  }, [openCatalogTab, panelOpen, tabs.length])
+
+  const panelActions = useMemo(
+    () => ({ openCatalogTab, openTerminalCommand }),
+    [openCatalogTab, openTerminalCommand]
+  )
 
   const { data: statusData } = useQuery({
     queryKey: ['admin-status'],
@@ -133,10 +204,10 @@ export function AiopsChatPage() {
           </div>
           <Button
             type='button'
-            variant={evidenceOpen ? 'secondary' : 'outline'}
+            variant={panelOpen ? 'secondary' : 'outline'}
             size='sm'
             className='h-8 gap-1.5 border-slate-200 text-xs'
-            onClick={() => setEvidenceOpen((v) => !v)}
+            onClick={toggleHeaderEvidence}
             aria-label='Mở bảng bằng chứng và tài nguyên'
           >
             <PanelRight className='size-3.5' />
@@ -146,7 +217,7 @@ export function AiopsChatPage() {
       </Header>
 
       <Main fixed fluid className='flex flex-col bg-white p-0'>
-        <OpenSidePanelContext.Provider value={openPanelTo}>
+        <OpenSidePanelContext.Provider value={panelActions}>
           <div className='flex min-h-0 flex-1 overflow-hidden'>
             <ThreadPrimitive.Root className='flex min-w-0 flex-1 flex-col bg-white'>
               <ThreadPrimitive.Viewport className='flex-1 overflow-y-auto py-2'>
@@ -174,7 +245,6 @@ export function AiopsChatPage() {
                 <OpenCodeInteractionsBar />
               </div>
 
-              {/* Thanh composer liền khối + thanh duyệt nhanh */}
               <div className='w-full border-t border-slate-100 bg-slate-50/60 px-4 py-3 md:px-6'>
                 {isBusyLock && (
                   <div className='mb-2 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800'>
@@ -292,7 +362,9 @@ export function AiopsChatPage() {
                                 className='flex w-full flex-col rounded-md px-2.5 py-1.5 text-start text-xs hover:bg-slate-100'
                                 onClick={() => {
                                   setDraftText((prev) =>
-                                    prev === '/' ? `${item.cmd} ` : `${item.cmd} ${prev}`
+                                    prev === '/'
+                                      ? `${item.cmd} `
+                                      : `${item.cmd} ${prev}`
                                   )
                                   setSlashOpen(false)
                                 }}
@@ -348,24 +420,22 @@ export function AiopsChatPage() {
               </div>
             </ThreadPrimitive.Root>
 
-            <EvidenceSidePanel
-              open={evidenceOpen}
-              activeTab={evidenceTab}
-              onTabChange={setEvidenceTab}
-              onClose={() => setEvidenceOpen(false)}
+            <EvidenceSplitPanel
+              open={panelOpen}
+              tabs={tabs}
+              activeTabId={activeTabId}
+              onSelectTab={setActiveTabId}
+              onCloseTab={closeTab}
+              onOpenCatalogTab={openCatalogTab}
+              onClosePanel={() => setPanelOpen(false)}
               telemetry={telemetry}
               statusData={statusData}
-              sessionId={session?.id ?? threadState.sessionId}
-              runStateType={threadState.runState.type}
-              messageCount={threadState.messageOrder.length}
-              onTriggerPermission={() => {
-                const sid = session?.id ?? threadState.sessionId
-                if (sid) mockOpenCodeServer.triggerDemoPermission(sid)
-              }}
-              onTriggerQuestion={() => {
-                const sid = session?.id ?? threadState.sessionId
-                if (sid) mockOpenCodeServer.triggerDemoQuestion(sid)
-              }}
+              onTriggerPermission={() =>
+                mockOpenCodeServer.triggerDemoPermission(activeSessionId)
+              }
+              onTriggerQuestion={() =>
+                mockOpenCodeServer.triggerDemoQuestion(activeSessionId)
+              }
               onToggleLock={async () => {
                 const next =
                   statusData?.lock_state === 'busy'
