@@ -315,6 +315,41 @@ class TestRuntimeAndHarness2(unittest.TestCase):
             self.assertTrue(Path(res["raw_output_path"]).is_file())
             self.assertIn("END_HTTP_MARKER_42", Path(res["raw_output_path"]).read_text(encoding="utf-8"))
 
+    def test_ppc_selection_dict_lookup_and_ungrounded_experience_rejection(self) -> None:
+        from harness2.core.selection import Selection
+        from harness2.core.spec import RunView
+        from harness2.core.tree import Tree
+        from runtime.harness_adapter import run_propose_probe_compose
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            run_dir = root / "r_c1"
+            run_dir.mkdir(parents=True)
+            (run_dir / "result.json").write_text(
+                json.dumps({"status": "DONE", "content": "ok", "delivery_verified": True, "tool_traces": [{"tool": "bash", "result": {"stdout": "5.15"}}]}),
+                encoding="utf-8",
+            )
+            fake_view = RunView(label="c1", run_id="r1", run_dir=run_dir, ok=True, delivered=True, wall_s=1.0)
+            fake_stage = mock.MagicMock(label="c1", dim="compose", kept_base=False, fell_back=False, error="")
+            from harness2.core import tree as HT
+            ensure_default_harness(root / "harness_active", root / "workspace")
+            real_tree = HT.read_tree(STRATA_SURFACE, root / "harness_active")
+            fake_seq = mock.MagicMock(ok=True, finals=["c1"], rollouts={"c1": fake_view}, trees={"c1": real_tree}, stages=[fake_stage], errors=[])
+            fake_sel = Selection(task_id="t_ppc", mode="seq", k=1, chosen_label="c1", chosen_run_id="r1", chosen_is_base=False, why="better", ok=True)
+            fake_exp = {"cue": "c", "lesson": "l", "evidence": "fake version 99.9"}
+
+            with mock.patch("runtime.harness_adapter.get_active_model", return_value="qwen4-test"), \
+                 mock.patch("runtime.harness_adapter.OperationalLabAdapter.execute", return_value=run_dir), \
+                 mock.patch("runtime.harness_adapter.OperationalLabAdapter.delivered", return_value=True), \
+                 mock.patch("runtime.harness_adapter.recursion.run_sequential", return_value=fake_seq), \
+                 mock.patch("runtime.harness_adapter.selection.run_selection", return_value=fake_sel), \
+                 mock.patch("runtime.harness_adapter.selection.reflect_adoption", return_value=fake_exp), \
+                 mock.patch("runtime.harness_adapter.verify_evidence_with_model", return_value=(False, "UNGROUNDED_REFLECTION: mismatch")):
+                out = run_propose_probe_compose("t_ppc", "Test PPC", data_dir=root)
+            self.assertTrue(out["ok"])
+            self.assertFalse(out["experience_stored"])
+            self.assertIn("UNGROUNDED_REFLECTION", out["experience_rejected_reason"])
+
 
 if __name__ == "__main__":
     unittest.main()

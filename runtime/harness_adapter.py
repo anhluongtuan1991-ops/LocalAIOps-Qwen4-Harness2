@@ -269,7 +269,7 @@ def run_propose_probe_compose(
     exp_stored = False
     exp_rejected_reason = ""
     if sel.ok and sel.chosen_label:
-        chosen_view = next((c for c in candidates if c.label == sel.chosen_label), None)
+        chosen_view = candidates.get(sel.chosen_label) if isinstance(candidates, dict) else next((c for c in candidates if c.label == sel.chosen_label), None)
         chosen_delivered = bool(chosen_view and chosen_view.delivered)
         adopted_tree = res.trees.get(sel.chosen_label)
         if adopted_tree and not sel.chosen_is_base and chosen_delivered:
