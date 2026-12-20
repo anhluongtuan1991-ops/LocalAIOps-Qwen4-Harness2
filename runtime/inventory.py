@@ -29,8 +29,15 @@ class InventoryStore:
     def __init__(self, db_path: Path, key_file: Path = DEFAULT_KEY_FILE) -> None:
         self.db_path = db_path
         self.key_file = key_file
+        self.raw_dir = db_path.parent / "tool_outputs"
         db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
+
+    def _save_raw_output(self, prefix: str, content: str, ext: str = "log") -> str:
+        self.raw_dir.mkdir(parents=True, exist_ok=True)
+        out_path = self.raw_dir / f"{prefix}_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}.{ext}"
+        out_path.write_text(content, encoding="utf-8")
+        return str(out_path)
 
     def _conn(self) -> sqlite3.Connection:
         c = sqlite3.connect(self.db_path)
@@ -206,17 +213,37 @@ class InventoryStore:
         return True, "deleted"
 
     def rotate_encryption_key(self) -> dict[str, str | int]:
+        snapshot: list[tuple[str, str, str, float]] = []
+
         def _reencrypt_all(reencrypt_fn: Any) -> int:
             with contextlib.closing(self._conn()) as conn:
-                rows = conn.execute("SELECT id, encrypted_payload FROM credentials").fetchall()
-                new_key_id = ""
+                rows = conn.execute("SELECT id, encrypted_payload, key_id, updated_at FROM credentials").fetchall()
+                snapshot.clear()
+                for r in rows:
+                    snapshot.append((r["id"], r["encrypted_payload"], r["key_id"], float(r["updated_at"])))
+                # Compute all new ciphertexts before committing so partial failures leave DB untouched
+                updates: list[tuple[str, float, str]] = []
+                now = time.time()
                 for r in rows:
                     new_ct = reencrypt_fn(r["encrypted_payload"])
-                    conn.execute("UPDATE credentials SET encrypted_payload=?, updated_at=? WHERE id=?", (new_ct, time.time(), r["id"]))
+                    updates.append((new_ct, now, r["id"]))
+                for new_ct, ts, cid in updates:
+                    conn.execute("UPDATE credentials SET encrypted_payload=?, updated_at=? WHERE id=?", (new_ct, ts, cid))
                 conn.commit()
                 return len(rows)
 
-        info = rotate_key(_reencrypt_all, self.key_file)
+        def _rollback_all() -> None:
+            if not snapshot:
+                return
+            with contextlib.closing(self._conn()) as conn:
+                for cid, old_ct, old_kid, old_ts in snapshot:
+                    conn.execute(
+                        "UPDATE credentials SET encrypted_payload=?, key_id=?, updated_at=? WHERE id=?",
+                        (old_ct, old_kid, old_ts, cid),
+                    )
+                conn.commit()
+
+        info = rotate_key(_reencrypt_all, self.key_file, rollback_callback=_rollback_all)
         with contextlib.closing(self._conn()) as conn:
             conn.execute("UPDATE credentials SET key_id=?", (info["new_key_id"],))
             conn.commit()
@@ -480,7 +507,24 @@ class InventoryStore:
                 cur.execute(payload)
                 rows = cur.fetchall() if cur.description else []
                 cols = [d[0] for d in cur.description] if cur.description else []
-                return {"ok": True, "protocol": proto, "columns": cols, "rows": [list(map(str, r)) for r in rows[:200]], "row_count": len(rows), "elapsed_s": round(time.monotonic() - t0, 3)}
+                all_rows = [list(map(str, r)) for r in rows]
+                raw_path = None
+                if len(all_rows) > 200:
+                    raw_path = self._save_raw_output(
+                        f"pg_{eid}",
+                        json.dumps({"columns": cols, "row_count": len(all_rows), "rows": all_rows}, ensure_ascii=False, indent=2),
+                        ext="json",
+                    )
+                return {
+                    "ok": True,
+                    "protocol": proto,
+                    "columns": cols,
+                    "rows": all_rows[:200],
+                    "row_count": len(all_rows),
+                    "truncated": len(all_rows) > 200,
+                    "raw_output_path": raw_path,
+                    "elapsed_s": round(time.monotonic() - t0, 3),
+                }
             finally:
                 conn.close()
 
@@ -492,7 +536,24 @@ class InventoryStore:
                     cur.execute(payload)
                     rows = cur.fetchall() if cur.description else []
                     cols = [d[0] for d in cur.description] if cur.description else []
-                    return {"ok": True, "protocol": proto, "columns": cols, "rows": [list(map(str, r)) for r in rows[:200]], "row_count": len(rows), "elapsed_s": round(time.monotonic() - t0, 3)}
+                    all_rows = [list(map(str, r)) for r in rows]
+                    raw_path = None
+                    if len(all_rows) > 200:
+                        raw_path = self._save_raw_output(
+                            f"mssql_{eid}",
+                            json.dumps({"columns": cols, "row_count": len(all_rows), "rows": all_rows}, ensure_ascii=False, indent=2),
+                            ext="json",
+                        )
+                    return {
+                        "ok": True,
+                        "protocol": proto,
+                        "columns": cols,
+                        "rows": all_rows[:200],
+                        "row_count": len(all_rows),
+                        "truncated": len(all_rows) > 200,
+                        "raw_output_path": raw_path,
+                        "elapsed_s": round(time.monotonic() - t0, 3),
+                    }
 
         if proto in ("HTTP", "HTTPS"):
             url = f"{proto.lower()}://{addr}:{port}{http_path or ep['default_path'] or '/'}"
@@ -500,8 +561,24 @@ class InventoryStore:
             hdrs = {"Content-Type": "application/json"} if data else {}
             req = urllib.request.Request(url, data=data, headers=hdrs, method=http_method.upper())
             with urllib.request.urlopen(req, timeout=min(60, timeout_s)) as r:
-                body = r.read(65536).decode("utf-8", errors="replace")
-                return {"ok": True, "protocol": proto, "status": r.status, "url": url, "body": body[:16000], "elapsed_s": round(time.monotonic() - t0, 3)}
+                raw_bytes = r.read(2 * 1024 * 1024)
+                body = raw_bytes.decode("utf-8", errors="replace")
+                raw_path = None
+                view = body
+                if len(body) > 16000:
+                    raw_path = self._save_raw_output(f"http_{eid}", body, ext="txt")
+                    view = body[:10000] + f"\n...[truncated; full {len(body)} chars saved at {raw_path}]...\n" + body[-4000:]
+                return {
+                    "ok": True,
+                    "protocol": proto,
+                    "status": r.status,
+                    "url": url,
+                    "body": view,
+                    "total_chars": len(body),
+                    "truncated": len(body) > 16000,
+                    "raw_output_path": raw_path,
+                    "elapsed_s": round(time.monotonic() - t0, 3),
+                }
 
         if proto == "SSH":
             if not ep["credential_id"]:
@@ -549,7 +626,21 @@ class InventoryStore:
                 os.close(master)
                 rc = proc.wait(timeout=5)
                 text = out_buf.decode("utf-8", errors="replace").replace("\r\n", "\n").lstrip("\n")
-                return {"ok": rc == 0, "protocol": proto, "exit_code": rc, "stdout": text[:16000], "elapsed_s": round(time.monotonic() - t0, 3)}
+                raw_path = None
+                view = text
+                if len(text) > 16000:
+                    raw_path = self._save_raw_output(f"ssh_{eid}", text, ext="log")
+                    view = text[:10000] + f"\n...[truncated; full {len(text)} chars saved at {raw_path}]...\n" + text[-4000:]
+                return {
+                    "ok": rc == 0,
+                    "protocol": proto,
+                    "exit_code": rc,
+                    "stdout": view,
+                    "total_chars": len(text),
+                    "truncated": len(text) > 16000,
+                    "raw_output_path": raw_path,
+                    "elapsed_s": round(time.monotonic() - t0, 3),
+                }
             return {"ok": False, "error": f"Unsupported SSH secret_type: {stype}"}
 
         return {"ok": False, "error": f"Unsupported protocol: {proto}"}
@@ -559,16 +650,41 @@ class InventoryStore:
         systems = self.list_systems(enabled_only=True)
         if not systems:
             return "Danh mục hệ thống: chưa có target nào được bật."
-        lines = ["Danh mục hệ thống được cấu hình (dùng các công cụ inventory_list / inventory_get / endpoint_test / endpoint_exec):"]
-        for s in systems:
+        lines = [f"Danh mục hệ thống được cấu hình ({len(systems)} hệ thống; dùng inventory_list / inventory_get / endpoint_test / endpoint_exec để tra cứu & thực thi):"]
+        for s in systems[:30]:
             eps = ", ".join(
                 f"{e['id']}({e['display_name']}: {e['protocol']} {e['address']}:{e['port']}" + (f" db={e['database_name']}" if e["database_name"] else "") + ")"
                 for e in s["endpoints"]
             )
             lines.append(f"- [{s['group_name']}] {s['display_name']} (id={s['id']}, host={s['hostname']}, aliases={s['aliases']}): {eps}")
+        if len(systems) > 30:
+            lines.append(f"... còn {len(systems) - 30} hệ thống khác; hãy gọi `inventory_list` để xem đầy đủ.")
         return "\n".join(lines)
 
     # ---------------- Idempotent 3-Lab + AI Server Seeder ----------------
+    @staticmethod
+    def _load_external_seed_secrets() -> dict[str, dict[str, str]]:
+        """Load initial Lab credentials from outside Git/source (JSON file or env vars)."""
+        seed_path = Path(os.environ.get("AIOPS_SEED_CREDENTIALS_FILE", "/data/aiops-qwen4/secrets/seed_credentials.json"))
+        if seed_path.is_file():
+            try:
+                data = json.loads(seed_path.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return {str(k): dict(v) for k, v in data.items() if isinstance(v, dict)}
+            except Exception:
+                pass
+        out: dict[str, dict[str, str]] = {}
+        env_map = {
+            "lab-infra-root": ("root", "AIOPS_SEED_SSH_PASSWORD"),
+            "lab-mssql-sa": ("sa", "AIOPS_SEED_MSSQL_PASSWORD"),
+            "lab-pg-postgres": ("postgres", "AIOPS_SEED_PG_PASSWORD"),
+        }
+        for label, (user, env_key) in env_map.items():
+            val = os.environ.get(env_key, "")
+            if val:
+                out[label] = {"username": user, "secret_type": "password", "secret_value": val}
+        return out
+
     def seed_default_labs(self, legacy_env_config: Path | None = None) -> None:
         g_lab = self.upsert_group("LAB", description="Môi trường Lab vận hành độc lập", environment="LAB")["id"]
         g_infra = self.upsert_group("Infrastructure", parent_id=g_lab, description="Hạ tầng Linux / Web / Proxy", environment="LAB")["id"]
@@ -580,16 +696,26 @@ class InventoryStore:
         if self.list_systems():
             return
 
-        # Seed credentials encrypted at rest via Fernet
-        c_ssh = self.create_or_update_credential(label="lab-infra-root", username="root", secret_type="password", secret_value="OpsLabRoot!2026")["id"]
-        c_mssql = self.create_or_update_credential(label="lab-mssql-sa", username="sa", secret_type="password", secret_value="OpsLabMssql!2026")["id"]
-        c_pg = self.create_or_update_credential(label="lab-pg-postgres", username="postgres", secret_type="password", secret_value="OpsLabPg!2026")["id"]
+        # Load initial credentials strictly from external host config (never literal passwords in source)
+        ext_creds = self._load_external_seed_secrets()
+        cred_ids: dict[str, str | None] = {}
+        for lbl in ("lab-infra-root", "lab-mssql-sa", "lab-pg-postgres"):
+            spec = ext_creds.get(lbl)
+            if spec and spec.get("secret_value"):
+                cred_ids[lbl] = self.create_or_update_credential(
+                    label=lbl,
+                    username=str(spec.get("username") or lbl.split("-")[-1]),
+                    secret_type=str(spec.get("secret_type") or "password"),
+                    secret_value=str(spec["secret_value"]),
+                )["id"]
+            else:
+                cred_ids[lbl] = None
 
         s_infra = self.create_or_update_system(
             group_id=g_infra, display_name="Infrastructure Lab", hostname="127.0.0.1",
             aliases=["lab-infra", "infra-lab"], os_type="Ubuntu 22.04", tags=["lab", "nginx", "haproxy", "docker"],
         )["id"]
-        self.create_or_update_endpoint(system_id=s_infra, display_name="SSH Root", protocol="SSH", address="127.0.0.1", port=2222, credential_id=c_ssh)
+        self.create_or_update_endpoint(system_id=s_infra, display_name="SSH Root", protocol="SSH", address="127.0.0.1", port=2222, credential_id=cred_ids["lab-infra-root"])
         self.create_or_update_endpoint(system_id=s_infra, display_name="Nginx HTTP", protocol="HTTP", address="127.0.0.1", port=18080, default_path="/health")
         self.create_or_update_endpoint(system_id=s_infra, display_name="HAProxy HTTP", protocol="HTTP", address="127.0.0.1", port=18081, default_path="/health")
         self.create_or_update_endpoint(system_id=s_infra, display_name="HAProxy Stats", protocol="HTTP", address="127.0.0.1", port=18404, default_path="/stats;csv;norefresh")
@@ -598,13 +724,13 @@ class InventoryStore:
             group_id=g_db, display_name="SQL Server Lab", hostname="127.0.0.1",
             aliases=["lab-mssql", "mssql-lab"], os_type="SQL Server 2022 Developer", tags=["lab", "mssql"],
         )["id"]
-        self.create_or_update_endpoint(system_id=s_mssql, display_name="SQL Server 2022", protocol="SQL Server", address="127.0.0.1", port=1433, database_name="OpsLabDB", credential_id=c_mssql)
+        self.create_or_update_endpoint(system_id=s_mssql, display_name="SQL Server 2022", protocol="SQL Server", address="127.0.0.1", port=1433, database_name="OpsLabDB", credential_id=cred_ids["lab-mssql-sa"])
 
         s_pg = self.create_or_update_system(
             group_id=g_db, display_name="PostgreSQL Lab", hostname="127.0.0.1",
             aliases=["lab-pg", "pg-lab"], os_type="PostgreSQL 14", tags=["lab", "postgresql"],
         )["id"]
-        self.create_or_update_endpoint(system_id=s_pg, display_name="PostgreSQL 14", protocol="PostgreSQL", address="127.0.0.1", port=5432, database_name="opslab_pg", credential_id=c_pg)
+        self.create_or_update_endpoint(system_id=s_pg, display_name="PostgreSQL 14", protocol="PostgreSQL", address="127.0.0.1", port=5432, database_name="opslab_pg", credential_id=cred_ids["lab-pg-postgres"])
 
         self.create_or_update_system(
             group_id=g_ai, display_name="AI Server", hostname="10.176.69.41",

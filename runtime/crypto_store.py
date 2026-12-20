@@ -45,33 +45,64 @@ def encrypt_secret(plaintext: str, key_file: Path = DEFAULT_KEY_FILE) -> tuple[s
 
 def decrypt_secret(ciphertext: str, key_file: Path = DEFAULT_KEY_FILE) -> str:
     raw, _ = ensure_key(key_file, has_existing_secrets=True)
+    token_bytes = ciphertext.encode("ascii")
     try:
-        return Fernet(raw).decrypt(ciphertext.encode("ascii")).decode("utf-8")
+        return Fernet(raw).decrypt(token_bytes).decode("utf-8")
     except InvalidToken as exc:
+        # Recover if a previous rotation committed DB ciphertexts just before replacing key_file
+        for suffix in (".new", ".bak"):
+            cand = key_file.with_suffix(suffix)
+            if cand.is_file():
+                try:
+                    return Fernet(cand.read_bytes().strip()).decrypt(token_bytes).decode("utf-8")
+                except Exception:
+                    pass
         raise RuntimeError(f"Failed to decrypt credential with key {key_file}: invalid token/key mismatch") from exc
 
 
 def rotate_key(
     reencrypt_callback: Callable[[Callable[[str], str]], int],
     key_file: Path = DEFAULT_KEY_FILE,
+    *,
+    rollback_callback: Callable[[], None] | None = None,
 ) -> dict[str, str | int]:
-    """Rotate Fernet key atomically and re-encrypt all stored credentials without data loss."""
+    """Rotate Fernet key atomically and re-encrypt all stored credentials with rollback on key-swap failure."""
     old_raw, old_id = ensure_key(key_file, has_existing_secrets=True)
     old_fernet = Fernet(old_raw)
     new_raw = Fernet.generate_key()
     new_fernet = Fernet(new_raw)
     new_id = hashlib.sha256(new_raw).hexdigest()[:12]
 
+    bak_file = key_file.with_suffix(".bak")
+    bak_file.write_bytes(old_raw)
+    new_tmp = key_file.with_suffix(".new")
+    new_tmp.write_bytes(new_raw)
+    for p in (bak_file, new_tmp):
+        try:
+            os.chmod(p, 0o600)
+        except OSError:
+            pass
+
     def _reencrypt(ct: str) -> str:
         pt = old_fernet.decrypt(ct.encode("ascii"))
         return new_fernet.encrypt(pt).decode("ascii")
 
     count = reencrypt_callback(_reencrypt)
-    tmp = key_file.with_suffix(".tmp")
-    tmp.write_bytes(new_raw)
     try:
-        os.chmod(tmp, 0o600)
-    except OSError:
-        pass
-    tmp.replace(key_file)
+        new_tmp.replace(key_file)
+    except Exception:
+        # Roll back DB ciphertexts & key_id if key file swap fails so DB and key_file stay consistent
+        if rollback_callback is not None:
+            rollback_callback()
+        if new_tmp.is_file():
+            try:
+                new_tmp.unlink()
+            except OSError:
+                pass
+        raise
+    if bak_file.is_file():
+        try:
+            bak_file.unlink()
+        except OSError:
+            pass
     return {"old_key_id": old_id, "new_key_id": new_id, "rotated_count": count}

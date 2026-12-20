@@ -286,12 +286,13 @@ class Handler(BaseHTTPRequestHandler):
                 tid = str(body.get("task_id") or f"ppc_{threading.get_ident()}")
                 prompt = str(body.get("prompt") or "").strip()
                 domain = str(body.get("domain") or "aiops")
+                exp_art = str(body.get("expected_artifact") or "").strip()
                 if not prompt:
                     self._send_json(400, {"error": "empty_prompt"})
                     return
                 PPC_STATE["running"] = True
                 try:
-                    res = run_propose_probe_compose(tid, prompt, domain=domain)
+                    res = run_propose_probe_compose(tid, prompt, domain=domain, expected_artifact=exp_art, inventory=INVENTORY)
                     PPC_STATE["last_result"] = res
                 finally:
                     PPC_STATE["running"] = False
@@ -299,6 +300,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
             if path.startswith("/api/sessions/") and path.endswith("/reflect"):
+                self._read_json()
                 sid = path.split("/")[3]
                 res = reflect_and_record(STORE, sid)
                 self._send_json(200 if res.get("ok") else 400, res)

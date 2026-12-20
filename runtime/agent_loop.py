@@ -394,6 +394,31 @@ def run_agent_turn(
     return out
 
 
+def _chunk_traces_for_verification(traces: list[dict[str, Any]], chunk_chars: int = 12000) -> list[str]:
+    """Split tool traces into bounded JSON chunks so tail evidence is never silently dropped."""
+    full = json.dumps(traces, ensure_ascii=False)
+    if len(full) <= chunk_chars:
+        return [full]
+    chunks: list[str] = []
+    cur: list[dict[str, Any]] = []
+    cur_len = 2
+    for tr in traces:
+        item_s = json.dumps(tr, ensure_ascii=False)
+        if len(item_s) > chunk_chars:
+            # Split oversized single trace into head + tail slices preserving end markers
+            half = max(1000, (chunk_chars - 200) // 2)
+            item_s = item_s[:half] + "...[MIDDLE_OMITTED]..." + item_s[-half:]
+        if cur and cur_len + len(item_s) + 2 > chunk_chars:
+            chunks.append(json.dumps(cur, ensure_ascii=False))
+            cur = []
+            cur_len = 2
+        cur.append(json.loads(item_s) if item_s.startswith("{") and "...[MIDDLE_OMITTED]..." not in item_s else {"trace_slice": item_s})
+        cur_len += len(item_s) + 2
+    if cur:
+        chunks.append(json.dumps(cur, ensure_ascii=False))
+    return chunks
+
+
 def verify_evidence_with_model(
     evidence: str,
     traces: list[dict[str, Any]],
@@ -403,26 +428,71 @@ def verify_evidence_with_model(
     """Verify via model semantic cross-check (no regex/token-overlap) that evidence matches actual tool traces."""
     if not traces:
         return False, "UNGROUNDED_REFLECTION: session has 0 tool traces; cannot store operational experience without observed execution"
-    trace_summary = json.dumps(traces, ensure_ascii=False)[:14000]
+    chunks = _chunk_traces_for_verification(traces, chunk_chars=12000)
+    last_reason = "evidence not supported by traces"
+    for idx, chunk in enumerate(chunks):
+        prompt = (
+            "Bạn là bộ kiểm chứng bằng chứng khách quan. Đối chiếu tuyên bố `evidence` dưới đây với đoạn `tool_traces` thực tế.\n"
+            "Trả về DUY NHẤT một JSON object: {\"grounded\": true|false, \"reason\": \"lý do ngắn gọn\"}.\n"
+            "Chỉ trả `grounded: true` nếu MỌI số liệu, phiên bản, đường dẫn, tên bảng hoặc kết quả trong `evidence` "
+            "thực sự xuất hiện và đúng với đầu ra trong đoạn `tool_traces` này (nếu sai lệch dù chỉ phiên bản hay con số thì trả `false`).\n\n"
+            f"evidence:\n{evidence}\n\ntool_traces_chunk ({idx + 1}/{len(chunks)}):\n{chunk}"
+        )
+        res = stream_chat([{"role": "user", "content": prompt}], base_url=base_url, temperature=0.0, max_tokens=1024)
+        raw = (res.content or res.reasoning or "").strip()
+        start, end = raw.find("{"), raw.rfind("}")
+        if start == -1 or end <= start:
+            last_reason = f"verifier returned non-JSON ({raw[:150]})"
+            continue
+        try:
+            verdict = json.loads(raw[start : end + 1], strict=False)
+        except json.JSONDecodeError as exc:
+            last_reason = f"verifier JSON decode error ({exc})"
+            continue
+        if verdict.get("grounded") is True:
+            return True, str(verdict.get("reason") or "verified_by_model")
+        last_reason = str(verdict.get("reason") or last_reason)
+    return False, f"UNGROUNDED_REFLECTION: {last_reason}"
+
+
+def verify_goal_with_model(
+    goal_prompt: str,
+    final_answer: str,
+    traces: list[dict[str, Any]],
+    *,
+    base_url: str = DEFAULT_STRATA_URL,
+) -> tuple[bool, str]:
+    """Verify objectively via model evaluation that the requested goal was actually accomplished and evidenced."""
+    if not str(final_answer or "").strip():
+        return False, "GOAL_NOT_DELIVERED: empty final answer"
+    if not traces:
+        return False, "GOAL_NOT_DELIVERED: 0 tool executions observed; cannot verify operational goal"
+    chunks = _chunk_traces_for_verification(traces, chunk_chars=12000)
+    trace_digest = "\n".join(f"[Chunk {i + 1}/{len(chunks)}]\n{c}" for i, c in enumerate(chunks[:4]))
+    if len(chunks) > 4:
+        trace_digest += f"\n[Last Chunk {len(chunks)}/{len(chunks)}]\n{chunks[-1]}"
     prompt = (
-        "Bạn là bộ kiểm chứng bằng chứng khách quan. Đối chiếu tuyên bố `evidence` dưới đây với `tool_traces` thực tế của phiên.\n"
-        "Trả về DUY NHẤT một JSON object: {\"grounded\": true|false, \"reason\": \"lý do ngắn gọn\"}.\n"
-        "Chỉ trả `grounded: true` nếu MỌI số liệu, phiên bản, đường dẫn, tên bảng hoặc kết quả trong `evidence` "
-        "thực sự xuất hiện và đúng với đầu ra trong `tool_traces` (nếu sai lệch dù chỉ phiên bản hay con số thì trả `false`).\n\n"
-        f"evidence:\n{evidence}\n\ntool_traces:\n{trace_summary}"
+        "Bạn là bộ kiểm chứng hoàn thành mục tiêu vận hành (Objective Goal Verifier).\n"
+        "Đánh giá xem AI có thực sự hoàn thành mục tiêu `goal` dựa trên `final_answer` và `tool_traces` hay không.\n"
+        "Trả về DUY NHẤT một JSON object: {\"delivered\": true|false, \"reason\": \"lý do ngắn gọn\"}.\n"
+        "Trả `delivered: false` nếu:\n"
+        "- `final_answer` báo chưa thực hiện được, thiếu quyền/thiếu cấu hình, từ chối, hoặc chỉ hứa hẹn;\n"
+        "- Các tool trong `tool_traces` thất bại mà mục tiêu đòi hỏi kết quả thực tế;\n"
+        "- Kết luận trong `final_answer` không khớp với `tool_traces`.\n\n"
+        f"goal:\n{goal_prompt}\n\nfinal_answer:\n{final_answer[:6000]}\n\ntool_traces:\n{trace_digest}"
     )
     res = stream_chat([{"role": "user", "content": prompt}], base_url=base_url, temperature=0.0, max_tokens=1024)
     raw = (res.content or res.reasoning or "").strip()
     start, end = raw.find("{"), raw.rfind("}")
     if start == -1 or end <= start:
-        return False, f"UNGROUNDED_REFLECTION: verifier returned non-JSON ({raw[:150]})"
+        return False, f"GOAL_NOT_DELIVERED: verifier returned non-JSON ({raw[:150]})"
     try:
         verdict = json.loads(raw[start : end + 1], strict=False)
     except json.JSONDecodeError as exc:
-        return False, f"UNGROUNDED_REFLECTION: verifier JSON decode error ({exc})"
-    if verdict.get("grounded") is True:
-        return True, str(verdict.get("reason") or "verified_by_model")
-    return False, f"UNGROUNDED_REFLECTION: {verdict.get('reason') or 'evidence not supported by traces'}"
+        return False, f"GOAL_NOT_DELIVERED: verifier JSON decode error ({exc})"
+    if verdict.get("delivered") is True:
+        return True, str(verdict.get("reason") or "goal_verified")
+    return False, f"GOAL_NOT_DELIVERED: {verdict.get('reason') or 'goal not achieved'}"
 
 
 def reflect_and_record(
@@ -448,7 +518,24 @@ def reflect_and_record(
     library_root = data_dir / "harness_library"
     tree = ensure_default_harness(harness_dir, workspace)
 
-    transcript = json.dumps(msgs[-4:], ensure_ascii=False)[:12000]
+    # Preserve full conversation context across all turns (not just last 4 messages) with bounded per-message slice
+    transcript_items: list[dict[str, Any]] = []
+    for idx, m in enumerate(msgs):
+        content_s = str(m.get("content") or "")
+        if len(content_s) > 4000:
+            content_s = content_s[:2000] + "\n...[MIDDLE_OMITTED]...\n" + content_s[-1800:]
+        item: dict[str, Any] = {"turn": idx + 1, "role": m.get("role"), "content": content_s}
+        if m.get("tool_traces"):
+            item["tool_traces"] = m["tool_traces"]
+        transcript_items.append(item)
+    transcript = json.dumps(transcript_items, ensure_ascii=False)
+    if len(transcript) > 28000:
+        traj_ref = data_dir / "trajectories" / f"{session_id}.jsonl"
+        transcript = (
+            transcript[:14000]
+            + f"\n...[MIDDLE_OMITTED; full trajectory at {traj_ref}]...\n"
+            + transcript[-13000:]
+        )
     prompt = (
         "Hãy rút kinh nghiệm từ phiên làm việc thực tế dưới đây theo chuẩn Harness² Experience Library.\n"
         "Chỉ trả về một JSON object duy nhất với đúng 3 trường string: "
