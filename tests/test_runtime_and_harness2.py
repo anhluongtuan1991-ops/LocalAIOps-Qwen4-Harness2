@@ -241,7 +241,7 @@ class TestRuntimeAndHarness2(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             with mock.patch("runtime.harness_adapter.get_active_model", return_value="qwen4-35b-a3b-compact"), \
-                 mock.patch("shutil.which", return_value=None):
+                 mock.patch("harness2.substrate.opencode.OpencodeSubstrate.preflight", side_effect=RuntimeError("OpenCode checkout missing")):
                 out = run_propose_probe_compose("t_native", "Check host", data_dir=root)
             self.assertFalse(out["ok"])
             self.assertEqual(out["status"], "BLOCKED")
