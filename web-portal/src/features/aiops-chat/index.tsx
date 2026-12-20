@@ -132,7 +132,7 @@ export function AiopsChatPage() {
         <ThreadPrimitive.Root className='flex min-h-0 flex-1 flex-col'>
           <ThreadPrimitive.Viewport className='flex-1 overflow-y-auto py-4'>
             <ThreadPrimitive.Empty>
-              <div className='mx-auto flex h-full max-w-[820px] flex-col items-center justify-center p-6 text-center'>
+              <div className='flex h-full w-full flex-col items-center justify-center p-6 text-center'>
                 <h2 className='text-lg font-semibold text-slate-900'>
                   Trợ lý Vận hành AIOps Qwen4
                 </h2>
@@ -151,11 +151,11 @@ export function AiopsChatPage() {
             />
           </ThreadPrimitive.Viewport>
 
-          <div className='mx-auto w-full max-w-[820px] px-4'>
+          <div className='w-full px-4 sm:px-6'>
             <OpenCodeInteractionsBar />
           </div>
 
-          <div className='mx-auto w-full max-w-[820px] px-4 pt-2 pb-4'>
+          <div className='w-full px-4 pt-2 pb-4 sm:px-6'>
             {isBusyLock && (
               <div className='mb-2 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800'>
                 <AlertTriangle className='size-4 shrink-0 text-amber-600' />

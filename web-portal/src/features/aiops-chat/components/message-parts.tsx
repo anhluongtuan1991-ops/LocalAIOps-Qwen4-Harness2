@@ -195,8 +195,8 @@ export function FilePartCard({
 
 export function UserMessageView() {
   return (
-    <MessagePrimitive.Root className='mx-auto flex w-full max-w-[820px] justify-end px-4 py-2'>
-      <div className='max-w-2xl rounded-xl border border-slate-200 bg-slate-100 px-4 py-2.5 text-sm text-slate-900'>
+    <MessagePrimitive.Root className='flex w-full justify-end px-4 py-2 sm:px-6'>
+      <div className='max-w-3xl rounded-xl border border-slate-200 bg-slate-100 px-4 py-2.5 text-sm text-slate-900'>
         <MessagePrimitive.Parts />
       </div>
     </MessagePrimitive.Root>
@@ -205,7 +205,7 @@ export function UserMessageView() {
 
 export function AssistantMessageView() {
   return (
-    <MessagePrimitive.Root className='group mx-auto w-full max-w-[820px] px-4 py-2.5'>
+    <MessagePrimitive.Root className='group w-full px-4 py-2 sm:px-6'>
       <div className='w-full rounded-xl border border-slate-200 bg-white p-4'>
         <div className='mb-2 flex items-center justify-between gap-2'>
           <span className='text-xs font-semibold text-slate-700'>
