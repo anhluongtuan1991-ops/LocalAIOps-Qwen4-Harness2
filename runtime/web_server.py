@@ -16,10 +16,10 @@ from typing import Any
 
 from harness2.core.library import Library
 
-from .agent_loop import DEFAULT_DATA_DIR, DEFAULT_ENV_CONFIG, SessionStore, ensure_default_harness, reflect_and_record, run_agent_turn
+from .agent_loop import DEFAULT_DATA_DIR, DEFAULT_ENV_CONFIG, SessionStore, ensure_default_harness
 from .harness_adapter import run_propose_probe_compose
 from .inventory import InventoryStore
-from .strata_client import DEFAULT_STRATA_URL, get_active_model
+from .strata_client import DEFAULT_STRATA_URL, get_active_model, stream_chat
 from .strata_substrate import STRATA_SURFACE
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -296,14 +296,22 @@ class Handler(BaseHTTPRequestHandler):
                     PPC_STATE["last_result"] = res
                 finally:
                     PPC_STATE["running"] = False
-                self._send_json(200 if res.get("ok") else 500, res)
+                self._send_json(200 if res.get("ok") else (501 if res.get("error_code") == "NATIVE_INCOMPATIBLE" else 500), res)
                 return
 
             if path.startswith("/api/sessions/") and path.endswith("/reflect"):
                 self._read_json()
                 sid = path.split("/")[3]
-                res = reflect_and_record(STORE, sid)
-                self._send_json(200 if res.get("ok") else 400, res)
+                self._send_json(
+                    501,
+                    {
+                        "ok": False,
+                        "status": "BLOCKED",
+                        "error_code": "NATIVE_INCOMPATIBLE",
+                        "session_id": sid,
+                        "error": "Upstream Harness² only runs reflection inside schedule.run_task via Proposer(claude_cli|opencode); custom reflect_and_record is disabled per UPSTREAM BASELINE FIRST.",
+                    },
+                )
                 return
 
             if path.startswith("/api/sessions/") and path.endswith("/chat"):
@@ -325,7 +333,31 @@ class Handler(BaseHTTPRequestHandler):
 
                 def _worker() -> None:
                     try:
-                        run_agent_turn(STORE, sid, prompt, inventory=INVENTORY, target_hint=target_hint, on_event=q.put)
+                        prior = STORE.get_messages(sid)
+                        title_update = prompt.splitlines()[0][:60] if not prior else None
+                        STORE.append_message(sid, "user", prompt, update_title=title_update)
+                        sys_msg = (
+                            "Bạn là trợ lý AIOps chạy trực tiếp trên mô hình Qwen4 + Strata (không có lớp runtime tự chế).\n"
+                            + INVENTORY.prompt_metadata_summary()
+                        )
+                        msgs: list[dict[str, Any]] = [{"role": "system", "content": sys_msg}]
+                        for m in prior[-12:]:
+                            msgs.append({"role": m["role"], "content": m["content"]})
+                        eff = f"[Target được chọn từ danh mục: {target_hint}]\n{prompt}" if target_hint else prompt
+                        msgs.append({"role": "user", "content": eff})
+                        res = stream_chat(
+                            msgs,
+                            on_delta=lambda kind, txt: q.put({"type": "delta", "kind": kind, "text": txt}),
+                        )
+                        stats = {
+                            "steps": 1,
+                            "prompt_tokens": res.prompt_tokens,
+                            "completion_tokens": res.completion_tokens,
+                            "elapsed_s": res.elapsed_s,
+                            "finish_reason": res.finish_reason,
+                        }
+                        STORE.append_message(sid, "assistant", res.content, reasoning=res.reasoning, tool_traces=[], stats=stats)
+                        q.put({"type": "done", "status": "DONE" if res.finish_reason != "length" else "INCOMPLETE", "content": res.content, "stats": stats, "tool_traces": []})
                     except Exception as exc:
                         q.put({"type": "error", "error": f"{type(exc).__name__}: {exc}"})
                     finally:

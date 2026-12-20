@@ -30,7 +30,7 @@ from .tree import SurfaceSpec
 
 ModelId = str
 
-CHANNELS = ("claude_cli", "opencode", "strata")
+CHANNELS = ("claude_cli", "opencode")
 
 
 @dataclass(frozen=True)

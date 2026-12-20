@@ -658,18 +658,6 @@ def _build_surface_texts() -> dict[str, _SurfaceText]:
             ),
             tts_surface=cx_tts,
         ),
-        "strata": _SurfaceText(
-            surface_md=_SURFACE_OPENCODE,
-            inv=_INV_TEMPLATE.replace(
-                "__LOOP_LEVER__",
-                "guardrails.md verification rule -- for example, requiring verified tool output before concluding",
-            ),
-            dom=_DOM_TEMPLATE.replace(
-                "__TRIGGER_SENTENCE__",
-                "A skill exists only once a trigger naming it appears in `systemprompt.md` or `guardrails.md`.",
-            ),
-            tts_surface=oc_tts,
-        ),
     }
 
 

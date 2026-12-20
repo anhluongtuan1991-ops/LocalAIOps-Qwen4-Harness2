@@ -93,8 +93,6 @@ class Proposer:
             raise ValueError("Set HARNESS2_IMPROVER_MODEL before starting model sessions")
 
     def env(self) -> dict[str, str]:
-        if self.spec.kind == "strata":
-            return config.scrub_env(keep=("STRATA_API_BASE",))
         keep = () if self.spec.kind == "claude_cli" else config.provider_keys(self.spec.model)
         e = config.scrub_env(keep=keep)
         if self.spec.kind == "claude_cli":
@@ -152,12 +150,9 @@ class Proposer:
                 if context_dir and Path(context_dir).is_dir():
                     shutil.copytree(context_dir, tmp / "context", dirs_exist_ok=True)
                 with _SEM if _SEM is not None else contextlib.nullcontext():
-                    if self.spec.kind == "claude_cli":
-                        text, cost, err = self._claude_cli(tmp, mission, system, wall)
-                    elif self.spec.kind == "strata":
-                        text, cost, err = self._strata(tmp, mission, system, wall)
-                    else:
-                        text, cost, err = self._opencode(tmp, mission, system, wall)
+                    text, cost, err = (
+                        self._claude_cli if self.spec.kind == "claude_cli" else self._opencode
+                    )(tmp, mission, system, wall)
                 spent_usd += cost
                 if not text.strip():
                     last = err or "empty reply"
@@ -202,51 +197,6 @@ class Proposer:
             attempts=tries,
             cost_usd=spent_usd,
         )
-
-    def _strata(self, cwd: Path, mission: str, system: str, wall: int) -> tuple[str, float, str]:
-        """Minimal local Strata channel sharing runtime.agent_loop.run_tool_loop."""
-        from runtime.agent_loop import run_tool_loop
-        from runtime.strata_client import DEFAULT_STRATA_URL
-
-        (cwd / "MISSION.md").write_text(
-            (f"{system}\n\n---\n\n" if system else "") + mission, encoding="utf-8"
-        )
-        out_dir = cwd / "output"
-        out_dir.mkdir(exist_ok=True)
-        msgs: list[dict] = [
-            {
-                "role": "system",
-                "content": (
-                    f"Working directory: {cwd}. You have bash, read_file, write_file tools. "
-                    "Read MISSION.md first, perform all required file reads/edits inside this working directory, "
-                    "save your final response to output/answer.md, and also return it in your final message."
-                ),
-            },
-            {"role": "user", "content": "Read MISSION.md and complete the mission."},
-        ]
-        max_steps = min(28, max(8, int(self.spec.steps or 24)))
-        res = run_tool_loop(
-            msgs,
-            cwd,
-            base_url=DEFAULT_STRATA_URL,
-            model=self.spec.model,
-            max_steps=max_steps,
-            max_continuations=2,
-            temperature=0.2,
-            max_tokens=4096,
-            timeout_s=max(60, wall),
-            final_fallback_prompt=(
-                "Stop running tools now. Summarize your work and output the required final response "
-                "(<notes> / choice / answer) directly in your message AND write it to output/answer.md if needed."
-            ),
-        )
-        final_text = res.get("content", "")
-        ans_file = out_dir / "answer.md"
-        if ans_file.is_file() and ans_file.read_text(encoding="utf-8", errors="replace").strip():
-            final_text = ans_file.read_text(encoding="utf-8", errors="replace")
-        if res.get("status") == "ERROR" and not final_text.strip():
-            return "", 0.0, res.get("content") or "strata proposer error"
-        return final_text, 0.0, "" if final_text.strip() else "empty strata reply"
 
     def _claude_cli(
         self, cwd: Path, mission: str, system: str, wall: int
