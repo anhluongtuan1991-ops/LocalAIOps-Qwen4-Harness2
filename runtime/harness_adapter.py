@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -123,6 +124,7 @@ def run_opencode_native(
     env = substrate.run_env(os.environ, workspace, extra_allowed=(str(app_root),), model=oc_model)
     env["XDG_DATA_HOME"] = str(workspace / ".ocdata")
     env["XDG_STATE_HOME"] = str(workspace / ".ocstate")
+    env["PATH"] = f"{Path(sys.executable).parent}:{env.get('PATH', os.environ.get('PATH', ''))}"
     env["PYTHONPATH"] = f"{os.environ.get('PYTHONPATH', '')}:{app_root}".strip(":")
     if inventory is not None:
         env["AIOPS_DB_PATH"] = str(inventory.db_path)
