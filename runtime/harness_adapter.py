@@ -170,6 +170,7 @@ def run_opencode_native(
     app_root = Path(__file__).resolve().parent.parent
     argv = substrate.run_argv("", workspace, oc_model, title=title, variant="high", session=session)
     env = substrate.run_env(os.environ, workspace, extra_allowed=(str(app_root),), model=oc_model)
+    env["OPENCODE_ENABLE_EXA"] = "1"
     env["XDG_DATA_HOME"] = str(workspace / ".ocdata")
     env["XDG_STATE_HOME"] = str(workspace / ".ocstate")
     env["PATH"] = f"{Path(sys.executable).parent}:{env.get('PATH', os.environ.get('PATH', ''))}"
