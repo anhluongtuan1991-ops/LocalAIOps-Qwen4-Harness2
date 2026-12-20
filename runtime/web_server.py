@@ -18,7 +18,7 @@ from typing import Any
 from harness2.core.library import Library
 
 from .agent_loop import DEFAULT_DATA_DIR, DEFAULT_ENV_CONFIG, SessionStore, ensure_default_harness
-from .harness_adapter import run_propose_probe_compose
+from .harness_adapter import extract_opencode_text, run_opencode_native, run_propose_probe_compose
 from .inventory import InventoryStore
 from .strata_client import DEFAULT_STRATA_URL, get_active_model, stream_chat
 from .strata_substrate import STRATA_SURFACE
@@ -337,26 +337,74 @@ class Handler(BaseHTTPRequestHandler):
                         prior = STORE.get_messages(sid)
                         title_update = prompt.splitlines()[0][:60] if not prior else None
                         STORE.append_message(sid, "user", prompt, update_title=title_update)
-                        sys_msg = (
-                            "Bạn là trợ lý AIOps chạy trực tiếp trên mô hình Qwen4 + Strata (không có lớp runtime tự chế).\n"
-                            + INVENTORY.prompt_metadata_summary()
-                        )
-                        msgs: list[dict[str, Any]] = [{"role": "system", "content": sys_msg}]
-                        for m in prior[-12:]:
-                            msgs.append({"role": m["role"], "content": m["content"]})
                         eff = f"[Target được chọn từ danh mục: {target_hint}]\n{prompt}" if target_hint else prompt
-                        msgs.append({"role": "user", "content": eff})
-                        t0 = time.monotonic()
-                        res = stream_chat(msgs, on_event=q.put)
+                        if prior:
+                            hist = "\n".join(f"[{m['role']}]: {str(m['content'])[:1200]}" for m in prior[-6:])
+                            eff = f"Lịch sử hội thoại gần đây:\n{hist}\n\nYêu cầu hiện tại:\n{eff}"
+
+                        ws = DEFAULT_DATA_DIR / "workspace" / "sessions" / sid
+                        traj_path = DEFAULT_DATA_DIR / "trajectories" / f"{sid}_oc.jsonl"
+                        h_dir = DEFAULT_DATA_DIR / "harness_active"
+                        ensure_default_harness(h_dir, DEFAULT_DATA_DIR / "workspace")
+                        model_id = get_active_model(DEFAULT_STRATA_URL, timeout=10)
+
+                        native_traces: list[dict[str, Any]] = []
+                        steps_cnt = 0
+                        tok_in = 0
+                        tok_out = 0
+
+                        def _on_oc_event(ev: dict[str, Any]) -> None:
+                            nonlocal steps_cnt, tok_in, tok_out
+                            et = ev.get("type")
+                            part = ev.get("part") or {}
+                            if et == "text":
+                                txt = str(part.get("text") or "")
+                                if txt:
+                                    q.put({"type": "content_delta", "delta": txt})
+                            elif et == "tool_use":
+                                st = part.get("state") or {}
+                                tr = {
+                                    "name": part.get("tool"),
+                                    "args": st.get("input"),
+                                    "result": {
+                                        "ok": st.get("status") == "completed",
+                                        "output": st.get("output"),
+                                        "metadata": st.get("metadata"),
+                                    },
+                                }
+                                native_traces.append(tr)
+                                q.put({"type": "tool", "event": tr})
+                            elif et == "step_finish":
+                                steps_cnt += 1
+                                tk = part.get("tokens") or {}
+                                tok_in += int(tk.get("input") or 0)
+                                tok_out += int(tk.get("output") or 0)
+
+                        run_res = run_opencode_native(
+                            eff,
+                            ws,
+                            model=model_id,
+                            staging_dir=h_dir,
+                            inventory=INVENTORY,
+                            title=sid,
+                            timeout=300,
+                            trajectory_out=traj_path,
+                            on_event=_on_oc_event,
+                        )
+                        ans = extract_opencode_text(traj_path)
+                        status = "DONE" if (run_res["ok"] and ans) else ("ERROR" if not run_res["ok"] else "INCOMPLETE")
+                        if not ans and run_res.get("stderr"):
+                            ans = f"[OpenCode rc={run_res['exit_code']}] {run_res['stderr'][:1000]}"
                         stats = {
-                            "steps": 1,
-                            "prompt_tokens": res.prompt_tokens,
-                            "completion_tokens": res.completion_tokens,
-                            "elapsed_s": round(time.monotonic() - t0, 3),
-                            "finish_reason": res.finish_reason,
+                            "steps": max(1, steps_cnt),
+                            "prompt_tokens": tok_in,
+                            "completion_tokens": tok_out,
+                            "elapsed_s": run_res["elapsed_s"],
+                            "executor": "opencode-native",
+                            "model": model_id,
                         }
-                        STORE.append_message(sid, "assistant", res.content, reasoning=res.reasoning, tool_traces=[], stats=stats)
-                        q.put({"type": "done", "status": "DONE" if res.finish_reason != "length" else "INCOMPLETE", "content": res.content, "stats": stats, "tool_traces": []})
+                        STORE.append_message(sid, "assistant", ans, tool_traces=native_traces, stats=stats)
+                        q.put({"type": "done", "status": status, "content": ans, "stats": stats, "tool_traces": native_traces})
                     except Exception as exc:
                         q.put({"type": "error", "error": f"{type(exc).__name__}: {exc}"})
                     finally:

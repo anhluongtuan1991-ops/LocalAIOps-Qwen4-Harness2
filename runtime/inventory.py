@@ -741,3 +741,32 @@ class InventoryStore:
         # Strip plaintext secrets from legacy environments.json once migrated
         if legacy_env_config and legacy_env_config.is_file():
             legacy_env_config.write_text(json.dumps({"migrated_to_sqlite_inventory": True}, indent=2), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Read/execute against configured InventoryStore without exposing secrets.")
+    parser.add_argument("--db", default=os.environ.get("AIOPS_DB_PATH", "/data/aiops-qwen4/data/sessions.db"))
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("list")
+    p_get = sub.add_parser("get")
+    p_get.add_argument("query")
+    p_test = sub.add_parser("test")
+    p_test.add_argument("endpoint_id")
+    p_exec = sub.add_parser("exec")
+    p_exec.add_argument("endpoint_id")
+    p_exec.add_argument("payload", nargs="?", default="")
+    p_exec.add_argument("--method", default="GET")
+    p_exec.add_argument("--path", default="")
+    args = parser.parse_args()
+
+    store = InventoryStore(Path(args.db))
+    if args.cmd == "list":
+        print(json.dumps({"groups": store.list_groups(), "systems": store.list_systems(enabled_only=True)}, ensure_ascii=False, indent=2))
+    elif args.cmd == "get":
+        print(json.dumps(store.resolve_target(args.query), ensure_ascii=False, indent=2))
+    elif args.cmd == "test":
+        print(json.dumps(store.check_endpoint(args.endpoint_id), ensure_ascii=False, indent=2))
+    elif args.cmd == "exec":
+        print(json.dumps(store.exec_on_endpoint(args.endpoint_id, args.payload, http_method=args.method, http_path=args.path), ensure_ascii=False, indent=2))
