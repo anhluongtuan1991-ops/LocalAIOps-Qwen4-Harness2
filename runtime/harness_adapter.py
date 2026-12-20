@@ -1,0 +1,179 @@
+"""OperationalLabAdapter: connects upstream Harness² (recursion, selection, library) to Strata + Agent Runtime."""
+from __future__ import annotations
+
+import json
+import shutil
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from harness2.core import recursion
+from harness2.core.library import Library
+from harness2.core.spec import BenchPrompts, BenchSpec, ChannelSpec
+from harness2.core.tree import Tree
+
+from .agent_loop import DEFAULT_DATA_DIR, SessionStore, ensure_default_harness, run_agent_turn
+from .strata_client import DEFAULT_STRATA_URL, get_active_model
+from .strata_substrate import STRATA_SURFACE, StrataSubstrate
+
+
+@dataclass
+class LabTask:
+    task_id: str
+    domain: str
+    prompt: str
+    expected_artifact: str = ""
+
+
+class OperationalLabAdapter:
+    """Implements harness2.core.spec.BenchmarkAdapter for live AIOps tasks on Strata."""
+
+    def __init__(
+        self,
+        tasks_list: list[LabTask],
+        *,
+        data_dir: Path = DEFAULT_DATA_DIR,
+        base_url: str = DEFAULT_STRATA_URL,
+        runs_root: Path | None = None,
+    ) -> None:
+        self.data_dir = data_dir
+        self.base_url = base_url
+        self._tasks = {t.task_id: t for t in tasks_list}
+        model_id = get_active_model(base_url, timeout=5)
+        ch = ChannelSpec(kind="strata", model=model_id, effort="high", steps=16, timeout=300)
+        self.substrate = StrataSubstrate(base_url=base_url)
+        self.spec = BenchSpec(
+            name="operational-lab",
+            runs_root=runs_root or (data_dir / "harness_runs"),
+            install_mode="workspace_config",
+            prompts=BenchPrompts(
+                work="Investigate Linux, Nginx, HAProxy, Docker, SQL Server 2022, and PostgreSQL 14 environments using real commands and tools, verify all observations, and deliver accurate operational outputs.",
+                domain_word="operational domain",
+                inv_levers="systemprompt.md structure, guardrails.md verification discipline, tool_guidance.md command/script hygiene",
+                dom_levers="domain-specific diagnostic skills, reusable scripts, and LongTermMEMORY.md notes",
+                yardstick="factual accuracy verified against real tool outputs and completeness of requested deliverables",
+                deliverable_word="operational report",
+                prompt_pack="adapt",
+            ),
+            channels={"proposer": ch, "selector": ch},
+            domain_word="domain",
+            obs_trunc=50_000,
+        )
+
+    def tasks(self, split: str = "all") -> list[str]:
+        return list(self._tasks.keys())
+
+    def domain_of(self, task_id: str) -> str:
+        return self._tasks[task_id].domain
+
+    def task_prompt(self, task_id: str) -> str:
+        return self._tasks[task_id].prompt
+
+    def task_files(self, task_id: str) -> Path | None:
+        return None
+
+    def base_harness(self) -> Path:
+        hdir = self.data_dir / "harness_active"
+        ensure_default_harness(hdir, self.data_dir / "workspace")
+        return hdir
+
+    def validate_tree(self, tree: Tree) -> None:
+        if not tree.get("systemprompt.md", "").strip():
+            raise ValueError("systemprompt.md must not be empty")
+
+    def execute(
+        self, task_id: str, harness_dir: Path | None, run_id: str, *, timeout: int | None = None
+    ) -> Path:
+        run_dir = self.spec.runs_root / "rollouts" / task_id / run_id
+        marker = run_dir / "result.json"
+        if marker.is_file():
+            return run_dir
+        run_dir.mkdir(parents=True, exist_ok=True)
+
+        # Isolate candidate harness into temporary data_dir for this rollout while sharing workspace
+        iso_data = run_dir / "iso_data"
+        iso_data.mkdir(parents=True, exist_ok=True)
+        ws_link = iso_data / "workspace"
+        if not ws_link.exists():
+            ws_target = self.data_dir / "workspace"
+            ws_target.mkdir(parents=True, exist_ok=True)
+            ws_link.symlink_to(ws_target)
+
+        src_harness = harness_dir if harness_dir is not None else self.base_harness()
+        shutil.copytree(src_harness, iso_data / "harness_active", dirs_exist_ok=True)
+        lib_src = self.data_dir / "harness_library"
+        if lib_src.is_dir():
+            shutil.copytree(lib_src, iso_data / "harness_library", dirs_exist_ok=True)
+
+        store = SessionStore(iso_data / "sessions.db")
+        ses = store.create_session(title=f"PPC:{task_id}:{run_id}", domain=self.domain_of(task_id))
+        out = run_agent_turn(
+            store,
+            ses["id"],
+            self.task_prompt(task_id),
+            data_dir=iso_data,
+            base_url=self.base_url,
+            domain=self.domain_of(task_id),
+            max_steps=12,
+        )
+        traj_src = iso_data / "trajectories" / f"{ses['id']}.jsonl"
+        if traj_src.is_file():
+            shutil.copy2(traj_src, run_dir / "trajectory.jsonl")
+        (run_dir / "answer.md").write_text(out.get("content", ""), encoding="utf-8")
+        marker.write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+        return run_dir
+
+    def delivered(self, run_dir: Path) -> bool:
+        res_p = run_dir / "result.json"
+        if not res_p.is_file():
+            return False
+        data = json.loads(res_p.read_text(encoding="utf-8"))
+        return data.get("status") == "DONE" and bool(str(data.get("content", "")).strip())
+
+    def trajectory(self, run_dir: Path, *, obs_trunc: int) -> str:
+        return self.substrate.read_trajectory(run_dir / "trajectory.jsonl", obs_trunc=obs_trunc, max_chars=50_000)
+
+    def deliverable_files(self, run_dir: Path) -> dict[str, str]:
+        ans = run_dir / "answer.md"
+        return {"answer.md": ans.read_text(encoding="utf-8", errors="replace")} if ans.is_file() else {}
+
+    def deliverable_text(self, run_dir: Path) -> str:
+        ans = run_dir / "answer.md"
+        return ans.read_text(encoding="utf-8", errors="replace") if ans.is_file() else ""
+
+    def score(self, run_dir: Path, task_id: str) -> dict | None:
+        return None
+
+
+def run_propose_probe_compose(
+    task_id: str,
+    prompt: str,
+    *,
+    domain: str = "aiops",
+    data_dir: Path = DEFAULT_DATA_DIR,
+    base_url: str = DEFAULT_STRATA_URL,
+) -> dict:
+    """Execute one real upstream Harness² Propose-Probe-Compose cycle (k=1) and persist to Library."""
+    task = LabTask(task_id=task_id, domain=domain, prompt=prompt)
+    adapter = OperationalLabAdapter([task], data_dir=data_dir, base_url=base_url)
+    lib = Library(data_dir / "harness_library", domain, STRATA_SURFACE)
+    t0 = time.monotonic()
+    res = recursion.run_sequential(adapter, task_id, k=1, library=lib)
+    # Persist adopted harness into active harness_dir if recursion succeeded
+    if res.ok and res.finals:
+        final_label = res.finals[-1]
+        adopted_tree = res.trees.get(final_label)
+        if adopted_tree:
+            from harness2.core import tree as HT
+            HT.write_tree(STRATA_SURFACE, adopted_tree, data_dir / "harness_active", stubs=False)
+    return {
+        "ok": res.ok,
+        "task_id": task_id,
+        "finals": res.finals,
+        "stages": [
+            {"label": s.label, "dim": s.dim, "kept_base": s.kept_base, "fell_back": s.fell_back, "error": s.error}
+            for s in res.stages
+        ],
+        "errors": res.errors,
+        "elapsed_s": round(time.monotonic() - t0, 2),
+    }

@@ -93,6 +93,8 @@ class Proposer:
             raise ValueError("Set HARNESS2_IMPROVER_MODEL before starting model sessions")
 
     def env(self) -> dict[str, str]:
+        if self.spec.kind == "strata":
+            return config.scrub_env(keep=("STRATA_API_BASE",))
         keep = () if self.spec.kind == "claude_cli" else config.provider_keys(self.spec.model)
         e = config.scrub_env(keep=keep)
         if self.spec.kind == "claude_cli":
@@ -150,9 +152,12 @@ class Proposer:
                 if context_dir and Path(context_dir).is_dir():
                     shutil.copytree(context_dir, tmp / "context", dirs_exist_ok=True)
                 with _SEM if _SEM is not None else contextlib.nullcontext():
-                    text, cost, err = (
-                        self._claude_cli if self.spec.kind == "claude_cli" else self._opencode
-                    )(tmp, mission, system, wall)
+                    if self.spec.kind == "claude_cli":
+                        text, cost, err = self._claude_cli(tmp, mission, system, wall)
+                    elif self.spec.kind == "strata":
+                        text, cost, err = self._strata(tmp, mission, system, wall)
+                    else:
+                        text, cost, err = self._opencode(tmp, mission, system, wall)
                 spent_usd += cost
                 if not text.strip():
                     last = err or "empty reply"
@@ -197,6 +202,61 @@ class Proposer:
             attempts=tries,
             cost_usd=spent_usd,
         )
+
+    def _strata(self, cwd: Path, mission: str, system: str, wall: int) -> tuple[str, float, str]:
+        """Minimal local Strata channel for Harness² Proposer/Selector/Reflector."""
+        from runtime.strata_client import DEFAULT_STRATA_URL, stream_chat
+        from runtime.tools import TOOL_SCHEMAS, execute_tool
+
+        (cwd / "MISSION.md").write_text(
+            (f"{system}\n\n---\n\n" if system else "") + mission, encoding="utf-8"
+        )
+        out_dir = cwd / "output"
+        out_dir.mkdir(exist_ok=True)
+        msgs: list[dict] = [
+            {
+                "role": "system",
+                "content": (
+                    f"Working directory: {cwd}. You have bash, read_file, write_file tools. "
+                    "Read MISSION.md first, perform all required file reads/edits inside this working directory, "
+                    "save your final response to output/answer.md, and also return it in your final message."
+                ),
+            },
+            {"role": "user", "content": "Read MISSION.md and complete the mission."},
+        ]
+        max_steps = min(24, max(4, int(self.spec.steps or 16)))
+        final_text = ""
+        t_end = time.monotonic() + max(30, wall)
+        for _ in range(max_steps):
+            if time.monotonic() > t_end:
+                return "", 0.0, f"strata proposer timeout after {wall}s"
+            res = stream_chat(
+                msgs,
+                tools=TOOL_SCHEMAS,
+                model=self.spec.model,
+                base_url=DEFAULT_STRATA_URL,
+                temperature=0.2,
+                max_tokens=4096,
+                timeout=min(180, wall),
+            )
+            if not res.tool_calls:
+                final_text = res.content or ""
+                break
+            msgs.append({"role": "assistant", "content": res.content or "", "tool_calls": res.tool_calls})
+            for tc in res.tool_calls:
+                fn_name = tc["function"]["name"]
+                raw_args = tc["function"]["arguments"] or "{}"
+                try:
+                    parsed_args = json.loads(raw_args)
+                except json.JSONDecodeError as exc:
+                    tool_out = {"ok": False, "error": f"INVALID_TOOL_JSON: {exc}"}
+                else:
+                    tool_out = execute_tool(fn_name, parsed_args, cwd)
+                msgs.append({"role": "tool", "tool_call_id": tc["id"], "content": json.dumps(tool_out, ensure_ascii=False)})
+        ans_file = out_dir / "answer.md"
+        if ans_file.is_file() and ans_file.read_text(encoding="utf-8", errors="replace").strip():
+            final_text = ans_file.read_text(encoding="utf-8", errors="replace")
+        return final_text, 0.0, "" if final_text.strip() else "empty strata reply"
 
     def _claude_cli(
         self, cwd: Path, mission: str, system: str, wall: int

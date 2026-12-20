@@ -61,7 +61,8 @@ async function loadMessages(sid) {
     }
     html += `<div>${escapeHtml(m.content)}</div>`;
     if (m.stats && m.stats.elapsed_s !== undefined) {
-      html += `<div class="stats-line">Công cụ: ${m.stats.steps} | Thời gian: ${m.stats.elapsed_s}s | Tokens: ${m.stats.prompt_tokens}+${m.stats.completion_tokens}</div>`;
+      const st = m.stats.status || "DONE";
+      html += `<div class="stats-line">Trạng thái: <b>${escapeHtml(st)}</b> | Công cụ: ${m.stats.steps} | Thời gian: ${m.stats.elapsed_s}s | Tokens: ${m.stats.prompt_tokens}+${m.stats.completion_tokens}</div>`;
     }
     box.innerHTML = html;
     feed.appendChild(box);
@@ -135,7 +136,8 @@ async function sendPrompt() {
         tb.textContent = `[Kết quả ${ev.name}] exit=${ev.result?.exit_code ?? (ok ? 0 : 1)} | ${(ev.result?.stdout || ev.result?.error || ev.result?.content || "").slice(0, 400)}`;
         toolsEl.appendChild(tb);
       } else if (ev.type === "done") {
-        document.getElementById("statusBadge").textContent = "Hoàn tất";
+        const st = ev.status || ev.stats?.status || "DONE";
+        document.getElementById("statusBadge").textContent = st === "DONE" ? "Hoàn tất" : (st === "INCOMPLETE" ? "Chưa hoàn tất (INCOMPLETE)" : "Lỗi (ERROR)");
         await loadSessions();
       } else if (ev.type === "error") {
         document.getElementById("statusBadge").textContent = "Lỗi";

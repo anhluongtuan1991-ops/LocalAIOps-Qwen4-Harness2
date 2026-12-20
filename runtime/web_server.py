@@ -1,6 +1,7 @@
 """Fixed-endpoint Vietnamese Web UI & SSE API server for LocalAIOps-Qwen4-Harness2."""
 from __future__ import annotations
 
+import hashlib
 import json
 import mimetypes
 import os
@@ -16,12 +17,31 @@ from typing import Any
 from harness2.core.library import Library
 
 from .agent_loop import DEFAULT_DATA_DIR, SessionStore, ensure_default_harness, reflect_and_record, run_agent_turn
+from .harness_adapter import run_propose_probe_compose
 from .strata_client import DEFAULT_STRATA_URL, get_active_model
 from .strata_substrate import STRATA_SURFACE
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 PORT = int(os.environ.get("AIOPS_WEB_PORT", "18000"))
 STORE = SessionStore(DEFAULT_DATA_DIR / "data" / "sessions.db")
+
+
+def collect_version_manifest() -> dict[str, Any]:
+    app_root = Path(__file__).resolve().parent.parent
+    git_sha = "unknown"
+    try:
+        git_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=str(app_root), text=True, timeout=3).strip()
+    except Exception:
+        pass
+    files_sha: dict[str, str] = {}
+    for sub in ("runtime", "web", "harness2/core"):
+        d = app_root / sub
+        if d.is_dir():
+            for p in sorted(d.glob("*")):
+                if p.is_file() and p.suffix in (".py", ".js", ".html", ".css"):
+                    rel = str(p.relative_to(app_root)).replace("\\", "/")
+                    files_sha[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return {"git_sha": git_sha, "app_root": str(app_root), "files_sha256": files_sha}
 
 
 def collect_telemetry() -> dict[str, Any]:
@@ -95,6 +115,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health":
             self._send_json(200, {"status": "ok"})
             return
+        if path == "/api/version":
+            self._send_json(200, collect_version_manifest())
+            return
         if path == "/api/telemetry":
             self._send_json(200, collect_telemetry())
             return
@@ -154,6 +177,21 @@ class Handler(BaseHTTPRequestHandler):
             body = self._read_json()
             ses = STORE.create_session(title=str(body.get("title") or "Phiên mới"), domain=str(body.get("domain") or "aiops"))
             self._send_json(201, ses)
+            return
+
+        if path == "/api/harness/improve":
+            body = self._read_json()
+            tid = str(body.get("task_id") or f"ppc_{int(threading.get_ident())}")
+            prompt = str(body.get("prompt") or "").strip()
+            domain = str(body.get("domain") or "aiops")
+            if not prompt:
+                self._send_json(400, {"error": "empty_prompt"})
+                return
+            try:
+                res = run_propose_probe_compose(tid, prompt, domain=domain)
+            except Exception as exc:
+                res = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+            self._send_json(200 if res.get("ok") else 500, res)
             return
 
         if path.startswith("/api/sessions/") and path.endswith("/reflect"):

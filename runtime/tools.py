@@ -85,7 +85,9 @@ def execute_tool(name: str, args: dict[str, Any], workspace: Path) -> dict[str, 
     workspace.mkdir(parents=True, exist_ok=True)
     try:
         if name == "bash":
-            cmd = str(args.get("command", ""))
+            cmd = args.get("command")
+            if not isinstance(cmd, str) or not cmd.strip():
+                return {"ok": False, "exit_code": -1, "error": "EMPTY_COMMAND: 'command' must be a non-empty string"}
             timeout_s = min(300, max(5, int(args.get("timeout_s") or 60)))
             proc = subprocess.run(
                 ["bash", "-lc", cmd],
