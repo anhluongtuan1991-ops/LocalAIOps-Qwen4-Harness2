@@ -436,7 +436,7 @@ class InventoryStore:
                 res = self.exec_on_endpoint(eid, "uname -a", timeout_s=10, _bypass_enabled_check=allow_disabled)
                 if res.get("ok"):
                     return self._record_check(eid, "ONLINE", res.get("stdout", "").strip()[:120])
-                err = str(res.get("error") or res.get("stderr") or "")
+                err = str(res.get("error") or res.get("stderr") or res.get("stdout") or "").strip()
                 st = "AUTH_FAILED" if ("permission denied" in err.lower() or "auth" in err.lower()) else "UNREACHABLE"
                 return self._record_check(eid, st, err[:200])
             return self._record_check(eid, "UNSUPPORTED", f"No native adapter for {proto}")
@@ -508,14 +508,22 @@ class InventoryStore:
                 return {"ok": False, "error": "AUTH_MISSING: SSH endpoint has no credential"}
             user, stype, secret = self._decrypt_credential(ep["credential_id"])
             if stype == "password":
-                # Execute over SSH via pty without putting secret on process argv or logs
-                import pty, select, subprocess
+                # Execute over SSH via local controlling pty without putting secret on process argv or logs
+                import fcntl, pty, select, subprocess, termios
                 master, slave = pty.openpty()
                 cmd = [
-                    "ssh", "-tt", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+                    "ssh", "-T", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
                     "-o", "ConnectTimeout=10", "-p", str(port), f"{user}@{addr}", payload,
                 ]
-                proc = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, close_fds=True)
+
+                def _attach_ctty() -> None:
+                    os.setsid()
+                    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+                proc = subprocess.Popen(
+                    cmd, stdin=slave, stdout=slave, stderr=slave,
+                    preexec_fn=_attach_ctty, close_fds=True,
+                )
                 os.close(slave)
                 out_buf = bytearray()
                 sent_pw = False
@@ -536,9 +544,11 @@ class InventoryStore:
                             out_buf.clear()
                     elif proc.poll() is not None:
                         break
+                if proc.poll() is None:
+                    proc.kill()
                 os.close(master)
                 rc = proc.wait(timeout=5)
-                text = out_buf.decode("utf-8", errors="replace").replace("\r\n", "\n")
+                text = out_buf.decode("utf-8", errors="replace").replace("\r\n", "\n").lstrip("\n")
                 return {"ok": rc == 0, "protocol": proto, "exit_code": rc, "stdout": text[:16000], "elapsed_s": round(time.monotonic() - t0, 3)}
             return {"ok": False, "error": f"Unsupported SSH secret_type: {stype}"}
 
