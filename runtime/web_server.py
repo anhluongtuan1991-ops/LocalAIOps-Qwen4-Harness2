@@ -8,6 +8,7 @@ import os
 import queue
 import subprocess
 import threading
+import time
 import urllib.parse
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -345,12 +346,13 @@ class Handler(BaseHTTPRequestHandler):
                             msgs.append({"role": m["role"], "content": m["content"]})
                         eff = f"[Target được chọn từ danh mục: {target_hint}]\n{prompt}" if target_hint else prompt
                         msgs.append({"role": "user", "content": eff})
+                        t0 = time.monotonic()
                         res = stream_chat(msgs, on_event=q.put)
                         stats = {
                             "steps": 1,
                             "prompt_tokens": res.prompt_tokens,
                             "completion_tokens": res.completion_tokens,
-                            "elapsed_s": res.elapsed_s,
+                            "elapsed_s": round(time.monotonic() - t0, 3),
                             "finish_reason": res.finish_reason,
                         }
                         STORE.append_message(sid, "assistant", res.content, reasoning=res.reasoning, tool_traces=[], stats=stats)
