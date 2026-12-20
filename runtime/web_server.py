@@ -250,6 +250,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
             if path.startswith("/api/endpoints/") and path.endswith("/check"):
+                self._read_json()
                 eid = path.split("/")[3]
                 res = INVENTORY.check_endpoint(eid, allow_disabled=True)
                 self._send_json(200, res)
@@ -269,6 +270,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/credentials/rotate":
+                self._read_json()
                 info = INVENTORY.rotate_encryption_key()
                 self._send_json(200, {"ok": True, **info})
                 return

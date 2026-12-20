@@ -199,29 +199,36 @@ def run_propose_probe_compose(
         rollout_workers=1,
     )
     # Run upstream Harness² selection + experience reflection over candidates
-    sel = selection.select(
+    candidates = selection.selection_pool("seq", 1, res.rollouts, [base_view])
+    sel = selection.run_selection(
         task_id,
-        "seq",
         1,
-        res.rollouts,
-        [base_view],
+        "seq",
+        candidates,
         adapter=adapter,
         prop=prop,
         work_dir=work_dir,
-        trees=res.trees,
+    )
+    exp = selection.reflect_adoption(
+        task_id,
+        sel,
+        candidates,
+        adapter=adapter,
+        prop=prop,
+        work_dir=work_dir,
     )
     if sel.ok and sel.chosen_label:
         adopted_tree = res.trees.get(sel.chosen_label)
         if adopted_tree and not sel.chosen_is_base:
             HT.write_tree(STRATA_SURFACE, adopted_tree, data_dir / "harness_active", stubs=False)
-        if adopted_tree and isinstance(sel.experience, dict) and sel.experience.get("lesson"):
+        if adopted_tree and isinstance(exp, dict) and exp.get("lesson"):
             lib.add(
                 task_id=task_id,
                 harness=adopted_tree,
                 why=sel.why,
                 label=sel.chosen_label,
                 run_id=sel.chosen_run_id or base_run_id,
-                experience=sel.experience,
+                experience=exp,
             )
     return {
         "ok": bool(res.ok and sel.ok),
@@ -232,7 +239,7 @@ def run_propose_probe_compose(
             "chosen_label": sel.chosen_label,
             "chosen_is_base": sel.chosen_is_base,
             "why": sel.why,
-            "experience": sel.experience,
+            "experience": exp,
             "fallback": sel.fallback,
         },
         "stages": [

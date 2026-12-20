@@ -460,9 +460,11 @@ class InventoryStore:
         _bypass_enabled_check: bool = False,
     ) -> dict[str, Any]:
         """Execute a model-generated command, SQL, or HTTP call on an enabled endpoint using decrypted credentials."""
-        ep = self._get_enabled_endpoint(eid) if not _bypass_enabled_check else dict(
-            sqlite3.connect(self.db_path).execute("SELECT * FROM endpoints WHERE id=?", (eid,)).fetchone()
-        )
+        if _bypass_enabled_check:
+            with contextlib.closing(self._conn()) as conn:
+                ep = dict(conn.execute("SELECT * FROM endpoints WHERE id=?", (eid,)).fetchone())
+        else:
+            ep = self._get_enabled_endpoint(eid)
         proto = ep["protocol"]
         addr = ep["address"]
         port = int(ep["port"])
