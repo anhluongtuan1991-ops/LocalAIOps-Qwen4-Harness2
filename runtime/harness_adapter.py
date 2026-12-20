@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness2.core import recursion
+from harness2.core import recursion, selection
 from harness2.core import tree as HT
 from harness2.core.library import Library
 from harness2.core.proposer import Proposer
@@ -130,7 +130,16 @@ class OperationalLabAdapter:
         if not res_p.is_file():
             return False
         data = json.loads(res_p.read_text(encoding="utf-8"))
-        return data.get("status") == "DONE" and bool(str(data.get("content", "")).strip())
+        if data.get("status") != "DONE" or not str(data.get("content", "")).strip():
+            return False
+        # Verify requested deliverable artifact exists and is non-empty if specified
+        task_id = run_dir.parent.name
+        task = self._tasks.get(task_id)
+        if task and task.expected_artifact:
+            art = self.data_dir / "workspace" / task.expected_artifact
+            if not art.is_file() or art.stat().st_size == 0:
+                return False
+        return True
 
     def trajectory(self, run_dir: Path, *, obs_trunc: int) -> str:
         return self.substrate.read_trajectory(run_dir / "trajectory.jsonl", obs_trunc=obs_trunc, max_chars=50_000)
@@ -189,29 +198,43 @@ def run_propose_probe_compose(
         propose_workers=1,
         rollout_workers=1,
     )
-    # Persist adopted harness into active harness_dir if recursion succeeded
-    if res.ok and res.finals:
-        final_label = res.finals[-1]
-        adopted_tree = res.trees.get(final_label)
-        if adopted_tree:
+    # Run upstream Harness² selection + experience reflection over candidates
+    sel = selection.select(
+        task_id,
+        "seq",
+        1,
+        res.rollouts,
+        [base_view],
+        adapter=adapter,
+        prop=prop,
+        work_dir=work_dir,
+        trees=res.trees,
+    )
+    if sel.ok and sel.chosen_label:
+        adopted_tree = res.trees.get(sel.chosen_label)
+        if adopted_tree and not sel.chosen_is_base:
             HT.write_tree(STRATA_SURFACE, adopted_tree, data_dir / "harness_active", stubs=False)
+        if adopted_tree and isinstance(sel.experience, dict) and sel.experience.get("lesson"):
             lib.add(
                 task_id=task_id,
                 harness=adopted_tree,
-                why=f"Propose-Probe-Compose adopted {final_label}",
-                label=final_label,
-                run_id=base_run_id,
-                experience={
-                    "cue": f"Operational task {task_id} in domain {domain}",
-                    "lesson": f"Adopted refined harness {final_label} via Harness² Propose-Probe-Compose",
-                    "evidence": f"work_dir={work_dir}, base_run={base_run_id}, finals={res.finals}",
-                },
+                why=sel.why,
+                label=sel.chosen_label,
+                run_id=sel.chosen_run_id or base_run_id,
+                experience=sel.experience,
             )
     return {
-        "ok": res.ok,
+        "ok": bool(res.ok and sel.ok),
         "task_id": task_id,
         "work_dir": str(work_dir),
         "finals": res.finals,
+        "selection": {
+            "chosen_label": sel.chosen_label,
+            "chosen_is_base": sel.chosen_is_base,
+            "why": sel.why,
+            "experience": sel.experience,
+            "fallback": sel.fallback,
+        },
         "stages": [
             {"label": s.label, "dim": s.dim, "kept_base": s.kept_base, "fell_back": s.fell_back, "error": s.error}
             for s in res.stages

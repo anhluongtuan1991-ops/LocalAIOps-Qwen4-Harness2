@@ -9,6 +9,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from .inventory import InventoryStore
+
 TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
         "type": "function",
@@ -71,6 +73,63 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "inventory_list",
+            "description": "List configured groups, systems, and endpoints (without secrets). Optionally filter by search query or group_id.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "search": {"type": "string"},
+                    "group_id": {"type": "string"},
+                    "enabled_only": {"type": "boolean", "default": True},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "inventory_get",
+            "description": "Resolve a system or endpoint by ID, alias, display_name, or hostname. Reports ambiguity if multiple match.",
+            "parameters": {
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "endpoint_test",
+            "description": "Run a native protocol connection check (SSH, SQL Server, PostgreSQL, HTTP/HTTPS) on an endpoint_id.",
+            "parameters": {
+                "type": "object",
+                "properties": {"endpoint_id": {"type": "string"}},
+                "required": ["endpoint_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "endpoint_exec",
+            "description": "Execute a command (SSH), SQL query/statement (SQL Server/PostgreSQL), or HTTP request on an enabled endpoint_id using its configured credential.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "endpoint_id": {"type": "string"},
+                    "payload": {"type": "string", "description": "Shell command, SQL statement, or HTTP JSON body."},
+                    "http_method": {"type": "string", "default": "GET"},
+                    "http_path": {"type": "string", "default": ""},
+                    "timeout_s": {"type": "integer", "default": 60},
+                },
+                "required": ["endpoint_id", "payload"],
+            },
+        },
+    },
 ]
 
 
@@ -79,7 +138,13 @@ def _resolve_path(workspace: Path, raw_path: str) -> Path:
     return p if p.is_absolute() else (workspace / p)
 
 
-def execute_tool(name: str, args: dict[str, Any], workspace: Path) -> dict[str, Any]:
+def execute_tool(
+    name: str,
+    args: dict[str, Any],
+    workspace: Path,
+    *,
+    inventory: InventoryStore | None = None,
+) -> dict[str, Any]:
     """Execute one tool call and return structured output (never swallowing errors)."""
     t0 = time.monotonic()
     workspace.mkdir(parents=True, exist_ok=True)
@@ -147,6 +212,44 @@ def execute_tool(name: str, args: dict[str, Any], workspace: Path) -> dict[str, 
             with urllib.request.urlopen(req, timeout=20) as resp:
                 raw = resp.read(256 * 1024).decode("utf-8", errors="replace")
                 return {"ok": True, "status": resp.status, "url": resp.geturl(), "content": raw[:max_chars]}
+
+        if name in ("inventory_list", "inventory_get", "endpoint_test", "endpoint_exec"):
+            if inventory is None:
+                return {"ok": False, "error": "INVENTORY_NOT_CONFIGURED"}
+            if name == "inventory_list":
+                return {
+                    "ok": True,
+                    "groups": inventory.list_groups(),
+                    "systems": inventory.list_systems(
+                        search=str(args.get("search") or ""),
+                        group_id=str(args.get("group_id") or ""),
+                        enabled_only=bool(args.get("enabled_only", True)),
+                    ),
+                }
+            if name == "inventory_get":
+                q = str(args.get("query") or "").strip()
+                if not q:
+                    return {"ok": False, "error": "EMPTY_QUERY"}
+                return inventory.resolve_target(q)
+            if name == "endpoint_test":
+                eid = str(args.get("endpoint_id") or "").strip()
+                if not eid:
+                    return {"ok": False, "error": "MISSING_ENDPOINT_ID"}
+                res = inventory.check_endpoint(eid)
+                res["ok"] = res.get("status") == "ONLINE"
+                return res
+            if name == "endpoint_exec":
+                eid = str(args.get("endpoint_id") or "").strip()
+                payload = str(args.get("payload") or "")
+                if not eid:
+                    return {"ok": False, "error": "MISSING_ENDPOINT_ID"}
+                return inventory.exec_on_endpoint(
+                    eid,
+                    payload,
+                    http_method=str(args.get("http_method") or "GET"),
+                    http_path=str(args.get("http_path") or ""),
+                    timeout_s=int(args.get("timeout_s") or 60),
+                )
 
         return {"ok": False, "error": f"Unknown tool: {name}"}
     except subprocess.TimeoutExpired as exc:

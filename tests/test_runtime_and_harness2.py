@@ -1,4 +1,6 @@
+import contextlib
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,9 +14,12 @@ from runtime.agent_loop import (
     ensure_default_harness,
     reflect_and_record,
     run_agent_turn,
-    verify_evidence_against_traces,
+    run_tool_loop,
+    verify_evidence_with_model,
 )
-from runtime.harness_adapter import OperationalLabAdapter
+from runtime.crypto_store import KeyMissingError
+from runtime.harness_adapter import LabTask, OperationalLabAdapter
+from runtime.inventory import InventoryStore
 from runtime.strata_client import ChatResult
 from runtime.strata_substrate import STRATA_SURFACE, StrataSubstrate
 from runtime.tools import execute_tool
@@ -78,44 +83,126 @@ class TestRuntimeAndHarness2(unittest.TestCase):
             self.assertEqual(out["status"], "INCOMPLETE")
             self.assertEqual(out["stats"]["continuations"], 1)
 
-    def test_experience_injection_and_trace_grounded_reflection(self) -> None:
+    def test_proposer_final_fallback_avoids_empty_reply(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            replies = [
+                ChatResult(
+                    content="",
+                    tool_calls=[{"id": "c1", "type": "function", "function": {"name": "write_file", "arguments": json.dumps({"path": "a.txt", "content": "ok"})}}],
+                    finish_reason="tool_calls",
+                ),
+                ChatResult(content="<notes>kept -> a.txt -> verified</notes>", tool_calls=[], finish_reason="stop"),
+            ]
+            with mock.patch("runtime.agent_loop.stream_chat", side_effect=replies):
+                out = run_tool_loop(
+                    [{"role": "user", "content": "Do work"}],
+                    ws,
+                    max_steps=1,
+                    final_fallback_prompt="Emit final <notes> now.",
+                )
+            self.assertEqual(out["status"], "DONE")
+            self.assertIn("<notes>", out["content"])
+
+    def test_model_evidence_verification_and_unfulfilled_deliverable(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            # Ensure default prompt does not hardcode lab passwords
-            self.assertNotIn("OpsLabRoot", DEFAULT_SYSTEM_PROMPT)
-            self.assertNotIn("OpsLabMssql", DEFAULT_SYSTEM_PROMPT)
-
-            env_cfg = root / "envs.json"
-            env_cfg.write_text(json.dumps({"environments": [{"name": "lab-pg", "port": 5432}]}), encoding="utf-8")
-
             store = SessionStore(root / "sessions.db")
             ses = store.create_session("Reflection Gate")
             store.append_message(ses["id"], "user", "Check PG")
             store.append_message(ses["id"], "assistant", "All good", tool_traces=[])
 
-            # 0 tool traces must be rejected
             res = reflect_and_record(store, ses["id"], data_dir=root)
             self.assertFalse(res["ok"])
             self.assertIn("UNGROUNDED_REFLECTION", res["error"])
 
-            # Trace verification rejects fabricated evidence and accepts grounded evidence
             traces = [{"step": 1, "name": "bash", "arguments": {"command": "psql -c 'SELECT version()'"}, "result": {"ok": True, "stdout": "PostgreSQL 14.25"}}]
-            ok_bad, _ = verify_evidence_against_traces("invented unrelated claim", traces)
+            # False evidence with overlapping words ('PostgreSQL 99') rejected
+            with mock.patch(
+                "runtime.agent_loop.stream_chat",
+                return_value=ChatResult(content='{"grounded": false, "reason": "Trace shows PostgreSQL 14.25, not PostgreSQL 99"}', finish_reason="stop"),
+            ):
+                ok_bad, msg_bad = verify_evidence_with_model("PostgreSQL 99 verified on lab-pg", traces)
             self.assertFalse(ok_bad)
-            ok_good, _ = verify_evidence_against_traces("Ran psql -c 'SELECT version()' -> PostgreSQL 14.25", traces)
+            self.assertIn("UNGROUNDED_REFLECTION", msg_bad)
+
+            # Accurate paraphrased evidence accepted
+            with mock.patch(
+                "runtime.agent_loop.stream_chat",
+                return_value=ChatResult(content='{"grounded": true, "reason": "Matches PostgreSQL 14.25 in trace"}', finish_reason="stop"),
+            ):
+                ok_good, _ = verify_evidence_with_model("PG instance confirmed running version 14.25 via psql", traces)
             self.assertTrue(ok_good)
 
-            # Library lesson must appear in build_system_prompt of a new session
+            # Adapter delivered() rejects missing expected_artifact
+            with mock.patch("runtime.harness_adapter.get_active_model", return_value="qwen4-35b-a3b-compact"):
+                adapter = OperationalLabAdapter([LabTask("t1", "aiops", "Create report", expected_artifact="missing.md")], data_dir=root)
+            rdir = root / "harness_runs" / "rollouts" / "t1" / "r1"
+            rdir.mkdir(parents=True)
+            (rdir / "result.json").write_text(json.dumps({"status": "DONE", "content": "Done"}), encoding="utf-8")
+            self.assertFalse(adapter.delivered(rdir))
+            (root / "workspace").mkdir(parents=True, exist_ok=True)
+            (root / "workspace" / "missing.md").write_text("# Report", encoding="utf-8")
+            self.assertTrue(adapter.delivered(rdir))
+
+    def test_inventory_fernet_crud_rotation_disable_and_prompt_no_secrets(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            db_p = root / "sessions.db"
+            key_p = root / "secrets" / "fernet.key"
+            self.assertNotIn("OpsLabRoot", DEFAULT_SYSTEM_PROMPT)
+
+            inv = InventoryStore(db_p, key_file=key_p)
+            g1 = inv.upsert_group("Production", environment="Production")
+            c1 = inv.create_or_update_credential(label="prod-pg-cred", username="pgadmin", secret_type="password", secret_value="SuperSecret!999")
+            self.assertEqual(c1["secret_masked"], "********")
+            self.assertNotIn("SuperSecret!999", json.dumps(inv.list_credentials()))
+
+            # Verify ciphertext in SQLite is encrypted (not plaintext)
+            with contextlib.closing(sqlite3.connect(db_p)) as raw_conn:
+                raw_ct = raw_conn.execute("SELECT encrypted_payload FROM credentials WHERE id=?", (c1["id"],)).fetchone()[0]
+            self.assertNotIn("SuperSecret!999", raw_ct)
+
+            s1 = inv.create_or_update_system(group_id=g1["id"], display_name="Prod DB", hostname="10.0.0.5", aliases=["prod-pg"], os_type="Ubuntu")
+            ep1 = inv.create_or_update_endpoint(system_id=s1["id"], display_name="PG", protocol="PostgreSQL", address="10.0.0.5", port=5432, database_name="appdb", credential_id=c1["id"])
+
+            # Referential integrity blocks deleting credential in use
+            ok_del, msg_del = inv.delete_credential(c1["id"])
+            self.assertFalse(ok_del)
+            self.assertIn("CREDENTIAL_IN_USE", msg_del)
+
+            # Duplicate/ambiguous alias detection
+            inv.create_or_update_system(group_id=g1["id"], display_name="Prod DB 2", hostname="10.0.0.6", aliases=["prod-pg"])
+            amb = inv.resolve_target("prod-pg")
+            self.assertFalse(amb["ok"])
+            self.assertEqual(amb["error"], "AMBIGUOUS_SYSTEM")
+
+            # Prompt metadata summary and build_system_prompt must never leak secret
             tree = ensure_default_harness(root / "harness_active", root / "workspace")
             lib = Library(root / "harness_library", "aiops", STRATA_SURFACE)
-            lib.add(
-                task_id=ses["id"],
-                harness=tree,
-                experience={"cue": "PG check", "lesson": "Verify primary via pg_is_in_recovery()", "evidence": "PostgreSQL 14.25"},
-            )
-            prompt = build_system_prompt(root / "harness_active", root / "harness_library", root / "workspace", "aiops", env_config_path=env_cfg)
-            self.assertIn("Verify primary via pg_is_in_recovery()", prompt)
-            self.assertIn("lab-pg", prompt)
+            lib.add(task_id="s_test", harness=tree, experience={"cue": "PG", "lesson": "Use primary check", "evidence": "PG 14"})
+            prompt = build_system_prompt(root / "harness_active", root / "harness_library", root / "workspace", "aiops", inventory=inv)
+            self.assertIn("Prod DB", prompt)
+            self.assertIn("Use primary check", prompt)
+            self.assertNotIn("SuperSecret!999", prompt)
+
+            # Disable system blocks exec_on_endpoint
+            inv.create_or_update_system(sid=s1["id"], group_id=g1["id"], display_name="Prod DB", hostname="10.0.0.5", enabled=False)
+            with self.assertRaises(PermissionError):
+                inv.exec_on_endpoint(ep1["id"], "SELECT 1")
+
+            # Key rotation re-encrypts without losing data and persists across reopen
+            rot = inv.rotate_encryption_key()
+            self.assertEqual(rot["rotated_count"], 1)
+            self.assertNotEqual(rot["old_key_id"], rot["new_key_id"])
+            inv2 = InventoryStore(db_p, key_file=key_p)
+            _, _, decrypted = inv2._decrypt_credential(c1["id"])
+            self.assertEqual(decrypted, "SuperSecret!999")
+
+            # Missing key file raises KeyMissingError instead of silently regenerating
+            key_p.unlink()
+            with self.assertRaises(KeyMissingError):
+                inv2._decrypt_credential(c1["id"])
 
 
 if __name__ == "__main__":

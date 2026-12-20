@@ -16,14 +16,18 @@ from typing import Any
 
 from harness2.core.library import Library
 
-from .agent_loop import DEFAULT_DATA_DIR, SessionStore, ensure_default_harness, reflect_and_record, run_agent_turn
+from .agent_loop import DEFAULT_DATA_DIR, DEFAULT_ENV_CONFIG, SessionStore, ensure_default_harness, reflect_and_record, run_agent_turn
 from .harness_adapter import run_propose_probe_compose
+from .inventory import InventoryStore
 from .strata_client import DEFAULT_STRATA_URL, get_active_model
 from .strata_substrate import STRATA_SURFACE
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 PORT = int(os.environ.get("AIOPS_WEB_PORT", "18000"))
-STORE = SessionStore(DEFAULT_DATA_DIR / "data" / "sessions.db")
+DB_PATH = DEFAULT_DATA_DIR / "data" / "sessions.db"
+STORE = SessionStore(DB_PATH)
+INVENTORY = InventoryStore(DB_PATH)
+PPC_STATE: dict[str, Any] = {"running": False, "last_result": None}
 
 
 def collect_version_manifest() -> dict[str, Any]:
@@ -86,7 +90,7 @@ def collect_telemetry() -> dict[str, Any]:
     except Exception:
         pass
 
-    return {"strata_ok": strata_ok, "model": strata_model, "gpus": gpus, "ram": ram}
+    return {"strata_ok": strata_ok, "model": strata_model, "gpus": gpus, "ram": ram, "ppc_running": PPC_STATE["running"]}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -111,6 +115,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        qs = urllib.parse.parse_qs(parsed.query)
 
         if path == "/health":
             self._send_json(200, {"status": "ok"})
@@ -120,6 +125,25 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/telemetry":
             self._send_json(200, collect_telemetry())
+            return
+        if path == "/api/groups":
+            self._send_json(200, {"groups": INVENTORY.list_groups()})
+            return
+        if path == "/api/systems":
+            self._send_json(
+                200,
+                {
+                    "groups": INVENTORY.list_groups(),
+                    "systems": INVENTORY.list_systems(
+                        search=(qs.get("search") or [""])[0],
+                        group_id=(qs.get("group_id") or [""])[0],
+                        enabled_only=False,
+                    ),
+                },
+            )
+            return
+        if path == "/api/credentials":
+            self._send_json(200, {"credentials": INVENTORY.list_credentials()})
             return
         if path == "/api/sessions":
             self._send_json(200, {"sessions": STORE.list_sessions()})
@@ -137,7 +161,15 @@ class Handler(BaseHTTPRequestHandler):
                 for p in (DEFAULT_DATA_DIR / "workspace").rglob("*")
                 if p.is_file() and ".tool_outputs" not in p.parts
             )[:100]
-            self._send_json(200, {"files": list(tree.keys()), "library_index": idx_txt, "workspace_files": ws_files})
+            self._send_json(
+                200,
+                {
+                    "files": list(tree.keys()),
+                    "library_index": idx_txt,
+                    "workspace_files": ws_files,
+                    "ppc_state": PPC_STATE,
+                },
+            )
             return
         if path.startswith("/api/files/"):
             rel = urllib.parse.unquote(path[len("/api/files/"):]).lstrip("/")
@@ -155,7 +187,6 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
             return
 
-        # Serve static Web UI
         rel_ui = "index.html" if path == "/" else path.lstrip("/")
         ui_target = (WEB_DIR / rel_ui).resolve()
         if not str(ui_target).startswith(str(WEB_DIR.resolve())) or not ui_target.is_file():
@@ -172,75 +203,167 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
-
-        if path == "/api/sessions":
-            body = self._read_json()
-            ses = STORE.create_session(title=str(body.get("title") or "Phiên mới"), domain=str(body.get("domain") or "aiops"))
-            self._send_json(201, ses)
-            return
-
-        if path == "/api/harness/improve":
-            body = self._read_json()
-            tid = str(body.get("task_id") or f"ppc_{int(threading.get_ident())}")
-            prompt = str(body.get("prompt") or "").strip()
-            domain = str(body.get("domain") or "aiops")
-            if not prompt:
-                self._send_json(400, {"error": "empty_prompt"})
-                return
-            try:
-                res = run_propose_probe_compose(tid, prompt, domain=domain)
-            except Exception as exc:
-                res = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
-            self._send_json(200 if res.get("ok") else 500, res)
-            return
-
-        if path.startswith("/api/sessions/") and path.endswith("/reflect"):
-            sid = path.split("/")[3]
-            try:
-                res = reflect_and_record(STORE, sid)
-            except Exception as exc:
-                res = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
-            self._send_json(200 if res.get("ok") else 400, res)
-            return
-
-        if path.startswith("/api/sessions/") and path.endswith("/chat"):
-            sid = path.split("/")[3]
-            body = self._read_json()
-            prompt = str(body.get("message") or "").strip()
-            if not prompt:
-                self._send_json(400, {"error": "empty_message"})
+        try:
+            if path == "/api/groups":
+                b = self._read_json()
+                g = INVENTORY.upsert_group(
+                    str(b["name"]),
+                    gid=b.get("id"),
+                    parent_id=b.get("parent_id") or None,
+                    description=str(b.get("description") or ""),
+                    environment=str(b.get("environment") or ""),
+                )
+                self._send_json(200, g)
                 return
 
-            self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-            self.send_header("Cache-Control", "no-cache")
-            self.send_header("Connection", "close")
-            self.end_headers()
+            if path == "/api/systems":
+                b = self._read_json()
+                s = INVENTORY.create_or_update_system(
+                    sid=b.get("id"),
+                    group_id=str(b["group_id"]),
+                    display_name=str(b["display_name"]),
+                    hostname=str(b["hostname"]),
+                    aliases=list(b.get("aliases") or []),
+                    os_type=str(b.get("os_type") or ""),
+                    tags=list(b.get("tags") or []),
+                    notes=str(b.get("notes") or ""),
+                    enabled=bool(b.get("enabled", True)),
+                )
+                self._send_json(200, s)
+                return
 
-            q: queue.Queue[dict[str, Any] | None] = queue.Queue()
+            if path == "/api/endpoints":
+                b = self._read_json()
+                ep = INVENTORY.create_or_update_endpoint(
+                    eid=b.get("id"),
+                    system_id=str(b["system_id"]),
+                    display_name=str(b["display_name"]),
+                    protocol=str(b["protocol"]),
+                    address=str(b["address"]),
+                    port=int(b["port"]),
+                    database_name=str(b.get("database_name") or ""),
+                    default_path=str(b.get("default_path") or ""),
+                    credential_id=b.get("credential_id") or None,
+                    enabled=bool(b.get("enabled", True)),
+                )
+                self._send_json(200, ep)
+                return
 
-            def _worker() -> None:
+            if path.startswith("/api/endpoints/") and path.endswith("/check"):
+                eid = path.split("/")[3]
+                res = INVENTORY.check_endpoint(eid, allow_disabled=True)
+                self._send_json(200, res)
+                return
+
+            if path == "/api/credentials":
+                b = self._read_json()
+                c = INVENTORY.create_or_update_credential(
+                    cid=b.get("id"),
+                    label=str(b["label"]),
+                    username=str(b["username"]),
+                    secret_type=str(b.get("secret_type") or "password"),
+                    secret_value=b.get("secret_value"),
+                    metadata=b.get("metadata"),
+                )
+                self._send_json(200, c)
+                return
+
+            if path == "/api/credentials/rotate":
+                info = INVENTORY.rotate_encryption_key()
+                self._send_json(200, {"ok": True, **info})
+                return
+
+            if path == "/api/sessions":
+                body = self._read_json()
+                ses = STORE.create_session(title=str(body.get("title") or "Phiên mới"), domain=str(body.get("domain") or "aiops"))
+                self._send_json(201, ses)
+                return
+
+            if path == "/api/harness/improve":
+                body = self._read_json()
+                tid = str(body.get("task_id") or f"ppc_{threading.get_ident()}")
+                prompt = str(body.get("prompt") or "").strip()
+                domain = str(body.get("domain") or "aiops")
+                if not prompt:
+                    self._send_json(400, {"error": "empty_prompt"})
+                    return
+                PPC_STATE["running"] = True
                 try:
-                    run_agent_turn(STORE, sid, prompt, on_event=q.put)
-                except Exception as exc:
-                    q.put({"type": "error", "error": f"{type(exc).__name__}: {exc}"})
+                    res = run_propose_probe_compose(tid, prompt, domain=domain)
+                    PPC_STATE["last_result"] = res
                 finally:
-                    q.put(None)
+                    PPC_STATE["running"] = False
+                self._send_json(200 if res.get("ok") else 500, res)
+                return
 
-            threading.Thread(target=_worker, daemon=True).start()
-            while True:
-                ev = q.get()
-                if ev is None:
-                    break
-                line = f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode("utf-8")
-                self.wfile.write(line)
-                self.wfile.flush()
+            if path.startswith("/api/sessions/") and path.endswith("/reflect"):
+                sid = path.split("/")[3]
+                res = reflect_and_record(STORE, sid)
+                self._send_json(200 if res.get("ok") else 400, res)
+                return
+
+            if path.startswith("/api/sessions/") and path.endswith("/chat"):
+                sid = path.split("/")[3]
+                body = self._read_json()
+                prompt = str(body.get("message") or "").strip()
+                target_hint = str(body.get("target_hint") or "").strip()
+                if not prompt:
+                    self._send_json(400, {"error": "empty_message"})
+                    return
+
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "close")
+                self.end_headers()
+
+                q: queue.Queue[dict[str, Any] | None] = queue.Queue()
+
+                def _worker() -> None:
+                    try:
+                        run_agent_turn(STORE, sid, prompt, inventory=INVENTORY, target_hint=target_hint, on_event=q.put)
+                    except Exception as exc:
+                        q.put({"type": "error", "error": f"{type(exc).__name__}: {exc}"})
+                    finally:
+                        q.put(None)
+
+                threading.Thread(target=_worker, daemon=True).start()
+                while True:
+                    ev = q.get()
+                    if ev is None:
+                        break
+                    line = f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode("utf-8")
+                    self.wfile.write(line)
+                    self.wfile.flush()
+                return
+
+            self._send_json(404, {"error": "not_found"})
+        except Exception as exc:
+            self._send_json(400, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+
+    def do_DELETE(self) -> None:
+        path = urllib.parse.urlparse(self.path).path
+        if path.startswith("/api/groups/"):
+            ok, msg = INVENTORY.delete_group(path.split("/")[3])
+            self._send_json(200 if ok else 409, {"ok": ok, "message": msg})
             return
-
+        if path.startswith("/api/systems/"):
+            ok, msg = INVENTORY.delete_system(path.split("/")[3])
+            self._send_json(200 if ok else 409, {"ok": ok, "message": msg})
+            return
+        if path.startswith("/api/endpoints/"):
+            ok, msg = INVENTORY.delete_endpoint(path.split("/")[3])
+            self._send_json(200 if ok else 409, {"ok": ok, "message": msg})
+            return
+        if path.startswith("/api/credentials/"):
+            ok, msg = INVENTORY.delete_credential(path.split("/")[3])
+            self._send_json(200 if ok else 409, {"ok": ok, "message": msg})
+            return
         self._send_json(404, {"error": "not_found"})
 
 
 def main() -> None:
+    INVENTORY.seed_default_labs(DEFAULT_ENV_CONFIG)
     ensure_default_harness(DEFAULT_DATA_DIR / "harness_active", DEFAULT_DATA_DIR / "workspace")
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     print(f"LocalAIOps-Qwen4-Harness2 Web UI listening on http://0.0.0.0:{PORT}", flush=True)

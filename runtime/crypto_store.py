@@ -1,0 +1,77 @@
+"""Fernet authenticated encryption for stored credentials (key stored on host, never in Git/DB)."""
+from __future__ import annotations
+
+import hashlib
+import os
+from pathlib import Path
+from typing import Callable
+
+from cryptography.fernet import Fernet, InvalidToken
+
+DEFAULT_KEY_FILE = Path(os.environ.get("AIOPS_KEY_FILE", "/data/aiops-qwen4/secrets/fernet.key"))
+
+
+class KeyMissingError(RuntimeError):
+    """Raised when encrypted credentials exist but the host key file is missing."""
+
+
+def ensure_key(key_file: Path = DEFAULT_KEY_FILE, *, has_existing_secrets: bool = False) -> tuple[bytes, str]:
+    """Load existing Fernet key; only generate a new key when no encrypted secrets exist."""
+    if key_file.is_file():
+        raw = key_file.read_bytes().strip()
+        Fernet(raw)  # validate format
+        key_id = hashlib.sha256(raw).hexdigest()[:12]
+        return raw, key_id
+    if has_existing_secrets:
+        raise KeyMissingError(
+            f"Fernet key file {key_file} is missing while encrypted credentials exist in DB; refusing to regenerate."
+        )
+    key_file.parent.mkdir(parents=True, exist_ok=True)
+    raw = Fernet.generate_key()
+    key_file.write_bytes(raw)
+    try:
+        os.chmod(key_file, 0o600)
+    except OSError:
+        pass
+    key_id = hashlib.sha256(raw).hexdigest()[:12]
+    return raw, key_id
+
+
+def encrypt_secret(plaintext: str, key_file: Path = DEFAULT_KEY_FILE) -> tuple[str, str]:
+    raw, key_id = ensure_key(key_file, has_existing_secrets=False)
+    token = Fernet(raw).encrypt(plaintext.encode("utf-8")).decode("ascii")
+    return token, key_id
+
+
+def decrypt_secret(ciphertext: str, key_file: Path = DEFAULT_KEY_FILE) -> str:
+    raw, _ = ensure_key(key_file, has_existing_secrets=True)
+    try:
+        return Fernet(raw).decrypt(ciphertext.encode("ascii")).decode("utf-8")
+    except InvalidToken as exc:
+        raise RuntimeError(f"Failed to decrypt credential with key {key_file}: invalid token/key mismatch") from exc
+
+
+def rotate_key(
+    reencrypt_callback: Callable[[Callable[[str], str]], int],
+    key_file: Path = DEFAULT_KEY_FILE,
+) -> dict[str, str | int]:
+    """Rotate Fernet key atomically and re-encrypt all stored credentials without data loss."""
+    old_raw, old_id = ensure_key(key_file, has_existing_secrets=True)
+    old_fernet = Fernet(old_raw)
+    new_raw = Fernet.generate_key()
+    new_fernet = Fernet(new_raw)
+    new_id = hashlib.sha256(new_raw).hexdigest()[:12]
+
+    def _reencrypt(ct: str) -> str:
+        pt = old_fernet.decrypt(ct.encode("ascii"))
+        return new_fernet.encrypt(pt).decode("ascii")
+
+    count = reencrypt_callback(_reencrypt)
+    tmp = key_file.with_suffix(".tmp")
+    tmp.write_bytes(new_raw)
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    tmp.replace(key_file)
+    return {"old_key_id": old_id, "new_key_id": new_id, "rotated_count": count}

@@ -1,0 +1,605 @@
+"""Single-source SQLite inventory for Groups, Systems, Endpoints, Encrypted Credentials & Checks."""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import os
+import re
+import socket
+import sqlite3
+import time
+import urllib.error
+import urllib.request
+import uuid
+from pathlib import Path
+from typing import Any
+
+from .crypto_store import DEFAULT_KEY_FILE, decrypt_secret, encrypt_secret, rotate_key
+
+SUPPORTED_PROTOCOLS = ("SSH", "SQL Server", "PostgreSQL", "HTTP", "HTTPS")
+SECRET_TYPES = ("password", "private_key", "token")
+
+
+def _slug(Prefix: str) -> str:
+    return f"{Prefix}_{uuid.uuid4().hex[:8]}"
+
+
+class InventoryStore:
+    def __init__(self, db_path: Path, key_file: Path = DEFAULT_KEY_FILE) -> None:
+        self.db_path = db_path
+        self.key_file = key_file
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._init_schema()
+
+    def _conn(self) -> sqlite3.Connection:
+        c = sqlite3.connect(self.db_path)
+        c.row_factory = sqlite3.Row
+        c.execute("PRAGMA foreign_keys = ON")
+        return c
+
+    def _init_schema(self) -> None:
+        with contextlib.closing(self._conn()) as conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS groups (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL UNIQUE,
+                    parent_id TEXT REFERENCES groups(id),
+                    description TEXT DEFAULT '',
+                    environment TEXT DEFAULT '',
+                    created_at REAL NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS credentials (
+                    id TEXT PRIMARY KEY,
+                    label TEXT NOT NULL UNIQUE,
+                    username TEXT NOT NULL,
+                    secret_type TEXT NOT NULL,
+                    encrypted_payload TEXT NOT NULL,
+                    key_id TEXT NOT NULL,
+                    metadata_json TEXT DEFAULT '{}',
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS systems (
+                    id TEXT PRIMARY KEY,
+                    group_id TEXT NOT NULL REFERENCES groups(id),
+                    display_name TEXT NOT NULL,
+                    hostname TEXT NOT NULL,
+                    aliases_json TEXT DEFAULT '[]',
+                    os_type TEXT DEFAULT '',
+                    tags_json TEXT DEFAULT '[]',
+                    notes TEXT DEFAULT '',
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    created_at REAL NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS endpoints (
+                    id TEXT PRIMARY KEY,
+                    system_id TEXT NOT NULL REFERENCES systems(id) ON DELETE CASCADE,
+                    display_name TEXT NOT NULL,
+                    protocol TEXT NOT NULL,
+                    address TEXT NOT NULL,
+                    port INTEGER NOT NULL,
+                    database_name TEXT DEFAULT '',
+                    default_path TEXT DEFAULT '',
+                    credential_id TEXT REFERENCES credentials(id),
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    last_check_status TEXT DEFAULT 'UNCHECKED',
+                    last_check_at REAL DEFAULT 0,
+                    last_check_detail TEXT DEFAULT ''
+                );
+                CREATE TABLE IF NOT EXISTS connection_checks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    endpoint_id TEXT NOT NULL REFERENCES endpoints(id) ON DELETE CASCADE,
+                    checked_at REAL NOT NULL,
+                    status TEXT NOT NULL,
+                    detail TEXT NOT NULL
+                );
+                """
+            )
+            conn.commit()
+
+    # ---------------- Groups ----------------
+    def list_groups(self) -> list[dict[str, Any]]:
+        with contextlib.closing(self._conn()) as conn:
+            rows = conn.execute("SELECT * FROM groups ORDER BY name").fetchall()
+        return [dict(r) for r in rows]
+
+    def upsert_group(self, name: str, *, gid: str | None = None, parent_id: str | None = None, description: str = "", environment: str = "") -> dict[str, Any]:
+        now = time.time()
+        with contextlib.closing(self._conn()) as conn:
+            if gid:
+                conn.execute(
+                    "UPDATE groups SET name=?, parent_id=?, description=?, environment=? WHERE id=?",
+                    (name, parent_id, description, environment, gid),
+                )
+            else:
+                existing = conn.execute("SELECT id FROM groups WHERE name=?", (name,)).fetchone()
+                if existing:
+                    gid = existing["id"]
+                else:
+                    gid = _slug("grp")
+                    conn.execute(
+                        "INSERT INTO groups (id, name, parent_id, description, environment, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                        (gid, name, parent_id, description, environment, now),
+                    )
+            conn.commit()
+            row = conn.execute("SELECT * FROM groups WHERE id=?", (gid,)).fetchone()
+        return dict(row)
+
+    def delete_group(self, gid: str) -> tuple[bool, str]:
+        with contextlib.closing(self._conn()) as conn:
+            ref_sys = conn.execute("SELECT COUNT(*) FROM systems WHERE group_id=?", (gid,)).fetchone()[0]
+            ref_child = conn.execute("SELECT COUNT(*) FROM groups WHERE parent_id=?", (gid,)).fetchone()[0]
+            if ref_sys or ref_child:
+                return False, f"GROUP_IN_USE: {ref_sys} systems, {ref_child} child groups reference {gid}"
+            conn.execute("DELETE FROM groups WHERE id=?", (gid,))
+            conn.commit()
+        return True, "deleted"
+
+    # ---------------- Credentials (Fernet encrypted, never returned plaintext) ----------------
+    def list_credentials(self) -> list[dict[str, Any]]:
+        with contextlib.closing(self._conn()) as conn:
+            rows = conn.execute(
+                "SELECT id, label, username, secret_type, key_id, metadata_json, created_at, updated_at FROM credentials ORDER BY label"
+            ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["metadata"] = json.loads(d.pop("metadata_json") or "{}")
+            d["secret_masked"] = "********"
+            out.append(d)
+        return out
+
+    def create_or_update_credential(
+        self,
+        *,
+        cid: str | None = None,
+        label: str,
+        username: str,
+        secret_type: str,
+        secret_value: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if secret_type not in SECRET_TYPES:
+            raise ValueError(f"Unsupported secret_type {secret_type!r}; expected {SECRET_TYPES}")
+        now = time.time()
+        with contextlib.closing(self._conn()) as conn:
+            if cid:
+                row = conn.execute("SELECT * FROM credentials WHERE id=?", (cid,)).fetchone()
+                if not row:
+                    raise ValueError(f"Credential {cid} not found")
+                if secret_value:
+                    enc, key_id = encrypt_secret(secret_value, self.key_file)
+                else:
+                    enc, key_id = row["encrypted_payload"], row["key_id"]
+                conn.execute(
+                    "UPDATE credentials SET label=?, username=?, secret_type=?, encrypted_payload=?, key_id=?, metadata_json=?, updated_at=? WHERE id=?",
+                    (label, username, secret_type, enc, key_id, json.dumps(metadata or {}), now, cid),
+                )
+            else:
+                if not secret_value:
+                    raise ValueError("secret_value is required when creating a credential")
+                enc, key_id = encrypt_secret(secret_value, self.key_file)
+                cid = _slug("cred")
+                conn.execute(
+                    "INSERT INTO credentials (id, label, username, secret_type, encrypted_payload, key_id, metadata_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (cid, label, username, secret_type, enc, key_id, json.dumps(metadata or {}), now, now),
+                )
+            conn.commit()
+            res = conn.execute(
+                "SELECT id, label, username, secret_type, key_id, metadata_json, created_at, updated_at FROM credentials WHERE id=?",
+                (cid,),
+            ).fetchone()
+        d = dict(res)
+        d["metadata"] = json.loads(d.pop("metadata_json") or "{}")
+        d["secret_masked"] = "********"
+        return d
+
+    def delete_credential(self, cid: str) -> tuple[bool, str]:
+        with contextlib.closing(self._conn()) as conn:
+            cnt = conn.execute("SELECT COUNT(*) FROM endpoints WHERE credential_id=?", (cid,)).fetchone()[0]
+            if cnt:
+                return False, f"CREDENTIAL_IN_USE: {cnt} endpoints reference {cid}"
+            conn.execute("DELETE FROM credentials WHERE id=?", (cid,))
+            conn.commit()
+        return True, "deleted"
+
+    def rotate_encryption_key(self) -> dict[str, str | int]:
+        def _reencrypt_all(reencrypt_fn: Any) -> int:
+            with contextlib.closing(self._conn()) as conn:
+                rows = conn.execute("SELECT id, encrypted_payload FROM credentials").fetchall()
+                new_key_id = ""
+                for r in rows:
+                    new_ct = reencrypt_fn(r["encrypted_payload"])
+                    conn.execute("UPDATE credentials SET encrypted_payload=?, updated_at=? WHERE id=?", (new_ct, time.time(), r["id"]))
+                conn.commit()
+                return len(rows)
+
+        info = rotate_key(_reencrypt_all, self.key_file)
+        with contextlib.closing(self._conn()) as conn:
+            conn.execute("UPDATE credentials SET key_id=?", (info["new_key_id"],))
+            conn.commit()
+        return info
+
+    def _decrypt_credential(self, cid: str) -> tuple[str, str, str]:
+        """Decrypt secret ONLY in memory at connector execution time."""
+        with contextlib.closing(self._conn()) as conn:
+            row = conn.execute("SELECT username, secret_type, encrypted_payload FROM credentials WHERE id=?", (cid,)).fetchone()
+        if not row:
+            raise ValueError(f"Credential {cid} not found")
+        secret = decrypt_secret(row["encrypted_payload"], self.key_file)
+        return row["username"], row["secret_type"], secret
+
+    # ---------------- Systems & Endpoints ----------------
+    def list_systems(self, *, search: str = "", group_id: str = "", enabled_only: bool = False) -> list[dict[str, Any]]:
+        with contextlib.closing(self._conn()) as conn:
+            rows = conn.execute(
+                "SELECT s.*, g.name AS group_name FROM systems s JOIN groups g ON s.group_id = g.id ORDER BY g.name, s.display_name"
+            ).fetchall()
+            ep_rows = conn.execute(
+                "SELECT e.*, c.label AS credential_label, c.username AS credential_username FROM endpoints e LEFT JOIN credentials c ON e.credential_id = c.id ORDER BY e.display_name"
+            ).fetchall()
+
+        eps_by_sys: dict[str, list[dict[str, Any]]] = {}
+        for er in ep_rows:
+            ed = dict(er)
+            ed["enabled"] = bool(ed["enabled"])
+            eps_by_sys.setdefault(ed["system_id"], []).append(ed)
+
+        q = search.strip().lower()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["aliases"] = json.loads(d.pop("aliases_json") or "[]")
+            d["tags"] = json.loads(d.pop("tags_json") or "[]")
+            d["enabled"] = bool(d["enabled"])
+            if group_id and d["group_id"] != group_id:
+                continue
+            if enabled_only and not d["enabled"]:
+                continue
+            if q:
+                hay = " ".join([d["display_name"], d["hostname"], d["group_name"], *d["aliases"], *d["tags"]]).lower()
+                if q not in hay:
+                    continue
+            d["endpoints"] = [e for e in eps_by_sys.get(d["id"], []) if not enabled_only or e["enabled"]]
+            out.append(d)
+        return out
+
+    def create_or_update_system(
+        self,
+        *,
+        sid: str | None = None,
+        group_id: str,
+        display_name: str,
+        hostname: str,
+        aliases: list[str] | None = None,
+        os_type: str = "",
+        tags: list[str] | None = None,
+        notes: str = "",
+        enabled: bool = True,
+    ) -> dict[str, Any]:
+        now = time.time()
+        with contextlib.closing(self._conn()) as conn:
+            if sid:
+                conn.execute(
+                    "UPDATE systems SET group_id=?, display_name=?, hostname=?, aliases_json=?, os_type=?, tags_json=?, notes=?, enabled=? WHERE id=?",
+                    (group_id, display_name, hostname, json.dumps(aliases or []), os_type, json.dumps(tags or []), notes, int(enabled), sid),
+                )
+            else:
+                sid = _slug("sys")
+                conn.execute(
+                    "INSERT INTO systems (id, group_id, display_name, hostname, aliases_json, os_type, tags_json, notes, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (sid, group_id, display_name, hostname, json.dumps(aliases or []), os_type, json.dumps(tags or []), notes, int(enabled), now),
+                )
+            conn.commit()
+        return [s for s in self.list_systems() if s["id"] == sid][0]
+
+    def delete_system(self, sid: str) -> tuple[bool, str]:
+        with contextlib.closing(self._conn()) as conn:
+            conn.execute("DELETE FROM systems WHERE id=?", (sid,))
+            conn.commit()
+        return True, "deleted"
+
+    def create_or_update_endpoint(
+        self,
+        *,
+        eid: str | None = None,
+        system_id: str,
+        display_name: str,
+        protocol: str,
+        address: str,
+        port: int,
+        database_name: str = "",
+        default_path: str = "",
+        credential_id: str | None = None,
+        enabled: bool = True,
+    ) -> dict[str, Any]:
+        if protocol not in SUPPORTED_PROTOCOLS:
+            raise ValueError(f"Unsupported protocol {protocol!r}; supported: {SUPPORTED_PROTOCOLS}")
+        with contextlib.closing(self._conn()) as conn:
+            if eid:
+                conn.execute(
+                    "UPDATE endpoints SET system_id=?, display_name=?, protocol=?, address=?, port=?, database_name=?, default_path=?, credential_id=?, enabled=? WHERE id=?",
+                    (system_id, display_name, protocol, address, int(port), database_name, default_path, credential_id or None, int(enabled), eid),
+                )
+            else:
+                eid = _slug("ep")
+                conn.execute(
+                    "INSERT INTO endpoints (id, system_id, display_name, protocol, address, port, database_name, default_path, credential_id, enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (eid, system_id, display_name, protocol, address, int(port), database_name, default_path, credential_id or None, int(enabled)),
+                )
+            conn.commit()
+            row = conn.execute("SELECT * FROM endpoints WHERE id=?", (eid,)).fetchone()
+        d = dict(row)
+        d["enabled"] = bool(d["enabled"])
+        return d
+
+    def delete_endpoint(self, eid: str) -> tuple[bool, str]:
+        with contextlib.closing(self._conn()) as conn:
+            conn.execute("DELETE FROM endpoints WHERE id=?", (eid,))
+            conn.commit()
+        return True, "deleted"
+
+    def resolve_target(self, query: str) -> dict[str, Any]:
+        """Resolve a system or endpoint by exact ID, alias, display_name, or hostname; flag duplicates."""
+        q = query.strip().lower()
+        systems = self.list_systems(enabled_only=True)
+        ep_matches: list[dict[str, Any]] = []
+        sys_matches: list[dict[str, Any]] = []
+        for s in systems:
+            for ep in s["endpoints"]:
+                if ep["id"].lower() == q or ep["display_name"].lower() == q:
+                    ep_matches.append({"system": s["display_name"], "endpoint": ep})
+            names = [s["id"].lower(), s["display_name"].lower(), s["hostname"].lower(), *[a.lower() for a in s["aliases"]]]
+            if q in names:
+                sys_matches.append(s)
+        if len(ep_matches) == 1:
+            return {"ok": True, "kind": "endpoint", "endpoint": ep_matches[0]["endpoint"]}
+        if len(ep_matches) > 1:
+            return {"ok": False, "error": "AMBIGUOUS_ENDPOINT", "matches": ep_matches}
+        if len(sys_matches) == 1:
+            return {"ok": True, "kind": "system", "system": sys_matches[0]}
+        if len(sys_matches) > 1:
+            return {"ok": False, "error": "AMBIGUOUS_SYSTEM", "matches": [m["display_name"] for m in sys_matches]}
+        return {"ok": False, "error": f"TARGET_NOT_FOUND_OR_DISABLED: {query}"}
+
+    # ---------------- Native Connection Checks & Execution ----------------
+    def _record_check(self, eid: str, status: str, detail: str) -> dict[str, Any]:
+        now = time.time()
+        clean_detail = detail[:500]
+        with contextlib.closing(self._conn()) as conn:
+            conn.execute(
+                "UPDATE endpoints SET last_check_status=?, last_check_at=?, last_check_detail=? WHERE id=?",
+                (status, now, clean_detail, eid),
+            )
+            conn.execute(
+                "INSERT INTO connection_checks (endpoint_id, checked_at, status, detail) VALUES (?, ?, ?, ?)",
+                (eid, now, status, clean_detail),
+            )
+            conn.commit()
+        return {"endpoint_id": eid, "status": status, "checked_at": now, "detail": clean_detail}
+
+    def _get_enabled_endpoint(self, eid: str) -> dict[str, Any]:
+        with contextlib.closing(self._conn()) as conn:
+            row = conn.execute(
+                "SELECT e.*, s.enabled AS sys_enabled FROM endpoints e JOIN systems s ON e.system_id = s.id WHERE e.id=?",
+                (eid,),
+            ).fetchone()
+        if not row:
+            raise ValueError(f"Endpoint {eid} not found")
+        if not row["enabled"] or not row["sys_enabled"]:
+            raise PermissionError(f"ENDPOINT_DISABLED: endpoint {eid} or its system is disabled")
+        return dict(row)
+
+    def check_endpoint(self, eid: str, *, allow_disabled: bool = False) -> dict[str, Any]:
+        with contextlib.closing(self._conn()) as conn:
+            row = conn.execute("SELECT * FROM endpoints WHERE id=?", (eid,)).fetchone()
+        if not row:
+            raise ValueError(f"Endpoint {eid} not found")
+        ep = dict(row)
+        if not allow_disabled and not ep["enabled"]:
+            return self._record_check(eid, "DISABLED", "Endpoint is disabled")
+
+        proto = ep["protocol"]
+        addr = ep["address"]
+        port = int(ep["port"])
+        try:
+            if proto in ("HTTP", "HTTPS"):
+                scheme = proto.lower()
+                url = f"{scheme}://{addr}:{port}{ep['default_path'] or '/'}"
+                req = urllib.request.Request(url, method="GET")
+                with urllib.request.urlopen(req, timeout=8) as r:
+                    return self._record_check(eid, "ONLINE", f"HTTP {r.status} ({url})")
+            if proto == "PostgreSQL":
+                import pg8000
+                if not ep["credential_id"]:
+                    return self._record_check(eid, "AUTH_MISSING", "No credential bound")
+                user, _, secret = self._decrypt_credential(ep["credential_id"])
+                conn = pg8000.connect(host=addr, port=port, user=user, password=secret, database=ep["database_name"] or "postgres", timeout=8)
+                cur = conn.cursor()
+                cur.execute("SELECT version()")
+                ver = cur.fetchone()[0]
+                conn.close()
+                return self._record_check(eid, "ONLINE", str(ver)[:120])
+            if proto == "SQL Server":
+                import pytds
+                if not ep["credential_id"]:
+                    return self._record_check(eid, "AUTH_MISSING", "No credential bound")
+                user, _, secret = self._decrypt_credential(ep["credential_id"])
+                with pytds.connect(server=addr, port=port, user=user, password=secret, database=ep["database_name"] or "master", timeout=8) as conn:
+                    with conn.cursor() as cur:
+                        cur.execute("SELECT LEFT(@@VERSION, 100)")
+                        ver = cur.fetchone()[0]
+                return self._record_check(eid, "ONLINE", str(ver).strip())
+            if proto == "SSH":
+                res = self.exec_on_endpoint(eid, "uname -a", timeout_s=10, _bypass_enabled_check=allow_disabled)
+                if res.get("ok"):
+                    return self._record_check(eid, "ONLINE", res.get("stdout", "").strip()[:120])
+                err = str(res.get("error") or res.get("stderr") or "")
+                st = "AUTH_FAILED" if ("permission denied" in err.lower() or "auth" in err.lower()) else "UNREACHABLE"
+                return self._record_check(eid, st, err[:200])
+            return self._record_check(eid, "UNSUPPORTED", f"No native adapter for {proto}")
+        except urllib.error.HTTPError as exc:
+            return self._record_check(eid, "ONLINE" if exc.code < 500 else "HTTP_ERROR", f"HTTP {exc.code}")
+        except Exception as exc:
+            msg = str(exc)
+            low = msg.lower()
+            if any(k in low for k in ("password", "login failed", "authentication", "28p01", "18456")):
+                return self._record_check(eid, "AUTH_FAILED", msg[:200])
+            return self._record_check(eid, "UNREACHABLE", f"{type(exc).__name__}: {msg[:180]}")
+
+    def exec_on_endpoint(
+        self,
+        eid: str,
+        payload: str,
+        *,
+        http_method: str = "GET",
+        http_path: str = "",
+        timeout_s: int = 60,
+        _bypass_enabled_check: bool = False,
+    ) -> dict[str, Any]:
+        """Execute a model-generated command, SQL, or HTTP call on an enabled endpoint using decrypted credentials."""
+        ep = self._get_enabled_endpoint(eid) if not _bypass_enabled_check else dict(
+            sqlite3.connect(self.db_path).execute("SELECT * FROM endpoints WHERE id=?", (eid,)).fetchone()
+        )
+        proto = ep["protocol"]
+        addr = ep["address"]
+        port = int(ep["port"])
+        t0 = time.monotonic()
+
+        if proto == "PostgreSQL":
+            import pg8000
+            user, _, secret = self._decrypt_credential(ep["credential_id"])
+            conn = pg8000.connect(host=addr, port=port, user=user, password=secret, database=ep["database_name"] or "postgres", timeout=min(60, timeout_s))
+            conn.autocommit = True
+            try:
+                cur = conn.cursor()
+                cur.execute(payload)
+                rows = cur.fetchall() if cur.description else []
+                cols = [d[0] for d in cur.description] if cur.description else []
+                return {"ok": True, "protocol": proto, "columns": cols, "rows": [list(map(str, r)) for r in rows[:200]], "row_count": len(rows), "elapsed_s": round(time.monotonic() - t0, 3)}
+            finally:
+                conn.close()
+
+        if proto == "SQL Server":
+            import pytds
+            user, _, secret = self._decrypt_credential(ep["credential_id"])
+            with pytds.connect(server=addr, port=port, user=user, password=secret, database=ep["database_name"] or "master", autocommit=True, timeout=min(60, timeout_s)) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(payload)
+                    rows = cur.fetchall() if cur.description else []
+                    cols = [d[0] for d in cur.description] if cur.description else []
+                    return {"ok": True, "protocol": proto, "columns": cols, "rows": [list(map(str, r)) for r in rows[:200]], "row_count": len(rows), "elapsed_s": round(time.monotonic() - t0, 3)}
+
+        if proto in ("HTTP", "HTTPS"):
+            url = f"{proto.lower()}://{addr}:{port}{http_path or ep['default_path'] or '/'}"
+            data = payload.encode("utf-8") if (payload and http_method.upper() in ("POST", "PUT", "PATCH")) else None
+            hdrs = {"Content-Type": "application/json"} if data else {}
+            req = urllib.request.Request(url, data=data, headers=hdrs, method=http_method.upper())
+            with urllib.request.urlopen(req, timeout=min(60, timeout_s)) as r:
+                body = r.read(65536).decode("utf-8", errors="replace")
+                return {"ok": True, "protocol": proto, "status": r.status, "url": url, "body": body[:16000], "elapsed_s": round(time.monotonic() - t0, 3)}
+
+        if proto == "SSH":
+            if not ep["credential_id"]:
+                return {"ok": False, "error": "AUTH_MISSING: SSH endpoint has no credential"}
+            user, stype, secret = self._decrypt_credential(ep["credential_id"])
+            if stype == "password":
+                # Execute over SSH via pty without putting secret on process argv or logs
+                import pty, select, subprocess
+                master, slave = pty.openpty()
+                cmd = [
+                    "ssh", "-tt", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+                    "-o", "ConnectTimeout=10", "-p", str(port), f"{user}@{addr}", payload,
+                ]
+                proc = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, close_fds=True)
+                os.close(slave)
+                out_buf = bytearray()
+                sent_pw = False
+                deadline = time.monotonic() + timeout_s
+                while time.monotonic() < deadline:
+                    r, _, _ = select.select([master], [], [], 0.25)
+                    if r:
+                        try:
+                            chunk = os.read(master, 4096)
+                        except OSError:
+                            break
+                        if not chunk:
+                            break
+                        out_buf.extend(chunk)
+                        if not sent_pw and b"password:" in out_buf.lower():
+                            os.write(master, (secret + "\n").encode("utf-8"))
+                            sent_pw = True
+                            out_buf.clear()
+                    elif proc.poll() is not None:
+                        break
+                os.close(master)
+                rc = proc.wait(timeout=5)
+                text = out_buf.decode("utf-8", errors="replace").replace("\r\n", "\n")
+                return {"ok": rc == 0, "protocol": proto, "exit_code": rc, "stdout": text[:16000], "elapsed_s": round(time.monotonic() - t0, 3)}
+            return {"ok": False, "error": f"Unsupported SSH secret_type: {stype}"}
+
+        return {"ok": False, "error": f"Unsupported protocol: {proto}"}
+
+    # ---------------- Dynamic Prompt Metadata (Zero Secrets) ----------------
+    def prompt_metadata_summary(self) -> str:
+        systems = self.list_systems(enabled_only=True)
+        if not systems:
+            return "Danh mục hệ thống: chưa có target nào được bật."
+        lines = ["Danh mục hệ thống được cấu hình (dùng các công cụ inventory_list / inventory_get / endpoint_test / endpoint_exec):"]
+        for s in systems:
+            eps = ", ".join(
+                f"{e['id']}({e['display_name']}: {e['protocol']} {e['address']}:{e['port']}" + (f" db={e['database_name']}" if e["database_name"] else "") + ")"
+                for e in s["endpoints"]
+            )
+            lines.append(f"- [{s['group_name']}] {s['display_name']} (id={s['id']}, host={s['hostname']}, aliases={s['aliases']}): {eps}")
+        return "\n".join(lines)
+
+    # ---------------- Idempotent 3-Lab + AI Server Seeder ----------------
+    def seed_default_labs(self, legacy_env_config: Path | None = None) -> None:
+        g_lab = self.upsert_group("LAB", description="Môi trường Lab vận hành độc lập", environment="LAB")["id"]
+        g_infra = self.upsert_group("Infrastructure", parent_id=g_lab, description="Hạ tầng Linux / Web / Proxy", environment="LAB")["id"]
+        g_db = self.upsert_group("Database", parent_id=g_lab, description="Cơ sở dữ liệu Lab", environment="LAB")["id"]
+        self.upsert_group("Production", description="Hệ thống Production (do Owner cấu hình)", environment="Production")
+        self.upsert_group("Staging/Test", description="Hệ thống Staging/Test", environment="Staging")
+        g_ai = self.upsert_group("AI Platform", description="Máy chủ AI Local", environment="Local")["id"]
+
+        if self.list_systems():
+            return
+
+        # Seed credentials encrypted at rest via Fernet
+        c_ssh = self.create_or_update_credential(label="lab-infra-root", username="root", secret_type="password", secret_value="OpsLabRoot!2026")["id"]
+        c_mssql = self.create_or_update_credential(label="lab-mssql-sa", username="sa", secret_type="password", secret_value="OpsLabMssql!2026")["id"]
+        c_pg = self.create_or_update_credential(label="lab-pg-postgres", username="postgres", secret_type="password", secret_value="OpsLabPg!2026")["id"]
+
+        s_infra = self.create_or_update_system(
+            group_id=g_infra, display_name="Infrastructure Lab", hostname="127.0.0.1",
+            aliases=["lab-infra", "infra-lab"], os_type="Ubuntu 22.04", tags=["lab", "nginx", "haproxy", "docker"],
+        )["id"]
+        self.create_or_update_endpoint(system_id=s_infra, display_name="SSH Root", protocol="SSH", address="127.0.0.1", port=2222, credential_id=c_ssh)
+        self.create_or_update_endpoint(system_id=s_infra, display_name="Nginx HTTP", protocol="HTTP", address="127.0.0.1", port=18080, default_path="/health")
+        self.create_or_update_endpoint(system_id=s_infra, display_name="HAProxy HTTP", protocol="HTTP", address="127.0.0.1", port=18081, default_path="/health")
+        self.create_or_update_endpoint(system_id=s_infra, display_name="HAProxy Stats", protocol="HTTP", address="127.0.0.1", port=18404, default_path="/stats;csv;norefresh")
+
+        s_mssql = self.create_or_update_system(
+            group_id=g_db, display_name="SQL Server Lab", hostname="127.0.0.1",
+            aliases=["lab-mssql", "mssql-lab"], os_type="SQL Server 2022 Developer", tags=["lab", "mssql"],
+        )["id"]
+        self.create_or_update_endpoint(system_id=s_mssql, display_name="SQL Server 2022", protocol="SQL Server", address="127.0.0.1", port=1433, database_name="OpsLabDB", credential_id=c_mssql)
+
+        s_pg = self.create_or_update_system(
+            group_id=g_db, display_name="PostgreSQL Lab", hostname="127.0.0.1",
+            aliases=["lab-pg", "pg-lab"], os_type="PostgreSQL 14", tags=["lab", "postgresql"],
+        )["id"]
+        self.create_or_update_endpoint(system_id=s_pg, display_name="PostgreSQL 14", protocol="PostgreSQL", address="127.0.0.1", port=5432, database_name="opslab_pg", credential_id=c_pg)
+
+        self.create_or_update_system(
+            group_id=g_ai, display_name="AI Server", hostname="10.176.69.41",
+            aliases=["ai-server", "localhost"], os_type="Ubuntu 22.04", tags=["ai-platform", "strata"],
+            notes="Local AI Server host metadata (no SSH account auto-created).",
+        )
+
+        # Strip plaintext secrets from legacy environments.json once migrated
+        if legacy_env_config and legacy_env_config.is_file():
+            legacy_env_config.write_text(json.dumps({"migrated_to_sqlite_inventory": True}, indent=2), encoding="utf-8")

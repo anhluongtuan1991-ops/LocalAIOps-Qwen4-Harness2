@@ -87,8 +87,8 @@ function renderStepCard(stepNum, name, args, result) {
   const ok = !hasRes || result.ok !== false;
   const cls = hasRes ? (ok ? "ok" : "fail") : "";
   const icon = hasRes ? (ok ? "✓" : "✗") : "●";
-  const summary = args?.command ? args.command : (args?.path || args?.url || JSON.stringify(args || {}));
-  const outTxt = hasRes ? (result.stdout || result.error || result.content || "") : "Đang chạy...";
+  const summary = args?.command ? args.command : (args?.payload || args?.path || args?.url || args?.query || JSON.stringify(args || {}));
+  const outTxt = hasRes ? (result.stdout || result.body || (result.rows ? JSON.stringify(result.rows) : "") || result.error || result.content || "") : "Đang chạy...";
   return `<div class="step-card ${cls}">
     <div class="step-head"><span>${icon} [${stepNum}] <b>${escapeHtml(name)}</b>: ${escapeHtml(String(summary).slice(0, 110))}</span><span>${hasRes ? `exit=${result.exit_code ?? (ok ? 0 : 1)}` : ""}</span></div>
     ${outTxt ? `<details><summary style="cursor:pointer;font-size:11.5px;color:var(--muted);margin-top:4px;">Xem đầu ra (${String(outTxt).length} ký tự)</summary><pre class="step-out">${escapeHtml(String(outTxt).slice(0, 4000))}</pre></details>` : ""}
@@ -104,17 +104,46 @@ function setBadge(status) {
   else { b.textContent = status; }
 }
 
+function switchView(name) {
+  document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.view === name));
+  document.querySelectorAll(".view-pane").forEach(p => p.classList.toggle("active", p.id === `view-${name}`));
+  closeMobileSidebar();
+  if (name === "systems") loadSystemsView();
+  if (name === "credentials") loadCredentialsView();
+  if (name === "harness") loadHarnessView();
+}
+
+document.querySelectorAll(".nav-btn").forEach(b => {
+  b.onclick = () => switchView(b.dataset.view);
+});
+
 async function refreshTelemetry() {
   try {
     const t = await api("/api/telemetry");
     const gpus = (t.gpus || []).map(g =>
       g.error ? `GPU err: ${escapeHtml(g.error)}` : `GPU${g.index} (${escapeHtml(g.name.replace("NVIDIA GeForce ", ""))}): ${g.vram_used_mib}/${g.vram_total_mib} MiB · ${g.temp_c}°C`
     ).join("<br>");
+    const ppcLine = t.ppc_running ? `<br><b style="color:var(--accent)">Harness² PPC: Đang chạy...</b>` : "";
     document.getElementById("telemetryBody").innerHTML =
-      `Model: <b>${escapeHtml(t.strata_ok ? t.model : "OFFLINE")}</b><br>${gpus}<br>RAM: ${t.ram?.used_gib ?? "?"}/${t.ram?.total_gib ?? "?"} GiB`;
+      `Model: <b>${escapeHtml(t.strata_ok ? t.model : "OFFLINE")}</b><br>${gpus}<br>RAM: ${t.ram?.used_gib ?? "?"}/${t.ram?.total_gib ?? "?"} GiB${ppcLine}`;
   } catch {
     document.getElementById("telemetryBody").textContent = "Lỗi telemetry";
   }
+}
+
+async function refreshTargetSelect() {
+  const data = await api("/api/systems");
+  const sel = document.getElementById("targetSelect");
+  const cur = sel.value;
+  sel.innerHTML = `<option value="">Tự động nhận diện từ danh mục</option>`;
+  for (const s of data.systems || []) {
+    if (!s.enabled) continue;
+    const opt = document.createElement("option");
+    opt.value = `${s.display_name} (${s.id}, host=${s.hostname})`;
+    opt.textContent = `[${s.group_name}] ${s.display_name} (${s.hostname})`;
+    sel.appendChild(opt);
+  }
+  if (cur) sel.value = cur;
 }
 
 async function loadSessions() {
@@ -137,7 +166,7 @@ async function loadSessions() {
 async function selectSession(id, title) {
   activeSessionId = id;
   document.getElementById("activeTitle").textContent = title || id;
-  closeMobileSidebar();
+  switchView("chat");
   await loadSessions();
 }
 
@@ -180,7 +209,7 @@ async function newSession() {
   });
   activeSessionId = ses.id;
   document.getElementById("activeTitle").textContent = ses.title;
-  closeMobileSidebar();
+  switchView("chat");
   await loadSessions();
 }
 
@@ -191,6 +220,7 @@ async function sendPrompt() {
   if (!activeSessionId) await newSession();
   input.value = "";
   input.style.height = "auto";
+  const targetHint = document.getElementById("targetSelect").value || "";
 
   const feed = document.getElementById("chatFeed");
   const userDiv = document.createElement("div");
@@ -217,7 +247,7 @@ async function sendPrompt() {
   const resp = await fetch(`/api/sessions/${activeSessionId}/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message: text }),
+    body: JSON.stringify({ message: text, target_hint: targetHint }),
   });
   const reader = resp.body.getReader();
   const dec = new TextDecoder();
@@ -260,11 +290,187 @@ async function sendPrompt() {
   }
 }
 
+// ---------------- SYSTEMS VIEW ----------------
+async function loadSystemsView() {
+  const q = document.getElementById("sysSearchInput").value.trim();
+  const [sysData, credData] = await Promise.all([
+    api(`/api/systems?search=${encodeURIComponent(q)}`),
+    api("/api/credentials"),
+  ]);
+  const grpSel = document.getElementById("sysGroupSelect");
+  grpSel.innerHTML = (sysData.groups || []).map(g => `<option value="${g.id}">${escapeHtml(g.name)} (${escapeHtml(g.environment || "")})</option>`).join("");
+  document.getElementById("groupsList").innerHTML = (sysData.groups || []).map(g =>
+    `<span class="badge">${escapeHtml(g.name)}</span>`
+  ).join("");
+
+  const credsOpts = `<option value="">(Không gán tài khoản)</option>` + (credData.credentials || []).map(c =>
+    `<option value="${c.id}">${escapeHtml(c.label)} (${escapeHtml(c.username)})</option>`
+  ).join("");
+
+  const cont = document.getElementById("systemsContainer");
+  cont.innerHTML = "";
+  for (const s of sysData.systems || []) {
+    const card = document.createElement("div");
+    card.className = "card";
+    const epsHtml = (s.endpoints || []).map(e => `
+      <div class="ep-row">
+        <div>
+          <b>${escapeHtml(e.display_name)}</b> [${escapeHtml(e.protocol)}] ${escapeHtml(e.address)}:${e.port}
+          ${e.database_name ? `· DB: <code>${escapeHtml(e.database_name)}</code>` : ""}
+          ${e.credential_label ? `· Cred: <code>${escapeHtml(e.credential_label)}</code>` : ""}
+          · <span class="badge ${e.last_check_status === "ONLINE" ? "ok" : (e.last_check_status === "UNCHECKED" ? "" : "err")}">${escapeHtml(e.last_check_status)}</span>
+        </div>
+        <div class="row-gap">
+          <button class="btn-secondary" onclick="checkEndpoint('${e.id}')">Kiểm tra</button>
+          <button class="btn-secondary" onclick="deleteEndpoint('${e.id}')">Xóa</button>
+        </div>
+      </div>`).join("");
+    card.innerHTML = `
+      <div class="pane-header">
+        <div>
+          <b>${escapeHtml(s.display_name)}</b> <span class="badge">${escapeHtml(s.group_name)}</span>
+          <span class="badge ${s.enabled ? "ok" : "err"}">${s.enabled ? "Enabled" : "Disabled"}</span>
+          <div class="muted-note">Host: <code>${escapeHtml(s.hostname)}</code> · Aliases: ${escapeHtml((s.aliases || []).join(", "))} · OS: ${escapeHtml(s.os_type)}</div>
+        </div>
+        <div class="row-gap">
+          <button class="btn-secondary" onclick="toggleSystem('${s.id}', ${!s.enabled}, '${escapeHtml(s.group_id)}', '${escapeHtml(s.display_name)}', '${escapeHtml(s.hostname)}')">${s.enabled ? "Disable" : "Enable"}</button>
+          <button class="btn-secondary" onclick="deleteSystem('${s.id}')">Xóa</button>
+        </div>
+      </div>
+      ${epsHtml}
+      <div class="form-grid" style="margin-top:8px;">
+        <input id="ep_name_${s.id}" placeholder="Tên endpoint">
+        <select id="ep_proto_${s.id}"><option>SSH</option><option>PostgreSQL</option><option>SQL Server</option><option>HTTP</option><option>HTTPS</option></select>
+        <input id="ep_addr_${s.id}" value="${escapeHtml(s.hostname)}" placeholder="Địa chỉ">
+        <input id="ep_port_${s.id}" type="number" placeholder="Port" style="width:85px">
+        <input id="ep_db_${s.id}" placeholder="Database (tùy chọn)">
+        <select id="ep_cred_${s.id}">${credsOpts}</select>
+        <button class="btn-secondary" onclick="addEndpoint('${s.id}')">+ Endpoint</button>
+      </div>`;
+    cont.appendChild(card);
+  }
+  await refreshTargetSelect();
+}
+
+window.checkEndpoint = async (eid) => {
+  const res = await api(`/api/endpoints/${eid}/check`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  alert(`Kết quả kiểm tra (${eid}): ${res.status}\n${res.detail}`);
+  await loadSystemsView();
+};
+window.toggleSystem = async (sid, en, gid, dn, host) => {
+  await api("/api/systems", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: sid, group_id: gid, display_name: dn, hostname: host, enabled: en }) });
+  await loadSystemsView();
+};
+window.deleteSystem = async (sid) => {
+  await api(`/api/systems/${sid}`, { method: "DELETE" });
+  await loadSystemsView();
+};
+window.deleteEndpoint = async (eid) => {
+  await api(`/api/endpoints/${eid}`, { method: "DELETE" });
+  await loadSystemsView();
+};
+window.addEndpoint = async (sid) => {
+  const payload = {
+    system_id: sid,
+    display_name: document.getElementById(`ep_name_${sid}`).value.trim() || "Endpoint",
+    protocol: document.getElementById(`ep_proto_${sid}`).value,
+    address: document.getElementById(`ep_addr_${sid}`).value.trim(),
+    port: Number(document.getElementById(`ep_port_${sid}`).value),
+    database_name: document.getElementById(`ep_db_${sid}`).value.trim(),
+    credential_id: document.getElementById(`ep_cred_${sid}`).value || null,
+  };
+  await api("/api/endpoints", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  await loadSystemsView();
+};
+
+document.getElementById("addGroupBtn").onclick = async () => {
+  const name = document.getElementById("grpName").value.trim();
+  if (!name) return;
+  await api("/api/groups", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, environment: document.getElementById("grpEnv").value.trim() }) });
+  document.getElementById("grpName").value = "";
+  await loadSystemsView();
+};
+document.getElementById("addSystemBtn").onclick = async () => {
+  const display_name = document.getElementById("sysDisplayName").value.trim();
+  const hostname = document.getElementById("sysHostname").value.trim();
+  if (!display_name || !hostname) return;
+  const aliases = document.getElementById("sysAliases").value.split(",").map(s => s.trim()).filter(Boolean);
+  await api("/api/systems", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ group_id: document.getElementById("sysGroupSelect").value, display_name, hostname, aliases, os_type: document.getElementById("sysOsType").value.trim() }),
+  });
+  document.getElementById("sysDisplayName").value = "";
+  document.getElementById("sysHostname").value = "";
+  await loadSystemsView();
+};
+document.getElementById("refreshSystemsBtn").onclick = loadSystemsView;
+document.getElementById("sysSearchInput").oninput = loadSystemsView;
+
+// ---------------- CREDENTIALS VIEW ----------------
+async function loadCredentialsView() {
+  const data = await api("/api/credentials");
+  const cont = document.getElementById("credsContainer");
+  cont.innerHTML = "";
+  for (const c of data.credentials || []) {
+    const card = document.createElement("div");
+    card.className = "ep-row";
+    card.innerHTML = `
+      <div><b>${escapeHtml(c.label)}</b> · user: <code>${escapeHtml(c.username)}</code> · type: ${escapeHtml(c.secret_type)} · key_id: <code>${escapeHtml(c.key_id)}</code> · secret: <code>${escapeHtml(c.secret_masked)}</code></div>
+      <button class="btn-secondary" onclick="deleteCred('${c.id}')">Xóa</button>`;
+    cont.appendChild(card);
+  }
+}
+window.deleteCred = async (cid) => {
+  const res = await api(`/api/credentials/${cid}`, { method: "DELETE" });
+  if (!res.ok) alert(res.message || "Không thể xóa");
+  await loadCredentialsView();
+};
+document.getElementById("addCredBtn").onclick = async () => {
+  const label = document.getElementById("credLabel").value.trim();
+  const username = document.getElementById("credUser").value.trim();
+  const secret_value = document.getElementById("credSecret").value;
+  if (!label || !username || !secret_value) return;
+  await api("/api/credentials", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ label, username, secret_type: document.getElementById("credType").value, secret_value }),
+  });
+  document.getElementById("credSecret").value = "";
+  await loadCredentialsView();
+};
+document.getElementById("rotateKeyBtn").onclick = async () => {
+  const res = await api("/api/credentials/rotate", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  alert(res.ok ? `Đã xoay khóa Fernet: ${res.old_key_id} → ${res.new_key_id} (${res.rotated_count} tài khoản)` : `Lỗi: ${res.error}`);
+  await loadCredentialsView();
+};
+
+// ---------------- HARNESS2 VIEW ----------------
+async function loadHarnessView() {
+  const h = await api("/api/harness");
+  const filesHtml = (h.workspace_files || []).map(f => `• <a href="/api/files/${encodeURIComponent(f)}" target="_blank">${escapeHtml(f)}</a>`).join("<br>");
+  const ppc = h.ppc_state || {};
+  document.getElementById("ppcStatusText").textContent = ppc.running ? "Đang chạy Propose–Probe–Compose..." : (ppc.last_result ? `Lần gần nhất: ok=${ppc.last_result.ok}, finals=${JSON.stringify(ppc.last_result.finals)}, elapsed=${ppc.last_result.elapsed_s}s` : "");
+  document.getElementById("harnessBody").innerHTML =
+    `<h4>Cây thành phần Harness² (c1..c8)</h4><pre>${escapeHtml((h.files || []).join("\n"))}</pre>` +
+    `<h4>Experience Library (INDEX.md)</h4><pre>${escapeHtml(h.library_index || "(Chưa có bài học)")}</pre>` +
+    `<h4>Tệp trong Workspace</h4><div>${filesHtml || "(Trống)"}</div>`;
+}
+document.getElementById("refreshHarnessBtn").onclick = loadHarnessView;
+document.getElementById("runPpcBtn").onclick = async () => {
+  const task_id = document.getElementById("ppcTaskId").value.trim() || "ppc_lab";
+  const prompt = document.getElementById("ppcPrompt").value.trim();
+  if (!prompt) return;
+  document.getElementById("ppcStatusText").textContent = "Đang chạy Propose–Probe–Compose (k=1)...";
+  const res = await api("/api/harness/improve", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task_id, prompt, domain: "aiops" }) });
+  await loadHarnessView();
+  alert(res.ok ? `PPC hoàn tất: chosen=${res.selection?.chosen_label}` : `PPC kết thúc: ${res.error || JSON.stringify(res.stages)}`);
+};
+
 function closeMobileSidebar() {
   document.getElementById("sidebar").classList.remove("open");
   document.getElementById("backdrop").classList.add("hidden");
 }
-
 document.getElementById("menuBtn").onclick = () => {
   document.getElementById("sidebar").classList.add("open");
   document.getElementById("backdrop").classList.remove("hidden");
@@ -306,17 +512,8 @@ document.getElementById("reflectBtn").onclick = async () => {
   alert(res.ok ? `Đã lưu bài học vào Harness² Library:\n${res.experience.lesson}` : `Lỗi: ${res.error}`);
   setBadge("Sẵn sàng");
 };
-document.getElementById("harnessModalBtn").onclick = async () => {
-  const h = await api("/api/harness");
-  const filesHtml = (h.workspace_files || []).map(f => `• <a href="/api/files/${encodeURIComponent(f)}" target="_blank">${escapeHtml(f)}</a>`).join("<br>");
-  document.getElementById("harnessBody").innerHTML =
-    `<h4>Cây thành phần Harness² (c1..c8)</h4><pre>${escapeHtml((h.files || []).join("\n"))}</pre>` +
-    `<h4>Experience Library (INDEX.md)</h4><pre>${escapeHtml(h.library_index || "(Chưa có bài học)")}</pre>` +
-    `<h4>Tệp trong Workspace</h4><div>${filesHtml || "(Trống)"}</div>`;
-  document.getElementById("harnessModal").classList.remove("hidden");
-};
-document.getElementById("closeModalBtn").onclick = () => document.getElementById("harnessModal").classList.add("hidden");
 
 loadSessions();
+refreshTargetSelect();
 refreshTelemetry();
 setInterval(refreshTelemetry, 10000);

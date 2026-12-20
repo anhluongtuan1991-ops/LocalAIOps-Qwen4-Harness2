@@ -4,7 +4,6 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import re
 import sqlite3
 import time
 import uuid
@@ -15,6 +14,8 @@ from harness2.core import tree as HT
 from harness2.core.library import Library, has_experience
 from harness2.core.tree import Tree
 
+from .crypto_store import DEFAULT_KEY_FILE
+from .inventory import InventoryStore
 from .strata_client import DEFAULT_STRATA_URL, stream_chat
 from .strata_substrate import STRATA_SURFACE
 from .tools import TOOL_SCHEMAS, execute_tool
@@ -28,27 +29,10 @@ Workspace làm việc: {workspace}
 {env_summary}
 
 Nguyên tắc làm việc:
-- Tự suy luận và lựa chọn công cụ (`bash`, `read_file`, `write_file`, `web_fetch`) phù hợp với yêu cầu.
+- Tự suy luận và lựa chọn công cụ (`bash`, `read_file`, `write_file`, `web_fetch`, `inventory_list`, `inventory_get`, `endpoint_test`, `endpoint_exec`) phù hợp với yêu cầu.
 - Với hội thoại thông thường, trả lời trực tiếp, không gọi công cụ thừa.
-- Với nhiệm vụ kỹ thuật/điều tra/DBA/báo cáo: tự viết script hoặc chạy lệnh thực tế, kiểm chứng kết quả từ đầu ra thật, không suy đoán số liệu chưa đo.
+- Với nhiệm vụ kỹ thuật/điều tra/DBA/báo cáo: dùng danh mục hệ thống qua `inventory_list`/`inventory_get` và `endpoint_exec` hoặc viết script/chạy lệnh thực tế, kiểm chứng kết quả từ đầu ra thật, không suy đoán số liệu chưa đo.
 - Trả lời rõ ràng bằng tiếng Việt (trừ code/lệnh/thuật ngữ chuẩn), kèm bằng chứng thực tế đã kiểm chứng."""
-
-
-def load_env_summary(env_config_path: Path = DEFAULT_ENV_CONFIG) -> str:
-    """Load Lab/environment inventory from external config file (never hardcoded in source)."""
-    if not env_config_path.is_file():
-        return "Tài nguyên Lab: đọc cấu hình động nếu được cung cấp tại " + str(env_config_path)
-    try:
-        data = json.loads(env_config_path.read_text(encoding="utf-8"))
-        envs = data.get("environments") or []
-        if not envs:
-            return ""
-        lines = ["Môi trường Lab được cấu hình (toàn quyền quản trị trong Lab):"]
-        for item in envs:
-            lines.append(f"- {item.get('name', 'lab')}: {json.dumps(item, ensure_ascii=False)}")
-        return "\n".join(lines)
-    except Exception as exc:
-        return f"Cảnh báo đọc cấu hình môi trường ({env_config_path}): {exc}"
 
 
 def ensure_default_harness(harness_dir: Path, workspace: Path) -> Tree:
@@ -68,7 +52,7 @@ def ensure_default_harness(harness_dir: Path, workspace: Path) -> Tree:
             encoding="utf-8",
         )
         (harness_dir / "tool_descriptions" / "tool_guidance.md").write_text(
-            "Ưu tiên bash cho chẩn đoán Linux/Docker/DB/Python; read_file/write_file cho đọc/ghi tệp; web_fetch cho tra cứu tài liệu.",
+            "Ưu tiên inventory_get/endpoint_exec khi làm việc trên target trong danh mục; bash/read_file/write_file cho thao tác cục bộ và đọc tài liệu/kinh nghiệm; web_fetch cho tra cứu.",
             encoding="utf-8",
         )
         (harness_dir / "LongTermMEMORY.md").write_text("", encoding="utf-8")
@@ -165,10 +149,11 @@ def build_system_prompt(
     library_root: Path,
     workspace: Path,
     domain: str,
-    env_config_path: Path = DEFAULT_ENV_CONFIG,
+    *,
+    inventory: InventoryStore | None = None,
 ) -> str:
     tree = ensure_default_harness(harness_dir, workspace)
-    env_summary = load_env_summary(env_config_path)
+    env_summary = inventory.prompt_metadata_summary() if inventory is not None else ""
     sys_txt = tree.get("systemprompt.md", "").replace("{env_summary}", env_summary).replace("{workspace}", str(workspace))
     parts = [
         sys_txt,
@@ -181,67 +166,67 @@ def build_system_prompt(
 
     lib = Library(library_root, domain, STRATA_SURFACE)
     if lib.exists():
-        # Inject both INDEX.md and actual EXPERIENCE.md lessons so prior verified lessons are reusable in new sessions
+        # Include full INDEX.md path + recent EXPERIENCE.md lessons so AI can read more via read_file if needed
         lesson_blocks: list[str] = []
         for entry_id in lib.entries()[-5:]:
             exp_path = lib.entry_dir(entry_id) / "EXPERIENCE.md"
             if exp_path.is_file():
-                lesson_blocks.append(exp_path.read_text(encoding="utf-8", errors="replace").strip())
+                lesson_blocks.append(f"[File: {exp_path}]\n" + exp_path.read_text(encoding="utf-8", errors="replace").strip())
         if lesson_blocks:
             joined = "\n\n---\n\n".join(lesson_blocks)
-            parts.append(f"## Kinh nghiệm đã kiểm chứng (Harness² Library)\n{joined[:8000]}")
+            parts.append(f"## Kinh nghiệm đã kiểm chứng (Harness² Library: {lib.index})\n{joined}")
         else:
             idx_txt = lib.index.read_text(encoding="utf-8", errors="replace").strip()
             if idx_txt:
-                parts.append(f"## Kinh nghiệm đã kiểm chứng (Harness² Library)\n{idx_txt[:4000]}")
+                parts.append(f"## Kinh nghiệm đã kiểm chứng (Harness² Library: {lib.index})\n{idx_txt}")
     return "\n\n".join(p for p in parts if p.strip())
 
 
-def run_agent_turn(
-    store: SessionStore,
-    session_id: str,
-    user_text: str,
+def run_tool_loop(
+    llm_msgs: list[dict[str, Any]],
+    workspace: Path,
     *,
-    data_dir: Path = DEFAULT_DATA_DIR,
     base_url: str = DEFAULT_STRATA_URL,
-    domain: str = "aiops",
+    model: str | None = None,
+    inventory: InventoryStore | None = None,
     max_steps: int = 16,
     max_continuations: int = 2,
+    temperature: float = 0.3,
+    max_tokens: int = 4096,
+    timeout_s: int = 300,
+    final_fallback_prompt: str | None = None,
     on_event: Callable[[dict[str, Any]], None] | None = None,
+    traj_path: Path | None = None,
 ) -> dict[str, Any]:
-    workspace = data_dir / "workspace"
-    harness_dir = data_dir / "harness_active"
-    library_root = data_dir / "harness_library"
-    traj_dir = data_dir / "trajectories"
-    traj_dir.mkdir(parents=True, exist_ok=True)
-
-    prior = store.get_messages(session_id)
-    title_update = user_text.strip().splitlines()[0][:60] if not prior else None
-    store.append_message(session_id, "user", user_text, update_title=title_update)
-
-    sys_prompt = build_system_prompt(harness_dir, library_root, workspace, domain)
-    llm_msgs: list[dict[str, Any]] = [{"role": "system", "content": sys_prompt}]
-    for m in prior[-12:]:
-        llm_msgs.append({"role": m["role"], "content": m["content"]})
-    llm_msgs.append({"role": "user", "content": user_text})
-
+    """Shared execution/proposer/selector tool-calling loop with strict JSON, continuation, and terminal status."""
     traces: list[dict[str, Any]] = []
     reasoning_all: list[str] = []
+    final_parts: list[str] = []
     total_prompt_toks = 0
     total_comp_toks = 0
-    t_start = time.monotonic()
-    traj_path = traj_dir / f"{session_id}.jsonl"
-
-    final_parts: list[str] = []
-    terminal_status = "INCOMPLETE"
-    last_finish = ""
     continuations_used = 0
+    last_finish = ""
+    terminal_status = "INCOMPLETE"
+    t_start = time.monotonic()
 
     try:
         for step in range(1, max_steps + 1):
+            if time.monotonic() - t_start > timeout_s:
+                terminal_status = "ERROR"
+                final_parts.append(f"[ERROR] Timeout after {timeout_s}s")
+                break
             if on_event:
                 on_event({"type": "step_start", "step": step, "max_steps": max_steps})
-            res = stream_chat(llm_msgs, tools=TOOL_SCHEMAS, base_url=base_url, on_event=on_event)
+            res = stream_chat(
+                llm_msgs,
+                tools=TOOL_SCHEMAS,
+                model=model,
+                base_url=base_url,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                timeout=min(180, timeout_s),
+                on_event=on_event,
+            )
             total_prompt_toks += res.prompt_tokens
             total_comp_toks += res.completion_tokens
             last_finish = res.finish_reason
@@ -256,18 +241,19 @@ def run_agent_turn(
                     llm_msgs.append({"role": "assistant", "content": res.content or ""})
                     llm_msgs.append({"role": "user", "content": "Tiếp tục phần còn lại ngay từ chỗ vừa dừng."})
                     continue
-                if res.finish_reason == "length":
+                if res.finish_reason == "length" or not "".join(final_parts).strip():
                     terminal_status = "INCOMPLETE"
                 else:
                     terminal_status = "DONE"
-                with traj_path.open("a", encoding="utf-8") as tf:
-                    tf.write(
-                        json.dumps(
-                            {"type": "assistant_final", "status": terminal_status, "finish_reason": last_finish, "text": "\n".join(final_parts)},
-                            ensure_ascii=False,
+                if traj_path is not None:
+                    with traj_path.open("a", encoding="utf-8") as tf:
+                        tf.write(
+                            json.dumps(
+                                {"type": "assistant_final", "status": terminal_status, "finish_reason": last_finish, "text": "\n".join(final_parts)},
+                                ensure_ascii=False,
+                            )
+                            + "\n"
                         )
-                        + "\n"
-                    )
                 break
 
             llm_msgs.append({"role": "assistant", "content": res.content or "", "tool_calls": res.tool_calls})
@@ -285,19 +271,21 @@ def run_agent_turn(
 
                 if on_event:
                     on_event({"type": "tool_call", "step": step, "name": fn_name, "arguments": parsed_args})
-                with traj_path.open("a", encoding="utf-8") as tf:
-                    tf.write(json.dumps({"type": "tool_call", "name": fn_name, "arguments": parsed_args}, ensure_ascii=False) + "\n")
+                if traj_path is not None:
+                    with traj_path.open("a", encoding="utf-8") as tf:
+                        tf.write(json.dumps({"type": "tool_call", "name": fn_name, "arguments": parsed_args}, ensure_ascii=False) + "\n")
 
                 if parse_err is not None:
                     tool_out = {"ok": False, "exit_code": -1, "error": parse_err}
                 else:
-                    tool_out = execute_tool(fn_name, parsed_args, workspace)
+                    tool_out = execute_tool(fn_name, parsed_args, workspace, inventory=inventory)
 
                 traces.append({"step": step, "name": fn_name, "arguments": parsed_args, "result": tool_out})
                 if on_event:
                     on_event({"type": "tool_result", "step": step, "name": fn_name, "result": tool_out})
-                with traj_path.open("a", encoding="utf-8") as tf:
-                    tf.write(json.dumps({"type": "tool_result", "name": fn_name, "result": tool_out}, ensure_ascii=False) + "\n")
+                if traj_path is not None:
+                    with traj_path.open("a", encoding="utf-8") as tf:
+                        tf.write(json.dumps({"type": "tool_result", "name": fn_name, "result": tool_out}, ensure_ascii=False) + "\n")
 
                 llm_msgs.append(
                     {
@@ -307,48 +295,134 @@ def run_agent_turn(
                     }
                 )
         else:
-            terminal_status = "INCOMPLETE"
-            if not final_parts:
-                final_parts.append("Đã đạt giới hạn số bước thực thi; tác vụ chưa hoàn tất hoàn toàn (INCOMPLETE).")
+            if final_fallback_prompt:
+                llm_msgs.append({"role": "user", "content": final_fallback_prompt})
+                res = stream_chat(
+                    llm_msgs,
+                    tools=None,
+                    model=model,
+                    base_url=base_url,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    timeout=min(180, timeout_s),
+                    on_event=on_event,
+                )
+                total_prompt_toks += res.prompt_tokens
+                total_comp_toks += res.completion_tokens
+                last_finish = res.finish_reason
+                if res.reasoning:
+                    reasoning_all.append(res.reasoning)
+                if res.content:
+                    final_parts.append(res.content)
+                    terminal_status = "DONE" if res.finish_reason != "length" else "INCOMPLETE"
+            else:
+                terminal_status = "INCOMPLETE"
+                if not final_parts:
+                    final_parts.append("Đã đạt giới hạn số bước thực thi; tác vụ chưa hoàn tất hoàn toàn (INCOMPLETE).")
     except Exception as exc:
         terminal_status = "ERROR"
         final_parts.append(f"[ERROR] {type(exc).__name__}: {exc}")
 
-    final_text = "\n".join(p for p in final_parts if p).strip()
-    elapsed_s = round(time.monotonic() - t_start, 3)
-    stats = {
+    return {
         "status": terminal_status,
-        "finish_reason": last_finish,
-        "steps": len(traces),
-        "continuations": continuations_used,
-        "prompt_tokens": total_prompt_toks,
-        "completion_tokens": total_comp_toks,
-        "elapsed_s": elapsed_s,
+        "content": "\n".join(p for p in final_parts if p).strip(),
+        "reasoning": "\n\n".join(reasoning_all),
+        "tool_traces": traces,
+        "stats": {
+            "status": terminal_status,
+            "finish_reason": last_finish,
+            "steps": len(traces),
+            "continuations": continuations_used,
+            "prompt_tokens": total_prompt_toks,
+            "completion_tokens": total_comp_toks,
+            "elapsed_s": round(time.monotonic() - t_start, 3),
+        },
     }
+
+
+def run_agent_turn(
+    store: SessionStore,
+    session_id: str,
+    user_text: str,
+    *,
+    data_dir: Path = DEFAULT_DATA_DIR,
+    base_url: str = DEFAULT_STRATA_URL,
+    domain: str = "aiops",
+    inventory: InventoryStore | None = None,
+    target_hint: str = "",
+    max_steps: int = 16,
+    max_continuations: int = 2,
+    on_event: Callable[[dict[str, Any]], None] | None = None,
+) -> dict[str, Any]:
+    workspace = data_dir / "workspace"
+    harness_dir = data_dir / "harness_active"
+    library_root = data_dir / "harness_library"
+    traj_dir = data_dir / "trajectories"
+    traj_dir.mkdir(parents=True, exist_ok=True)
+
+    prior = store.get_messages(session_id)
+    title_update = user_text.strip().splitlines()[0][:60] if not prior else None
+    store.append_message(session_id, "user", user_text, update_title=title_update)
+
+    sys_prompt = build_system_prompt(harness_dir, library_root, workspace, domain, inventory=inventory)
+    llm_msgs: list[dict[str, Any]] = [{"role": "system", "content": sys_prompt}]
+    for m in prior[-12:]:
+        llm_msgs.append({"role": m["role"], "content": m["content"]})
+    effective_user = f"[Target được chọn từ danh mục: {target_hint}]\n{user_text}" if target_hint else user_text
+    llm_msgs.append({"role": "user", "content": effective_user})
+
+    out = run_tool_loop(
+        llm_msgs,
+        workspace,
+        base_url=base_url,
+        inventory=inventory,
+        max_steps=max_steps,
+        max_continuations=max_continuations,
+        traj_path=traj_dir / f"{session_id}.jsonl",
+        on_event=on_event,
+    )
     store.append_message(
         session_id,
         "assistant",
-        final_text,
-        reasoning="\n\n".join(reasoning_all),
-        tool_traces=traces,
-        stats=stats,
+        out["content"],
+        reasoning=out["reasoning"],
+        tool_traces=out["tool_traces"],
+        stats=out["stats"],
     )
     if on_event:
-        on_event({"type": "done", "status": terminal_status, "content": final_text, "stats": stats, "tool_traces": traces})
-    return {"status": terminal_status, "content": final_text, "stats": stats, "tool_traces": traces}
+        on_event({"type": "done", "status": out["status"], "content": out["content"], "stats": out["stats"], "tool_traces": out["tool_traces"]})
+    return out
 
 
-def verify_evidence_against_traces(evidence: str, traces: list[dict[str, Any]]) -> tuple[bool, str]:
-    """Verify that reflection evidence references actual observed tool traces (never ungrounded claims)."""
+def verify_evidence_with_model(
+    evidence: str,
+    traces: list[dict[str, Any]],
+    *,
+    base_url: str = DEFAULT_STRATA_URL,
+) -> tuple[bool, str]:
+    """Verify via model semantic cross-check (no regex/token-overlap) that evidence matches actual tool traces."""
     if not traces:
         return False, "UNGROUNDED_REFLECTION: session has 0 tool traces; cannot store operational experience without observed execution"
-    trace_blob = json.dumps(traces, ensure_ascii=False).lower()
-    # Extract concrete technical tokens (paths, exit codes, commands, identifiers >= 4 chars) from evidence
-    tokens = set(re.findall(r"[a-z0-9_./:-]{4,}", evidence.lower()))
-    matched = [t for t in tokens if t in trace_blob]
-    if len(matched) < 2:
-        return False, "UNGROUNDED_REFLECTION: evidence does not match observed tool traces in this session"
-    return True, f"verified_tokens={len(matched)}"
+    trace_summary = json.dumps(traces, ensure_ascii=False)[:14000]
+    prompt = (
+        "Bạn là bộ kiểm chứng bằng chứng khách quan. Đối chiếu tuyên bố `evidence` dưới đây với `tool_traces` thực tế của phiên.\n"
+        "Trả về DUY NHẤT một JSON object: {\"grounded\": true|false, \"reason\": \"lý do ngắn gọn\"}.\n"
+        "Chỉ trả `grounded: true` nếu MỌI số liệu, phiên bản, đường dẫn, tên bảng hoặc kết quả trong `evidence` "
+        "thực sự xuất hiện và đúng với đầu ra trong `tool_traces` (nếu sai lệch dù chỉ phiên bản hay con số thì trả `false`).\n\n"
+        f"evidence:\n{evidence}\n\ntool_traces:\n{trace_summary}"
+    )
+    res = stream_chat([{"role": "user", "content": prompt}], base_url=base_url, temperature=0.0, max_tokens=1024)
+    raw = (res.content or res.reasoning or "").strip()
+    start, end = raw.find("{"), raw.rfind("}")
+    if start == -1 or end <= start:
+        return False, f"UNGROUNDED_REFLECTION: verifier returned non-JSON ({raw[:150]})"
+    try:
+        verdict = json.loads(raw[start : end + 1], strict=False)
+    except json.JSONDecodeError as exc:
+        return False, f"UNGROUNDED_REFLECTION: verifier JSON decode error ({exc})"
+    if verdict.get("grounded") is True:
+        return True, str(verdict.get("reason") or "verified_by_model")
+    return False, f"UNGROUNDED_REFLECTION: {verdict.get('reason') or 'evidence not supported by traces'}"
 
 
 def reflect_and_record(
@@ -383,8 +457,7 @@ def reflect_and_record(
     )
     res = stream_chat([{"role": "user", "content": prompt}], base_url=base_url, temperature=0.1, max_tokens=2048)
     raw = (res.content or res.reasoning or "").strip()
-    start = raw.find("{")
-    end = raw.rfind("}")
+    start, end = raw.find("{"), raw.rfind("}")
     if start == -1 or end <= start:
         return {"ok": False, "error": "reflection_not_json", "raw": raw[:300]}
     try:
@@ -394,7 +467,7 @@ def reflect_and_record(
     if not has_experience(exp):
         return {"ok": False, "error": "incomplete_experience", "parsed": exp}
 
-    ok_ev, ev_note = verify_evidence_against_traces(str(exp.get("evidence", "")), all_traces)
+    ok_ev, ev_note = verify_evidence_with_model(str(exp.get("evidence", "")), all_traces, base_url=base_url)
     if not ok_ev:
         return {"ok": False, "error": ev_note, "parsed": exp}
 

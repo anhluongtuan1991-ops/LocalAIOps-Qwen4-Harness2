@@ -17,6 +17,14 @@
         </div>
         <button id="closeSidebarBtn" class="icon-btn mobile-only" title="Đóng">✕</button>
       </div>
+
+      <nav class="nav-tabs">
+        <button class="nav-btn active" data-view="chat">💬 Hội thoại</button>
+        <button class="nav-btn" data-view="systems">🖥 Hệ thống</button>
+        <button class="nav-btn" data-view="credentials">🔑 Tài khoản kết nối</button>
+        <button class="nav-btn" data-view="harness">⚙ Harness² & Tệp</button>
+      </nav>
+
       <button id="newSessionBtn" class="btn-primary full-w">+ Hội thoại mới</button>
       <div class="section-label">Lịch sử hội thoại</div>
       <div id="sessionList" class="session-list"></div>
@@ -35,32 +43,110 @@
           <span id="statusBadge" class="badge">Sẵn sàng</span>
         </div>
         <div class="topbar-actions">
-          <button id="widthBtn" class="btn-secondary" title="Chuyển độ rộng khung chat">↔ 920px</button>
+          <button id="widthBtn" class="btn-secondary" title="Đổi độ rộng khung chat">↔ 920px</button>
           <button id="themeBtn" class="btn-secondary" title="Đổi giao diện Sáng / Tối">☀️</button>
           <button id="reflectBtn" class="btn-secondary" title="Rút kinh nghiệm vào Harness² Library">Rút kinh nghiệm</button>
-          <button id="harnessModalBtn" class="btn-secondary">Harness² & Tệp</button>
         </div>
       </header>
 
-      <section id="chatFeed" class="chat-feed"></section>
-
-      <footer class="composer-wrap">
-        <div class="composer">
-          <textarea id="promptInput" rows="1" placeholder="Hỏi đáp, chẩn đoán sự cố, DBA hoặc kiểm tra Lab... (Enter gửi, Shift+Enter xuống dòng)"></textarea>
-          <button id="sendBtn" class="btn-primary">Gửi</button>
-        </div>
-      </footer>
-    </main>
-  </div>
-
-  <div id="harnessModal" class="modal hidden">
-    <div class="modal-card">
-      <div class="modal-head">
-        <strong>Harness² (c1..c8), Experience Library & Tệp Workspace</strong>
-        <button id="closeModalBtn" class="btn-secondary">Đóng</button>
+      <!-- VIEW: CHAT -->
+      <div id="view-chat" class="view-pane active">
+        <section id="chatFeed" class="chat-feed"></section>
+        <footer class="composer-wrap">
+          <div class="composer-col">
+            <div class="target-bar">
+              <label for="targetSelect">Target:</label>
+              <select id="targetSelect"><option value="">Tự động nhận diện từ danh mục</option></select>
+            </div>
+            <div class="composer">
+              <textarea id="promptInput" rows="1" placeholder="Hỏi đáp, chẩn đoán sự cố, DBA hoặc kiểm tra Lab... (Enter gửi, Shift+Enter xuống dòng)"></textarea>
+              <button id="sendBtn" class="btn-primary">Gửi</button>
+            </div>
+          </div>
+        </footer>
       </div>
-      <div id="harnessBody" class="modal-body"></div>
-    </div>
+
+      <!-- VIEW: SYSTEMS -->
+      <div id="view-systems" class="view-pane">
+        <div class="pane-scroll">
+          <div class="pane-header">
+            <h2>Danh mục Hệ thống & Endpoint</h2>
+            <div class="row-gap">
+              <input id="sysSearchInput" type="text" placeholder="Tìm theo hostname, alias, tag, nhóm...">
+              <button id="refreshSystemsBtn" class="btn-secondary">Làm mới</button>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="card">
+              <h3>Thêm Nhóm mới</h3>
+              <div class="form-grid">
+                <input id="grpName" placeholder="Tên nhóm (VD: Production)">
+                <input id="grpEnv" placeholder="Môi trường (LAB / Production / Staging)">
+                <button id="addGroupBtn" class="btn-primary">Lưu Nhóm</button>
+              </div>
+              <div id="groupsList" class="mini-list"></div>
+            </div>
+            <div class="card">
+              <h3>Thêm Hệ thống mới</h3>
+              <div class="form-grid">
+                <select id="sysGroupSelect"></select>
+                <input id="sysDisplayName" placeholder="Tên hiển thị (VD: Core DB Prod)">
+                <input id="sysHostname" placeholder="Hostname / IP">
+                <input id="sysAliases" placeholder="Aliases (phân cách dấu phẩy)">
+                <input id="sysOsType" placeholder="OS / Loại (VD: Ubuntu 22.04)">
+                <button id="addSystemBtn" class="btn-primary">Lưu Hệ thống</button>
+              </div>
+            </div>
+          </div>
+          <div id="systemsContainer" class="systems-list"></div>
+        </div>
+      </div>
+
+      <!-- VIEW: CREDENTIALS -->
+      <div id="view-credentials" class="view-pane">
+        <div class="pane-scroll">
+          <div class="pane-header">
+            <h2>Tài khoản Kết nối (Mã hóa Fernet)</h2>
+            <button id="rotateKeyBtn" class="btn-secondary">Xoay khóa Fernet</button>
+          </div>
+          <div class="card">
+            <h3>Thêm / Cập nhật Tài khoản</h3>
+            <div class="form-grid">
+              <input id="credLabel" placeholder="Nhãn tài khoản (VD: prod-pg-admin)">
+              <input id="credUser" placeholder="Username">
+              <select id="credType">
+                <option value="password">password</option>
+                <option value="private_key">private_key</option>
+                <option value="token">token</option>
+              </select>
+              <input id="credSecret" type="password" placeholder="Mật khẩu / Secret (được mã hóa Fernet)">
+              <button id="addCredBtn" class="btn-primary">Lưu Tài khoản</button>
+            </div>
+          </div>
+          <div id="credsContainer" class="systems-list"></div>
+        </div>
+      </div>
+
+      <!-- VIEW: HARNESS2 -->
+      <div id="view-harness" class="view-pane">
+        <div class="pane-scroll">
+          <div class="pane-header">
+            <h2>Harness² (c1..c8), Experience Library & Propose–Probe–Compose</h2>
+            <button id="refreshHarnessBtn" class="btn-secondary">Làm mới</button>
+          </div>
+          <div class="card">
+            <h3>Chạy Propose–Probe–Compose (k=1)</h3>
+            <div class="form-grid">
+              <input id="ppcTaskId" placeholder="Task ID (VD: ppc_lab_check)" value="ppc_lab_check">
+              <input id="ppcPrompt" placeholder="Mô tả nhiệm vụ cho vòng cải tiến Harness²...">
+              <button id="runPpcBtn" class="btn-primary">Chạy cải tiến Harness²</button>
+            </div>
+            <div id="ppcStatusText" class="muted-note"></div>
+          </div>
+          <div id="harnessBody" class="card"></div>
+        </div>
+      </div>
+    </main>
   </div>
 
   <script src="/app.js"></script>

@@ -204,9 +204,9 @@ class Proposer:
         )
 
     def _strata(self, cwd: Path, mission: str, system: str, wall: int) -> tuple[str, float, str]:
-        """Minimal local Strata channel for Harness² Proposer/Selector/Reflector."""
-        from runtime.strata_client import DEFAULT_STRATA_URL, stream_chat
-        from runtime.tools import TOOL_SCHEMAS, execute_tool
+        """Minimal local Strata channel sharing runtime.agent_loop.run_tool_loop."""
+        from runtime.agent_loop import run_tool_loop
+        from runtime.strata_client import DEFAULT_STRATA_URL
 
         (cwd / "MISSION.md").write_text(
             (f"{system}\n\n---\n\n" if system else "") + mission, encoding="utf-8"
@@ -224,38 +224,28 @@ class Proposer:
             },
             {"role": "user", "content": "Read MISSION.md and complete the mission."},
         ]
-        max_steps = min(24, max(4, int(self.spec.steps or 16)))
-        final_text = ""
-        t_end = time.monotonic() + max(30, wall)
-        for _ in range(max_steps):
-            if time.monotonic() > t_end:
-                return "", 0.0, f"strata proposer timeout after {wall}s"
-            res = stream_chat(
-                msgs,
-                tools=TOOL_SCHEMAS,
-                model=self.spec.model,
-                base_url=DEFAULT_STRATA_URL,
-                temperature=0.2,
-                max_tokens=4096,
-                timeout=min(180, wall),
-            )
-            if not res.tool_calls:
-                final_text = res.content or ""
-                break
-            msgs.append({"role": "assistant", "content": res.content or "", "tool_calls": res.tool_calls})
-            for tc in res.tool_calls:
-                fn_name = tc["function"]["name"]
-                raw_args = tc["function"]["arguments"] or "{}"
-                try:
-                    parsed_args = json.loads(raw_args)
-                except json.JSONDecodeError as exc:
-                    tool_out = {"ok": False, "error": f"INVALID_TOOL_JSON: {exc}"}
-                else:
-                    tool_out = execute_tool(fn_name, parsed_args, cwd)
-                msgs.append({"role": "tool", "tool_call_id": tc["id"], "content": json.dumps(tool_out, ensure_ascii=False)})
+        max_steps = min(28, max(8, int(self.spec.steps or 24)))
+        res = run_tool_loop(
+            msgs,
+            cwd,
+            base_url=DEFAULT_STRATA_URL,
+            model=self.spec.model,
+            max_steps=max_steps,
+            max_continuations=2,
+            temperature=0.2,
+            max_tokens=4096,
+            timeout_s=max(60, wall),
+            final_fallback_prompt=(
+                "Stop running tools now. Summarize your work and output the required final response "
+                "(<notes> / choice / answer) directly in your message AND write it to output/answer.md if needed."
+            ),
+        )
+        final_text = res.get("content", "")
         ans_file = out_dir / "answer.md"
         if ans_file.is_file() and ans_file.read_text(encoding="utf-8", errors="replace").strip():
             final_text = ans_file.read_text(encoding="utf-8", errors="replace")
+        if res.get("status") == "ERROR" and not final_text.strip():
+            return "", 0.0, res.get("content") or "strata proposer error"
         return final_text, 0.0, "" if final_text.strip() else "empty strata reply"
 
     def _claude_cli(
