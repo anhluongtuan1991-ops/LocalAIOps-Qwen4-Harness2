@@ -44,6 +44,33 @@ export const MOCK_SESSIONS: Session[] = [
       updated: now - 3600_000,
     },
   },
+  ...Array.from({ length: 28 }, (_, idx): Session => {
+    const n = idx + 3
+    const isToday = idx < 6
+    const offsetMs = isToday
+      ? (idx + 3) * 1800_000
+      : (idx - 4) * 86400_000 * 0.25
+    const titles = [
+      'Kiểm tra Nginx reverse proxy Lab-01',
+      'Đọc log PostgreSQL 16 chậm truy vấn',
+      'Xác minh chứng chỉ SSL nội bộ :8443',
+      'Kiểm tra dung lượng /data/benh_an',
+      'Theo dõi RAM & swap trên Lab PG',
+      'Đối soát tiến trình systemd-journald',
+    ]
+    return {
+      id: `ses_demo_${String(n).padStart(2, '0')}`,
+      slug: `phien-kiem-tra-${n}`,
+      projectID: 'proj_aiops_qwen4',
+      directory: '/data/aiops-qwen4/workspace',
+      title: `${titles[idx % titles.length]} (#${n})`,
+      version: '1.14.18',
+      time: {
+        created: now - offsetMs - 600_000,
+        updated: now - offsetMs,
+      },
+    }
+  }),
 ]
 
 export const MOCK_MESSAGES_BY_SESSION: Record<string, MockMessageWithParts[]> = {

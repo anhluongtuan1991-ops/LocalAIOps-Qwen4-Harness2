@@ -1,10 +1,13 @@
+import { useState } from 'react'
 import {
   ThreadListItemPrimitive,
   ThreadListPrimitive,
+  useAuiState,
 } from '@assistant-ui/react'
 import { useLocation, useNavigate } from '@tanstack/react-router'
-import { Plus, Trash2 } from 'lucide-react'
+import { ChevronDown, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Sidebar,
   SidebarContent,
@@ -23,6 +26,8 @@ export function AppSidebar() {
   const { setOpenMobile } = useSidebar()
   const location = useLocation()
   const navigate = useNavigate()
+  const [showAllSessions, setShowAllSessions] = useState(false)
+  const totalThreads = useAuiState((s) => s.threads.threadIds.length)
 
   const ensureChatRoute = () => {
     setOpenMobile(false)
@@ -33,19 +38,21 @@ export function AppSidebar() {
 
   return (
     <Sidebar collapsible='icon' variant='inset'>
-      <SidebarHeader>
+      <SidebarHeader className='shrink-0'>
         <AppTitle />
       </SidebarHeader>
-      <SidebarContent>
-        {sidebarData.navGroups.map((props) => (
-          <NavGroup key={props.title} {...props} />
-        ))}
+      <SidebarContent className='flex min-h-0 flex-1 flex-col overflow-hidden'>
+        <div className='shrink-0'>
+          {sidebarData.navGroups.map((props) => (
+            <NavGroup key={props.title} {...props} />
+          ))}
+        </div>
 
-        <SidebarSeparator className='mx-2 my-1 group-data-[collapsible=icon]:hidden' />
+        <SidebarSeparator className='mx-2 my-1 shrink-0 group-data-[collapsible=icon]:hidden' />
 
-        {/* Nửa dưới sidebar: Nút + Phiên mới & danh sách phiên gần đây (ẩn khi thu gọn) */}
-        <SidebarGroup className='flex-1 overflow-hidden group-data-[collapsible=icon]:hidden'>
-          <div className='mb-1.5 flex items-center justify-between px-2'>
+        {/* Nửa dưới sidebar: Nút + Phiên mới & danh sách phiên cuộn độc lập, chống dồn chiều cao */}
+        <SidebarGroup className='flex min-h-0 flex-1 flex-col overflow-hidden group-data-[collapsible=icon]:hidden'>
+          <div className='mb-1.5 flex shrink-0 items-center justify-between px-2'>
             <SidebarGroupLabel className='h-auto p-0 text-xs font-medium text-slate-500'>
               Phiên gần đây
             </SidebarGroupLabel>
@@ -63,35 +70,65 @@ export function AppSidebar() {
             </ThreadListPrimitive.New>
           </div>
 
-          <div className='flex-1 overflow-y-auto px-1'>
-            <ThreadListPrimitive.Root className='space-y-0.5'>
-              <ThreadListPrimitive.Items
-                components={{
-                  ThreadListItem: () => (
-                    <ThreadListItemPrimitive.Root className='group flex items-center gap-1 rounded-md px-2 py-1.5 text-xs text-slate-600 hover:bg-slate-100 data-[active]:bg-slate-100 data-[active]:font-medium data-[active]:text-slate-900'>
-                      <ThreadListItemPrimitive.Trigger
-                        className='min-w-0 flex-1 truncate text-start'
-                        onClick={ensureChatRoute}
-                      >
-                        <ThreadListItemPrimitive.Title fallback='Phiên chưa đặt tên' />
-                      </ThreadListItemPrimitive.Trigger>
-                      <ThreadListItemPrimitive.Delete asChild>
-                        <Button
-                          type='button'
-                          variant='ghost'
-                          size='icon'
-                          className='size-5 shrink-0 text-slate-400 opacity-0 group-hover:opacity-100 hover:text-slate-700'
-                          aria-label='Xóa phiên hội thoại'
+          <ScrollArea className='min-h-0 flex-1'>
+            <div className='px-1 pb-2'>
+              <div className='px-2 py-1 text-[10px] font-medium tracking-wide text-slate-400 uppercase'>
+                Hôm nay & 7 ngày trước
+              </div>
+              <ThreadListPrimitive.Root
+                className={`flex flex-col gap-0.5 ${
+                  !showAllSessions ? '[&>*:nth-child(n+11)]:hidden' : ''
+                }`}
+              >
+                <ThreadListPrimitive.Items
+                  components={{
+                    ThreadListItem: () => (
+                      <ThreadListItemPrimitive.Root className='group flex min-h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-slate-600 hover:bg-slate-100 data-[active]:bg-slate-100 data-[active]:font-medium data-[active]:text-slate-900'>
+                        <ThreadListItemPrimitive.Trigger
+                          className='min-w-0 flex-1 truncate py-1.5 text-start'
+                          onClick={ensureChatRoute}
                         >
-                          <Trash2 className='size-3' />
-                        </Button>
-                      </ThreadListItemPrimitive.Delete>
-                    </ThreadListItemPrimitive.Root>
-                  ),
-                }}
-              />
-            </ThreadListPrimitive.Root>
-          </div>
+                          <ThreadListItemPrimitive.Title fallback='Phiên chưa đặt tên' />
+                        </ThreadListItemPrimitive.Trigger>
+                        <ThreadListItemPrimitive.Delete asChild>
+                          <Button
+                            type='button'
+                            variant='ghost'
+                            size='icon'
+                            className='size-6 shrink-0 text-slate-400 opacity-0 group-hover:opacity-100 hover:text-slate-700'
+                            aria-label='Xóa phiên hội thoại'
+                          >
+                            <Trash2 className='size-3' />
+                          </Button>
+                        </ThreadListItemPrimitive.Delete>
+                      </ThreadListItemPrimitive.Root>
+                    ),
+                  }}
+                />
+              </ThreadListPrimitive.Root>
+
+              {totalThreads > 10 && (
+                <Button
+                  type='button'
+                  variant='ghost'
+                  size='sm'
+                  className='mt-1 h-7 w-full justify-start gap-1.5 px-2 text-xs text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                  onClick={() => setShowAllSessions((v) => !v)}
+                >
+                  <ChevronDown
+                    className={`size-3.5 transition-transform ${
+                      showAllSessions ? 'rotate-180' : ''
+                    }`}
+                  />
+                  <span>
+                    {showAllSessions
+                      ? 'Thu gọn danh sách'
+                      : `Xem thêm (${totalThreads - 10} phiên)`}
+                  </span>
+                </Button>
+              )}
+            </div>
+          </ScrollArea>
         </SidebarGroup>
       </SidebarContent>
       <SidebarRail />
