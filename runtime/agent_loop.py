@@ -297,7 +297,10 @@ def reflect_and_record(
     end = raw.rfind("}")
     if start == -1 or end <= start:
         return {"ok": False, "error": "reflection_not_json", "raw": raw[:300]}
-    exp = json.loads(raw[start : end + 1])
+    try:
+        exp = json.loads(raw[start : end + 1], strict=False)
+    except json.JSONDecodeError as exc:
+        return {"ok": False, "error": f"reflection_json_decode_error: {exc}", "raw": raw[start : end + 1][:300]}
     if not has_experience(exp):
         return {"ok": False, "error": "incomplete_experience", "parsed": exp}
 

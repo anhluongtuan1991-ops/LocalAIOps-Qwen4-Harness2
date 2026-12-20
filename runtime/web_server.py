@@ -158,7 +158,10 @@ class Handler(BaseHTTPRequestHandler):
 
         if path.startswith("/api/sessions/") and path.endswith("/reflect"):
             sid = path.split("/")[3]
-            res = reflect_and_record(STORE, sid)
+            try:
+                res = reflect_and_record(STORE, sid)
+            except Exception as exc:
+                res = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
             self._send_json(200 if res.get("ok") else 400, res)
             return
 
