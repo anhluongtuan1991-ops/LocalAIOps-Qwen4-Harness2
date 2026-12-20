@@ -8,8 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from harness2.core import recursion
+from harness2.core import tree as HT
 from harness2.core.library import Library
-from harness2.core.spec import BenchPrompts, BenchSpec, ChannelSpec
+from harness2.core.proposer import Proposer
+from harness2.core.spec import BenchPrompts, BenchSpec, ChannelSpec, RunView
 from harness2.core.tree import Tree
 
 from .agent_loop import DEFAULT_DATA_DIR, SessionStore, ensure_default_harness, run_agent_turn
@@ -157,18 +159,58 @@ def run_propose_probe_compose(
     task = LabTask(task_id=task_id, domain=domain, prompt=prompt)
     adapter = OperationalLabAdapter([task], data_dir=data_dir, base_url=base_url)
     lib = Library(data_dir / "harness_library", domain, STRATA_SURFACE)
+    work_dir = adapter.spec.runs_root / "ppc" / f"{task_id}_{int(time.time())}"
+    work_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.monotonic()
-    res = recursion.run_sequential(adapter, task_id, k=1, library=lib)
+
+    base_run_id = f"{task_id}_base_{int(t0)}"
+    base_run_dir = adapter.execute(task_id, None, base_run_id)
+    base_res = json.loads((base_run_dir / "result.json").read_text(encoding="utf-8"))
+    base_view = RunView(
+        label="base",
+        run_id=base_run_id,
+        run_dir=base_run_dir,
+        ok=base_res.get("status") == "DONE",
+        delivered=adapter.delivered(base_run_dir),
+        wall_s=float(base_res.get("stats", {}).get("elapsed_s", 0.0)),
+    )
+    prop = Proposer(adapter.spec.channels["proposer"], audit_dir=work_dir / "proposer_audit", attempts=1)
+    base_tree = HT.read_tree(STRATA_SURFACE, adapter.base_harness())
+    res = recursion.run_sequential(
+        task_id,
+        1,
+        [base_view],
+        adapter=adapter,
+        prop=prop,
+        work_dir=work_dir,
+        run_id_of=lambda lbl: f"{task_id}_{lbl}_{int(time.time())}",
+        base_tree=base_tree,
+        library_dir=lib.context_dir(),
+        propose_workers=1,
+        rollout_workers=1,
+    )
     # Persist adopted harness into active harness_dir if recursion succeeded
     if res.ok and res.finals:
         final_label = res.finals[-1]
         adopted_tree = res.trees.get(final_label)
         if adopted_tree:
-            from harness2.core import tree as HT
             HT.write_tree(STRATA_SURFACE, adopted_tree, data_dir / "harness_active", stubs=False)
+            lib.add(
+                task_id=task_id,
+                harness=adopted_tree,
+                why=f"Propose-Probe-Compose adopted {final_label}",
+                label=final_label,
+                run_id=base_run_id,
+                experience={
+                    "cue": f"Operational task {task_id} in domain {domain}",
+                    "lesson": f"Adopted refined harness {final_label} via Harness² Propose-Probe-Compose",
+                    "evidence": f"work_dir={work_dir}, base_run={base_run_id}, finals={res.finals}",
+                },
+            )
     return {
         "ok": res.ok,
         "task_id": task_id,
+        "work_dir": str(work_dir),
         "finals": res.finals,
         "stages": [
             {"label": s.label, "dim": s.dim, "kept_base": s.kept_base, "fell_back": s.fell_back, "error": s.error}
