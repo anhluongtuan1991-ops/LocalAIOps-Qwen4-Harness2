@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -139,21 +140,46 @@ def run_opencode_native(
         stderr=subprocess.PIPE,
     )
     raw_lines: list[str] = []
+    timed_out = False
     assert proc.stdout is not None
+
+    def _read_stdout() -> None:
+        assert proc.stdout is not None
+        try:
+            for raw_line in proc.stdout:
+                raw_lines.append(raw_line)
+                if on_event is not None:
+                    s = raw_line.strip()
+                    if s.startswith("{"):
+                        try:
+                            on_event(json.loads(s))
+                        except json.JSONDecodeError:
+                            pass
+        except Exception:
+            pass
+
+    def _on_timeout() -> None:
+        nonlocal timed_out
+        timed_out = True
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+    reader = threading.Thread(target=_read_stdout, daemon=True)
+    timer = threading.Timer(timeout, _on_timeout)
+    reader.start()
+    timer.start()
     try:
-        for raw_line in proc.stdout:
-            raw_lines.append(raw_line)
-            if on_event is not None:
-                s = raw_line.strip()
-                if s.startswith("{"):
-                    try:
-                        on_event(json.loads(s))
-                    except json.JSONDecodeError:
-                        pass
-        stderr = proc.stderr.read() if proc.stderr is not None else ""
-        rc = proc.wait(timeout=timeout)
+        rc = proc.wait(timeout=timeout + 2)
     except subprocess.TimeoutExpired:
-        proc.kill()
+        _on_timeout()
+        rc = -1
+    finally:
+        timer.cancel()
+    reader.join(timeout=2)
+    stderr = proc.stderr.read() if (proc.stderr is not None and not timed_out) else ""
+    if timed_out:
         rc = -1
         stderr = f"OpenCode timed out after {timeout}s"
 
@@ -282,7 +308,16 @@ class NativeHarnessAdapter:
 
     def delivered(self, run_dir: Path) -> bool:
         ans = run_dir / "answer.md"
-        return ans.is_file() and bool(ans.read_text(encoding="utf-8", errors="replace").strip())
+        if not ans.is_file() or not ans.read_text(encoding="utf-8", errors="replace").strip():
+            return False
+        res_p = run_dir / "result.json"
+        if not res_p.is_file():
+            return False
+        try:
+            res_data = json.loads(res_p.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return False
+        return res_data.get("ok") is True and res_data.get("exit_code") == 0
 
     def trajectory(self, run_dir: Path, *, obs_trunc: int) -> str:
         return self.substrate.read_trajectory(run_dir / "trajectory.jsonl", obs_trunc=obs_trunc, max_chars=50_000)

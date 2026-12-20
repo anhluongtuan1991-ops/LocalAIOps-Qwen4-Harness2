@@ -135,13 +135,17 @@ class TestRuntimeAndHarness2(unittest.TestCase):
                 ok_good, _ = verify_evidence_with_model("PG instance confirmed running version 14.25 via psql", traces)
             self.assertTrue(ok_good)
 
-            # NativeHarnessAdapter delivered() checks answer.md inside run_dir
+            # NativeHarnessAdapter delivered() checks answer.md AND result.json ok/exit_code==0
             with mock.patch("runtime.harness_adapter.get_active_model", return_value="qwen4-35b-a3b-compact"):
                 adapter = NativeHarnessAdapter([LabTask("t1", "aiops", "Create report")], data_dir=root)
             rdir = root / "harness_runs" / "rollouts" / "t1" / "r1"
             rdir.mkdir(parents=True)
             self.assertFalse(adapter.delivered(rdir))
-            (rdir / "answer.md").write_text("# Report", encoding="utf-8")
+            (rdir / "answer.md").write_text("# Partial report", encoding="utf-8")
+            self.assertFalse(adapter.delivered(rdir))
+            (rdir / "result.json").write_text(json.dumps({"ok": False, "exit_code": 1}), encoding="utf-8")
+            self.assertFalse(adapter.delivered(rdir))
+            (rdir / "result.json").write_text(json.dumps({"ok": True, "exit_code": 0}), encoding="utf-8")
             self.assertTrue(adapter.delivered(rdir))
 
     def test_inventory_fernet_crud_rotation_disable_and_prompt_no_secrets(self) -> None:
@@ -243,9 +247,35 @@ class TestRuntimeAndHarness2(unittest.TestCase):
             with mock.patch("runtime.harness_adapter.get_active_model", return_value="qwen4-35b-a3b-compact"), \
                  mock.patch("harness2.substrate.opencode.OpencodeSubstrate.preflight", side_effect=RuntimeError("OpenCode checkout missing")):
                 out = run_propose_probe_compose("t_native", "Check host", data_dir=root)
-            self.assertFalse(out["ok"])
-            self.assertEqual(out["status"], "BLOCKED")
-            self.assertEqual(out["error_code"], "NATIVE_INCOMPATIBLE")
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["status"], "BLOCKED")
+        self.assertEqual(out["error_code"], "NATIVE_INCOMPATIBLE")
+
+    def test_opencode_native_stdout_timeout_and_per_turn_web_trajectory(self) -> None:
+        import sys
+        import time
+        from runtime.harness_adapter import run_opencode_native
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ws = root / "ws"
+            traj = root / "traj.jsonl"
+            t0 = time.monotonic()
+            with mock.patch("runtime.harness_adapter.OpencodeSubstrate.preflight", return_value=None), \
+                 mock.patch("runtime.harness_adapter.OpencodeSubstrate.run_argv", return_value=[sys.executable, "-c", "import time; print('open', flush=True); time.sleep(15)"]), \
+                 mock.patch("runtime.harness_adapter.OpencodeSubstrate.run_env", return_value=dict(os.environ)):
+                res = run_opencode_native("hang", ws, model="strata/qwen4-35b-a3b-compact", timeout=1, trajectory_out=traj)
+            elapsed = time.monotonic() - t0
+            self.assertFalse(res["ok"])
+            self.assertEqual(res["exit_code"], -1)
+            self.assertIn("timed out", res["stderr"])
+            self.assertLess(elapsed, 6.0)
+
+        # Verify web_server.py no longer truncates prior[-6:] / [:1200] or overwrites {sid}_oc.jsonl
+        ws_src = (Path(__file__).resolve().parent.parent / "runtime" / "web_server.py").read_text(encoding="utf-8")
+        self.assertNotIn("prior[-6:]", ws_src)
+        self.assertNotIn("[:1200]", ws_src)
+        self.assertIn("_oc_turn{turn_idx}.jsonl", ws_src)
 
     def test_long_evidence_tail_and_http_raw_output_preservation(self) -> None:
         from runtime.agent_loop import verify_evidence_with_model

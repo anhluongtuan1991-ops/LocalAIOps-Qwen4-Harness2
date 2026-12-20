@@ -339,11 +339,14 @@ class Handler(BaseHTTPRequestHandler):
                         STORE.append_message(sid, "user", prompt, update_title=title_update)
                         eff = f"[Target được chọn từ danh mục: {target_hint}]\n{prompt}" if target_hint else prompt
                         if prior:
-                            hist = "\n".join(f"[{m['role']}]: {str(m['content'])[:1200]}" for m in prior[-6:])
-                            eff = f"Lịch sử hội thoại gần đây:\n{hist}\n\nYêu cầu hiện tại:\n{eff}"
+                            hist = "\n".join(f"[{m['role']}]: {m['content']}" for m in prior)
+                            eff = f"Lịch sử hội thoại đầy đủ:\n{hist}\n\nYêu cầu hiện tại:\n{eff}"
 
                         ws = DEFAULT_DATA_DIR / "workspace" / "sessions" / sid
-                        traj_path = DEFAULT_DATA_DIR / "trajectories" / f"{sid}_oc.jsonl"
+                        turn_idx = sum(1 for m in prior if m.get("role") == "user") + 1
+                        traj_path = DEFAULT_DATA_DIR / "trajectories" / f"{sid}_oc_turn{turn_idx}.jsonl"
+                        if traj_path.exists():
+                            traj_path = DEFAULT_DATA_DIR / "trajectories" / f"{sid}_oc_turn{turn_idx}_{int(time.time() * 1000)}.jsonl"
                         h_dir = DEFAULT_DATA_DIR / "harness_active"
                         ensure_default_harness(h_dir, DEFAULT_DATA_DIR / "workspace")
                         model_id = get_active_model(DEFAULT_STRATA_URL, timeout=10)
@@ -402,6 +405,7 @@ class Handler(BaseHTTPRequestHandler):
                             "elapsed_s": run_res["elapsed_s"],
                             "executor": "opencode-native",
                             "model": model_id,
+                            "trajectory_path": str(traj_path),
                         }
                         STORE.append_message(sid, "assistant", ans, tool_traces=native_traces, stats=stats)
                         q.put({"type": "done", "status": status, "content": ans, "stats": stats, "tool_traces": native_traces})
