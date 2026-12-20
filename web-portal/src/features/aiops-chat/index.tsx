@@ -33,6 +33,7 @@ import { mockOpenCodeServer } from '@/mocks/opencode-mock-fetch'
 import {
   CATALOG_TABS,
   EvidenceSplitPanel,
+  type LiveTerminalCommand,
   type PanelTabItem,
 } from './components/evidence-side-panel'
 import {
@@ -59,6 +60,52 @@ export function AiopsChatPage() {
   const [panelOpen, setPanelOpen] = useState(false)
   const [tabs, setTabs] = useState<PanelTabItem[]>([])
   const [activeTabId, setActiveTabId] = useState<string | null>(null)
+  const [focusCommand, setFocusCommand] = useState<string | null>(null)
+
+  const liveCommands = useMemo<LiveTerminalCommand[]>(() => {
+    const out: LiveTerminalCommand[] = []
+    for (const msgId of threadState.messageOrder) {
+      const msg = threadState.messagesById[msgId]
+      if (!msg) continue
+      for (const part of msg.parts) {
+        if (part.type !== 'tool') continue
+        const state = part.state
+        const input = (state.input ?? {}) as Record<string, unknown>
+        const cmd =
+          typeof input.command === 'string'
+            ? input.command
+            : typeof input.query === 'string'
+              ? input.query
+              : part.tool
+        const status: LiveTerminalCommand['status'] =
+          state.status === 'error'
+            ? 'error'
+            : state.status === 'completed'
+              ? 'completed'
+              : 'running'
+        const meta = (
+          'metadata' in state ? state.metadata : undefined
+        ) as Record<string, unknown> | undefined
+        const durationMs =
+          typeof meta?.durationMs === 'number' ? meta.durationMs : undefined
+        out.push({
+          id: part.id,
+          command: cmd,
+          status,
+          durationMs,
+          stdout:
+            state.status === 'completed' && typeof state.output === 'string'
+              ? state.output
+              : '',
+          stderr:
+            state.status === 'error' && typeof state.error === 'string'
+              ? state.error
+              : '',
+        })
+      }
+    }
+    return out
+  }, [threadState.messageOrder, threadState.messagesById])
 
   const [showQuickApproval, setShowQuickApproval] = useState(true)
   const [slashOpen, setSlashOpen] = useState(false)
@@ -83,27 +130,17 @@ export function AiopsChatPage() {
   )
 
   const openTerminalCommand = useCallback(
-    (command: string, output: string, isError?: boolean) => {
-      const id = `tab_cmd_${command}`
-      const shortCmd =
-        command.length > 22 ? `${command.slice(0, 22)}…` : command
+    (command: string) => {
+      const template = CATALOG_TABS.terminal
       setTabs((prev) => {
-        if (prev.some((t) => t.id === id)) return prev
-        return [
-          ...prev,
-          {
-            id,
-            kind: 'terminal',
-            title: shortCmd,
-            breadcrumb: `Lab Linux 01 › ${activeSessionId} › ${command}`,
-            terminalPayload: { command, output, isError },
-          },
-        ]
+        if (prev.some((t) => t.id === template.id)) return prev
+        return [...prev, template]
       })
-      setActiveTabId(id)
+      setActiveTabId(template.id)
+      setFocusCommand(command)
       setPanelOpen(true)
     },
-    [activeSessionId]
+    []
   )
 
   const closeTab = useCallback(
@@ -424,6 +461,9 @@ export function AiopsChatPage() {
               open={panelOpen}
               tabs={tabs}
               activeTabId={activeTabId}
+              liveCommands={liveCommands}
+              focusCommand={focusCommand}
+              onClearFocusCommand={() => setFocusCommand(null)}
               onSelectTab={setActiveTabId}
               onCloseTab={closeTab}
               onOpenCatalogTab={openCatalogTab}

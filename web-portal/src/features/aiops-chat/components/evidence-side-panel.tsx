@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  Check,
+  Copy,
   FileCode2,
   FileJson,
   FileText,
@@ -8,7 +10,6 @@ import {
   Plus,
   RefreshCw,
   Terminal,
-  Copy,
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -31,16 +32,20 @@ import type { AdminStatus, TelemetrySnapshot } from '@/mocks/admin-fixtures'
 
 export type PanelTabKind = 'json' | 'terminal' | 'diff' | 'jsonl'
 
+export interface LiveTerminalCommand {
+  id: string
+  command: string
+  status: 'completed' | 'error' | 'running'
+  durationMs?: number
+  stdout: string
+  stderr: string
+}
+
 export interface PanelTabItem {
   id: string
   kind: PanelTabKind
   title: string
   breadcrumb: string
-  terminalPayload?: {
-    command: string
-    output: string
-    isError?: boolean
-  }
 }
 
 export const CATALOG_TABS: Record<
@@ -56,20 +61,20 @@ export const CATALOG_TABS: Record<
   terminal: {
     id: 'tab_terminal_ssh',
     kind: 'terminal',
-    title: 'Terminal (ssh_exec)',
-    breadcrumb: 'Lab Linux 01 › ses_demo_lab_01 › Terminal (ssh_exec)',
+    title: 'Lệnh đã chạy',
+    breadcrumb: 'Lab Linux 01 › ses_demo_lab_01 › Lệnh đã chạy',
   },
   diff: {
     id: 'tab_diff_mock',
     kind: 'diff',
-    title: 'Thay đổi (Diff mock)',
-    breadcrumb: 'Lab Linux 01 › ses_demo_lab_01 › /session/diff (mock)',
+    title: 'Thay đổi (Diff)',
+    breadcrumb: 'Lab Linux 01 › ses_demo_lab_01 › Thay đổi (Diff)',
   },
   jsonl: {
     id: 'tab_jsonl_mock',
     kind: 'jsonl',
-    title: 'Bằng chứng JSONL (mock)',
-    breadcrumb: 'Lab Linux 01 › ses_demo_lab_01 › trajectory.jsonl',
+    title: 'Log kiểm toán (JSONL)',
+    breadcrumb: 'Lab Linux 01 › ses_demo_lab_01 › Log kiểm toán (JSONL)',
   },
 }
 
@@ -84,25 +89,28 @@ const HEALTH_REPORT_DATA = {
   journal_err_24h: 0,
 }
 
-const TERMINAL_MOCK_COMMANDS = [
+const FALLBACK_COMMANDS: LiveTerminalCommand[] = [
   {
+    id: 'fallback_1',
     command: 'df -h / /data',
-    exitCode: 0,
+    status: 'completed',
     durationMs: 240,
     stdout:
       'Filesystem      Size  Used Avail Use% Mounted on\n/dev/sda2        50G   18G   30G  38% /\n/dev/sdb1       500G  142G  358G  29% /data',
     stderr: '',
   },
   {
+    id: 'fallback_2',
     command: 'systemctl --failed --no-pager',
-    exitCode: 0,
+    status: 'completed',
     durationMs: 185,
     stdout: '0 loaded units listed.',
     stderr: '',
   },
   {
+    id: 'fallback_3',
     command: 'journalctl -p err -n 5 --no-pager',
-    exitCode: 0,
+    status: 'completed',
     durationMs: 310,
     stdout: '-- No entries --\nKhông ghi nhận lỗi mức ERR trong 24 giờ qua.',
     stderr: '',
@@ -154,6 +162,9 @@ interface EvidenceSplitPanelProps {
   open: boolean
   tabs: PanelTabItem[]
   activeTabId: string | null
+  liveCommands: LiveTerminalCommand[]
+  focusCommand: string | null
+  onClearFocusCommand: () => void
   onSelectTab: (id: string) => void
   onCloseTab: (id: string) => void
   onOpenCatalogTab: (kind: 'json' | 'terminal' | 'diff' | 'jsonl') => void
@@ -169,6 +180,9 @@ interface EvidenceSplitPanelProps {
 function PanelInner({
   tabs,
   activeTab,
+  liveCommands,
+  focusCommand,
+  onClearFocusCommand,
   onSelectTab,
   onCloseTab,
   onOpenCatalogTab,
@@ -185,6 +199,9 @@ function PanelInner({
 }: {
   tabs: PanelTabItem[]
   activeTab: PanelTabItem
+  liveCommands: LiveTerminalCommand[]
+  focusCommand: string | null
+  onClearFocusCommand: () => void
   onSelectTab: (id: string) => void
   onCloseTab: (id: string) => void
   onOpenCatalogTab: (kind: 'json' | 'terminal' | 'diff' | 'jsonl') => void
@@ -202,16 +219,28 @@ function PanelInner({
   const [jsonAsTable, setJsonAsTable] = useState(false)
   const [refreshTick, setRefreshTick] = useState(0)
 
+  const commandsToRender =
+    liveCommands.length > 0 ? liveCommands : FALLBACK_COMMANDS
+
+  useEffect(() => {
+    if (activeTab.kind !== 'terminal' || !focusCommand) return
+    const el = document.querySelector(
+      `[data-cmd-name="${CSS.escape(focusCommand)}"]`
+    )
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      onClearFocusCommand()
+    }
+  }, [activeTab.kind, focusCommand, onClearFocusCommand])
+
   const copyActiveContent = async () => {
     let text = ''
     if (activeTab.kind === 'json') {
       text = JSON.stringify(HEALTH_REPORT_DATA, null, 2)
     } else if (activeTab.kind === 'terminal') {
-      text = activeTab.terminalPayload
-        ? `$ ${activeTab.terminalPayload.command}\n${activeTab.terminalPayload.output}`
-        : TERMINAL_MOCK_COMMANDS.map(
-            (c) => `$ ${c.command}\n${c.stdout || c.stderr}`
-          ).join('\n\n')
+      text = commandsToRender
+        .map((c) => `$ ${c.command}\n${c.stdout || c.stderr}`)
+        .join('\n\n')
     } else if (activeTab.kind === 'jsonl') {
       text = JSONL_RAW_LOG
     } else {
@@ -224,6 +253,8 @@ function PanelInner({
       toast.error('Không thể sao chép trong ngữ cảnh hiện tại')
     }
   }
+
+  const catalogKeys = ['json', 'terminal', 'diff', 'jsonl'] as const
 
   return (
     <div className='flex min-h-0 flex-1 flex-col bg-white'>
@@ -247,7 +278,7 @@ function PanelInner({
                   onClick={() => onSelectTab(tab.id)}
                 >
                   <TabIcon kind={tab.kind} />
-                  <span className='max-w-[150px] truncate'>{tab.title}</span>
+                  <span className='max-w-[160px] truncate'>{tab.title}</span>
                 </button>
                 <button
                   type='button'
@@ -274,23 +305,27 @@ function PanelInner({
                 <Plus className='size-3.5' />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align='start'>
-              <DropdownMenuItem onClick={() => onOpenCatalogTab('json')}>
-                <FileJson className='me-2 size-3.5 text-sky-600' />
-                <span>health-report-lab-01.json</span>
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onOpenCatalogTab('terminal')}>
-                <Terminal className='me-2 size-3.5 text-emerald-600' />
-                <span>Terminal (ssh_exec)</span>
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onOpenCatalogTab('diff')}>
-                <FileCode2 className='me-2 size-3.5 text-violet-600' />
-                <span>Thay đổi (Diff mock)</span>
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onOpenCatalogTab('jsonl')}>
-                <FileText className='me-2 size-3.5 text-amber-600' />
-                <span>Bằng chứng JSONL (mock)</span>
-              </DropdownMenuItem>
+            <DropdownMenuContent align='end' className='z-50 w-56'>
+              {catalogKeys.map((key) => {
+                const item = CATALOG_TABS[key]
+                const isOpen = tabs.some((t) => t.id === item.id)
+                return (
+                  <DropdownMenuItem
+                    key={key}
+                    disabled={isOpen}
+                    className='flex items-center justify-between gap-2'
+                    onClick={() => onOpenCatalogTab(key)}
+                  >
+                    <span className='flex items-center gap-2 truncate'>
+                      <TabIcon kind={item.kind} />
+                      <span className='truncate'>{item.title}</span>
+                    </span>
+                    {isOpen && (
+                      <Check className='size-3.5 shrink-0 text-emerald-600' />
+                    )}
+                  </DropdownMenuItem>
+                )
+              })}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -319,7 +354,7 @@ function PanelInner({
             size='icon'
             className='size-7 text-slate-500 hover:text-slate-900'
             aria-label='Làm mới dữ liệu mock'
-            title='Làm mới (mock)'
+            title='Làm mới'
             onClick={() => {
               setRefreshTick((n) => n + 1)
               toast.success('Đã làm mới dữ liệu giả lập')
@@ -438,62 +473,52 @@ function PanelInner({
 
         {activeTab.kind === 'terminal' && (
           <div className='space-y-2.5'>
-            {activeTab.terminalPayload ? (
-              <div className='overflow-hidden rounded-lg border border-slate-200'>
-                <div className='flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5'>
-                  <span className='font-mono font-medium text-slate-800'>
-                    $ {activeTab.terminalPayload.command}
+            {commandsToRender.map((cmd) => (
+              <div
+                key={cmd.id}
+                data-cmd-name={cmd.command}
+                className='overflow-hidden rounded-lg border border-slate-200'
+              >
+                <div className='flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-1.5'>
+                  <span className='truncate font-mono font-medium text-slate-800'>
+                    $ {cmd.command}
                   </span>
-                  <Badge
-                    variant='outline'
-                    className={
-                      activeTab.terminalPayload.isError
-                        ? 'border-rose-200 bg-rose-50 text-[10px] text-rose-700'
-                        : 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
-                    }
-                  >
-                    {activeTab.terminalPayload.isError ? 'Lỗi' : 'exit: 0'}
-                  </Badge>
-                </div>
-                <pre className='overflow-x-auto bg-white p-3 font-mono text-[11px] whitespace-pre-wrap text-slate-800'>
-                  {activeTab.terminalPayload.output}
-                </pre>
-              </div>
-            ) : (
-              TERMINAL_MOCK_COMMANDS.map((cmd, idx) => (
-                <div
-                  key={idx}
-                  className='overflow-hidden rounded-lg border border-slate-200'
-                >
-                  <div className='flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-1.5'>
-                    <span className='truncate font-mono font-medium text-slate-800'>
-                      $ {cmd.command}
-                    </span>
-                    <div className='flex shrink-0 items-center gap-2'>
-                      <Badge
-                        variant='outline'
-                        className='border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
-                      >
-                        exit: {cmd.exitCode}
-                      </Badge>
+                  <div className='flex shrink-0 items-center gap-2'>
+                    <Badge
+                      variant='outline'
+                      className={
+                        cmd.status === 'error'
+                          ? 'border-rose-200 bg-rose-50 text-[10px] text-rose-700'
+                          : cmd.status === 'running'
+                            ? 'border-amber-200 bg-amber-50 text-[10px] text-amber-700'
+                            : 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                      }
+                    >
+                      {cmd.status === 'error'
+                        ? 'exit: 1'
+                        : cmd.status === 'running'
+                          ? 'đang chạy'
+                          : 'exit: 0'}
+                    </Badge>
+                    {cmd.durationMs != null && (
                       <span className='text-[11px] text-slate-400'>
                         {cmd.durationMs}ms
                       </span>
-                    </div>
+                    )}
                   </div>
-                  {cmd.stdout && (
-                    <pre className='overflow-x-auto bg-white p-2.5 font-mono text-[11px] whitespace-pre-wrap text-slate-800'>
-                      {cmd.stdout}
-                    </pre>
-                  )}
-                  {cmd.stderr && (
-                    <pre className='overflow-x-auto bg-rose-50 p-2.5 font-mono text-[11px] whitespace-pre-wrap text-rose-700'>
-                      {cmd.stderr}
-                    </pre>
-                  )}
                 </div>
-              ))
-            )}
+                {cmd.stdout && (
+                  <pre className='overflow-x-auto bg-white p-2.5 font-mono text-[11px] whitespace-pre-wrap text-slate-800'>
+                    {cmd.stdout}
+                  </pre>
+                )}
+                {cmd.stderr && (
+                  <pre className='overflow-x-auto bg-rose-50 p-2.5 font-mono text-[11px] whitespace-pre-wrap text-rose-700'>
+                    {cmd.stderr}
+                  </pre>
+                )}
+              </div>
+            ))}
           </div>
         )}
 
@@ -636,7 +661,10 @@ export function EvidenceSplitPanel(props: EvidenceSplitPanelProps) {
   useEffect(() => {
     const onMouseMove = (e: MouseEvent) => {
       if (!draggingRef.current) return
-      const next = Math.max(380, Math.min(window.innerWidth - 360, window.innerWidth - e.clientX))
+      const next = Math.max(
+        380,
+        Math.min(window.innerWidth - 360, window.innerWidth - e.clientX)
+      )
       setWidthPx(next)
     }
     const onMouseUp = () => {
@@ -654,7 +682,6 @@ export function EvidenceSplitPanel(props: EvidenceSplitPanelProps) {
   const activeTab =
     props.tabs.find((t) => t.id === props.activeTabId) ?? props.tabs[0]
 
-  // Mobile (< 1024px): Sheet toàn/gần toàn màn hình
   if (!isDesktop) {
     return (
       <Sheet open={props.open} onOpenChange={(o) => !o && props.onClosePanel()}>
@@ -669,6 +696,9 @@ export function EvidenceSplitPanel(props: EvidenceSplitPanelProps) {
           <PanelInner
             tabs={props.tabs}
             activeTab={activeTab}
+            liveCommands={props.liveCommands}
+            focusCommand={props.focusCommand}
+            onClearFocusCommand={props.onClearFocusCommand}
             onSelectTab={props.onSelectTab}
             onCloseTab={props.onCloseTab}
             onOpenCatalogTab={props.onOpenCatalogTab}
@@ -688,7 +718,6 @@ export function EvidenceSplitPanel(props: EvidenceSplitPanelProps) {
     )
   }
 
-  // Desktop (>= 1024px): Split pane bên phải, kéo giãn độ rộng bằng divider
   return (
     <aside
       style={{
@@ -709,6 +738,9 @@ export function EvidenceSplitPanel(props: EvidenceSplitPanelProps) {
       <PanelInner
         tabs={props.tabs}
         activeTab={activeTab}
+        liveCommands={props.liveCommands}
+        focusCommand={props.focusCommand}
+        onClearFocusCommand={props.onClearFocusCommand}
         onSelectTab={props.onSelectTab}
         onCloseTab={props.onCloseTab}
         onOpenCatalogTab={props.onOpenCatalogTab}

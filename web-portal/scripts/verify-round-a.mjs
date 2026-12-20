@@ -110,18 +110,19 @@ try {
   await page.getByRole('button', { name: 'Gửi' }).click()
   await page.getByText('Đã xử lý yêu cầu trong chế độ').waitFor({ timeout: 10000 })
 
-  // Open Evidence Split Panel, add a 2nd tab, capture desktop-chat-panel.png, then test Permission + Question + Busy lock
+  // Open Evidence Split Panel, add a 2nd tab, verify live command sync, capture desktop-chat-panel.png, then test Permission + Question + Busy lock
   await page.getByRole('button', { name: 'Mở bảng bằng chứng và tài nguyên' }).click()
   await page.getByText('Lab Linux 01 › ses_demo_lab_01 › health-report-lab-01.json').waitFor({ timeout: 5000 })
   await page.getByRole('button', { name: 'Mở thêm tab bằng chứng' }).click()
-  await page.getByRole('menuitem', { name: 'Terminal (ssh_exec)' }).click()
-  await page.getByText('Lab Linux 01 › ses_demo_lab_01 › Terminal (ssh_exec)').waitFor({ timeout: 5000 })
+  await page.getByRole('menuitem', { name: 'Lệnh đã chạy' }).click()
+  await page.getByText('Lab Linux 01 › ses_demo_lab_01 › Lệnh đã chạy').waitFor({ timeout: 5000 })
+  await page.locator('[data-cmd-name="uptime && free -m"]').waitFor({ timeout: 5000 })
   await page.screenshot({
     path: path.join(SCREENSHOT_DIR, 'desktop-chat-panel.png'),
     fullPage: false,
   })
   await page.getByRole('button', { name: 'Mở thêm tab bằng chứng' }).click()
-  await page.getByRole('menuitem', { name: 'Bằng chứng JSONL (mock)' }).click()
+  await page.getByRole('menuitem', { name: 'Log kiểm toán (JSONL)' }).click()
   await page.getByRole('button', { name: 'Kích hoạt yêu cầu cấp quyền (Permission)' }).click()
   await page.getByText('Yêu cầu cấp quyền thực thi').waitFor({ timeout: 5000 })
   await page.getByRole('button', { name: 'Cho phép 1 lần' }).click()

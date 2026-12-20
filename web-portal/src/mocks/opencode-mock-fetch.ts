@@ -587,9 +587,19 @@ export const mockOpenCodeFetch: typeof fetch = async (input, init) => {
   }
 
   let body: Record<string, unknown> = {}
-  if (init?.body && typeof init.body === 'string') {
+  let rawBody: string | undefined
+  if (typeof init?.body === 'string') {
+    rawBody = init.body
+  } else if (input instanceof Request && method !== 'GET' && method !== 'HEAD') {
     try {
-      body = JSON.parse(init.body)
+      rawBody = await input.clone().text()
+    } catch {
+      rawBody = undefined
+    }
+  }
+  if (rawBody) {
+    try {
+      body = JSON.parse(rawBody)
     } catch {
       body = {}
     }

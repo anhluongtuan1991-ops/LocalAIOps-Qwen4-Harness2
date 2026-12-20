@@ -108,7 +108,7 @@ export function MarkdownText() {
           return <td {...rest}>{children}</td>
         },
       }}
-      className='max-w-none space-y-2 text-sm text-slate-800 [&_blockquote]:border-s-2 [&_blockquote]:border-slate-200 [&_blockquote]:ps-3 [&_blockquote]:text-slate-500 [&_code]:rounded [&_code]:bg-slate-100 [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-slate-900 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:border [&_pre]:border-slate-200 [&_pre]:bg-slate-50 [&_pre]:p-3 [&_table]:my-2 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_td]:border [&_td]:border-slate-200 [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:border [&_th]:border-slate-200 [&_th]:bg-slate-50 [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-start [&_th]:font-semibold [&_th]:text-slate-700 [&_ul]:list-disc [&_ul]:ps-5'
+      className='max-w-none space-y-2 text-sm text-slate-800 [&_blockquote]:border-s-2 [&_blockquote]:border-slate-200 [&_blockquote]:ps-3 [&_blockquote]:text-slate-500 [&_code]:rounded [&_code]:bg-slate-100 [&_code]:px-0.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-slate-900 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:border [&_pre]:border-slate-200 [&_pre]:bg-slate-50 [&_pre]:p-3 [&_table]:my-2 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_td]:border [&_td]:border-slate-200 [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:border [&_th]:border-slate-200 [&_th]:bg-slate-50 [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-start [&_th]:font-semibold [&_th]:text-slate-700 [&_ul]:list-disc [&_ul]:ps-5'
     />
   )
 }
@@ -331,7 +331,7 @@ function InlineAntigravityArtifacts() {
         <div className='flex min-w-0 items-center gap-2'>
           <BookOpenCheck className='size-4 shrink-0 text-emerald-600' />
           <div className='min-w-0'>
-            <div className='truncate font-medium text-slate-900'>
+            <div className='font-medium leading-snug text-slate-900'>
               Báo cáo kiểm tra · Walkthrough
             </div>
             <div className='text-[11px] text-slate-500'>
@@ -410,6 +410,13 @@ function UserTextPart({ text }: { text: string }) {
 }
 
 export function UserMessageView() {
+  const isEmpty = useAuiState((s) =>
+    s.message.content.every(
+      (p) => p.type !== 'text' || !String(p.text ?? '').trim()
+    )
+  )
+  if (isEmpty) return null
+
   return (
     <MessagePrimitive.Root className='flex w-full justify-end px-4 py-2 md:px-6'>
       <div className='max-w-[75%] rounded-2xl bg-slate-100 px-4 py-2.5 text-sm text-slate-900'>
