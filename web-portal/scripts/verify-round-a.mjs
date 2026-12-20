@@ -99,6 +99,14 @@ try {
     fullPage: false,
   })
 
+  // Capture desktop-chat-reasoning.png with "Quá trình suy luận" expanded
+  await page.getByRole('button', { name: 'Quá trình suy luận' }).first().click()
+  await page.screenshot({
+    path: path.join(SCREENSHOT_DIR, 'desktop-chat-reasoning.png'),
+    fullPage: false,
+  })
+  await page.getByRole('button', { name: 'Quá trình suy luận' }).first().click()
+
   // Target picker @
   await page.getByRole('button', { name: 'Chọn máy chủ hoặc nhóm mục tiêu' }).click()
   await page.getByText('Lab Linux 01 (lab-app-01.internal)').first().click()

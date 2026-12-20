@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Check,
   Copy,
+  Download,
   FileCode2,
   FileJson,
   FileText,
@@ -55,7 +56,7 @@ export const CATALOG_TABS: Record<
   json: {
     id: 'tab_json_health',
     kind: 'json',
-    title: 'health-report-lab-01.json',
+    title: 'Báo cáo (JSON)',
     breadcrumb: 'Lab Linux 01 › ses_demo_lab_01 › health-report-lab-01.json',
   },
   terminal: {
@@ -233,25 +234,48 @@ function PanelInner({
     }
   }, [activeTab.kind, focusCommand, onClearFocusCommand])
 
-  const copyActiveContent = async () => {
-    let text = ''
+  const getActiveText = () => {
     if (activeTab.kind === 'json') {
-      text = JSON.stringify(HEALTH_REPORT_DATA, null, 2)
-    } else if (activeTab.kind === 'terminal') {
-      text = commandsToRender
+      return JSON.stringify(HEALTH_REPORT_DATA, null, 2)
+    }
+    if (activeTab.kind === 'terminal') {
+      return commandsToRender
         .map((c) => `$ ${c.command}\n${c.stdout || c.stderr}`)
         .join('\n\n')
-    } else if (activeTab.kind === 'jsonl') {
-      text = JSONL_RAW_LOG
-    } else {
-      text = 'proxy_read_timeout 3600s; proxy_buffering off;'
     }
+    if (activeTab.kind === 'jsonl') {
+      return JSONL_RAW_LOG
+    }
+    return 'proxy_read_timeout 3600s; proxy_buffering off;'
+  }
+
+  const copyActiveContent = async () => {
+    const text = getActiveText()
     try {
       await navigator.clipboard?.writeText(text)
       toast.success('Đã sao chép nội dung tab hiện tại')
     } catch {
       toast.error('Không thể sao chép trong ngữ cảnh hiện tại')
     }
+  }
+
+  const downloadActiveContent = () => {
+    const text = getActiveText()
+    const ext =
+      activeTab.kind === 'json'
+        ? 'json'
+        : activeTab.kind === 'jsonl'
+          ? 'jsonl'
+          : activeTab.kind === 'diff'
+            ? 'diff'
+            : 'log'
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${activeTab.id}.${ext}`
+    a.click()
+    URL.revokeObjectURL(url)
   }
 
   const catalogKeys = ['json', 'terminal', 'diff', 'jsonl'] as const
@@ -347,6 +371,17 @@ function PanelInner({
             onClick={copyActiveContent}
           >
             <Copy className='size-3.5' />
+          </Button>
+          <Button
+            type='button'
+            variant='ghost'
+            size='icon'
+            className='size-7 text-slate-500 hover:text-slate-900'
+            aria-label='Tải xuống nội dung tab'
+            title='Tải xuống'
+            onClick={downloadActiveContent}
+          >
+            <Download className='size-3.5' />
           </Button>
           <Button
             type='button'

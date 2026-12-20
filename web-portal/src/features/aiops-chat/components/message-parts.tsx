@@ -279,6 +279,7 @@ export function ToolCallCard(props: ToolCallMessagePartProps) {
 
 export function ReasoningBlock({ text }: { text: string }) {
   const [open, setOpen] = useState(false)
+  if (!text?.trim()) return null
   return (
     <div className='my-0.5'>
       <button
