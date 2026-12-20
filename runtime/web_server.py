@@ -345,10 +345,7 @@ class Handler(BaseHTTPRequestHandler):
                             msgs.append({"role": m["role"], "content": m["content"]})
                         eff = f"[Target được chọn từ danh mục: {target_hint}]\n{prompt}" if target_hint else prompt
                         msgs.append({"role": "user", "content": eff})
-                        res = stream_chat(
-                            msgs,
-                            on_delta=lambda kind, txt: q.put({"type": "delta", "kind": kind, "text": txt}),
-                        )
+                        res = stream_chat(msgs, on_event=q.put)
                         stats = {
                             "steps": 1,
                             "prompt_tokens": res.prompt_tokens,
