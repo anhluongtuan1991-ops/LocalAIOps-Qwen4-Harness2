@@ -607,11 +607,23 @@ class InventoryStore:
         allow_eps = {str(x).strip() for x in (policy.get("allowed_endpoints") or [])}
         if env_norm in deny_envs:
             return {**ep, "exists": True, "enabled": enabled, "read_allowed": False, "write_allowed": False, "allowed_databases": [], "reason": f"Environment {ep.get('group_env')} is denied"}
-        # Explicit AND: endpoint must be enabled, explicitly listed in allowed_endpoints, AND in allowed_environments
-        in_policy = enabled and (eid in allow_eps) and (env_norm in allow_envs)
-        default_db = ep.get("database_name") or ("master" if proto == "SQL Server" else "postgres")
+        # Explicit AND: endpoint enabled, in allowed_endpoints, in allowed_environments, non-empty allowed_databases, and default_db in allowed_databases
+        base_policy_ok = enabled and (eid in allow_eps) and (env_norm in allow_envs)
+        default_db = str(ep.get("database_name") or ("master" if proto == "SQL Server" else "postgres")).strip()
         db_map = policy.get("allowed_databases") if isinstance(policy.get("allowed_databases"), dict) else {}
-        allowed_dbs = list(db_map.get(eid) or [default_db])
+        raw_allowed = db_map.get(eid)
+        allowed_dbs = [str(d).strip() for d in raw_allowed if str(d).strip()] if isinstance(raw_allowed, list) else []
+        allowed_norm = {d.strip("[]\"` ").lower() for d in allowed_dbs}
+        default_db_allowed = bool(default_db) and (default_db.strip("[]\"` ").lower() in allowed_norm)
+        in_policy = base_policy_ok and bool(allowed_dbs) and default_db_allowed
+        if not base_policy_ok:
+            reason = "Endpoint/environment not in explicit SQL pilot policy"
+        elif not allowed_dbs:
+            reason = f"No allowed_databases configured for endpoint {eid} (fail-closed)"
+        elif not default_db_allowed:
+            reason = f"Config drift: endpoint default database '{default_db}' is not in allowed_databases={allowed_dbs}"
+        else:
+            reason = "Allowed by explicit SQL pilot policy"
         return {
             **ep,
             "exists": True,
@@ -619,7 +631,7 @@ class InventoryStore:
             "read_allowed": in_policy,
             "write_allowed": in_policy,
             "allowed_databases": allowed_dbs,
-            "reason": "Allowed by explicit SQL pilot policy" if in_policy else "Endpoint/environment not in explicit SQL pilot policy",
+            "reason": reason,
         }
 
     def inspect_sql_target(self, eid: str, sql: str) -> dict[str, Any]:

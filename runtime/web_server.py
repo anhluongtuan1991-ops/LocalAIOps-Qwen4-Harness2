@@ -94,20 +94,35 @@ def _is_admin_mutation_allowed(headers: Any) -> tuple[bool, int, dict[str, Any]]
 
 
 def _parse_inventory_sql_command(command: str) -> tuple[str, str] | None:
-    """Extract (endpoint_id, sql) from a shell command invoking runtime.inventory exec/exec-ro/exec-rw."""
+    """Extract (endpoint_id, sql) from a single unambiguous runtime.inventory exec/exec-ro/exec-rw command."""
+    cmd = (command or "").strip()
+    if not cmd or "\n" in cmd or "\r" in cmd:
+        return None
     try:
-        tokens = shlex.split(command or "")
+        lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        tokens = list(lex)
     except ValueError:
         return None
-    for idx, tok in enumerate(tokens):
-        if tok == "runtime.inventory" and idx + 3 < len(tokens):
-            subcmd = tokens[idx + 1]
-            if subcmd in ("exec", "exec-ro", "exec-rw"):
-                eid = tokens[idx + 2]
-                sql = tokens[idx + 3]
-                if eid and sql:
-                    return eid, sql
-    return None
+    shell_ops = {";", "&", "&&", "|", "||", ">", ">>", "<", "<<", "(", ")"}
+    if any(t in shell_ops for t in tokens):
+        return None
+    # Expect exact structure: <python> -m runtime.inventory [--db <path>] (exec|exec-ro|exec-rw) <eid> <sql>
+    if len(tokens) < 6:
+        return None
+    if Path(tokens[0]).name not in ("python", "python3") and not Path(tokens[0]).name.startswith("python3."):
+        return None
+    if tokens[1] != "-m" or tokens[2] != "runtime.inventory":
+        return None
+    idx = 3
+    if idx + 1 < len(tokens) and tokens[idx] == "--db":
+        idx += 2
+    if len(tokens) != idx + 3:
+        return None
+    subcmd, eid, sql = tokens[idx], tokens[idx + 1], tokens[idx + 2]
+    if subcmd not in ("exec", "exec-ro", "exec-rw") or not eid or not sql:
+        return None
+    return eid, sql
 
 
 def collect_admin_status() -> dict[str, Any]:

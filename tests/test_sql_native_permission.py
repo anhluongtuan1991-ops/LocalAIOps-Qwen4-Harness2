@@ -226,6 +226,52 @@ class TestSqlNativePermission(unittest.TestCase):
         )
         self.assertEqual(parsed, ("ep_e0b258d8", "INSERT INTO dbo._tmp VALUES (1)"))
         self.assertIsNone(_parse_inventory_sql_command("ls -la"))
+        # Reject compound/ambiguous shell commands
+        for bad_cmd in (
+            'python3 -m runtime.inventory exec-ro ep_e0b258d8 "SELECT 1" && rm -rf /tmp/x',
+            'python3 -m runtime.inventory exec-ro ep_e0b258d8 "SELECT 1"; curl http://x',
+            'python3 -m runtime.inventory exec-ro ep_e0b258d8 "SELECT 1" | cat',
+            'python3 -m runtime.inventory exec-ro ep_e0b258d8 "SELECT 1" > /tmp/out',
+            'python3 -m runtime.inventory exec-ro ep_e0b258d8 "SELECT 1"\necho hi',
+            'python3 -m runtime.inventory exec-ro ep_e0b258d8 "SELECT 1" extra_arg',
+        ):
+            self.assertIsNone(_parse_inventory_sql_command(bad_cmd), msg=f"Should reject: {bad_cmd}")
+
+    def test_config_drift_and_empty_allowed_databases_fail_closed_zero_connector_calls(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            inv = InventoryStore(root / "s.db", key_file=root / "k.key")
+            g_dev = inv.upsert_group("DEV", environment="Staging")["id"]
+            sys_dev = inv.create_or_update_system(group_id=g_dev, display_name="DEV", hostname="10.0.0.2")["id"]
+            cred = inv.create_or_update_credential(label="c", username="u", secret_type="password", secret_value="p")["id"]
+            # Endpoint default DB is OtherDB, while policy only allows master (config drift)
+            ep_drift = inv.create_or_update_endpoint(system_id=sys_dev, display_name="DEV-DRIFT", protocol="SQL Server", address="10.0.0.2", port=1433, database_name="OtherDB", credential_id=cred, enabled=True)
+            ep_missing_map = inv.create_or_update_endpoint(system_id=sys_dev, display_name="DEV-NOMAP", protocol="SQL Server", address="10.0.0.2", port=1433, database_name="master", credential_id=cred, enabled=True)
+
+            pol_file = root / "pol.json"
+            pol_file.write_text(json.dumps({
+                "allowed_environments": ["Staging"],
+                "allowed_endpoints": [ep_drift["id"], ep_missing_map["id"]],
+                "allowed_databases": {ep_drift["id"]: ["master"]},
+            }), encoding="utf-8")
+
+            fake_pytds = mock.MagicMock()
+            with mock.patch.dict("os.environ", {"AIOPS_SQL_PILOT_POLICY": str(pol_file)}), \
+                 mock.patch.dict(sys.modules, {"pytds": fake_pytds}):
+                pol_d = inv.get_endpoint_policy(ep_drift["id"])
+                self.assertFalse(pol_d["read_allowed"])
+                self.assertFalse(pol_d["write_allowed"])
+                self.assertIn("Config drift", pol_d["reason"])
+                self.assertFalse(inv.exec_db_read(ep_drift["id"], "SELECT 1")["ok"])
+                self.assertFalse(inv.exec_db_write(ep_drift["id"], "INSERT INTO dbo.t VALUES (1)")["ok"])
+
+                pol_m = inv.get_endpoint_policy(ep_missing_map["id"])
+                self.assertFalse(pol_m["read_allowed"])
+                self.assertFalse(pol_m["write_allowed"])
+                self.assertFalse(inv.exec_db_read(ep_missing_map["id"], "SELECT 1")["ok"])
+                self.assertFalse(inv.exec_db_write(ep_missing_map["id"], "INSERT INTO dbo.t VALUES (1)")["ok"])
+
+                self.assertEqual(fake_pytds.connect.call_count, 0)
 
 
 if __name__ == "__main__":
