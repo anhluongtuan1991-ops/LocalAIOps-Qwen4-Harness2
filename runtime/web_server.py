@@ -125,7 +125,7 @@ def _parse_inventory_sql_command(command: str) -> tuple[str, str] | None:
     return eid, sql
 
 
-def collect_admin_status() -> dict[str, Any]:
+def collect_admin_status(headers: Any = None) -> dict[str, Any]:
     import urllib.request
     exclusive = is_chat_live_exclusive()
     oc_up = False
@@ -140,11 +140,7 @@ def collect_admin_status() -> dict[str, Any]:
         strata_up = True
     except Exception:
         pass
-    tok_file = DEFAULT_DATA_DIR / "secrets" / "admin.token"
-    owner_verified = bool(
-        os.environ.get("AIOPS_ADMIN_TOKEN", "").strip()
-        or (tok_file.is_file() and tok_file.stat().st_size > 0)
-    )
+    owner_verified = bool(headers is not None and _is_admin_mutation_allowed(headers)[0])
     return {
         "mode": "chat_live_exclusive" if exclusive else "normal",
         "chat_live_exclusive": exclusive,
@@ -154,7 +150,7 @@ def collect_admin_status() -> dict[str, Any]:
         "strata_up": strata_up,
         "ppc_running": PPC_STATE["running"],
         "owner_ingress_verified": owner_verified,
-        "status": "busy" if PPC_STATE["running"] else ("idle" if strata_up else "unknown"),
+        "status": "busy" if PPC_STATE["running"] else ("idle" if (strata_up and oc_up) else "degraded"),
     }
 
 
@@ -392,7 +388,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, {"status": "ok"})
             return
         if path in ("/api/status", "/api/admin/status"):
-            self._send_json(200, collect_admin_status())
+            self._send_json(200, collect_admin_status(self.headers))
             return
         if path == "/api/version":
             self._send_json(200, collect_version_manifest())

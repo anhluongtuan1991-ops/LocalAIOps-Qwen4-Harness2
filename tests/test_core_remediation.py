@@ -422,8 +422,14 @@ class TestCoreRemediation(unittest.TestCase):
             sec_dir.mkdir(parents=True)
             (sec_dir / "admin.token").write_text("tok_test_123\n", encoding="utf-8")
             with mock.patch.object(web_server, "DEFAULT_DATA_DIR", Path(td_st)):
-                st2 = web_server.collect_admin_status()
+                # Token file alone MUST NOT fake owner_ingress_verified=True without verified request headers
+                st_no_hdr = web_server.collect_admin_status()
+                self.assertFalse(st_no_hdr["owner_ingress_verified"])
+                st_bad = web_server.collect_admin_status(headers={"X-Admin-Token": "wrong"})
+                self.assertFalse(st_bad["owner_ingress_verified"])
+                st2 = web_server.collect_admin_status(headers={"X-Admin-Token": "tok_test_123"})
                 self.assertTrue(st2["owner_ingress_verified"])
+                self.assertIn(st2["status"], ("idle", "degraded", "busy"))
 
     def test_inventory_http_crud_validation_and_masking(self) -> None:
         with tempfile.TemporaryDirectory() as td:
