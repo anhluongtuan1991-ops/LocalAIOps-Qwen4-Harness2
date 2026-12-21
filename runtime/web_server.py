@@ -27,9 +27,41 @@ WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 PORT = int(os.environ.get("AIOPS_WEB_PORT", "18000"))
 DEFAULT_OPENCODE_TIMEOUT = int(os.environ.get("AIOPS_OPENCODE_TIMEOUT", "3600"))
 DB_PATH = DEFAULT_DATA_DIR / "data" / "sessions.db"
+CHAT_LIVE_FLAG = DEFAULT_DATA_DIR / "data" / "chat_live_exclusive.flag"
 STORE = SessionStore(DB_PATH)
 INVENTORY = InventoryStore(DB_PATH)
 PPC_STATE: dict[str, Any] = {"running": False, "last_result": None}
+
+
+def is_chat_live_exclusive() -> bool:
+    return os.environ.get("AIOPS_CHAT_LIVE_EXCLUSIVE", "0") == "1" or CHAT_LIVE_FLAG.is_file()
+
+
+def collect_admin_status() -> dict[str, Any]:
+    import urllib.request
+    exclusive = is_chat_live_exclusive()
+    oc_up = False
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:4096/global/health", timeout=2) as r:
+            oc_up = r.status == 200
+    except Exception:
+        pass
+    strata_up = False
+    try:
+        get_active_model(DEFAULT_STRATA_URL, timeout=2)
+        strata_up = True
+    except Exception:
+        pass
+    return {
+        "mode": "chat_live_exclusive" if exclusive else "normal",
+        "chat_live_exclusive": exclusive,
+        "parallel": 1,
+        "opencode_serve_port": 4096,
+        "opencode_serve_up": oc_up,
+        "strata_up": strata_up,
+        "ppc_running": PPC_STATE["running"],
+        "status": "busy" if PPC_STATE["running"] else ("idle" if strata_up else "unknown"),
+    }
 
 
 def collect_version_manifest() -> dict[str, Any]:
@@ -121,6 +153,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/health":
             self._send_json(200, {"status": "ok"})
+            return
+        if path in ("/api/status", "/api/admin/status"):
+            self._send_json(200, collect_admin_status())
             return
         if path == "/api/version":
             self._send_json(200, collect_version_manifest())
@@ -284,6 +319,17 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/harness/improve":
+                if is_chat_live_exclusive():
+                    self._send_json(
+                        409,
+                        {
+                            "ok": False,
+                            "status": "HOLD",
+                            "error_code": "CHAT_LIVE_EXCLUSIVE",
+                            "error": "PPC (/api/harness/improve) is temporarily on HOLD while Chat Live (:8443) holds exclusive --parallel 1 access.",
+                        },
+                    )
+                    return
                 body = self._read_json()
                 tid = str(body.get("task_id") or f"ppc_{threading.get_ident()}")
                 prompt = str(body.get("prompt") or "").strip()
@@ -317,6 +363,17 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
             if path.startswith("/api/sessions/") and path.endswith("/chat"):
+                if is_chat_live_exclusive():
+                    self._send_json(
+                        409,
+                        {
+                            "ok": False,
+                            "status": "HOLD",
+                            "error_code": "CHAT_LIVE_EXCLUSIVE",
+                            "error": "Old UI chat (:18000) is temporarily on HOLD while Chat Live (:8443) holds exclusive --parallel 1 access.",
+                        },
+                    )
+                    return
                 sid = path.split("/")[3]
                 body = self._read_json()
                 prompt = str(body.get("message") or "").strip()
