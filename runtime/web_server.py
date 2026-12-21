@@ -63,20 +63,32 @@ def _is_admin_mutation_allowed(headers: Any) -> tuple[bool, int, dict[str, Any]]
             except OSError:
                 expected_tok = ""
     if not expected_tok:
-        return False, 403, {"ok": False, "error": "admin_token_not_configured"}
+        return False, 403, {
+            "ok": False,
+            "error": "admin_token_not_configured",
+            "message": "Admin token chưa được cấu hình trên máy chủ (fail-closed).",
+        }
     origin = str(headers.get("Origin") or "").strip()
     host = str(headers.get("Host") or "").strip()
     if origin and host:
         orig_host = urllib.parse.urlparse(origin).netloc
         if orig_host and orig_host != host:
-            return False, 403, {"ok": False, "error": "cross_origin_forbidden"}
+            return False, 403, {
+                "ok": False,
+                "error": "cross_origin_forbidden",
+                "message": "Yêu cầu cross-origin không được phép.",
+            }
     supplied = str(headers.get("X-Admin-Token") or "").strip()
     if not supplied:
         auth = str(headers.get("Authorization") or "")
         if auth.lower().startswith("bearer "):
             supplied = auth[7:].strip()
     if not supplied or supplied != expected_tok:
-        return False, 403, {"ok": False, "error": "admin_auth_required"}
+        return False, 403, {
+            "ok": False,
+            "error": "admin_auth_required",
+            "message": "Thiếu hoặc sai X-Admin-Token quản trị.",
+        }
     return True, 200, {}
 
 
@@ -432,6 +444,15 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        admin_inventory_routes = (
+            "/api/admin/groups",
+            "/api/admin/systems",
+            "/api/admin/endpoints",
+            "/api/admin/credentials",
+        )
+        is_admin_ep_check = path.startswith("/api/admin/endpoints/") and path.endswith("/check")
+        if path in admin_inventory_routes or is_admin_ep_check:
+            path = "/api/" + path[len("/api/admin/"):]
         try:
             if path in ("/api/groups", "/api/systems", "/api/endpoints", "/api/credentials", "/api/credentials/rotate") or (path.startswith("/api/endpoints/") and path.endswith("/check")):
                 allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
@@ -491,7 +512,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._read_json()
                 eid = path.split("/")[3]
                 res = INVENTORY.check_endpoint(eid, allow_disabled=True)
-                self._send_json(200, res)
+                ep_obj = INVENTORY.get_endpoint(eid)
+                if ep_obj is not None:
+                    self._send_json(200, {**ep_obj, **res})
+                else:
+                    self._send_json(404, {"ok": False, "error": "endpoint_not_found", "message": f"Endpoint {eid} not found"})
                 return
 
             if path == "/api/credentials":
@@ -698,9 +723,9 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.flush()
                 return
 
-            self._send_json(404, {"error": "not_found"})
+            self._send_json(404, {"error": "not_found", "message": f"Route not found: {path}"})
         except Exception as exc:
-            self._send_json(400, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+            self._send_json(400, {"ok": False, "error": f"{type(exc).__name__}: {exc}", "message": str(exc)})
 
     def do_DELETE(self) -> None:
         path = urllib.parse.urlparse(self.path).path

@@ -168,6 +168,7 @@ class InventoryStore:
             d = dict(r)
             d["metadata"] = json.loads(d.pop("metadata_json") or "{}")
             d["secret_masked"] = "********"
+            d["masked_preview"] = "********"
             out.append(d)
         return out
 
@@ -232,6 +233,7 @@ class InventoryStore:
         d = dict(res)
         d["metadata"] = json.loads(d.pop("metadata_json") or "{}")
         d["secret_masked"] = "********"
+        d["masked_preview"] = "********"
         return d
 
     def delete_credential(self, cid: str) -> tuple[bool, str]:
@@ -422,6 +424,19 @@ class InventoryStore:
                 )
             conn.commit()
             row = conn.execute("SELECT * FROM endpoints WHERE id=?", (eid,)).fetchone()
+        d = dict(row)
+        d["enabled"] = bool(d["enabled"])
+        return d
+
+    def get_endpoint(self, eid: str) -> dict[str, Any] | None:
+        with contextlib.closing(self._conn()) as conn:
+            row = conn.execute(
+                "SELECT e.*, c.label AS credential_label, c.username AS credential_username "
+                "FROM endpoints e LEFT JOIN credentials c ON e.credential_id = c.id WHERE e.id=?",
+                (eid,),
+            ).fetchone()
+        if not row:
+            return None
         d = dict(row)
         d["enabled"] = bool(d["enabled"])
         return d

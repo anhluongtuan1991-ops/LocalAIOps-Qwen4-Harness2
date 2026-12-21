@@ -475,11 +475,35 @@ class TestCoreRemediation(unittest.TestCase):
                     self.assertEqual(st_eu, 200)
                     self.assertEqual(ep_u["credential_id"], cred["id"])
 
-                    # Validation errors
-                    st_bad_port, _ = _post("/api/endpoints", {"system_id": sys_d["id"], "display_name": "Bad", "protocol": "HTTP", "address": "10.0.0.1", "port": 70000}, auth)
+                    # Validation errors include {"error", "message"}
+                    st_bad_port, b_bad_port = _post("/api/endpoints", {"system_id": sys_d["id"], "display_name": "Bad", "protocol": "HTTP", "address": "10.0.0.1", "port": 70000}, auth)
                     self.assertEqual(st_bad_port, 400)
-                    st_bad_grp, _ = _post("/api/systems", {"group_id": "grp_missing", "display_name": "Bad", "hostname": "10.0.0.2"}, auth)
+                    self.assertIn("message", b_bad_port)
+                    st_bad_grp, b_bad_grp = _post("/api/systems", {"group_id": "grp_missing", "display_name": "Bad", "hostname": "10.0.0.2"}, auth)
                     self.assertEqual(st_bad_grp, 400)
+                    self.assertIn("message", b_bad_grp)
+
+                    # /api/admin/* POST route aliases + check returning full InventoryEndpoint + masked_preview
+                    st_ag, ag = _post("/api/admin/groups", {"name": "AdminGrp", "environment": "LAB", "description": "d"}, auth)
+                    self.assertEqual(st_ag, 200)
+                    st_ac, ac = _post("/api/admin/credentials", {"label": "c_adm", "username": "u_adm", "secret_type": "password", "secret_value": "Sec!123"}, auth)
+                    self.assertEqual(st_ac, 200)
+                    self.assertEqual(ac["masked_preview"], "********")
+                    self.assertNotIn("Sec!123", json.dumps(ac))
+                    st_as, asys = _post("/api/admin/systems", {"group_id": ag["id"], "display_name": "AdmSys", "hostname": "127.0.0.1", "enabled": False}, auth)
+                    self.assertEqual(st_as, 200)
+                    st_ae, aep = _post("/api/admin/endpoints", {"system_id": asys["id"], "display_name": "AdmEP", "protocol": "HTTP", "address": "127.0.0.1", "port": 1, "enabled": False}, auth)
+                    self.assertEqual(st_ae, 200)
+                    st_chk, achk = _post(f"/api/admin/endpoints/{aep['id']}/check", {}, auth)
+                    self.assertEqual(st_chk, 200)
+                    self.assertEqual(achk["id"], aep["id"])
+                    self.assertIn("last_check_status", achk)
+                    self.assertIn("last_check_detail", achk)
+
+                    # Unauthenticated /api/admin/groups fails closed with 403 {"error", "message"}
+                    st_unauth, b_unauth = _post("/api/admin/groups", {"name": "NoAuth"})
+                    self.assertEqual(st_unauth, 403)
+                    self.assertIn("message", b_unauth)
                 finally:
                     srv.shutdown()
                     srv.server_close()
