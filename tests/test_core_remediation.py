@@ -356,6 +356,46 @@ class TestCoreRemediation(unittest.TestCase):
             self.assertNotIn("{workspace}", agents)
             self.assertIn("INDEX.md", agents)
 
+    def test_strata_native_metrics_redacted_get_only(self) -> None:
+        fake_strata_payload = {
+            "engine": {"model": "qwen4-35b-a3b-compact", "version": "0.1.84"},
+            "live": {"state": "idle", "queued": 0},
+            "conversation_cache": {"enabled": True, "budget_mib": 24576, "slots": 12, "parked": 4, "evictions": 0},
+            "totals": {"requests": 5, "reused": 1000},
+            "hardware": {"gpu_temp": 35, "gpu_util": 0},
+            "hardware_static": {"gpus": ["RTX 2070 SUPER"]},
+            "requests": [{"id": "r1", "prompt_tokens": 100, "reused": 90, "secret_prompt": "SHOULD_NOT_LEAK"}],
+            "history": [{"ts": 1}],
+            "time": 123456.0,
+        }
+        fake_resp = mock.MagicMock()
+        fake_resp.read.return_value = json.dumps(fake_strata_payload).encode("utf-8")
+        fake_resp.__enter__.return_value = fake_resp
+        fake_resp.__exit__.return_value = False
+        with mock.patch("urllib.request.urlopen", return_value=fake_resp):
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), web_server.Handler)
+            port = srv.server_address[1]
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                c.request("GET", "/api/monitor/metrics")
+                r = c.getresponse()
+                body = json.loads(r.read().decode("utf-8"))
+                c.close()
+                self.assertEqual(r.status, 200)
+                self.assertEqual(body["source"], "strata_native_metrics")
+                self.assertTrue(body["api_monitor_off"])
+                self.assertNotIn("secret_prompt", json.dumps(body))
+
+                c2 = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                c2.request("POST", "/api/monitor/metrics", body=b"{}")
+                self.assertEqual(c2.getresponse().status, 404)
+                c2.close()
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

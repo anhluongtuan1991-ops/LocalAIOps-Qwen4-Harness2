@@ -119,6 +119,47 @@ def collect_version_manifest() -> dict[str, Any]:
     return {"git_sha": git_sha, "app_root": str(app_root), "files_sha256": files_sha}
 
 
+def collect_strata_native_metrics(strata_url: str = DEFAULT_STRATA_URL, timeout: int = 3) -> dict[str, Any] | None:
+    """Fetch read-only telemetry from local Strata GET /metrics without exposing control/prompt routes."""
+    import urllib.request
+
+    base = strata_url.rstrip("/")
+    if base.endswith("/v1"):
+        base = base[:-3]
+    try:
+        with urllib.request.urlopen(f"{base}/metrics", timeout=timeout) as r:
+            raw = json.loads(r.read().decode("utf-8", errors="replace"))
+    except Exception:
+        return None
+    if not isinstance(raw, dict):
+        return None
+    req_fields = (
+        "id", "time", "duration_s", "finish", "gen", "prompt_tokens", "reused",
+        "output_tokens", "first_engine_token_s", "prompt_total", "prompt_read",
+        "engine_generated", "prompt_ms", "decode_ms", "decode_tok_s", "hit_rate",
+        "drafts_offered", "drafts_accepted",
+    )
+    reqs = [
+        {k: item.get(k) for k in req_fields if k in item}
+        for item in (raw.get("requests") or [])[-10:]
+        if isinstance(item, dict)
+    ]
+    hist = raw.get("history")
+    return {
+        "source": "strata_native_metrics",
+        "api_monitor_off": True,
+        "time": raw.get("time"),
+        "engine": raw.get("engine"),
+        "live": raw.get("live"),
+        "conversation_cache": raw.get("conversation_cache"),
+        "totals": raw.get("totals"),
+        "hardware": raw.get("hardware"),
+        "hardware_static": raw.get("hardware_static"),
+        "requests": reqs,
+        "history": hist[-30:] if isinstance(hist, list) else [],
+    }
+
+
 def collect_telemetry() -> dict[str, Any]:
     gpus: list[dict[str, Any]] = []
     try:
@@ -161,7 +202,15 @@ def collect_telemetry() -> dict[str, Any]:
     except Exception:
         pass
 
-    return {"strata_ok": strata_ok, "model": strata_model, "gpus": gpus, "ram": ram, "ppc_running": PPC_STATE["running"]}
+    strata_metrics = collect_strata_native_metrics(DEFAULT_STRATA_URL, timeout=3) if strata_ok else None
+    return {
+        "strata_ok": strata_ok,
+        "model": strata_model,
+        "gpus": gpus,
+        "ram": ram,
+        "ppc_running": PPC_STATE["running"],
+        "strata_metrics": strata_metrics,
+    }
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -199,6 +248,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/telemetry":
             self._send_json(200, collect_telemetry())
+            return
+        if path == "/api/monitor/metrics":
+            m = collect_strata_native_metrics(DEFAULT_STRATA_URL, timeout=3)
+            if m is None:
+                self._send_json(503, {"ok": False, "error": "strata_metrics_unavailable"})
+            else:
+                self._send_json(200, m)
             return
         if path == "/api/groups":
             self._send_json(200, {"groups": INVENTORY.list_groups()})
