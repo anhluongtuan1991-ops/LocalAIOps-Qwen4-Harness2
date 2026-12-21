@@ -443,8 +443,44 @@ class Handler(BaseHTTPRequestHandler):
                 {
                     "files": list(tree.keys()),
                     "library_index": idx_txt,
+                    "library_entries": lib.entries() if lib.exists() else [],
                     "workspace_files": ws_files,
                     "ppc_state": PPC_STATE,
+                },
+            )
+            return
+        if path in ("/api/harness/file", "/api/harness/library/file"):
+            lib_root = DEFAULT_DATA_DIR / "harness_library" / "aiops"
+            sid_q = (qs.get("session_id") or [""])[0].strip()
+            rel_q = (qs.get("rel_path") or qs.get("path") or [""])[0].strip()
+            if sid_q:
+                if "/" in sid_q or "\\" in sid_q or ".." in sid_q:
+                    self._send_json(403, {"ok": False, "error": "forbidden_path"})
+                    return
+                rel_q = f"harnesses/{sid_q}/EXPERIENCE.md"
+            if not rel_q:
+                self._send_json(400, {"ok": False, "error": "missing_session_id_or_rel_path"})
+                return
+            rel_norm = urllib.parse.unquote(rel_q).replace("\\", "/").lstrip("/")
+            for prefix in ("harness_library/aiops/", "aiops/"):
+                if rel_norm.startswith(prefix):
+                    rel_norm = rel_norm[len(prefix):]
+            if ".." in Path(rel_norm).parts or not rel_norm.endswith(".md"):
+                self._send_json(403, {"ok": False, "error": "forbidden_path"})
+                return
+            target = _safe_contained_file(lib_root, rel_norm)
+            if target is None:
+                self._send_json(404, {"ok": False, "error": "file_not_found"})
+                return
+            raw_bytes = target.read_bytes()
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "rel_path": rel_norm,
+                    "content": raw_bytes.decode("utf-8", errors="replace"),
+                    "bytes": len(raw_bytes),
+                    "sha256": hashlib.sha256(raw_bytes).hexdigest(),
                 },
             )
             return

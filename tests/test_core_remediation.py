@@ -523,6 +523,50 @@ class TestCoreRemediation(unittest.TestCase):
                     srv.shutdown()
                     srv.server_close()
 
+    def test_harness_library_file_readonly_and_traversal_blocked(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "data").mkdir(parents=True)
+            exp_dir = root / "harness_library" / "aiops" / "harnesses" / "ses_051a9acd7181"
+            exp_dir.mkdir(parents=True)
+            (root / "harness_library" / "aiops" / "INDEX.md").write_text("# Index\n", encoding="utf-8")
+            (exp_dir / "EXPERIENCE.md").write_text("# ses_051a9acd7181\nLesson body\n", encoding="utf-8")
+            (root / "secrets").mkdir(parents=True)
+            (root / "secrets" / "admin.token").write_text("SECRET_TOK\n", encoding="utf-8")
+
+            inv = InventoryStore(root / "data" / "sessions.db", key_file=root / "fernet.key")
+            with mock.patch.object(web_server, "DEFAULT_DATA_DIR", root), \
+                 mock.patch.object(web_server, "INVENTORY", inv):
+                srv = ThreadingHTTPServer(("127.0.0.1", 0), web_server.Handler)
+                port = srv.server_address[1]
+                th = threading.Thread(target=srv.serve_forever, daemon=True)
+                th.start()
+                try:
+                    def _get(url_path):
+                        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                        c.request("GET", url_path)
+                        r = c.getresponse()
+                        return r.status, json.loads(r.read().decode("utf-8"))
+
+                    st1, b1 = _get("/api/harness/file?session_id=ses_051a9acd7181")
+                    self.assertEqual(st1, 200)
+                    self.assertIn("Lesson body", b1["content"])
+                    self.assertEqual(b1["rel_path"], "harnesses/ses_051a9acd7181/EXPERIENCE.md")
+
+                    st2, b2 = _get("/api/harness/file?rel_path=harness_library/aiops/INDEX.md")
+                    self.assertEqual(st2, 200)
+                    self.assertEqual(b2["content"].strip(), "# Index")
+
+                    st_t1, _ = _get("/api/harness/file?session_id=../secrets")
+                    self.assertEqual(st_t1, 403)
+                    st_t2, _ = _get("/api/harness/file?rel_path=../../secrets/admin.token")
+                    self.assertEqual(st_t2, 403)
+                    st_miss, _ = _get("/api/harness/file?session_id=ses_missing")
+                    self.assertEqual(st_miss, 404)
+                finally:
+                    srv.shutdown()
+                    srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()
