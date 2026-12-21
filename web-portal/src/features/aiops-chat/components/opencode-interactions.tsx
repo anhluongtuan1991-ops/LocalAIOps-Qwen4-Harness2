@@ -1,29 +1,112 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   useOpenCodePermissions,
   useOpenCodeQuestions,
   useOpenCodeRuntimeExtras,
+  useOpenCodeSession,
 } from '@assistant-ui/react-opencode'
-import { HelpCircle, ShieldAlert } from 'lucide-react'
+import { AlertCircle, HelpCircle, ShieldAlert } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
+function redactSecrets(text: string): string {
+  return text
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
+    .replace(/((?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*)([^\s'"]+)/gi, '$1[REDACTED]')
+}
+
+function formatPermissionCommand(perm: {
+  patterns: readonly string[]
+  toolInput?: unknown
+  metadata: Record<string, unknown>
+}): string {
+  const inputObj =
+    perm.toolInput && typeof perm.toolInput === 'object'
+      ? (perm.toolInput as Record<string, unknown>)
+      : null
+  const cmd =
+    typeof perm.metadata?.command === 'string'
+      ? perm.metadata.command
+      : typeof inputObj?.command === 'string'
+        ? inputObj.command
+        : ''
+  if (cmd) return redactSecrets(cmd)
+  if (perm.patterns.length > 0) {
+    return redactSecrets(perm.patterns.join(', '))
+  }
+  if (perm.toolInput !== undefined) {
+    return redactSecrets(JSON.stringify(perm.toolInput))
+  }
+  return ''
+}
+
 export function OpenCodeInteractionsBar() {
-  const { pending: permissions, reply: replyPermission } =
+  const { pending: allPermissions, reply: replyPermission } =
     useOpenCodePermissions()
+  const session = useOpenCodeSession()
   const questions = useOpenCodeQuestions()
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [errorById, setErrorById] = useState<Record<string, string>>({})
+  const inFlightRef = useRef<Set<string>>(new Set())
+
+  const activeSessionId = session?.id
+  const permissions = activeSessionId
+    ? allPermissions.filter((p) => p.sessionId === activeSessionId)
+    : allPermissions
 
   if (permissions.length === 0 && questions.length === 0) {
     return null
+  }
+
+  const handlePermissionReply = async (
+    permId: string,
+    decision: 'once' | 'reject'
+  ) => {
+    if (inFlightRef.current.has(permId)) return
+    inFlightRef.current.add(permId)
+    setBusyId(permId)
+    setErrorById((prev) => {
+      const next = { ...prev }
+      delete next[permId]
+      return next
+    })
+    try {
+      await replyPermission(permId, decision)
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Không thể gửi phản hồi phê duyệt (yêu cầu có thể đã hết hạn hoặc bị từ chối bởi máy chủ).'
+      setErrorById((prev) => ({ ...prev, [permId]: msg }))
+    } finally {
+      inFlightRef.current.delete(permId)
+      setBusyId((curr) => (curr === permId ? null : curr))
+    }
   }
 
   return (
     <div className='space-y-2 border-t bg-muted/30 px-4 py-3'>
       {permissions.map((perm) => {
         const isBusy = busyId === perm.id
+        const commandText = formatPermissionCommand(perm)
+        const targetText =
+          typeof perm.metadata?.target === 'string'
+            ? perm.metadata.target
+            : typeof perm.metadata?.host === 'string'
+              ? perm.metadata.host
+              : null
+        const reasonText =
+          typeof perm.metadata?.reason === 'string'
+            ? perm.metadata.reason
+            : typeof perm.metadata?.description === 'string'
+              ? perm.metadata.description
+              : typeof perm.title === 'string' && perm.title.trim()
+                ? perm.title
+                : 'chưa cung cấp'
+        const errMsg = errorById[perm.id]
+
         return (
           <Alert key={perm.id} className='border-amber-300 bg-amber-50/70'>
             <ShieldAlert className='size-4 text-amber-700' />
@@ -32,56 +115,60 @@ export function OpenCodeInteractionsBar() {
               <Badge variant='outline' className='font-mono text-xs'>
                 {perm.permission}
               </Badge>
+              {perm.toolName && (
+                <Badge variant='outline' className='font-mono text-[11px]'>
+                  {perm.toolName}
+                </Badge>
+              )}
+              <Badge
+                variant='outline'
+                className='border-amber-300 bg-amber-100/70 text-[11px] text-amber-900'
+              >
+                Đang chờ phê duyệt
+              </Badge>
             </AlertTitle>
             <AlertDescription className='mt-1.5 space-y-2 text-xs text-amber-900'>
-              {perm.patterns.length > 0 && (
-                <div className='rounded border border-amber-200 bg-background px-2.5 py-1.5 font-mono text-xs'>
-                  {perm.patterns.join(', ')}
+              <div className='flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-amber-800'>
+                <span>
+                  Phiên: <code className='font-mono'>{perm.sessionId}</code>
+                </span>
+                {targetText && (
+                  <span>
+                    Mục tiêu: <strong>{targetText}</strong>
+                  </span>
+                )}
+                <span>Lý do / Rủi ro: {reasonText}</span>
+              </div>
+
+              {commandText && (
+                <div className='max-h-36 overflow-auto rounded border border-amber-200 bg-background px-2.5 py-1.5 font-mono text-xs whitespace-pre-wrap break-all text-slate-800'>
+                  {commandText}
                 </div>
               )}
+
+              {errMsg && (
+                <div className='flex items-start gap-1.5 rounded border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700'>
+                  <AlertCircle className='mt-0.5 size-3.5 shrink-0' />
+                  <span>{errMsg}</span>
+                </div>
+              )}
+
               <div className='flex flex-wrap gap-2'>
                 <Button
+                  type='button'
                   size='sm'
                   variant='default'
                   disabled={isBusy}
-                  onClick={async () => {
-                    setBusyId(perm.id)
-                    try {
-                      await replyPermission(perm.id, 'once')
-                    } finally {
-                      setBusyId(null)
-                    }
-                  }}
+                  onClick={() => void handlePermissionReply(perm.id, 'once')}
                 >
-                  Cho phép 1 lần
+                  Cho phép một lần
                 </Button>
                 <Button
-                  size='sm'
-                  variant='secondary'
-                  disabled={isBusy}
-                  onClick={async () => {
-                    setBusyId(perm.id)
-                    try {
-                      await replyPermission(perm.id, 'always')
-                    } finally {
-                      setBusyId(null)
-                    }
-                  }}
-                >
-                  Luôn cho phép
-                </Button>
-                <Button
+                  type='button'
                   size='sm'
                   variant='destructive'
                   disabled={isBusy}
-                  onClick={async () => {
-                    setBusyId(perm.id)
-                    try {
-                      await replyPermission(perm.id, 'reject')
-                    } finally {
-                      setBusyId(null)
-                    }
-                  }}
+                  onClick={() => void handlePermissionReply(perm.id, 'reject')}
                 >
                   Từ chối
                 </Button>
@@ -169,6 +256,7 @@ function QuestionList({
               ))}
               <div className='flex flex-wrap gap-2'>
                 <Button
+                  type='button'
                   size='sm'
                   disabled={isBusy || currentSelected.length === 0}
                   onClick={async () => {
@@ -183,6 +271,7 @@ function QuestionList({
                   Gửi câu trả lời
                 </Button>
                 <Button
+                  type='button'
                   size='sm'
                   variant='outline'
                   disabled={isBusy}

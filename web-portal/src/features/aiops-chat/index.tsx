@@ -288,7 +288,9 @@ export function AiopsChatPage() {
   } = useChatAttachments()
 
   const activeSessionId =
-    session?.id ?? threadState.sessionId ?? 'ses_demo_lab_01'
+    session?.id ??
+    threadState.sessionId ??
+    (IS_ROUND_A_MOCK ? 'ses_demo_lab_01' : '')
 
   const openCatalogTab = useCallback(
     (kind: 'json' | 'terminal' | 'diff' | 'jsonl') => {

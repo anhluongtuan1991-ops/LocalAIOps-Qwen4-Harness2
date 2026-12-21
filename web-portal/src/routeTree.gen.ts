@@ -27,6 +27,7 @@ import { Route as AuthenticatedTrajectoriesIndexRouteImport } from './routes/_au
 import { Route as AuthenticatedTasksIndexRouteImport } from './routes/_authenticated/tasks/index'
 import { Route as AuthenticatedSettingsIndexRouteImport } from './routes/_authenticated/settings/index'
 import { Route as AuthenticatedPpcIndexRouteImport } from './routes/_authenticated/ppc/index'
+import { Route as AuthenticatedMonitorIndexRouteImport } from './routes/_authenticated/monitor/index'
 import { Route as AuthenticatedInventoryIndexRouteImport } from './routes/_authenticated/inventory/index'
 import { Route as AuthenticatedHelpCenterIndexRouteImport } from './routes/_authenticated/help-center/index'
 import { Route as AuthenticatedChatsIndexRouteImport } from './routes/_authenticated/chats/index'
@@ -130,6 +131,12 @@ const AuthenticatedPpcIndexRoute = AuthenticatedPpcIndexRouteImport.update({
   path: '/ppc/',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedMonitorIndexRoute =
+  AuthenticatedMonitorIndexRouteImport.update({
+    id: '/monitor/',
+    path: '/monitor/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedInventoryIndexRoute =
   AuthenticatedInventoryIndexRouteImport.update({
     id: '/inventory/',
@@ -211,6 +218,7 @@ export interface FileRoutesByFullPath {
   '/chats/': typeof AuthenticatedChatsIndexRoute
   '/help-center/': typeof AuthenticatedHelpCenterIndexRoute
   '/inventory/': typeof AuthenticatedInventoryIndexRoute
+  '/monitor/': typeof AuthenticatedMonitorIndexRoute
   '/ppc/': typeof AuthenticatedPpcIndexRoute
   '/settings/': typeof AuthenticatedSettingsIndexRoute
   '/tasks/': typeof AuthenticatedTasksIndexRoute
@@ -239,6 +247,7 @@ export interface FileRoutesByTo {
   '/chats': typeof AuthenticatedChatsIndexRoute
   '/help-center': typeof AuthenticatedHelpCenterIndexRoute
   '/inventory': typeof AuthenticatedInventoryIndexRoute
+  '/monitor': typeof AuthenticatedMonitorIndexRoute
   '/ppc': typeof AuthenticatedPpcIndexRoute
   '/settings': typeof AuthenticatedSettingsIndexRoute
   '/tasks': typeof AuthenticatedTasksIndexRoute
@@ -270,6 +279,7 @@ export interface FileRoutesById {
   '/_authenticated/chats/': typeof AuthenticatedChatsIndexRoute
   '/_authenticated/help-center/': typeof AuthenticatedHelpCenterIndexRoute
   '/_authenticated/inventory/': typeof AuthenticatedInventoryIndexRoute
+  '/_authenticated/monitor/': typeof AuthenticatedMonitorIndexRoute
   '/_authenticated/ppc/': typeof AuthenticatedPpcIndexRoute
   '/_authenticated/settings/': typeof AuthenticatedSettingsIndexRoute
   '/_authenticated/tasks/': typeof AuthenticatedTasksIndexRoute
@@ -301,6 +311,7 @@ export interface FileRouteTypes {
     | '/chats/'
     | '/help-center/'
     | '/inventory/'
+    | '/monitor/'
     | '/ppc/'
     | '/settings/'
     | '/tasks/'
@@ -329,6 +340,7 @@ export interface FileRouteTypes {
     | '/chats'
     | '/help-center'
     | '/inventory'
+    | '/monitor'
     | '/ppc'
     | '/settings'
     | '/tasks'
@@ -359,6 +371,7 @@ export interface FileRouteTypes {
     | '/_authenticated/chats/'
     | '/_authenticated/help-center/'
     | '/_authenticated/inventory/'
+    | '/_authenticated/monitor/'
     | '/_authenticated/ppc/'
     | '/_authenticated/settings/'
     | '/_authenticated/tasks/'
@@ -508,6 +521,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPpcIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/monitor/': {
+      id: '/_authenticated/monitor/'
+      path: '/monitor'
+      fullPath: '/monitor/'
+      preLoaderRoute: typeof AuthenticatedMonitorIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/inventory/': {
       id: '/_authenticated/inventory/'
       path: '/inventory'
@@ -613,6 +633,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedChatsIndexRoute: typeof AuthenticatedChatsIndexRoute
   AuthenticatedHelpCenterIndexRoute: typeof AuthenticatedHelpCenterIndexRoute
   AuthenticatedInventoryIndexRoute: typeof AuthenticatedInventoryIndexRoute
+  AuthenticatedMonitorIndexRoute: typeof AuthenticatedMonitorIndexRoute
   AuthenticatedPpcIndexRoute: typeof AuthenticatedPpcIndexRoute
   AuthenticatedTasksIndexRoute: typeof AuthenticatedTasksIndexRoute
   AuthenticatedTrajectoriesIndexRoute: typeof AuthenticatedTrajectoriesIndexRoute
@@ -628,6 +649,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedChatsIndexRoute: AuthenticatedChatsIndexRoute,
   AuthenticatedHelpCenterIndexRoute: AuthenticatedHelpCenterIndexRoute,
   AuthenticatedInventoryIndexRoute: AuthenticatedInventoryIndexRoute,
+  AuthenticatedMonitorIndexRoute: AuthenticatedMonitorIndexRoute,
   AuthenticatedPpcIndexRoute: AuthenticatedPpcIndexRoute,
   AuthenticatedTasksIndexRoute: AuthenticatedTasksIndexRoute,
   AuthenticatedTrajectoriesIndexRoute: AuthenticatedTrajectoriesIndexRoute,

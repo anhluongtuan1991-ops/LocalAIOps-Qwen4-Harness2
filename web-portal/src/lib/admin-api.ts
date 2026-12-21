@@ -38,9 +38,50 @@ function assertMockWriteAllowed() {
   }
 }
 
-async function fetchAdminJson<T>(path: string): Promise<T | null> {
+export interface MonitorGpuInfo {
+  index: number
+  name: string
+  vram_used_mib: number | null
+  vram_total_mib: number | null
+  temp_c: number | null
+  util_pct: number | null
+  power_w: number | null
+  pcie_info: string | null
+}
+
+export interface MonitorTelemetryData {
+  connection_state: 'ready' | 'busy' | 'disconnected' | 'stale'
+  strata_ok: boolean | null
+  model: string | null
+  parallel: number | null
+  mode: string | null
+  opencode_serve_up: boolean | null
+  ppc_running: boolean | null
+  active_requests: number | null
+  queued_requests: number | null
+  prefill_tok_s: number | null
+  decode_tok_s: number | null
+  ttft_ms: number | null
+  context_used_tokens: number | null
+  context_max_tokens: number | null
+  cache_hit_pct: number | null
+  cumulative_requests: number | null
+  cumulative_tokens: number | null
+  cpu_percent: number | null
+  ram_used_gib: number | null
+  ram_total_gib: number | null
+  gpus: MonitorGpuInfo[]
+  source_label: string
+  checked_at: string
+  is_mock: boolean
+}
+
+async function fetchAdminJson<T>(
+  path: string,
+  signal?: AbortSignal
+): Promise<T | null> {
   try {
-    const res = await fetch(`/api/admin${path}`)
+    const res = await fetch(`/api/admin${path}`, { signal })
     if (!res.ok) return null
     return (await res.json()) as T
   } catch {
@@ -183,6 +224,170 @@ export const adminApi = {
       }
     }
     return { ...store.telemetry }
+  },
+
+  async getMonitorTelemetry(
+    signal?: AbortSignal
+  ): Promise<MonitorTelemetryData> {
+    const checkedAt = new Date().toISOString()
+    if (!IS_ROUND_A_MOCK) {
+      const [tel, st] = await Promise.all([
+        fetchAdminJson<Record<string, unknown>>('/telemetry', signal),
+        fetchAdminJson<Record<string, unknown>>('/status', signal),
+      ])
+      if (!tel) {
+        return {
+          connection_state: 'disconnected',
+          strata_ok: false,
+          model: null,
+          parallel: null,
+          mode: typeof st?.mode === 'string' ? st.mode : null,
+          opencode_serve_up:
+            typeof st?.opencode_serve_up === 'boolean'
+              ? st.opencode_serve_up
+              : null,
+          ppc_running:
+            typeof st?.ppc_running === 'boolean' ? st.ppc_running : null,
+          active_requests: null,
+          queued_requests: null,
+          prefill_tok_s: null,
+          decode_tok_s: null,
+          ttft_ms: null,
+          context_used_tokens: null,
+          context_max_tokens: null,
+          cache_hit_pct: null,
+          cumulative_requests: null,
+          cumulative_tokens: null,
+          cpu_percent: null,
+          ram_used_gib: null,
+          ram_total_gib: null,
+          gpus: [],
+          source_label: 'Strata native / :18000 (/api/admin/telemetry)',
+          checked_at: checkedAt,
+          is_mock: false,
+        }
+      }
+
+      const numOrNull = (v: unknown): number | null =>
+        typeof v === 'number' && Number.isFinite(v) ? v : null
+      const ram =
+        tel.ram && typeof tel.ram === 'object'
+          ? (tel.ram as Record<string, unknown>)
+          : null
+      const rawGpus = Array.isArray(tel.gpus)
+        ? (tel.gpus as Array<Record<string, unknown>>)
+        : []
+      const gpus: MonitorGpuInfo[] = rawGpus.map((g, idx) => ({
+        index: numOrNull(g.index) ?? idx,
+        name: typeof g.name === 'string' ? g.name : `GPU ${idx}`,
+        vram_used_mib: numOrNull(g.vram_used_mib),
+        vram_total_mib: numOrNull(g.vram_total_mib),
+        temp_c: numOrNull(g.temp_c),
+        util_pct: numOrNull(g.util_pct),
+        power_w: numOrNull(g.power_w),
+        pcie_info: typeof g.pcie === 'string' ? g.pcie : null,
+      }))
+
+      const strataOk =
+        typeof tel.strata_ok === 'boolean' ? tel.strata_ok : null
+      const ppcRunning =
+        typeof tel.ppc_running === 'boolean'
+          ? tel.ppc_running
+          : typeof st?.ppc_running === 'boolean'
+            ? st.ppc_running
+            : null
+      const activeReq = numOrNull(tel.active_requests)
+      const isBusy =
+        ppcRunning === true ||
+        st?.status === 'busy' ||
+        (activeReq !== null && activeReq > 0)
+
+      return {
+        connection_state:
+          strataOk === false
+            ? 'disconnected'
+            : isBusy
+              ? 'busy'
+              : strataOk === true
+                ? 'ready'
+                : 'stale',
+        strata_ok: strataOk,
+        model: typeof tel.model === 'string' ? tel.model : null,
+        parallel:
+          numOrNull(tel.parallel) ?? numOrNull(st?.parallel) ?? null,
+        mode: typeof st?.mode === 'string' ? st.mode : null,
+        opencode_serve_up:
+          typeof st?.opencode_serve_up === 'boolean'
+            ? st.opencode_serve_up
+            : null,
+        ppc_running: ppcRunning,
+        active_requests: activeReq,
+        queued_requests: numOrNull(tel.queued_requests),
+        prefill_tok_s: numOrNull(tel.prefill_tok_s),
+        decode_tok_s: numOrNull(tel.decode_tok_s),
+        ttft_ms: numOrNull(tel.ttft_ms),
+        context_used_tokens: numOrNull(tel.context_used_tokens),
+        context_max_tokens: numOrNull(tel.context_max_tokens),
+        cache_hit_pct: numOrNull(tel.cache_hit_pct),
+        cumulative_requests: numOrNull(tel.cumulative_requests),
+        cumulative_tokens: numOrNull(tel.cumulative_tokens),
+        cpu_percent: numOrNull(tel.cpu_percent),
+        ram_used_gib: numOrNull(ram?.used_gib),
+        ram_total_gib: numOrNull(ram?.total_gib),
+        gpus,
+        source_label: 'Strata native / :18000 (/api/admin/telemetry)',
+        checked_at: checkedAt,
+        is_mock: false,
+      }
+    }
+
+    return {
+      connection_state: store.status.lock_state === 'busy' ? 'busy' : 'ready',
+      strata_ok: true,
+      model: store.telemetry.active_model,
+      parallel: store.telemetry.strata_parallel,
+      mode: 'mock_staging',
+      opencode_serve_up: true,
+      ppc_running: store.status.lock_state === 'busy',
+      active_requests: store.status.lock_state === 'busy' ? 1 : 0,
+      queued_requests: 0,
+      prefill_tok_s: null,
+      decode_tok_s: null,
+      ttft_ms: null,
+      context_used_tokens: null,
+      context_max_tokens: 65536,
+      cache_hit_pct: null,
+      cumulative_requests: null,
+      cumulative_tokens: null,
+      cpu_percent: store.telemetry.cpu_percent,
+      ram_used_gib: store.telemetry.ram_used_gb,
+      ram_total_gib: store.telemetry.ram_total_gb,
+      gpus: [
+        {
+          index: 0,
+          name: 'NVIDIA GeForce RTX 2070 SUPER',
+          vram_used_mib: 7213,
+          vram_total_mib: 8192,
+          temp_c: 31,
+          util_pct: 0,
+          power_w: null,
+          pcie_info: null,
+        },
+        {
+          index: 1,
+          name: 'Quadro P5000',
+          vram_used_mib: 7,
+          vram_total_mib: 16384,
+          temp_c: 40,
+          util_pct: 0,
+          power_w: null,
+          pcie_info: null,
+        },
+      ],
+      source_label: 'Staging-Mock Fixture',
+      checked_at: checkedAt,
+      is_mock: true,
+    }
   },
 
   async listInventory(): Promise<{

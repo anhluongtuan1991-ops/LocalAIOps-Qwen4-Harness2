@@ -2,6 +2,7 @@ import {
   Activity,
   BotMessageSquare,
   Cpu,
+  Gauge,
   Server,
 } from 'lucide-react'
 import { type SidebarData } from '../types'
@@ -42,6 +43,11 @@ export const sidebarData: SidebarData = {
           title: 'Lịch sử thực thi',
           url: '/trajectories',
           icon: Activity,
+        },
+        {
+          title: 'Monitor AI',
+          url: '/monitor',
+          icon: Gauge,
         },
       ],
     },
