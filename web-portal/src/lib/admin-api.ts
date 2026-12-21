@@ -1,3 +1,4 @@
+import { IS_ROUND_A_MOCK } from './opencode-client'
 import {
   INITIAL_ADMIN_STATUS,
   INITIAL_CREDENTIALS,
@@ -31,6 +32,21 @@ const store = new MockAdminStore()
 
 export const adminApi = {
   async getStatus(): Promise<AdminStatus> {
+    if (!IS_ROUND_A_MOCK) {
+      try {
+        const res = await fetch('/api/admin/status')
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        return (await res.json()) as AdminStatus
+      } catch {
+        return {
+          lock_state: 'unknown',
+          holder: null,
+          detail: 'Chưa có /api/admin/status live (HOLD gửi chat live)',
+          updated_at: new Date().toISOString(),
+          is_mock: false,
+        }
+      }
+    }
     return { ...store.status }
   },
 
@@ -50,7 +66,16 @@ export const adminApi = {
     return { ...store.status }
   },
 
-  async getTelemetry(): Promise<TelemetrySnapshot> {
+  async getTelemetry(): Promise<TelemetrySnapshot | null> {
+    if (!IS_ROUND_A_MOCK) {
+      try {
+        const res = await fetch('/api/admin/telemetry')
+        if (!res.ok) return null
+        return (await res.json()) as TelemetrySnapshot
+      } catch {
+        return null
+      }
+    }
     return { ...store.telemetry }
   },
 

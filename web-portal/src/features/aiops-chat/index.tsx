@@ -32,11 +32,14 @@ import {
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
 import { adminApi } from '@/lib/admin-api'
+import { IS_ROUND_A_MOCK } from '@/lib/opencode-client'
 import { mockOpenCodeServer } from '@/mocks/opencode-mock-fetch'
 import {
   CATALOG_TABS,
   EvidenceSplitPanel,
+  type LiveArtifactFile,
   type LiveTerminalCommand,
+  type LiveTokenTotals,
   type PanelTabItem,
 } from './components/evidence-side-panel'
 import {
@@ -69,52 +72,150 @@ export function AiopsChatPage() {
   const [activeTabId, setActiveTabId] = useState<string | null>(null)
   const [focusCommand, setFocusCommand] = useState<string | null>(null)
 
-  const liveCommands = useMemo<LiveTerminalCommand[]>(() => {
-    const out: LiveTerminalCommand[] = []
+  const {
+    liveCommands,
+    liveFiles,
+    liveTokens,
+    liveJsonlLines,
+  } = useMemo(() => {
+    const cmds: LiveTerminalCommand[] = []
+    const files: LiveArtifactFile[] = []
+    const jsonl: string[] = []
+    let inputSum = 0
+    let cacheReadSum = 0
+    let outputSum = 0
+    let reasoningSum = 0
+    let hasInput = false
+    let hasCacheRead = false
+    let hasOutput = false
+    let hasReasoning = false
+
     for (const msgId of threadState.messageOrder) {
       const msg = threadState.messagesById[msgId]
       if (!msg) continue
+      const info = msg.info
+      if (info) {
+        jsonl.push(
+          JSON.stringify({
+            type: 'message',
+            id: info.id,
+            role: info.role,
+            sessionID: info.sessionID,
+            created: info.time?.created,
+          })
+        )
+        if (info.role === 'assistant' && info.tokens) {
+          if (typeof info.tokens.input === 'number') {
+            inputSum += info.tokens.input
+            hasInput = true
+          }
+          if (typeof info.tokens.cache?.read === 'number') {
+            cacheReadSum += info.tokens.cache.read
+            hasCacheRead = true
+          }
+          if (typeof info.tokens.output === 'number') {
+            outputSum += info.tokens.output
+            hasOutput = true
+          }
+          if (typeof info.tokens.reasoning === 'number') {
+            reasoningSum += info.tokens.reasoning
+            hasReasoning = true
+          }
+        }
+      }
+
       for (const part of msg.parts) {
-        if (part.type !== 'tool') continue
-        const state = part.state
-        const input = (state.input ?? {}) as Record<string, unknown>
-        const cmd =
-          typeof input.command === 'string'
-            ? input.command
-            : typeof input.query === 'string'
-              ? input.query
-              : part.tool
-        const status: LiveTerminalCommand['status'] =
-          state.status === 'error'
-            ? 'error'
-            : state.status === 'completed'
-              ? 'completed'
-              : 'running'
-        const meta = (
-          'metadata' in state ? state.metadata : undefined
-        ) as Record<string, unknown> | undefined
-        const durationMs =
-          typeof meta?.durationMs === 'number' ? meta.durationMs : undefined
-        out.push({
-          id: part.id,
-          command: cmd,
-          status,
-          durationMs,
-          stdout:
-            state.status === 'completed' && typeof state.output === 'string'
-              ? state.output
-              : '',
-          stderr:
-            state.status === 'error' && typeof state.error === 'string'
-              ? state.error
-              : '',
-        })
+        if (part.type === 'tool') {
+          const state = part.state
+          const input = (state.input ?? {}) as Record<string, unknown>
+          const cmd =
+            typeof input.command === 'string'
+              ? input.command
+              : typeof input.query === 'string'
+                ? input.query
+                : part.tool
+          const status: LiveTerminalCommand['status'] =
+            state.status === 'error'
+              ? 'error'
+              : state.status === 'completed'
+                ? 'completed'
+                : 'running'
+          const meta = (
+            'metadata' in state ? state.metadata : undefined
+          ) as Record<string, unknown> | undefined
+          const exitCode =
+            typeof meta?.exitCode === 'number' ? meta.exitCode : null
+          const durationMs =
+            typeof meta?.durationMs === 'number' ? meta.durationMs : undefined
+          const startedAt =
+            'time' in state && state.time && typeof state.time.start === 'number'
+              ? state.time.start
+              : undefined
+
+          cmds.push({
+            id: part.id,
+            command: cmd,
+            status,
+            exitCode,
+            durationMs,
+            startedAt,
+            stdout:
+              state.status === 'completed' && typeof state.output === 'string'
+                ? state.output
+                : '',
+            stderr:
+              state.status === 'error' && typeof state.error === 'string'
+                ? state.error
+                : '',
+          })
+          jsonl.push(
+            JSON.stringify({
+              type: 'tool',
+              id: part.id,
+              tool: part.tool,
+              command: cmd,
+              status,
+              exitCode,
+              durationMs,
+            })
+          )
+        } else if (part.type === 'file') {
+          files.push({
+            id: part.id,
+            filename: part.filename || 'artifact.json',
+            mime: part.mime || 'application/json',
+            url: part.url || '',
+          })
+          jsonl.push(
+            JSON.stringify({
+              type: 'file',
+              id: part.id,
+              filename: part.filename,
+              mime: part.mime,
+            })
+          )
+        }
       }
     }
-    return out
+
+    cmds.sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0))
+
+    const tokens: LiveTokenTotals = {
+      input: hasInput ? inputSum : null,
+      cacheRead: hasCacheRead ? cacheReadSum : null,
+      output: hasOutput ? outputSum : null,
+      reasoning: hasReasoning ? reasoningSum : null,
+    }
+
+    return {
+      liveCommands: cmds,
+      liveFiles: files,
+      liveTokens: tokens,
+      liveJsonlLines: jsonl,
+    }
   }, [threadState.messageOrder, threadState.messagesById])
 
-  const [showQuickApproval, setShowQuickApproval] = useState(true)
+  const [showQuickApproval, setShowQuickApproval] = useState(IS_ROUND_A_MOCK)
   const [slashOpen, setSlashOpen] = useState(false)
   const [selectedTargets, setSelectedTargets] = useState<SelectedTarget[]>([])
   const [targetPickerOpen, setTargetPickerOpen] = useState(false)
@@ -223,7 +324,8 @@ export function AiopsChatPage() {
         ? 'border-rose-200 bg-rose-50 text-rose-700'
         : 'border-amber-200 bg-amber-50 text-amber-700'
 
-  const isBusyLock = lockState === 'busy'
+  const isBusyLock =
+    lockState === 'busy' || (!IS_ROUND_A_MOCK && lockState === 'unknown')
   const isStreaming =
     isRunning || threadState.runState.type === 'streaming'
 
@@ -577,9 +679,13 @@ export function AiopsChatPage() {
 
             <EvidenceSplitPanel
               open={panelOpen}
+              sessionId={activeSessionId}
               tabs={tabs}
               activeTabId={activeTabId}
               liveCommands={liveCommands}
+              liveFiles={liveFiles}
+              liveTokens={liveTokens}
+              liveJsonlLines={liveJsonlLines}
               focusCommand={focusCommand}
               onClearFocusCommand={() => setFocusCommand(null)}
               onSelectTab={setActiveTabId}

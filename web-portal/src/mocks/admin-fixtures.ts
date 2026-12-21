@@ -6,7 +6,7 @@ export interface AdminStatus {
   session_id?: string
   detail: string
   updated_at: string
-  is_mock: true
+  is_mock: boolean
 }
 
 export interface TelemetrySnapshot {
@@ -18,7 +18,7 @@ export interface TelemetrySnapshot {
   strata_parallel: number
   active_model: string
   updated_at: string
-  is_mock: true
+  is_mock: boolean
 }
 
 export interface InventoryGroup {

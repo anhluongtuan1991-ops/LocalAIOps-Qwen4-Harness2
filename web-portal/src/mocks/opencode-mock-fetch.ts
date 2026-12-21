@@ -655,6 +655,30 @@ export const mockOpenCodeFetch: typeof fetch = async (input, init) => {
     return jsonResponse(mockOpenCodeServer.getMessages(msgMatch[1]))
   }
 
+  const diffMatch = path.match(/^\/session\/([^/]+)\/diff$/)
+  if (method === 'GET' && diffMatch) {
+    if (diffMatch[1] === 'ses_demo_lab_01') {
+      return jsonResponse([
+        {
+          file: '/etc/nginx/conf.d/aiops-portal.conf',
+          patch:
+            '@@ -12,4 +12,5 @@\n   proxy_http_version 1.1;\n-  proxy_read_timeout 60s;\n+  proxy_read_timeout 3600s;\n+  proxy_buffering off;',
+          additions: 2,
+          deletions: 1,
+          status: 'modified',
+        },
+        {
+          file: '/etc/systemd/system/opencode-serve.service',
+          patch: '@@ -6,1 +6,1 @@\n-Restart=on-failure\n+Restart=always',
+          additions: 1,
+          deletions: 1,
+          status: 'modified',
+        },
+      ])
+    }
+    return jsonResponse([])
+  }
+
   const promptAsyncMatch = path.match(/^\/session\/([^/]+)\/prompt_async$/)
   if (method === 'POST' && promptAsyncMatch) {
     mockOpenCodeServer.promptAsync(

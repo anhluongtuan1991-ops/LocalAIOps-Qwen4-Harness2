@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { Badge } from '@/components/ui/badge'
+import { IS_ROUND_A_MOCK } from '@/lib/opencode-client'
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -34,7 +35,7 @@ export function AppTitle() {
               variant='outline'
               className='shrink-0 border-slate-200 bg-slate-100 px-1.5 py-0 text-[10px] font-medium text-slate-600 group-data-[collapsible=icon]:hidden'
             >
-              Mock Vòng A
+              {IS_ROUND_A_MOCK ? 'Staging-Mock' : 'Staging-Live'}
             </Badge>
           </Link>
         </SidebarMenuButton>

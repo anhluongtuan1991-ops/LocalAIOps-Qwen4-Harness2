@@ -120,10 +120,10 @@ try {
 
   // Open Evidence Split Panel, add a 2nd tab, verify live command sync, capture desktop-chat-panel.png, then test Permission + Question + Busy lock
   await page.getByRole('button', { name: 'Mở bảng bằng chứng và tài nguyên' }).click()
-  await page.getByText('Lab Linux 01 › ses_demo_lab_01 › health-report-lab-01.json').waitFor({ timeout: 5000 })
+  await page.getByText('ses_demo_lab_01 › Báo cáo (JSON)').waitFor({ timeout: 5000 })
   await page.getByRole('button', { name: 'Mở thêm tab bằng chứng' }).click()
   await page.getByRole('menuitem', { name: 'Lệnh đã chạy' }).click()
-  await page.getByText('Lab Linux 01 › ses_demo_lab_01 › Lệnh đã chạy').waitFor({ timeout: 5000 })
+  await page.getByText('ses_demo_lab_01 › Lệnh đã chạy').waitFor({ timeout: 5000 })
   await page.locator('[data-cmd-name="uptime && free -m"]').waitFor({ timeout: 5000 })
   await page.screenshot({
     path: path.join(SCREENSHOT_DIR, 'desktop-chat-panel.png'),
@@ -183,7 +183,7 @@ try {
   // Capture mobile Evidence Sheet open
   await mPage.goto(`${BASE_URL}/chat`, { waitUntil: 'networkidle' })
   await mPage.getByRole('button', { name: 'Mở bảng bằng chứng và tài nguyên' }).click()
-  await mPage.getByText('Lab Linux 01 › ses_demo_lab_01 › health-report-lab-01.json').waitFor({ timeout: 5000 })
+  await mPage.getByText('ses_demo_lab_01 › Báo cáo (JSON)').waitFor({ timeout: 5000 })
   await wait(400)
   await mPage.screenshot({
     path: path.join(SCREENSHOT_DIR, 'mobile-chat-sheet.png'),

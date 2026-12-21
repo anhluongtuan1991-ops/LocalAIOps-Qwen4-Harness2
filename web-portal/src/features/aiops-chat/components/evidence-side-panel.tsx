@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import {
   Check,
   Copy,
@@ -29,7 +30,16 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { IS_ROUND_A_MOCK, opencodeClient } from '@/lib/opencode-client'
 import type { AdminStatus, TelemetrySnapshot } from '@/mocks/admin-fixtures'
+
+export interface SessionFileDiff {
+  file: string
+  patch: string
+  additions: number
+  deletions: number
+  status?: 'added' | 'deleted' | 'modified'
+}
 
 export type PanelTabKind = 'json' | 'terminal' | 'diff' | 'jsonl'
 
@@ -37,9 +47,25 @@ export interface LiveTerminalCommand {
   id: string
   command: string
   status: 'completed' | 'error' | 'running'
+  exitCode?: number | null
   durationMs?: number
+  startedAt?: number
   stdout: string
   stderr: string
+}
+
+export interface LiveArtifactFile {
+  id: string
+  filename: string
+  mime: string
+  url: string
+}
+
+export interface LiveTokenTotals {
+  input: number | null
+  cacheRead: number | null
+  output: number | null
+  reasoning: number | null
 }
 
 export interface PanelTabItem {
@@ -57,80 +83,41 @@ export const CATALOG_TABS: Record<
     id: 'tab_json_health',
     kind: 'json',
     title: 'Báo cáo (JSON)',
-    breadcrumb: 'Lab Linux 01 › ses_demo_lab_01 › health-report-lab-01.json',
+    breadcrumb: 'OpenCode › Báo cáo (JSON)',
   },
   terminal: {
     id: 'tab_terminal_ssh',
     kind: 'terminal',
     title: 'Lệnh đã chạy',
-    breadcrumb: 'Lab Linux 01 › ses_demo_lab_01 › Lệnh đã chạy',
+    breadcrumb: 'OpenCode › Lệnh đã chạy',
   },
   diff: {
     id: 'tab_diff_mock',
     kind: 'diff',
     title: 'Thay đổi (Diff)',
-    breadcrumb: 'Lab Linux 01 › ses_demo_lab_01 › Thay đổi (Diff)',
+    breadcrumb: 'OpenCode › Thay đổi (Diff)',
   },
   jsonl: {
     id: 'tab_jsonl_mock',
     kind: 'jsonl',
     title: 'Log kiểm toán (JSONL)',
-    breadcrumb: 'Lab Linux 01 › ses_demo_lab_01 › Log kiểm toán (JSONL)',
+    breadcrumb: 'OpenCode › Log kiểm toán (JSONL)',
   },
 }
-
-const HEALTH_REPORT_DATA = {
-  host: 'lab-app-01.internal',
-  checked_at: '2026-12-20T22:30:00+07:00',
-  partitions: [
-    { mount: '/', used: '18G', size: '50G', use_pct: 38, status: 'Bình thường' },
-    { mount: '/data', used: '142G', size: '500G', use_pct: 29, status: 'Bình thường' },
-  ],
-  systemd_failed: 0,
-  journal_err_24h: 0,
-}
-
-const FALLBACK_COMMANDS: LiveTerminalCommand[] = [
-  {
-    id: 'fallback_1',
-    command: 'df -h / /data',
-    status: 'completed',
-    durationMs: 240,
-    stdout:
-      'Filesystem      Size  Used Avail Use% Mounted on\n/dev/sda2        50G   18G   30G  38% /\n/dev/sdb1       500G  142G  358G  29% /data',
-    stderr: '',
-  },
-  {
-    id: 'fallback_2',
-    command: 'systemctl --failed --no-pager',
-    status: 'completed',
-    durationMs: 185,
-    stdout: '0 loaded units listed.',
-    stderr: '',
-  },
-  {
-    id: 'fallback_3',
-    command: 'journalctl -p err -n 5 --no-pager',
-    status: 'completed',
-    durationMs: 310,
-    stdout: '-- No entries --\nKhông ghi nhận lỗi mức ERR trong 24 giờ qua.',
-    stderr: '',
-  },
-]
-
-const JSONL_RAW_LOG = [
-  '{"type":"step_start","session":"ses_demo_lab_01","target":"lab-app-01.internal"}',
-  '{"type":"tool","tool":"ssh_exec","cmd":"df -h / /data","exit":0,"ms":240}',
-  '{"type":"tool","tool":"ssh_exec","cmd":"systemctl --failed --no-pager","exit":0,"ms":185}',
-  '{"type":"tool","tool":"ssh_exec","cmd":"journalctl -p err -n 5 --no-pager","exit":0,"ms":310}',
-  '{"type":"step_finish","tokens":{"input":1840,"cache_read":1024,"output":412,"reasoning":196}}',
-].join('\n')
 
 function TabIcon({ kind }: { kind: PanelTabKind }) {
-  if (kind === 'json') return <FileJson className='size-3.5 shrink-0 text-sky-600' />
-  if (kind === 'terminal') return <Terminal className='size-3.5 shrink-0 text-emerald-600' />
-  if (kind === 'diff') return <FileCode2 className='size-3.5 shrink-0 text-violet-600' />
+  if (kind === 'json')
+    return <FileJson className='size-3.5 shrink-0 text-sky-600' />
+  if (kind === 'terminal')
+    return <Terminal className='size-3.5 shrink-0 text-emerald-600' />
+  if (kind === 'diff')
+    return <FileCode2 className='size-3.5 shrink-0 text-violet-600' />
   return <FileText className='size-3.5 shrink-0 text-amber-600' />
+}
+
+function formatTokenCount(val: number | null): string {
+  if (val === null) return 'Không có dữ liệu'
+  return val.toLocaleString('vi-VN')
 }
 
 function JsonSyntaxView({ data }: { data: unknown }) {
@@ -161,16 +148,20 @@ function JsonSyntaxView({ data }: { data: unknown }) {
 
 interface EvidenceSplitPanelProps {
   open: boolean
+  sessionId: string
   tabs: PanelTabItem[]
   activeTabId: string | null
   liveCommands: LiveTerminalCommand[]
+  liveFiles: LiveArtifactFile[]
+  liveTokens: LiveTokenTotals
+  liveJsonlLines: string[]
   focusCommand: string | null
   onClearFocusCommand: () => void
   onSelectTab: (id: string) => void
   onCloseTab: (id: string) => void
   onOpenCatalogTab: (kind: 'json' | 'terminal' | 'diff' | 'jsonl') => void
   onClosePanel: () => void
-  telemetry?: TelemetrySnapshot
+  telemetry?: TelemetrySnapshot | null
   statusData?: AdminStatus
   onTriggerPermission: () => void
   onTriggerQuestion: () => void
@@ -179,9 +170,13 @@ interface EvidenceSplitPanelProps {
 }
 
 function PanelInner({
+  sessionId,
   tabs,
   activeTab,
   liveCommands,
+  liveFiles,
+  liveTokens,
+  liveJsonlLines,
   focusCommand,
   onClearFocusCommand,
   onSelectTab,
@@ -198,9 +193,13 @@ function PanelInner({
   onToggleLock,
   onToggleQuickApproval,
 }: {
+  sessionId: string
   tabs: PanelTabItem[]
   activeTab: PanelTabItem
   liveCommands: LiveTerminalCommand[]
+  liveFiles: LiveArtifactFile[]
+  liveTokens: LiveTokenTotals
+  liveJsonlLines: string[]
   focusCommand: string | null
   onClearFocusCommand: () => void
   onSelectTab: (id: string) => void
@@ -210,18 +209,28 @@ function PanelInner({
   isMaximized: boolean
   onToggleMaximize: () => void
   isMobile: boolean
-  telemetry?: TelemetrySnapshot
+  telemetry?: TelemetrySnapshot | null
   statusData?: AdminStatus
   onTriggerPermission: () => void
   onTriggerQuestion: () => void
   onToggleLock: () => void
   onToggleQuickApproval: () => void
 }) {
-  const [jsonAsTable, setJsonAsTable] = useState(false)
   const [refreshTick, setRefreshTick] = useState(0)
 
-  const commandsToRender =
-    liveCommands.length > 0 ? liveCommands : FALLBACK_COMMANDS
+  const {
+    data: sessionDiffs = [],
+    isLoading: isDiffLoading,
+    refetch: refetchDiff,
+  } = useQuery({
+    queryKey: ['opencode-session-diff', sessionId],
+    queryFn: async (): Promise<SessionFileDiff[]> => {
+      if (!sessionId) return []
+      const res = await opencodeClient.session.diff({ sessionID: sessionId })
+      return Array.isArray(res.data) ? res.data : []
+    },
+    enabled: activeTab.kind === 'diff' && !!sessionId,
+  })
 
   useEffect(() => {
     if (activeTab.kind !== 'terminal' || !focusCommand) return
@@ -234,23 +243,50 @@ function PanelInner({
     }
   }, [activeTab.kind, focusCommand, onClearFocusCommand])
 
+  const decodedReportObjects = useMemo(() => {
+    return liveFiles.map((f) => {
+      let parsed: unknown = null
+      if (f.url.startsWith('data:application/json')) {
+        try {
+          const comma = f.url.indexOf(',')
+          if (comma !== -1) {
+            parsed = JSON.parse(decodeURIComponent(f.url.slice(comma + 1)))
+          }
+        } catch {
+          parsed = null
+        }
+      }
+      return { ...f, parsed }
+    })
+  }, [liveFiles])
+
+  const jsonlText = liveJsonlLines.join('\n')
+
   const getActiveText = () => {
     if (activeTab.kind === 'json') {
-      return JSON.stringify(HEALTH_REPORT_DATA, null, 2)
+      return JSON.stringify(
+        { sessionId, artifacts: decodedReportObjects, telemetry: telemetry ?? null },
+        null,
+        2
+      )
     }
     if (activeTab.kind === 'terminal') {
-      return commandsToRender
+      return liveCommands
         .map((c) => `$ ${c.command}\n${c.stdout || c.stderr}`)
         .join('\n\n')
     }
     if (activeTab.kind === 'jsonl') {
-      return JSONL_RAW_LOG
+      return jsonlText
     }
-    return 'proxy_read_timeout 3600s; proxy_buffering off;'
+    return JSON.stringify(sessionDiffs, null, 2)
   }
 
   const copyActiveContent = async () => {
     const text = getActiveText()
+    if (!text) {
+      toast.info('Chưa có dữ liệu để sao chép')
+      return
+    }
     try {
       await navigator.clipboard?.writeText(text)
       toast.success('Đã sao chép nội dung tab hiện tại')
@@ -261,24 +297,29 @@ function PanelInner({
 
   const downloadActiveContent = () => {
     const text = getActiveText()
+    if (!text) {
+      toast.info('Chưa có dữ liệu để tải xuống')
+      return
+    }
     const ext =
       activeTab.kind === 'json'
         ? 'json'
         : activeTab.kind === 'jsonl'
           ? 'jsonl'
           : activeTab.kind === 'diff'
-            ? 'diff'
+            ? 'json'
             : 'log'
     const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `${activeTab.id}.${ext}`
+    a.download = `${sessionId || 'session'}-${activeTab.id}.${ext}`
     a.click()
     URL.revokeObjectURL(url)
   }
 
   const catalogKeys = ['json', 'terminal', 'diff', 'jsonl'] as const
+  const breadcrumbText = `${sessionId} › ${activeTab.title}`
 
   return (
     <div className='flex min-h-0 flex-1 flex-col bg-white'>
@@ -358,7 +399,7 @@ function PanelInner({
       {/* Hàng 2 — Breadcrumb & Toolbar */}
       <div className='flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs'>
         <div className='min-w-0 truncate font-mono text-[11px] text-slate-600'>
-          {activeTab.breadcrumb}
+          {breadcrumbText}
         </div>
         <div className='flex shrink-0 items-center gap-0.5'>
           <Button
@@ -388,11 +429,12 @@ function PanelInner({
             variant='ghost'
             size='icon'
             className='size-7 text-slate-500 hover:text-slate-900'
-            aria-label='Làm mới dữ liệu mock'
+            aria-label='Làm mới dữ liệu'
             title='Làm mới'
             onClick={() => {
               setRefreshTick((n) => n + 1)
-              toast.success('Đã làm mới dữ liệu giả lập')
+              if (activeTab.kind === 'diff') void refetchDiff()
+              toast.success('Đã làm mới dữ liệu phiên')
             }}
           >
             <RefreshCw className='size-3.5' />
@@ -435,243 +477,267 @@ function PanelInner({
       >
         {activeTab.kind === 'json' && (
           <div className='space-y-2.5'>
-            <div className='flex items-center justify-between'>
-              <span className='font-medium text-slate-700'>
-                Báo cáo kiểm tra hệ thống
-              </span>
-              <Button
-                type='button'
-                size='sm'
-                variant='outline'
-                className='h-6 border-slate-200 px-2 text-[11px]'
-                onClick={() => setJsonAsTable((v) => !v)}
-              >
-                {jsonAsTable ? 'Xem JSON' : 'Xem dạng bảng'}
-              </Button>
+            <div className='text-[11px] text-slate-500'>
+              Nguồn:{' '}
+              {IS_ROUND_A_MOCK
+                ? 'OpenCode native FilePart (Staging-Mock)'
+                : 'OpenCode native FilePart (Live)'}
             </div>
 
-            {jsonAsTable ? (
-              <div className='overflow-x-auto rounded-lg border border-slate-200'>
-                <table className='w-full border-collapse text-xs'>
-                  <thead>
-                    <tr className='border-b border-slate-200 bg-slate-50 text-start'>
-                      <th className='px-2.5 py-1.5 text-start font-medium text-slate-600'>
-                        Phân vùng
-                      </th>
-                      <th className='px-2.5 py-1.5 text-start font-medium text-slate-600'>
-                        Đã dùng
-                      </th>
-                      <th className='px-2.5 py-1.5 text-start font-medium text-slate-600'>
-                        Trạng thái
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className='divide-y divide-slate-200'>
-                    {HEALTH_REPORT_DATA.partitions.map((p) => (
-                      <tr key={p.mount}>
-                        <td className='px-2.5 py-1.5 font-mono'>{p.mount}</td>
-                        <td className='px-2.5 py-1.5 font-mono'>
-                          {p.used} / {p.size} ({p.use_pct}%)
-                        </td>
-                        <td className='px-2.5 py-1.5'>
-                          <span className='inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] text-emerald-700'>
-                            <span className='size-1.5 rounded-full bg-emerald-500' />
-                            {p.status}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            {decodedReportObjects.length === 0 ? (
+              <div className='rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500'>
+                Chưa có báo cáo JSON hoặc tệp đính kèm từ phiên hiện tại.
               </div>
             ) : (
-              <JsonSyntaxView data={HEALTH_REPORT_DATA} />
+              decodedReportObjects.map((item) => (
+                <div key={item.id} className='space-y-1.5'>
+                  <div className='flex items-center justify-between'>
+                    <span className='font-mono font-medium text-slate-800'>
+                      {item.filename}
+                    </span>
+                    <Badge
+                      variant='outline'
+                      className='border-slate-200 bg-slate-50 text-[10px] text-slate-600'
+                    >
+                      {item.mime}
+                    </Badge>
+                  </div>
+                  {item.parsed ? (
+                    <JsonSyntaxView data={item.parsed} />
+                  ) : (
+                    <div className='rounded-lg border border-slate-200 bg-slate-50 p-2.5 font-mono text-[11px] text-slate-600'>
+                      {item.url || 'Không có nội dung xem trước'}
+                    </div>
+                  )}
+                </div>
+              ))
             )}
 
             <div className='rounded-lg border border-slate-200 bg-slate-50/70 p-2.5'>
               <div className='mb-1 font-medium text-slate-700'>
                 Tài nguyên (/api/telemetry)
               </div>
-              <div className='flex flex-wrap justify-between gap-2 text-[11px] text-slate-600'>
-                <span>Host: {telemetry?.hostname ?? '—'}</span>
-                <span>
-                  CPU/RAM:{' '}
-                  {telemetry
-                    ? `${telemetry.cpu_percent}% · ${telemetry.ram_used_gb}/${telemetry.ram_total_gb} GB`
-                    : '—'}
-                </span>
-                <span>Strata: --parallel {telemetry?.strata_parallel ?? 1}</span>
-              </div>
+              {telemetry ? (
+                <div className='flex flex-wrap justify-between gap-2 text-[11px] text-slate-600'>
+                  <span>Host: {telemetry.hostname}</span>
+                  <span>
+                    CPU/RAM: {telemetry.cpu_percent}% · {telemetry.ram_used_gb}/
+                    {telemetry.ram_total_gb} GB
+                  </span>
+                  <span>Strata: --parallel {telemetry.strata_parallel}</span>
+                </div>
+              ) : (
+                <div className='text-[11px] text-slate-500'>
+                  Không khả dụng trong chế độ hiện tại.
+                </div>
+              )}
             </div>
           </div>
         )}
 
         {activeTab.kind === 'terminal' && (
           <div className='space-y-2.5'>
-            {commandsToRender.map((cmd) => (
-              <div
-                key={cmd.id}
-                data-cmd-name={cmd.command}
-                className='overflow-hidden rounded-lg border border-slate-200'
-              >
-                <div className='flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-1.5'>
-                  <span className='truncate font-mono font-medium text-slate-800'>
-                    $ {cmd.command}
-                  </span>
-                  <div className='flex shrink-0 items-center gap-2'>
-                    <Badge
-                      variant='outline'
-                      className={
-                        cmd.status === 'error'
-                          ? 'border-rose-200 bg-rose-50 text-[10px] text-rose-700'
-                          : cmd.status === 'running'
-                            ? 'border-amber-200 bg-amber-50 text-[10px] text-amber-700'
-                            : 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
-                      }
-                    >
-                      {cmd.status === 'error'
-                        ? 'exit: 1'
-                        : cmd.status === 'running'
-                          ? 'đang chạy'
-                          : 'exit: 0'}
-                    </Badge>
-                    {cmd.durationMs != null && (
-                      <span className='text-[11px] text-slate-400'>
-                        {cmd.durationMs}ms
-                      </span>
-                    )}
-                  </div>
-                </div>
-                {cmd.stdout && (
-                  <pre className='overflow-x-auto bg-white p-2.5 font-mono text-[11px] whitespace-pre-wrap text-slate-800'>
-                    {cmd.stdout}
-                  </pre>
-                )}
-                {cmd.stderr && (
-                  <pre className='overflow-x-auto bg-rose-50 p-2.5 font-mono text-[11px] whitespace-pre-wrap text-rose-700'>
-                    {cmd.stderr}
-                  </pre>
-                )}
+            <div className='text-[11px] text-slate-500'>
+              Nguồn: OpenCode native ToolPart · Session{' '}
+              <span className='font-mono'>{sessionId}</span>
+            </div>
+
+            {liveCommands.length === 0 ? (
+              <div className='rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500'>
+                Chưa có lệnh nào được thực thi trong phiên này.
               </div>
-            ))}
+            ) : (
+              liveCommands.map((cmd) => (
+                <div
+                  key={cmd.id}
+                  data-cmd-name={cmd.command}
+                  className='overflow-hidden rounded-lg border border-slate-200'
+                >
+                  <div className='flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-1.5'>
+                    <span className='truncate font-mono font-medium text-slate-800'>
+                      $ {cmd.command}
+                    </span>
+                    <div className='flex shrink-0 items-center gap-2'>
+                      <Badge
+                        variant='outline'
+                        className={
+                          cmd.status === 'error'
+                            ? 'border-rose-200 bg-rose-50 text-[10px] text-rose-700'
+                            : cmd.status === 'running'
+                              ? 'border-amber-200 bg-amber-50 text-[10px] text-amber-700'
+                              : 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                        }
+                      >
+                        {cmd.status === 'error'
+                          ? `exit: ${cmd.exitCode ?? 1}`
+                          : cmd.status === 'running'
+                            ? 'đang chạy'
+                            : `exit: ${cmd.exitCode ?? 0}`}
+                      </Badge>
+                      {cmd.durationMs != null && (
+                        <span className='text-[11px] text-slate-400'>
+                          {cmd.durationMs}ms
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {cmd.stdout && (
+                    <pre className='overflow-x-auto bg-white p-2.5 font-mono text-[11px] whitespace-pre-wrap text-slate-800'>
+                      {cmd.stdout}
+                    </pre>
+                  )}
+                  {cmd.stderr && (
+                    <pre className='overflow-x-auto bg-rose-50 p-2.5 font-mono text-[11px] whitespace-pre-wrap text-rose-700'>
+                      {cmd.stderr}
+                    </pre>
+                  )}
+                </div>
+              ))
+            )}
           </div>
         )}
 
         {activeTab.kind === 'diff' && (
           <div className='space-y-3'>
-            <div className='overflow-hidden rounded-lg border border-slate-200 bg-white'>
-              <div className='border-b border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-[11px] font-medium text-slate-700'>
-                /etc/nginx/conf.d/aiops-portal.conf
-              </div>
-              <pre className='overflow-x-auto p-2.5 font-mono text-[11px] leading-relaxed'>
-                <span className='block text-slate-500'>@@ -12,4 +12,5 @@</span>
-                <span className='block text-slate-700'>
-                  {'  proxy_http_version 1.1;'}
-                </span>
-                <span className='block bg-rose-50 text-rose-700'>
-                  {'- proxy_read_timeout 60s;'}
-                </span>
-                <span className='block bg-emerald-50 text-emerald-700'>
-                  {'+ proxy_read_timeout 3600s;'}
-                </span>
-                <span className='block bg-emerald-50 text-emerald-700'>
-                  {'+ proxy_buffering off;'}
-                </span>
-              </pre>
+            <div className='text-[11px] text-slate-500'>
+              Nguồn: OpenCode native <code>/session/{sessionId}/diff</code>
             </div>
-            <div className='overflow-hidden rounded-lg border border-slate-200 bg-white'>
-              <div className='border-b border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-[11px] font-medium text-slate-700'>
-                /etc/systemd/system/opencode-serve.service
+
+            {isDiffLoading ? (
+              <div className='rounded-lg border border-slate-200 p-4 text-center text-xs text-slate-500'>
+                Đang tải thay đổi (diff)...
               </div>
-              <pre className='overflow-x-auto p-2.5 font-mono text-[11px] leading-relaxed'>
-                <span className='block text-slate-500'>@@ -6,3 +6,3 @@</span>
-                <span className='block bg-rose-50 text-rose-700'>
-                  {'- Restart=on-failure'}
-                </span>
-                <span className='block bg-emerald-50 text-emerald-700'>
-                  {'+ Restart=always'}
-                </span>
-              </pre>
-            </div>
+            ) : sessionDiffs.length === 0 ? (
+              <div className='rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500'>
+                Không có thay đổi tệp (diff) trong phiên này.
+              </div>
+            ) : (
+              sessionDiffs.map((diff) => (
+                <div
+                  key={diff.file}
+                  className='overflow-hidden rounded-lg border border-slate-200 bg-white'
+                >
+                  <div className='flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-[11px] font-medium text-slate-700'>
+                    <span className='truncate'>{diff.file}</span>
+                    <span className='shrink-0 text-[10px]'>
+                      <span className='text-emerald-700'>
+                        +{diff.additions}
+                      </span>{' '}
+                      <span className='text-rose-700'>-{diff.deletions}</span>
+                    </span>
+                  </div>
+                  <pre className='overflow-x-auto p-2.5 font-mono text-[11px] leading-relaxed'>
+                    {diff.patch.split('\n').map((line, i) => {
+                      const cls = line.startsWith('+')
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : line.startsWith('-')
+                          ? 'bg-rose-50 text-rose-700'
+                          : line.startsWith('@@')
+                            ? 'text-slate-500'
+                            : 'text-slate-700'
+                      return (
+                        <span key={i} className={`block ${cls}`}>
+                          {line}
+                        </span>
+                      )
+                    })}
+                  </pre>
+                </div>
+              ))
+            )}
           </div>
         )}
 
         {activeTab.kind === 'jsonl' && (
           <div className='space-y-3'>
+            <div className='text-[11px] text-slate-500'>
+              {IS_ROUND_A_MOCK
+                ? 'Nguồn: OpenCode native session/event stream (Staging-Mock).'
+                : 'Nguồn: OpenCode native session/event stream (chỉ phản ánh luồng sự kiện phiên hiện tại, không phải raw server audit log).'}
+            </div>
+
             <div className='grid grid-cols-2 gap-2 sm:grid-cols-4'>
               <div className='rounded-md border border-slate-200 bg-slate-50 p-2'>
                 <div className='text-[10px] text-slate-500'>Input</div>
                 <div className='font-mono font-semibold text-slate-900'>
-                  1.840
+                  {formatTokenCount(liveTokens.input)}
                 </div>
               </div>
               <div className='rounded-md border border-slate-200 bg-slate-50 p-2'>
                 <div className='text-[10px] text-slate-500'>Cache Read</div>
                 <div className='font-mono font-semibold text-emerald-700'>
-                  1.024
+                  {formatTokenCount(liveTokens.cacheRead)}
                 </div>
               </div>
               <div className='rounded-md border border-slate-200 bg-slate-50 p-2'>
                 <div className='text-[10px] text-slate-500'>Output</div>
                 <div className='font-mono font-semibold text-slate-900'>
-                  412
+                  {formatTokenCount(liveTokens.output)}
                 </div>
               </div>
               <div className='rounded-md border border-slate-200 bg-slate-50 p-2'>
                 <div className='text-[10px] text-slate-500'>Reasoning</div>
                 <div className='font-mono font-semibold text-slate-900'>
-                  196
+                  {formatTokenCount(liveTokens.reasoning)}
                 </div>
               </div>
             </div>
 
-            <pre className='overflow-x-auto rounded-lg border border-slate-200 bg-slate-50 p-2.5 font-mono text-[11px] text-slate-800'>
-              {JSONL_RAW_LOG}
-            </pre>
+            {liveJsonlLines.length === 0 ? (
+              <div className='rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500'>
+                Chưa có dữ liệu sự kiện JSONL trong phiên này.
+              </div>
+            ) : (
+              <pre className='overflow-x-auto rounded-lg border border-slate-200 bg-slate-50 p-2.5 font-mono text-[11px] text-slate-800'>
+                {jsonlText}
+              </pre>
+            )}
 
-            <div className='space-y-1.5 border-t border-slate-200 pt-2.5'>
-              <div className='font-medium text-slate-700'>
-                Kiểm thử nhanh tương tác (Vòng A)
+            {IS_ROUND_A_MOCK && (
+              <div className='space-y-1.5 border-t border-slate-200 pt-2.5'>
+                <div className='font-medium text-slate-700'>
+                  Kiểm thử nhanh tương tác (Staging-Mock)
+                </div>
+                <div className='grid grid-cols-1 gap-1.5'>
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    className='h-7 justify-start border-slate-200 text-xs'
+                    onClick={onTriggerPermission}
+                  >
+                    Kích hoạt yêu cầu cấp quyền (Permission)
+                  </Button>
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    className='h-7 justify-start border-slate-200 text-xs'
+                    onClick={onTriggerQuestion}
+                  >
+                    Kích hoạt câu hỏi (Question)
+                  </Button>
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    className='h-7 justify-start border-slate-200 text-xs'
+                    onClick={onToggleLock}
+                  >
+                    Đổi khóa trạng thái ({statusData?.lock_state ?? 'idle'})
+                  </Button>
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    className='h-7 justify-start border-slate-200 text-xs'
+                    onClick={onToggleQuickApproval}
+                  >
+                    Ẩn/hiện thanh duyệt nhanh trên composer
+                  </Button>
+                </div>
               </div>
-              <div className='grid grid-cols-1 gap-1.5'>
-                <Button
-                  type='button'
-                  variant='outline'
-                  size='sm'
-                  className='h-7 justify-start border-slate-200 text-xs'
-                  onClick={onTriggerPermission}
-                >
-                  Kích hoạt yêu cầu cấp quyền (Permission)
-                </Button>
-                <Button
-                  type='button'
-                  variant='outline'
-                  size='sm'
-                  className='h-7 justify-start border-slate-200 text-xs'
-                  onClick={onTriggerQuestion}
-                >
-                  Kích hoạt câu hỏi (Question)
-                </Button>
-                <Button
-                  type='button'
-                  variant='outline'
-                  size='sm'
-                  className='h-7 justify-start border-slate-200 text-xs'
-                  onClick={onToggleLock}
-                >
-                  Đổi khóa trạng thái ({statusData?.lock_state ?? 'idle'})
-                </Button>
-                <Button
-                  type='button'
-                  variant='outline'
-                  size='sm'
-                  className='h-7 justify-start border-slate-200 text-xs'
-                  onClick={onToggleQuickApproval}
-                >
-                  Ẩn/hiện thanh duyệt nhanh trên composer
-                </Button>
-              </div>
-            </div>
+            )}
           </div>
         )}
       </div>
@@ -729,9 +795,13 @@ export function EvidenceSplitPanel(props: EvidenceSplitPanelProps) {
             <SheetDescription>Xem chi tiết bằng chứng</SheetDescription>
           </SheetHeader>
           <PanelInner
+            sessionId={props.sessionId}
             tabs={props.tabs}
             activeTab={activeTab}
             liveCommands={props.liveCommands}
+            liveFiles={props.liveFiles}
+            liveTokens={props.liveTokens}
+            liveJsonlLines={props.liveJsonlLines}
             focusCommand={props.focusCommand}
             onClearFocusCommand={props.onClearFocusCommand}
             onSelectTab={props.onSelectTab}
@@ -771,9 +841,13 @@ export function EvidenceSplitPanel(props: EvidenceSplitPanelProps) {
         className='absolute inset-y-0 -start-1 z-10 w-2 cursor-col-resize hover:bg-slate-300/60'
       />
       <PanelInner
+        sessionId={props.sessionId}
         tabs={props.tabs}
         activeTab={activeTab}
         liveCommands={props.liveCommands}
+        liveFiles={props.liveFiles}
+        liveTokens={props.liveTokens}
+        liveJsonlLines={props.liveJsonlLines}
         focusCommand={props.focusCommand}
         onClearFocusCommand={props.onClearFocusCommand}
         onSelectTab={props.onSelectTab}
