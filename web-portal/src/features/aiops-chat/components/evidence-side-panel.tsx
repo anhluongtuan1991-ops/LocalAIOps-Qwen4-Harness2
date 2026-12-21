@@ -559,12 +559,26 @@ function PanelInner({
               </div>
               {telemetry ? (
                 <div className='flex flex-wrap justify-between gap-2 text-[11px] text-slate-600'>
-                  <span>Host: {telemetry.hostname}</span>
                   <span>
-                    CPU/RAM: {telemetry.cpu_percent}% · {telemetry.ram_used_gb}/
-                    {telemetry.ram_total_gb} GB
+                    Host: {telemetry.hostname ?? 'Không có dữ liệu'}
                   </span>
-                  <span>Strata: --parallel {telemetry.strata_parallel}</span>
+                  <span>
+                    CPU/RAM:{' '}
+                    {telemetry.cpu_percent !== null
+                      ? `${telemetry.cpu_percent}%`
+                      : 'Không có dữ liệu'}{' '}
+                    ·{' '}
+                    {telemetry.ram_used_gb !== null &&
+                    telemetry.ram_total_gb !== null
+                      ? `${telemetry.ram_used_gb}/${telemetry.ram_total_gb} GB`
+                      : 'Không có dữ liệu'}
+                  </span>
+                  <span>
+                    Strata:{' '}
+                    {telemetry.strata_parallel !== null
+                      ? `--parallel ${telemetry.strata_parallel}`
+                      : 'Không có dữ liệu'}
+                  </span>
                 </div>
               ) : (
                 <div className='text-[11px] text-slate-500'>

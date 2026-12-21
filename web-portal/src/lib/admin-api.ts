@@ -51,9 +51,53 @@ async function fetchAdminJson<T>(path: string): Promise<T | null> {
 export const adminApi = {
   async getStatus(): Promise<AdminStatus> {
     if (!IS_ROUND_A_MOCK) {
-      const data = await fetchAdminJson<AdminStatus>('/status')
+      const data = await fetchAdminJson<Record<string, unknown>>('/status')
       if (data && typeof data.lock_state === 'string') {
-        return { ...data, is_mock: false }
+        return {
+          lock_state: data.lock_state as AdminLockState,
+          holder: (data.holder as AdminStatus['holder']) ?? null,
+          detail: String(data.detail ?? ''),
+          updated_at: String(data.updated_at ?? new Date().toISOString()),
+          is_mock: false,
+        }
+      }
+      if (data && typeof data.status === 'string') {
+        const exclusive = data.chat_live_exclusive === true
+        const ocUp = data.opencode_serve_up === true
+        const strataUp = data.strata_up === true
+        const ppcRunning = data.ppc_running === true
+        if (ppcRunning || data.status === 'busy') {
+          return {
+            lock_state: 'busy',
+            holder: 'ppc',
+            detail: 'Đang có tác vụ PPC/Inference chạy trên máy chủ',
+            updated_at: new Date().toISOString(),
+            is_mock: false,
+          }
+        }
+        if (exclusive && ocUp && strataUp && data.status === 'idle') {
+          return {
+            lock_state: 'idle',
+            holder: 'chat',
+            detail:
+              'Mode Chat Live độc quyền (:8443 → :4096, parallel=1; PPC & chat cũ tạm HOLD)',
+            updated_at: new Date().toISOString(),
+            is_mock: false,
+          }
+        }
+        return {
+          lock_state: 'unknown',
+          holder: null,
+          detail: !exclusive
+            ? 'Chưa bật mode Chat Live độc quyền (chat_live_exclusive=false)'
+            : !ocUp
+              ? 'OpenCode Serve (:4096) chưa sẵn sàng'
+              : !strataUp
+                ? 'Strata inference (:8080) chưa sẵn sàng'
+                : 'Không xác định được trạng thái sẵn sàng',
+          updated_at: new Date().toISOString(),
+          is_mock: false,
+        }
       }
       return {
         lock_state: 'unknown',
@@ -88,14 +132,52 @@ export const adminApi = {
     if (!IS_ROUND_A_MOCK) {
       const data = await fetchAdminJson<Record<string, unknown>>('/telemetry')
       if (!data) return null
+      const ram =
+        data.ram && typeof data.ram === 'object'
+          ? (data.ram as Record<string, unknown>)
+          : null
+      const gpus = Array.isArray(data.gpus)
+        ? (data.gpus as Array<Record<string, unknown>>)
+        : []
+      const gpu0 = gpus[0]
+      const gpuSummary =
+        typeof data.gpu_summary === 'string'
+          ? data.gpu_summary
+          : gpu0 && typeof gpu0.name === 'string'
+            ? `${gpu0.name} (${gpu0.vram_used_mib ?? '?'}/${gpu0.vram_total_mib ?? '?'} MiB)`
+            : null
+      const ramUsed =
+        typeof data.ram_used_gb === 'number'
+          ? data.ram_used_gb
+          : ram && typeof ram.used_gib === 'number'
+            ? ram.used_gib
+            : null
+      const ramTotal =
+        typeof data.ram_total_gb === 'number'
+          ? data.ram_total_gb
+          : ram && typeof ram.total_gib === 'number'
+            ? ram.total_gib
+            : null
       return {
-        hostname: String(data.hostname ?? 'ai-server'),
-        cpu_percent: Number(data.cpu_percent ?? 0),
-        ram_used_gb: Number(data.ram_used_gb ?? 0),
-        ram_total_gb: Number(data.ram_total_gb ?? 0),
-        gpu_summary: String(data.gpu_summary ?? 'Không có dữ liệu'),
-        strata_parallel: Number(data.strata_parallel ?? 1),
-        active_model: String(data.active_model ?? 'qwen4'),
+        hostname:
+          typeof data.hostname === 'string' ? data.hostname : null,
+        cpu_percent:
+          typeof data.cpu_percent === 'number' ? data.cpu_percent : null,
+        ram_used_gb: ramUsed,
+        ram_total_gb: ramTotal,
+        gpu_summary: gpuSummary,
+        strata_parallel:
+          typeof data.strata_parallel === 'number'
+            ? data.strata_parallel
+            : typeof data.parallel === 'number'
+              ? data.parallel
+              : null,
+        active_model:
+          typeof data.active_model === 'string'
+            ? data.active_model
+            : typeof data.model === 'string'
+              ? data.model
+              : null,
         updated_at: String(data.updated_at ?? new Date().toISOString()),
         is_mock: false,
       }

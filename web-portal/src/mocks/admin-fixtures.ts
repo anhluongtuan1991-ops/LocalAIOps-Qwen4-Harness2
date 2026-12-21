@@ -10,13 +10,13 @@ export interface AdminStatus {
 }
 
 export interface TelemetrySnapshot {
-  hostname: string
-  cpu_percent: number
-  ram_used_gb: number
-  ram_total_gb: number
-  gpu_summary: string
-  strata_parallel: number
-  active_model: string
+  hostname: string | null
+  cpu_percent: number | null
+  ram_used_gb: number | null
+  ram_total_gb: number | null
+  gpu_summary: string | null
+  strata_parallel: number | null
+  active_model: string | null
   updated_at: string
   is_mock: boolean
 }
