@@ -82,24 +82,33 @@ def extract_opencode_errors(trajectory_path: Path) -> list[str]:
 
 def build_opencode_agents_md(staging_dir: Path, inventory: InventoryStore | None = None) -> str:
     """Compose AGENTS.md from staged Harness² always-on files and secret-free inventory metadata."""
+    meta = inventory.prompt_metadata_summary().strip() if inventory is not None else ""
+    ws_hint = str(staging_dir.parent / "workspace")
     parts: list[str] = []
     for rel in OPENCODE_SURFACE.always_on:
         p = staging_dir / rel
         if p.is_file():
             txt = p.read_text(encoding="utf-8", errors="replace").strip()
             if txt:
-                parts.append(txt)
-    if inventory is not None:
-        meta = inventory.prompt_metadata_summary().strip()
-        if meta:
-            cli_hint = (
-                "Truy cập danh mục và kết nối qua tài khoản mã hóa bằng CLI (không lộ mật khẩu):\n"
-                "- `python3 -m runtime.inventory list`\n"
-                "- `python3 -m runtime.inventory get <tên/alias>`\n"
-                "- `python3 -m runtime.inventory test <endpoint_id>`\n"
-                "- `python3 -m runtime.inventory exec <endpoint_id> \"<lệnh/SQL>\"`"
-            )
-            parts.append(f"# CONFIGURED INVENTORY\n{meta}\n\n{cli_hint}")
+                txt = txt.replace("{env_summary}", "").replace("{workspace}", ws_hint).strip()
+                if txt:
+                    parts.append(txt)
+    lib_idx = staging_dir.parent / "harness_library" / "aiops" / "INDEX.md"
+    if lib_idx.is_file():
+        parts.append(
+            "# EXPERIENCE LIBRARY (ON-DEMAND)\n"
+            f"Khi gặp tác vụ mới hoặc sự cố phức tạp, có thể chủ động đọc `{lib_idx}` "
+            "(và các file `EXPERIENCE.md` liên quan) bằng công cụ `read` trước khi thực thi."
+        )
+    if meta:
+        cli_hint = (
+            "Truy cập danh mục và kết nối qua tài khoản mã hóa bằng CLI (không lộ mật khẩu):\n"
+            "- `python3 -m runtime.inventory list`\n"
+            "- `python3 -m runtime.inventory get <tên/alias>`\n"
+            "- `python3 -m runtime.inventory test <endpoint_id>`\n"
+            "- `python3 -m runtime.inventory exec <endpoint_id> \"<lệnh/SQL>\"`"
+        )
+        parts.append(f"# CONFIGURED INVENTORY\n{meta}\n\n{cli_hint}")
     return "\n\n---\n\n".join(parts)
 
 

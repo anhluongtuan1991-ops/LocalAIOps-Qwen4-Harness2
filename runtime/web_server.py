@@ -53,14 +53,7 @@ def _safe_contained_file(root_dir: Path, rel_path: str) -> Path | None:
 
 
 def _is_admin_mutation_allowed(headers: Any) -> tuple[bool, int, dict[str, Any]]:
-    """Fail-closed admin mutation boundary: blocked during CHAT_LIVE_EXCLUSIVE or missing token."""
-    if is_chat_live_exclusive():
-        return False, 409, {
-            "ok": False,
-            "status": "HOLD",
-            "error_code": "CHAT_LIVE_EXCLUSIVE",
-            "error": "Admin mutations are on HOLD while Chat Live (:8443) is in exclusive mode.",
-        }
+    """Fail-closed admin mutation boundary: always requires configured Owner admin token."""
     expected_tok = os.environ.get("AIOPS_ADMIN_TOKEN", "").strip()
     if not expected_tok:
         tok_file = DEFAULT_DATA_DIR / "secrets" / "admin.token"
@@ -69,14 +62,15 @@ def _is_admin_mutation_allowed(headers: Any) -> tuple[bool, int, dict[str, Any]]
                 expected_tok = tok_file.read_text(encoding="utf-8").strip()
             except OSError:
                 expected_tok = ""
-    if expected_tok:
-        supplied = str(headers.get("X-Admin-Token") or "").strip()
-        if not supplied:
-            auth = str(headers.get("Authorization") or "")
-            if auth.lower().startswith("bearer "):
-                supplied = auth[7:].strip()
-        if supplied != expected_tok:
-            return False, 403, {"ok": False, "error": "admin_auth_required"}
+    if not expected_tok:
+        return False, 403, {"ok": False, "error": "admin_token_not_configured"}
+    supplied = str(headers.get("X-Admin-Token") or "").strip()
+    if not supplied:
+        auth = str(headers.get("Authorization") or "")
+        if auth.lower().startswith("bearer "):
+            supplied = auth[7:].strip()
+    if not supplied or supplied != expected_tok:
+        return False, 403, {"ok": False, "error": "admin_auth_required"}
     return True, 200, {}
 
 

@@ -33,11 +33,14 @@ class InventoryStore:
         db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
 
-    def _save_raw_output(self, prefix: str, content: str, ext: str = "log") -> str:
+    def _save_raw_bytes(self, prefix: str, data: bytes, ext: str = "bin") -> str:
         self.raw_dir.mkdir(parents=True, exist_ok=True)
         out_path = self.raw_dir / f"{prefix}_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}.{ext}"
-        out_path.write_text(content, encoding="utf-8")
+        out_path.write_bytes(data)
         return str(out_path)
+
+    def _save_raw_output(self, prefix: str, content: str, ext: str = "log") -> str:
+        return self._save_raw_bytes(prefix, content.encode("utf-8"), ext=ext)
 
     def _conn(self) -> sqlite3.Connection:
         c = sqlite3.connect(self.db_path)
@@ -172,18 +175,24 @@ class InventoryStore:
             raise ValueError(f"Unsupported secret_type {secret_type!r}; expected {SECRET_TYPES}")
         now = time.time()
         with contextlib.closing(self._conn()) as conn:
-            has_existing = (
-                conn.execute(
-                    "SELECT COUNT(*) FROM credentials WHERE encrypted_payload IS NOT NULL AND encrypted_payload != ''"
-                ).fetchone()[0]
-                > 0
-            )
+            existing_rows = conn.execute(
+                "SELECT key_id, encrypted_payload FROM credentials WHERE encrypted_payload IS NOT NULL AND encrypted_payload != ''"
+            ).fetchall()
+            has_existing = len(existing_rows) > 0
+            expected_key_ids = {r["key_id"] for r in existing_rows if r["key_id"]}
+            sample_ct = existing_rows[0]["encrypted_payload"] if existing_rows else None
             if cid:
                 row = conn.execute("SELECT * FROM credentials WHERE id=?", (cid,)).fetchone()
                 if not row:
                     raise ValueError(f"Credential {cid} not found")
                 if secret_value:
-                    enc, key_id = encrypt_secret(secret_value, self.key_file, has_existing_secrets=has_existing)
+                    enc, key_id = encrypt_secret(
+                        secret_value,
+                        self.key_file,
+                        has_existing_secrets=has_existing,
+                        expected_key_ids=expected_key_ids,
+                        sample_ciphertext=sample_ct,
+                    )
                 else:
                     enc, key_id = row["encrypted_payload"], row["key_id"]
                 conn.execute(
@@ -193,7 +202,13 @@ class InventoryStore:
             else:
                 if not secret_value:
                     raise ValueError("secret_value is required when creating a credential")
-                enc, key_id = encrypt_secret(secret_value, self.key_file, has_existing_secrets=has_existing)
+                enc, key_id = encrypt_secret(
+                    secret_value,
+                    self.key_file,
+                    has_existing_secrets=has_existing,
+                    expected_key_ids=expected_key_ids,
+                    sample_ciphertext=sample_ct,
+                )
                 cid = _slug("cred")
                 conn.execute(
                     "INSERT INTO credentials (id, label, username, secret_type, encrypted_payload, key_id, metadata_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -466,11 +481,24 @@ class InventoryStore:
                         ver = cur.fetchone()[0]
                 return self._record_check(eid, "ONLINE", str(ver).strip())
             if proto == "SSH":
-                res = self.exec_on_endpoint(eid, "uname -a", timeout_s=10, _bypass_enabled_check=allow_disabled)
+                if not ep["credential_id"]:
+                    return self._record_check(eid, "AUTH_MISSING", "No credential bound")
+                known_hosts = Path(os.environ.get("AIOPS_SSH_KNOWN_HOSTS", str(self.key_file.parent / "ssh_known_hosts")))
+                if not known_hosts.is_file():
+                    return self._record_check(eid, "HOST_KEY_VERIFICATION_FAILED", f"Pinned SSH known_hosts missing at {known_hosts}")
+                with socket.create_connection((addr, port), timeout=5):
+                    pass
+                res = self._run_ssh_command(ep, "uname -a", timeout_s=10, known_hosts=known_hosts)
                 if res.get("ok"):
                     return self._record_check(eid, "ONLINE", res.get("stdout", "").strip()[:120])
-                err = str(res.get("error") or res.get("stderr") or res.get("stdout") or "").strip()
-                st = "AUTH_FAILED" if ("permission denied" in err.lower() or "auth" in err.lower()) else "UNREACHABLE"
+                err = str(res.get("error") or res.get("stdout") or "").strip()
+                low_err = err.lower()
+                if "host key verification failed" in low_err:
+                    st = "HOST_KEY_VERIFICATION_FAILED"
+                elif "permission denied" in low_err or "auth" in low_err:
+                    st = "AUTH_FAILED"
+                else:
+                    st = "UNREACHABLE"
                 return self._record_check(eid, st, err[:200])
             return self._record_check(eid, "UNSUPPORTED", f"No native adapter for {proto}")
         except urllib.error.HTTPError as exc:
@@ -548,13 +576,6 @@ class InventoryStore:
                 conn.close()
 
         if proto == "SQL Server":
-            if not allow_write:
-                return {
-                    "ok": False,
-                    "status": "BLOCKED",
-                    "error_code": "WRITE_UNENFORCEABLE_ON_SYSADMIN",
-                    "error": "SQL Server endpoint uses privileged login where engine-level read-only cannot be enforced; explicit allow_write=True approval required.",
-                }
             import pytds
             user, _, secret = self._decrypt_credential(ep["credential_id"])
             with pytds.connect(server=addr, port=port, user=user, password=secret, database=ep["database_name"] or "master", autocommit=True, timeout=min(60, timeout_s)) as conn:
@@ -573,6 +594,8 @@ class InventoryStore:
                     return {
                         "ok": True,
                         "protocol": proto,
+                        "read_only_enforced": False,
+                        "note": "SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.",
                         "columns": cols,
                         "rows": all_rows[:200],
                         "row_count": len(all_rows),
@@ -597,29 +620,41 @@ class InventoryStore:
             buf = bytearray()
             raw_truncated = False
             raw_complete = False
+            premature_eof = False
+            expected_len: int | None = None
             stream_err = ""
             http_status = 0
             try:
                 with urllib.request.urlopen(req, timeout=min(60, timeout_s)) as r:
                     http_status = r.status
+                    cl_raw = r.headers.get("Content-Length") if hasattr(r, "headers") and hasattr(r.headers, "get") else None
+                    ce_raw = r.headers.get("Content-Encoding") if hasattr(r, "headers") and hasattr(r.headers, "get") else None
+                    cl_hdr = cl_raw.strip() if isinstance(cl_raw, str) else ""
+                    ce_hdr = ce_raw.strip().lower() if isinstance(ce_raw, str) else ""
+                    if cl_hdr.isdigit() and ce_hdr in ("", "identity"):
+                        expected_len = int(cl_hdr)
                     while True:
                         remaining = max_raw_bytes - len(buf)
                         if remaining <= 0:
                             extra = r.read(1)
                             if extra:
                                 raw_truncated = True
+                            elif expected_len is not None and len(buf) < expected_len:
+                                premature_eof = True
+                                stream_err = f"premature_eof: expected {expected_len} bytes, got {len(buf)}"
                             else:
                                 raw_complete = True
                             break
                         read_sz = min(65536, remaining)
                         chunk = r.read(read_sz)
                         if not chunk:
-                            raw_complete = True
+                            if expected_len is not None and len(buf) < expected_len:
+                                premature_eof = True
+                                stream_err = f"premature_eof: expected {expected_len} bytes, got {len(buf)}"
+                            else:
+                                raw_complete = True
                             break
                         buf.extend(chunk)
-                        if len(chunk) < read_sz:
-                            raw_complete = True
-                            break
             except Exception as exc:
                 stream_err = f"{type(exc).__name__}: {exc}"
                 raw_complete = False
@@ -630,13 +665,13 @@ class InventoryStore:
             raw_path = None
             view = body
             preview_truncated = len(body) > 16000
-            if preview_truncated or raw_truncated or (stream_err and raw_bytes):
-                raw_path = self._save_raw_output(f"http_{eid}", body, ext="txt")
+            if preview_truncated or raw_truncated or premature_eof or (stream_err and raw_bytes):
+                raw_path = self._save_raw_bytes(f"http_{eid}", raw_bytes, ext="bin")
             if preview_truncated:
                 view = body[:10000] + f"\n...[preview truncated; {len(raw_bytes)} bytes (complete={raw_complete}) saved at {raw_path}]...\n" + body[-4000:]
             return {
                 "ok": (not stream_err) and (not raw_truncated) and raw_complete,
-                "partial": bool(stream_err or raw_truncated),
+                "partial": bool(stream_err or raw_truncated or premature_eof or not raw_complete),
                 "protocol": proto,
                 "status": http_status,
                 "url": url,
@@ -646,6 +681,8 @@ class InventoryStore:
                 "raw_bytes": len(raw_bytes),
                 "raw_sha256": raw_sha256,
                 "raw_limit_bytes": max_raw_bytes,
+                "expected_bytes": expected_len,
+                "premature_eof": premature_eof,
                 "raw_complete": raw_complete,
                 "raw_truncated": raw_truncated,
                 "truncated": preview_truncated or raw_truncated,
@@ -655,13 +692,6 @@ class InventoryStore:
             }
 
         if proto == "SSH":
-            if not allow_write:
-                return {
-                    "ok": False,
-                    "status": "BLOCKED",
-                    "error_code": "SSH_EXEC_APPROVAL_REQUIRED",
-                    "error": "SSH shell execution is blocked in default read-only mode; explicit Owner approval required.",
-                }
             known_hosts = Path(os.environ.get("AIOPS_SSH_KNOWN_HOSTS", str(self.key_file.parent / "ssh_known_hosts")))
             if not known_hosts.is_file():
                 return {
@@ -672,67 +702,73 @@ class InventoryStore:
                 }
             if not ep["credential_id"]:
                 return {"ok": False, "error": "AUTH_MISSING: SSH endpoint has no credential"}
-            user, stype, secret = self._decrypt_credential(ep["credential_id"])
-            if stype == "password":
-                # Execute over SSH via local controlling pty without putting secret on process argv or logs
-                import fcntl, pty, select, subprocess, termios
-                master, slave = pty.openpty()
-                cmd = [
-                    "ssh", "-T", "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={known_hosts}",
-                    "-o", "ConnectTimeout=10", "-p", str(port), f"{user}@{addr}", payload,
-                ]
-
-                def _attach_ctty() -> None:
-                    os.setsid()
-                    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
-
-                proc = subprocess.Popen(
-                    cmd, stdin=slave, stdout=slave, stderr=slave,
-                    preexec_fn=_attach_ctty, close_fds=True,
-                )
-                os.close(slave)
-                out_buf = bytearray()
-                sent_pw = False
-                deadline = time.monotonic() + timeout_s
-                while time.monotonic() < deadline:
-                    r, _, _ = select.select([master], [], [], 0.25)
-                    if r:
-                        try:
-                            chunk = os.read(master, 4096)
-                        except OSError:
-                            break
-                        if not chunk:
-                            break
-                        out_buf.extend(chunk)
-                        if not sent_pw and b"password:" in out_buf.lower():
-                            os.write(master, (secret + "\n").encode("utf-8"))
-                            sent_pw = True
-                            out_buf.clear()
-                    elif proc.poll() is not None:
-                        break
-                if proc.poll() is None:
-                    proc.kill()
-                os.close(master)
-                rc = proc.wait(timeout=5)
-                text = out_buf.decode("utf-8", errors="replace").replace("\r\n", "\n").lstrip("\n")
-                raw_path = None
-                view = text
-                if len(text) > 16000:
-                    raw_path = self._save_raw_output(f"ssh_{eid}", text, ext="log")
-                    view = text[:10000] + f"\n...[truncated; full {len(text)} chars saved at {raw_path}]...\n" + text[-4000:]
-                return {
-                    "ok": rc == 0,
-                    "protocol": proto,
-                    "exit_code": rc,
-                    "stdout": view,
-                    "total_chars": len(text),
-                    "truncated": len(text) > 16000,
-                    "raw_output_path": raw_path,
-                    "elapsed_s": round(time.monotonic() - t0, 3),
-                }
-            return {"ok": False, "error": f"Unsupported SSH secret_type: {stype}"}
+            return self._run_ssh_command(ep, payload, timeout_s=timeout_s, known_hosts=known_hosts)
 
         return {"ok": False, "error": f"Unsupported protocol: {proto}"}
+
+    def _run_ssh_command(self, ep: Any, payload: str, *, timeout_s: int, known_hosts: Path) -> dict[str, Any]:
+        t0 = time.monotonic()
+        eid = ep["id"]
+        addr = ep["address"]
+        port = int(ep["port"])
+        user, stype, secret = self._decrypt_credential(ep["credential_id"])
+        if stype == "password":
+            import fcntl, pty, select, subprocess, termios
+            master, slave = pty.openpty()
+            cmd = [
+                "ssh", "-T", "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={known_hosts}",
+                "-o", "ConnectTimeout=10", "-p", str(port), f"{user}@{addr}", payload,
+            ]
+
+            def _attach_ctty() -> None:
+                os.setsid()
+                fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+            proc = subprocess.Popen(
+                cmd, stdin=slave, stdout=slave, stderr=slave,
+                preexec_fn=_attach_ctty, close_fds=True,
+            )
+            os.close(slave)
+            out_buf = bytearray()
+            sent_pw = False
+            deadline = time.monotonic() + timeout_s
+            while time.monotonic() < deadline:
+                r, _, _ = select.select([master], [], [], 0.25)
+                if r:
+                    try:
+                        chunk = os.read(master, 4096)
+                    except OSError:
+                        break
+                    if not chunk:
+                        break
+                    out_buf.extend(chunk)
+                    if not sent_pw and b"password:" in out_buf.lower():
+                        os.write(master, (secret + "\n").encode("utf-8"))
+                        sent_pw = True
+                        out_buf.clear()
+                elif proc.poll() is not None:
+                    break
+            if proc.poll() is None:
+                proc.kill()
+            os.close(master)
+            rc = proc.wait(timeout=5)
+            text = out_buf.decode("utf-8", errors="replace").replace("\r\n", "\n").lstrip("\n")
+            raw_path = None
+            view = text
+            if len(text) > 16000:
+                raw_path = self._save_raw_output(f"ssh_{eid}", text, ext="log")
+                view = text[:10000] + f"\n...[truncated; full {len(text)} chars saved at {raw_path}]...\n" + text[-4000:]
+            return {
+                "ok": rc == 0,
+                "protocol": "SSH",
+                "exit_code": rc,
+                "stdout": view,
+                "total_chars": len(text),
+                "truncated": len(text) > 16000,
+                "raw_output_path": raw_path,
+                "elapsed_s": round(time.monotonic() - t0, 3),
+            }
+        return {"ok": False, "error": f"Unsupported SSH secret_type: {stype}"}
 
     # ---------------- Dynamic Prompt Metadata (Zero Secrets) ----------------
     def prompt_metadata_summary(self) -> str:

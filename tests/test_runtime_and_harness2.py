@@ -310,7 +310,8 @@ class TestRuntimeAndHarness2(unittest.TestCase):
             big_body = ("X" * 18000) + "END_HTTP_MARKER_42"
             fake_resp = mock.MagicMock()
             fake_resp.status = 200
-            fake_resp.read.return_value = big_body.encode("utf-8")
+            fake_resp.headers = {}
+            fake_resp.read.side_effect = [big_body.encode("utf-8"), b""]
             fake_resp.__enter__.return_value = fake_resp
             fake_resp.__exit__.return_value = False
             with mock.patch("urllib.request.urlopen", return_value=fake_resp):

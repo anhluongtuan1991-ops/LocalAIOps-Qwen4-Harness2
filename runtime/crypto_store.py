@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import hashlib
 import os
+import threading
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterable
 
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -15,33 +16,65 @@ class KeyMissingError(RuntimeError):
     """Raised when encrypted credentials exist but the host key file is missing."""
 
 
-def ensure_key(key_file: Path = DEFAULT_KEY_FILE, *, has_existing_secrets: bool = False) -> tuple[bytes, str]:
-    """Load existing Fernet key; fail closed if unreadable/invalid or missing when secrets exist."""
+def ensure_key(
+    key_file: Path = DEFAULT_KEY_FILE,
+    *,
+    has_existing_secrets: bool = False,
+    expected_key_ids: Iterable[str] | None = None,
+    sample_ciphertext: str | None = None,
+) -> tuple[bytes, str]:
+    """Load existing Fernet key; fail closed on missing, invalid, or mismatched key identity."""
+    expected_ids = {str(k).strip() for k in (expected_key_ids or ()) if str(k).strip()}
     if key_file.exists():
         try:
             raw = key_file.read_bytes().strip()
-            Fernet(raw)  # validate format
+            fernet = Fernet(raw)  # validate format
         except Exception as exc:
             raise KeyMissingError(
                 f"Fernet key file {key_file} is unreadable or invalid; refusing to overwrite."
             ) from exc
         key_id = hashlib.sha256(raw).hexdigest()[:12]
+        if expected_ids and key_id not in expected_ids:
+            raise KeyMissingError(
+                f"Fernet key identity mismatch ({key_id} not in {sorted(expected_ids)}); refusing to encrypt with wrong key."
+            )
+        if sample_ciphertext:
+            try:
+                fernet.decrypt(sample_ciphertext.encode("ascii"))
+            except Exception as exc:
+                raise KeyMissingError(
+                    f"Fernet key {key_id} failed ciphertext identity verification against existing DB secret."
+                ) from exc
         return raw, key_id
-    if has_existing_secrets:
+    if has_existing_secrets or expected_ids or sample_ciphertext:
         raise KeyMissingError(
             f"Fernet key file {key_file} is missing while encrypted credentials exist in DB; refusing to regenerate."
         )
     key_file.parent.mkdir(parents=True, exist_ok=True)
     raw = Fernet.generate_key()
+    tmp_file = key_file.with_name(f".{key_file.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
-        fd = os.open(str(key_file), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        fd = os.open(str(tmp_file), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
             os.write(fd, raw)
+            os.fsync(fd)
         finally:
             os.close(fd)
-    except FileExistsError:
-        raw = key_file.read_bytes().strip()
-        Fernet(raw)
+        try:
+            os.chmod(tmp_file, 0o600)
+        except OSError:
+            pass
+        try:
+            os.link(tmp_file, key_file)
+        except FileExistsError:
+            raw = key_file.read_bytes().strip()
+            Fernet(raw)
+    finally:
+        if tmp_file.exists():
+            try:
+                tmp_file.unlink()
+            except OSError:
+                pass
     try:
         os.chmod(key_file, 0o600)
     except OSError:
@@ -55,8 +88,15 @@ def encrypt_secret(
     key_file: Path = DEFAULT_KEY_FILE,
     *,
     has_existing_secrets: bool = False,
+    expected_key_ids: Iterable[str] | None = None,
+    sample_ciphertext: str | None = None,
 ) -> tuple[str, str]:
-    raw, key_id = ensure_key(key_file, has_existing_secrets=has_existing_secrets)
+    raw, key_id = ensure_key(
+        key_file,
+        has_existing_secrets=has_existing_secrets,
+        expected_key_ids=expected_key_ids,
+        sample_ciphertext=sample_ciphertext,
+    )
     token = Fernet(raw).encrypt(plaintext.encode("utf-8")).decode("ascii")
     return token, key_id
 

@@ -14,7 +14,8 @@ from pathlib import Path
 from unittest import mock
 
 from runtime import web_server
-from runtime.crypto_store import KeyMissingError, encrypt_secret, ensure_key
+from runtime.crypto_store import KeyMissingError, encrypt_secret, ensure_key, rotate_key
+from runtime.harness_adapter import build_opencode_agents_md
 from runtime.inventory import InventoryStore
 
 
@@ -93,18 +94,34 @@ class TestCoreRemediation(unittest.TestCase):
             self.assertFalse(res_http_post["ok"])
             self.assertEqual(res_http_post["error_code"], "HTTP_MUTATION_BLOCKED")
 
-            # 3. SQL Server sysadmin read-only unenforceable -> fail-closed
-            res_ms = inv.exec_on_endpoint(ep_mssql["id"], "SELECT 1")
-            self.assertFalse(res_ms["ok"])
-            self.assertEqual(res_ms["error_code"], "WRITE_UNENFORCEABLE_ON_SYSADMIN")
+            # 3. SQL Server SELECT executes (with mocked pytds) and reports read_only_enforced=False
+            import sys
+            fake_ms_cur = mock.MagicMock()
+            fake_ms_cur.description = [("ver",)]
+            fake_ms_cur.fetchall.return_value = [("SQL2022",)]
+            fake_ms_conn = mock.MagicMock()
+            fake_ms_conn.__enter__.return_value = fake_ms_conn
+            fake_ms_conn.cursor.return_value.__enter__.return_value = fake_ms_cur
+            fake_pytds = mock.MagicMock()
+            fake_pytds.connect.return_value = fake_ms_conn
+            with mock.patch.dict(sys.modules, {"pytds": fake_pytds}):
+                res_ms = inv.exec_on_endpoint(ep_mssql["id"], "SELECT @@VERSION")
+            self.assertTrue(res_ms["ok"])
+            self.assertFalse(res_ms["read_only_enforced"])
 
-            # 4. SSH blocked by default, and missing known_hosts fails closed even with allow_write=True
-            res_ssh1 = inv.exec_on_endpoint(ep_ssh["id"], "id")
-            self.assertFalse(res_ssh1["ok"])
-            self.assertEqual(res_ssh1["error_code"], "SSH_EXEC_APPROVAL_REQUIRED")
-            res_ssh2 = inv.exec_on_endpoint(ep_ssh["id"], "id", allow_write=True)
+            # 4. SSH check_endpoint distinguishes missing known_hosts vs real TCP UNREACHABLE, and exec fails closed without known_hosts
+            chk_no_kh = inv.check_endpoint(ep_ssh["id"])
+            self.assertEqual(chk_no_kh["status"], "HOST_KEY_VERIFICATION_FAILED")
+            res_ssh2 = inv.exec_on_endpoint(ep_ssh["id"], "id")
             self.assertFalse(res_ssh2["ok"])
             self.assertEqual(res_ssh2["error_code"], "HOST_KEY_VERIFICATION_FAILED")
+            kh_file = root / "ssh_known_hosts"
+            kh_file.write_text("127.0.0.1 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"AIOPS_SSH_KNOWN_HOSTS": str(kh_file)}):
+                # Closed high port -> real TCP UNREACHABLE
+                ep_ssh_closed = inv.create_or_update_endpoint(system_id=sid["id"], display_name="S2", protocol="SSH", address="127.0.0.1", port=1, credential_id=cred["id"])
+                chk_closed = inv.check_endpoint(ep_ssh_closed["id"])
+                self.assertEqual(chk_closed["status"], "UNREACHABLE")
 
             # 5. PostgreSQL enforces SET TRANSACTION READ ONLY & rollback
             import sys
@@ -123,19 +140,36 @@ class TestCoreRemediation(unittest.TestCase):
             fake_cur.execute.assert_any_call("SET TRANSACTION READ ONLY")
             fake_conn.rollback.assert_called_once()
 
-            # 6. HTTP admin token boundary on :18000
+            # 6. HTTP admin token boundary on :18000 (missing token outside exclusive MUST fail-closed 403)
             with mock.patch.object(web_server, "DEFAULT_DATA_DIR", root), \
-                 mock.patch.object(web_server, "INVENTORY", inv), \
-                 mock.patch.dict(os.environ, {"AIOPS_ADMIN_TOKEN": "tok_secret_99"}):
+                 mock.patch.object(web_server, "INVENTORY", inv):
                 srv = ThreadingHTTPServer(("127.0.0.1", 0), web_server.Handler)
                 port = srv.server_address[1]
                 th = threading.Thread(target=srv.serve_forever, daemon=True)
                 th.start()
                 try:
-                    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-                    c.request("POST", "/api/groups", body=b'{"name":"X"}', headers={"Content-Type": "application/json"})
-                    self.assertEqual(c.getresponse().status, 403)
-                    c.close()
+                    with mock.patch.dict(os.environ, {"AIOPS_ADMIN_TOKEN": ""}):
+                        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                        c.request("POST", "/api/groups", body=b'{"name":"X"}', headers={"Content-Type": "application/json"})
+                        r_unset = c.getresponse()
+                        self.assertEqual(r_unset.status, 403)
+                        self.assertEqual(json.loads(r_unset.read())["error"], "admin_token_not_configured")
+                        c.close()
+
+                    with mock.patch.dict(os.environ, {"AIOPS_ADMIN_TOKEN": "tok_secret_99"}):
+                        for bad_hdr in ({}, {"X-Admin-Token": ""}, {"X-Admin-Token": "wrong_tok"}):
+                            hdrs = {"Content-Type": "application/json", **bad_hdr}
+                            c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                            c.request("POST", "/api/groups", body=b'{"name":"X"}', headers=hdrs)
+                            self.assertEqual(c.getresponse().status, 403)
+                            c.close()
+
+                        # Valid token works even when chat_live_exclusive.flag is active
+                        (root / "data" / "chat_live_exclusive.flag").write_text("1", encoding="utf-8")
+                        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                        c.request("POST", "/api/groups", body=b'{"name":"OwnerGroup"}', headers={"Content-Type": "application/json", "X-Admin-Token": "tok_secret_99"})
+                        self.assertEqual(c.getresponse().status, 200)
+                        c.close()
 
                     c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
                     c.request("GET", "/api/systems")
@@ -170,6 +204,17 @@ class TestCoreRemediation(unittest.TestCase):
             with self.assertRaises(KeyMissingError):
                 inv.create_or_update_credential(label="ktest2", username="u2", secret_type="password", secret_value="NewSecret!2")
             self.assertEqual(key_p.read_bytes(), b"NOT_A_VALID_FERNET_KEY")
+
+            # 2b. Well-formed WRONG Fernet key -> fail closed on key_id/ciphertext identity mismatch
+            from cryptography.fernet import Fernet
+            wrong_key = Fernet.generate_key()
+            key_p.write_bytes(wrong_key)
+            with self.assertRaises(KeyMissingError):
+                inv.create_or_update_credential(label="ktest2", username="u2", secret_type="password", secret_value="NewSecret!2")
+            self.assertEqual(key_p.read_bytes(), wrong_key)
+            with contextlib.closing(inv._conn()) as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM credentials").fetchone()[0], 1)
+                self.assertEqual(conn.execute("SELECT encrypted_payload FROM credentials WHERE id=?", (c1["id"],)).fetchone()[0], orig_ct)
 
             # 3. Concurrent ensure_key on fresh path yields identical key_id
             fresh_key = root / "fresh.key"
@@ -224,6 +269,92 @@ class TestCoreRemediation(unittest.TestCase):
         finally:
             srv.shutdown()
             srv.server_close()
+
+
+    def test_core04_non_utf8_binary_exact_bytes_and_premature_eof(self) -> None:
+        non_utf8 = bytes([0xFF, 0xFE, 0x80]) * 5667 + b"\xFF\xFE"
+        self.assertEqual(len(non_utf8), 17003)
+
+        class _EdgeHandler(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *a):
+                return
+
+            def do_GET(self):
+                if self.path == "/bin":
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(non_utf8)))
+                    self.end_headers()
+                    self.wfile.write(non_utf8)
+                elif self.path == "/premature":
+                    self.send_response(200)
+                    self.send_header("Content-Length", "18003")
+                    self.end_headers()
+                    self.wfile.write(b"X" * 17003)
+                elif self.path == "/chunked_short":
+                    self.send_response(200)
+                    self.send_header("Content-Length", "5000")
+                    self.end_headers()
+                    self.wfile.write(b"A" * 2000)
+                    self.wfile.flush()
+                    self.wfile.write(b"B" * 3000)
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), _EdgeHandler)
+        port = srv.server_address[1]
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                inv = InventoryStore(root / "sessions.db", key_file=root / "fernet.key")
+                gid = inv.upsert_group("LAB", environment="LAB")["id"]
+                sid = inv.create_or_update_system(group_id=gid, display_name="W", hostname="127.0.0.1")
+                ep_bin = inv.create_or_update_endpoint(system_id=sid["id"], display_name="Bin", protocol="HTTP", address="127.0.0.1", port=port, default_path="/bin")
+                ep_eof = inv.create_or_update_endpoint(system_id=sid["id"], display_name="Eof", protocol="HTTP", address="127.0.0.1", port=port, default_path="/premature")
+                ep_short = inv.create_or_update_endpoint(system_id=sid["id"], display_name="Short", protocol="HTTP", address="127.0.0.1", port=port, default_path="/chunked_short")
+
+                # 1. Non-UTF8 17,003 bytes preserved byte-for-byte with matching SHA-256
+                r_bin = inv.exec_on_endpoint(ep_bin["id"], "", max_raw_bytes=100_000)
+                self.assertTrue(r_bin["ok"])
+                self.assertTrue(r_bin["raw_complete"])
+                self.assertEqual(r_bin["raw_bytes"], 17003)
+                self.assertEqual(r_bin["raw_sha256"], hashlib.sha256(non_utf8).hexdigest())
+                saved_bytes = Path(r_bin["raw_output_path"]).read_bytes()
+                self.assertEqual(len(saved_bytes), 17003)
+                self.assertEqual(saved_bytes, non_utf8)
+
+                # 2. Premature EOF (Content-Length 18,003 vs 17,003 received) -> ok=False, partial=True
+                r_eof = inv.exec_on_endpoint(ep_eof["id"], "", max_raw_bytes=100_000)
+                self.assertFalse(r_eof["ok"])
+                self.assertTrue(r_eof["partial"])
+                self.assertFalse(r_eof["raw_complete"])
+                self.assertTrue(r_eof["premature_eof"])
+                self.assertEqual(r_eof["expected_bytes"], 18003)
+                self.assertEqual(r_eof["raw_bytes"], 17003)
+                self.assertEqual(Path(r_eof["raw_output_path"]).stat().st_size, 17003)
+
+                # 3. Short multi-flush read completes cleanly
+                r_short = inv.exec_on_endpoint(ep_short["id"], "", max_raw_bytes=100_000)
+                self.assertTrue(r_short["ok"])
+                self.assertTrue(r_short["raw_complete"])
+                self.assertEqual(r_short["raw_bytes"], 5000)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_agents_md_cleans_placeholders_and_points_to_library(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            staging = root / "harness_active"
+            staging.mkdir()
+            (staging / "systemprompt.md").write_text("Role: AIOps\nWS={workspace}\n{env_summary}", encoding="utf-8")
+            lib_idx = root / "harness_library" / "aiops" / "INDEX.md"
+            lib_idx.parent.mkdir(parents=True)
+            lib_idx.write_text("# Library", encoding="utf-8")
+            inv = InventoryStore(root / "sessions.db", key_file=root / "fernet.key")
+            agents = build_opencode_agents_md(staging, inventory=inv)
+            self.assertNotIn("{env_summary}", agents)
+            self.assertNotIn("{workspace}", agents)
+            self.assertIn("INDEX.md", agents)
 
 
 if __name__ == "__main__":
