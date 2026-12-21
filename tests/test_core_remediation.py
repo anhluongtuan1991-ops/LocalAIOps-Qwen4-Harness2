@@ -413,8 +413,17 @@ class TestCoreRemediation(unittest.TestCase):
             self.assertFalse(tel["metrics_available"])
             self.assertEqual(tel["metrics_status"], "metrics_unavailable")
 
-        st = web_server.collect_admin_status()
-        self.assertFalse(st["owner_ingress_verified"])
+        with tempfile.TemporaryDirectory() as td_st:
+            with mock.patch.object(web_server, "DEFAULT_DATA_DIR", Path(td_st)), \
+                 mock.patch.dict(os.environ, {"AIOPS_ADMIN_TOKEN": ""}):
+                st = web_server.collect_admin_status()
+                self.assertFalse(st["owner_ingress_verified"])
+            sec_dir = Path(td_st) / "secrets"
+            sec_dir.mkdir(parents=True)
+            (sec_dir / "admin.token").write_text("tok_test_123\n", encoding="utf-8")
+            with mock.patch.object(web_server, "DEFAULT_DATA_DIR", Path(td_st)):
+                st2 = web_server.collect_admin_status()
+                self.assertTrue(st2["owner_ingress_verified"])
 
     def test_inventory_http_crud_validation_and_masking(self) -> None:
         with tempfile.TemporaryDirectory() as td:

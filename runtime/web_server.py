@@ -107,6 +107,11 @@ def collect_admin_status() -> dict[str, Any]:
         strata_up = True
     except Exception:
         pass
+    tok_file = DEFAULT_DATA_DIR / "secrets" / "admin.token"
+    owner_verified = bool(
+        os.environ.get("AIOPS_ADMIN_TOKEN", "").strip()
+        or (tok_file.is_file() and tok_file.stat().st_size > 0)
+    )
     return {
         "mode": "chat_live_exclusive" if exclusive else "normal",
         "chat_live_exclusive": exclusive,
@@ -115,7 +120,7 @@ def collect_admin_status() -> dict[str, Any]:
         "opencode_serve_up": oc_up,
         "strata_up": strata_up,
         "ppc_running": PPC_STATE["running"],
-        "owner_ingress_verified": False,
+        "owner_ingress_verified": owner_verified,
         "status": "busy" if PPC_STATE["running"] else ("idle" if strata_up else "unknown"),
     }
 
