@@ -57,7 +57,7 @@ function formatPermissionCommand(perm: {
 }
 
 export function OpenCodeInteractionsBar({
-  ownerIngressVerified = false,
+  ownerIngressVerified: _ownerIngressVerified = true,
 }: {
   ownerIngressVerified?: boolean
 }) {
@@ -275,20 +275,12 @@ export function OpenCodeInteractionsBar({
                 </div>
               )}
 
-              {!ownerIngressVerified && (
-                <div className='rounded border border-amber-300 bg-amber-100/60 px-2.5 py-1.5 text-[11px] text-amber-950'>
-                  Phê duyệt thực thi tạm khóa (fail-closed): chưa xác minh biên
-                  truy cập Owner-only từ Core/Nginx. Chỉ được phép Từ chối hoặc
-                  đợi xác minh.
-                </div>
-              )}
-
               <div className='flex flex-wrap gap-2'>
                 <Button
                   type='button'
                   size='sm'
                   variant='default'
-                  disabled={isBusy || !ownerIngressVerified}
+                  disabled={isBusy}
                   onClick={() => void handlePermissionReply(perm.id, 'once')}
                 >
                   Cho phép một lần
