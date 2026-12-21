@@ -42,7 +42,11 @@ function formatPermissionCommand(perm: {
   return ''
 }
 
-export function OpenCodeInteractionsBar() {
+export function OpenCodeInteractionsBar({
+  ownerIngressVerified = true,
+}: {
+  ownerIngressVerified?: boolean
+}) {
   const { pending: allPermissions, reply: replyPermission } =
     useOpenCodePermissions()
   const session = useOpenCodeSession()
@@ -54,7 +58,7 @@ export function OpenCodeInteractionsBar() {
   const activeSessionId = session?.id
   const permissions = activeSessionId
     ? allPermissions.filter((p) => p.sessionId === activeSessionId)
-    : allPermissions
+    : []
 
   if (permissions.length === 0 && questions.length === 0) {
     return null
@@ -153,12 +157,20 @@ export function OpenCodeInteractionsBar() {
                 </div>
               )}
 
+              {!ownerIngressVerified && (
+                <div className='rounded border border-amber-300 bg-amber-100/60 px-2.5 py-1.5 text-[11px] text-amber-950'>
+                  Phê duyệt thực thi tạm khóa (fail-closed): chưa xác minh biên
+                  truy cập Owner-only từ Core/Nginx. Chỉ được phép Từ chối hoặc
+                  đợi xác minh.
+                </div>
+              )}
+
               <div className='flex flex-wrap gap-2'>
                 <Button
                   type='button'
                   size='sm'
                   variant='default'
-                  disabled={isBusy}
+                  disabled={isBusy || !ownerIngressVerified}
                   onClick={() => void handlePermissionReply(perm.id, 'once')}
                 >
                   Cho phép một lần

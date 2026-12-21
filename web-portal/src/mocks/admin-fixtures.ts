@@ -7,6 +7,7 @@ export interface AdminStatus {
   detail: string
   updated_at: string
   is_mock: boolean
+  owner_ingress_verified?: boolean
 }
 
 export interface TelemetrySnapshot {

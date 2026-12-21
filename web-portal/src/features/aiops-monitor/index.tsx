@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Activity, Cpu, Gauge, HardDrive, RefreshCw, Server } from 'lucide-react'
+import {
+  Activity,
+  AlertTriangle,
+  Cpu,
+  Database,
+  Gauge,
+  HardDrive,
+  RefreshCw,
+  Server,
+} from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Header } from '@/components/layout/header'
@@ -8,10 +17,10 @@ import { adminApi, type MonitorTelemetryData } from '@/lib/admin-api'
 
 interface SamplePoint {
   at: string
-  ramUsedGib: number | null
+  liveState: string | null
+  tokS: number | null
   gpu0VramMib: number | null
-  gpu0UtilPct: number | null
-  state: MonitorTelemetryData['connection_state']
+  ramUsedGib: number | null
 }
 
 function fmtVal(
@@ -24,6 +33,11 @@ function fmtVal(
   return unit ? `${val} ${unit}` : String(val)
 }
 
+function fmtGiBFromBytes(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined) return 'Không có dữ liệu'
+  return `${(bytes / 1024 ** 3).toFixed(2)} GiB`
+}
+
 function statusBadgeMeta(state: MonitorTelemetryData['connection_state']) {
   switch (state) {
     case 'ready':
@@ -33,7 +47,7 @@ function statusBadgeMeta(state: MonitorTelemetryData['connection_state']) {
       }
     case 'busy':
       return {
-        label: 'Đang xử lý (Busy)',
+        label: 'Đang xử lý (Generating/Busy)',
         cls: 'border-sky-200 bg-sky-50 text-sky-700',
       }
     case 'disconnected':
@@ -73,17 +87,17 @@ export function AiopsMonitorPage() {
         setErrorCount((c) => c + 1)
       } else {
         setErrorCount(0)
+        setSamples((prev) => {
+          const next: SamplePoint = {
+            at: new Date(res.checked_at).toLocaleTimeString('vi-VN'),
+            liveState: res.live_state ?? res.connection_state,
+            tokS: res.tok_s,
+            gpu0VramMib: res.gpus[0]?.vram_used_mib ?? null,
+            ramUsedGib: res.ram_used_gib,
+          }
+          return [next, ...prev].slice(0, 15)
+        })
       }
-      setSamples((prev) => {
-        const next: SamplePoint = {
-          at: new Date(res.checked_at).toLocaleTimeString('vi-VN'),
-          ramUsedGib: res.ram_used_gib,
-          gpu0VramMib: res.gpus[0]?.vram_used_mib ?? null,
-          gpu0UtilPct: res.gpus[0]?.util_pct ?? null,
-          state: res.connection_state,
-        }
-        return [next, ...prev].slice(0, 15)
-      })
     } catch {
       if (!ctrl.signal.aborted) {
         setErrorCount((c) => c + 1)
@@ -130,6 +144,7 @@ export function AiopsMonitorPage() {
   }, [pollOnce, errorCount])
 
   const badge = statusBadgeMeta(data?.connection_state ?? 'stale')
+  const isDisconnected = data?.connection_state === 'disconnected'
 
   return (
     <>
@@ -165,15 +180,25 @@ export function AiopsMonitorPage() {
         </div>
       </Header>
 
-      <Main fluid className='min-w-0 overflow-x-hidden bg-slate-50/70 p-4 md:p-6'>
+      <Main
+        fluid
+        className='min-w-0 overflow-x-hidden bg-slate-50/70 p-4 md:p-6'
+      >
         <div className='min-w-0 space-y-4'>
           <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-600'>
             <span>
-              Nguồn: <strong>{data?.source_label ?? 'Strata native / :18000'}</strong>
+              Nguồn:{' '}
+              <strong>{data?.source_label ?? 'strata_native_metrics'}</strong>
+              {data?.source_time && (
+                <span className='ml-2 text-slate-400'>
+                  (mẫu nguồn:{' '}
+                  {new Date(data.source_time).toLocaleTimeString('vi-VN')})
+                </span>
+              )}
             </span>
             <span>
-              Chế độ: <strong>{data?.mode ?? 'Không có dữ liệu'}</strong> ·
-              OpenCode Serve (:4096):{' '}
+              Chế độ: <strong>{fmtVal(data?.mode)}</strong> · OpenCode Serve
+              (:4096):{' '}
               <strong>
                 {data?.opencode_serve_up === true
                   ? 'Hoạt động'
@@ -184,6 +209,16 @@ export function AiopsMonitorPage() {
             </span>
           </div>
 
+          {isDisconnected && (
+            <div className='flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700'>
+              <AlertTriangle className='size-4 shrink-0' />
+              <span>
+                Không thể lấy dữ liệu telemetry từ Strata/Core. Các chỉ số hiện
+                tại không khả dụng (không hiển thị số cũ làm số hiện tại).
+              </span>
+            </div>
+          )}
+
           {loading && !data ? (
             <div className='rounded-lg border border-slate-200 bg-white p-6 text-center text-sm text-slate-500'>
               Đang tải dữ liệu Monitor AI...
@@ -193,45 +228,44 @@ export function AiopsMonitorPage() {
               <div className='grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4'>
                 <div className='rounded-lg border border-slate-200 bg-white p-4'>
                   <div className='flex items-center justify-between text-xs text-slate-500'>
-                    <span>Model & Parallel</span>
+                    <span>Model & Context</span>
                     <Cpu className='size-4 text-sky-600' />
                   </div>
                   <div className='mt-2 truncate text-sm font-semibold text-slate-900'>
                     {fmtVal(data?.model)}
                   </div>
                   <div className='mt-1 text-xs text-slate-500'>
-                    Parallel:{' '}
-                    {data?.parallel !== null && data?.parallel !== undefined
-                      ? `--parallel ${data.parallel}`
-                      : 'Không có dữ liệu'}
+                    Max Context:{' '}
+                    {fmtVal(data?.context_max_tokens, 'tok')} · KV:{' '}
+                    {fmtVal(data?.kv_dtype)}
                   </div>
                 </div>
 
                 <div className='rounded-lg border border-slate-200 bg-white p-4'>
                   <div className='flex items-center justify-between text-xs text-slate-500'>
-                    <span>Hàng đợi & Active</span>
+                    <span>Trạng thái & Hàng đợi</span>
                     <Activity className='size-4 text-emerald-600' />
                   </div>
                   <div className='mt-2 text-sm font-semibold text-slate-900'>
-                    Active: {fmtVal(data?.active_requests)} · Queue:{' '}
+                    State: {fmtVal(data?.live_state)} · Queue:{' '}
                     {fmtVal(data?.queued_requests)}
                   </div>
                   <div className='mt-1 text-xs text-slate-500'>
-                    Tích lũy: {fmtVal(data?.cumulative_requests, 'req')} (không phải delta)
+                    Tổng tích lũy: {fmtVal(data?.cumulative_requests, 'req')} (không phải delta)
                   </div>
                 </div>
 
                 <div className='rounded-lg border border-slate-200 bg-white p-4'>
                   <div className='flex items-center justify-between text-xs text-slate-500'>
-                    <span>Tốc độ & TTFT</span>
+                    <span>Tốc độ Inference (Live)</span>
                     <Gauge className='size-4 text-violet-600' />
                   </div>
                   <div className='mt-2 text-sm font-semibold text-slate-900'>
-                    Decode: {fmtVal(data?.decode_tok_s, 'tok/s')}
+                    Current: {fmtVal(data?.tok_s, 'tok/s')}
                   </div>
                   <div className='mt-1 text-xs text-slate-500'>
-                    Prefill: {fmtVal(data?.prefill_tok_s, 'tok/s')} · TTFT:{' '}
-                    {fmtVal(data?.ttft_ms, 'ms')}
+                    Mean: {fmtVal(data?.tok_s_mean, 'tok/s')} · Prefill mean:{' '}
+                    {fmtVal(data?.prefill_tok_s_mean, 'tok/s')}
                   </div>
                 </div>
 
@@ -250,68 +284,127 @@ export function AiopsMonitorPage() {
                       : 'Không có dữ liệu'}
                   </div>
                   <div className='mt-1 text-xs text-slate-500'>
-                    CPU: {fmtVal(data?.cpu_percent, '%')} · Context:{' '}
-                    {fmtVal(data?.context_used_tokens, 'tok')}
+                    CPU: {fmtVal(data?.cpu_percent, '%')} · Parallel:{' '}
+                    {data?.parallel !== null && data?.parallel !== undefined
+                      ? `--parallel ${data.parallel}`
+                      : 'Không có dữ liệu'}
+                  </div>
+                </div>
+              </div>
+
+              <div className='rounded-lg border border-slate-200 bg-white p-4'>
+                <div className='mb-2 flex flex-wrap items-center justify-between gap-2'>
+                  <div className='flex items-center gap-2'>
+                    <Database className='size-4 text-sky-600' />
+                    <h2 className='text-sm font-semibold text-slate-900'>
+                      Conversation Cache & Tích lũy
+                    </h2>
+                  </div>
+                  <span className='text-xs text-slate-500'>
+                    Bộ đếm tích lũy từ khi Strata khởi động (không phải delta)
+                  </span>
+                </div>
+                <div className='grid grid-cols-1 gap-2 text-xs text-slate-700 sm:grid-cols-3 lg:grid-cols-6'>
+                  <div className='rounded border border-slate-100 bg-slate-50/70 px-3 py-2'>
+                    <div className='text-slate-500'>Cache Bytes / Budget</div>
+                    <div className='mt-0.5 font-mono font-medium'>
+                      {fmtGiBFromBytes(data?.cache_bytes)} /{' '}
+                      {fmtVal(data?.cache_budget_mib, 'MiB')}
+                    </div>
+                  </div>
+                  <div className='rounded border border-slate-100 bg-slate-50/70 px-3 py-2'>
+                    <div className='text-slate-500'>Slots / Parked</div>
+                    <div className='mt-0.5 font-mono font-medium'>
+                      {fmtVal(data?.cache_slots)} / {fmtVal(data?.cache_parked)}
+                    </div>
+                  </div>
+                  <div className='rounded border border-slate-100 bg-slate-50/70 px-3 py-2'>
+                    <div className='text-slate-500'>Evictions (tích lũy)</div>
+                    <div className='mt-0.5 font-mono font-medium'>
+                      {fmtVal(data?.cache_evictions)}
+                    </div>
+                  </div>
+                  <div className='rounded border border-slate-100 bg-slate-50/70 px-3 py-2'>
+                    <div className='text-slate-500'>Req Reused / Total</div>
+                    <div className='mt-0.5 font-mono font-medium'>
+                      {fmtVal(data?.cache_requests_reused)} /{' '}
+                      {fmtVal(data?.cache_requests)}
+                    </div>
+                  </div>
+                  <div className='rounded border border-slate-100 bg-slate-50/70 px-3 py-2'>
+                    <div className='text-slate-500'>Prompt / Reused (tích lũy)</div>
+                    <div className='mt-0.5 font-mono font-medium'>
+                      {fmtVal(data?.cumulative_prompt_tokens)} /{' '}
+                      {fmtVal(data?.cache_reused_tokens)}
+                    </div>
+                  </div>
+                  <div className='rounded border border-slate-100 bg-slate-50/70 px-3 py-2'>
+                    <div className='text-slate-500'>Output Tokens (tích lũy)</div>
+                    <div className='mt-0.5 font-mono font-medium'>
+                      {fmtVal(data?.cumulative_output_tokens)}
+                    </div>
                   </div>
                 </div>
               </div>
 
               <div className='rounded-lg border border-slate-200 bg-white'>
-                <div className='flex items-center justify-between border-b border-slate-200 px-4 py-3'>
+                <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3'>
                   <div className='flex items-center gap-2'>
                     <Server className='size-4 text-slate-600' />
                     <h2 className='text-sm font-semibold text-slate-900'>
-                      Phần cứng GPU (Thực tế từ máy chủ)
+                      Phần cứng GPU (Theo phân bổ Strata thực tế)
                     </h2>
                   </div>
                   <span className='text-xs text-slate-500'>
-                    Lưu ý: GPU hiện diện vật lý (như P5000 OFF) không đồng nghĩa đang được inference sử dụng
+                    Chỉ gán Power/PCIe cho đúng GPU được Strata sử dụng
                   </span>
                 </div>
 
                 {data?.gpus && data.gpus.length > 0 ? (
                   <div className='divide-y divide-slate-100'>
-                    {data.gpus.map((gpu) => {
-                      const isP5000Idle =
-                        gpu.name.toLowerCase().includes('p5000') &&
-                        (gpu.vram_used_mib ?? 0) < 100
-                      return (
-                        <div
-                          key={gpu.index}
-                          className='flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs'
-                        >
-                          <div className='flex items-center gap-2'>
-                            <Badge variant='outline' className='font-mono'>
-                              GPU {gpu.index}
-                            </Badge>
-                            <span className='font-medium text-slate-900'>
-                              {gpu.name}
-                            </span>
-                            {isP5000Idle && (
-                              <Badge
-                                variant='outline'
-                                className='border-slate-200 bg-slate-100 text-[11px] text-slate-600'
-                              >
-                                P5000 OFF (Không dùng inference)
-                              </Badge>
-                            )}
-                          </div>
-                          <div className='flex flex-wrap gap-4 font-mono text-slate-700'>
-                            <span>
-                              VRAM:{' '}
-                              {gpu.vram_used_mib !== null &&
-                              gpu.vram_total_mib !== null
-                                ? `${gpu.vram_used_mib}/${gpu.vram_total_mib} MiB`
-                                : 'Không có dữ liệu'}
-                            </span>
-                            <span>Nhiệt độ: {fmtVal(gpu.temp_c, '°C')}</span>
-                            <span>Util: {fmtVal(gpu.util_pct, '%')}</span>
-                            <span>Power: {fmtVal(gpu.power_w, 'W')}</span>
-                            <span>PCIe: {fmtVal(gpu.pcie_info)}</span>
-                          </div>
+                    {data.gpus.map((gpu) => (
+                      <div
+                        key={gpu.index}
+                        className='flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs'
+                      >
+                        <div className='flex flex-wrap items-center gap-2'>
+                          <Badge variant='outline' className='font-mono'>
+                            GPU {gpu.index}
+                          </Badge>
+                          <span className='font-medium text-slate-900'>
+                            {gpu.name}
+                          </span>
+                          <Badge
+                            variant='outline'
+                            className={
+                              gpu.placement_label === 'Strata Inference GPU'
+                                ? 'border-emerald-200 bg-emerald-50 text-[11px] text-emerald-700'
+                                : 'border-slate-200 bg-slate-100 text-[11px] text-slate-600'
+                            }
+                          >
+                            {gpu.placement_label}
+                          </Badge>
                         </div>
-                      )
-                    })}
+                        <div className='flex flex-wrap gap-4 font-mono text-slate-700'>
+                          <span>
+                            VRAM:{' '}
+                            {gpu.vram_used_mib !== null &&
+                            gpu.vram_total_mib !== null
+                              ? `${gpu.vram_used_mib}/${gpu.vram_total_mib} MiB`
+                              : 'Không có dữ liệu'}
+                          </span>
+                          <span>Nhiệt độ: {fmtVal(gpu.temp_c, '°C')}</span>
+                          <span>Util: {fmtVal(gpu.util_pct, '%')}</span>
+                          <span>
+                            Power:{' '}
+                            {gpu.power_w !== null
+                              ? `${gpu.power_w}${gpu.power_limit_w !== null ? `/${gpu.power_limit_w}` : ''} W`
+                              : 'Không có dữ liệu'}
+                          </span>
+                          <span>PCIe: {fmtVal(gpu.pcie_info)}</span>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 ) : (
                   <div className='p-4 text-xs text-slate-500'>
@@ -319,6 +412,60 @@ export function AiopsMonitorPage() {
                   </div>
                 )}
               </div>
+
+              {data?.recent_requests && data.recent_requests.length > 0 && (
+                <div className='overflow-hidden rounded-lg border border-slate-200 bg-white'>
+                  <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3'>
+                    <h2 className='text-sm font-semibold text-slate-900'>
+                      Request gần nhất từ Strata ({data.recent_requests.length})
+                    </h2>
+                    <span className='text-xs text-slate-500'>
+                      First Engine Token (s) là thời gian engine, không phải end-to-end TTFT
+                    </span>
+                  </div>
+                  <div className='max-h-60 w-full overflow-auto'>
+                    <table className='w-full text-left text-xs'>
+                      <thead className='border-b border-slate-100 bg-slate-50 text-slate-500'>
+                        <tr>
+                          <th className='px-4 py-2 font-medium'>ID</th>
+                          <th className='px-4 py-2 font-medium'>Prompt / Out</th>
+                          <th className='px-4 py-2 font-medium'>Decode tok/s</th>
+                          <th className='px-4 py-2 font-medium'>First Engine Token</th>
+                          <th className='px-4 py-2 font-medium'>Cache Hit</th>
+                          <th className='px-4 py-2 font-medium'>Duration</th>
+                        </tr>
+                      </thead>
+                      <tbody className='divide-y divide-slate-100 font-mono'>
+                        {data.recent_requests.map((req) => (
+                          <tr key={req.id}>
+                            <td className='px-4 py-2 text-slate-700'>
+                              {req.id}
+                            </td>
+                            <td className='px-4 py-2'>
+                              {fmtVal(req.prompt_tokens)} /{' '}
+                              {fmtVal(req.output_tokens)}
+                            </td>
+                            <td className='px-4 py-2'>
+                              {fmtVal(req.decode_tok_s, 'tok/s')}
+                            </td>
+                            <td className='px-4 py-2'>
+                              {fmtVal(req.first_engine_token_s, 's')}
+                            </td>
+                            <td className='px-4 py-2'>
+                              {req.hit_rate !== null
+                                ? `${(req.hit_rate * 100).toFixed(1)}%`
+                                : 'Không có dữ liệu'}
+                            </td>
+                            <td className='px-4 py-2'>
+                              {fmtVal(req.duration_s, 's')}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
 
               <div className='overflow-hidden rounded-lg border border-slate-200 bg-white'>
                 <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3'>
@@ -339,9 +486,9 @@ export function AiopsMonitorPage() {
                       <thead className='border-b border-slate-100 bg-slate-50 text-slate-500'>
                         <tr>
                           <th className='px-4 py-2 font-medium'>Thời điểm</th>
-                          <th className='px-4 py-2 font-medium'>Trạng thái</th>
+                          <th className='px-4 py-2 font-medium'>Live State</th>
+                          <th className='px-4 py-2 font-medium'>Current tok/s</th>
                           <th className='px-4 py-2 font-medium'>GPU 0 VRAM</th>
-                          <th className='px-4 py-2 font-medium'>GPU 0 Util</th>
                           <th className='px-4 py-2 font-medium'>RAM đã dùng</th>
                         </tr>
                       </thead>
@@ -349,12 +496,12 @@ export function AiopsMonitorPage() {
                         {samples.map((s, idx) => (
                           <tr key={`${s.at}-${idx}`}>
                             <td className='px-4 py-2 text-slate-700'>{s.at}</td>
-                            <td className='px-4 py-2'>{s.state}</td>
+                            <td className='px-4 py-2'>{fmtVal(s.liveState)}</td>
                             <td className='px-4 py-2'>
-                              {fmtVal(s.gpu0VramMib, 'MiB')}
+                              {fmtVal(s.tokS, 'tok/s')}
                             </td>
                             <td className='px-4 py-2'>
-                              {fmtVal(s.gpu0UtilPct, '%')}
+                              {fmtVal(s.gpu0VramMib, 'MiB')}
                             </td>
                             <td className='px-4 py-2'>
                               {fmtVal(s.ramUsedGib, 'GiB')}

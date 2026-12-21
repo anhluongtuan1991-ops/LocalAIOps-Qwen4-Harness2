@@ -32,7 +32,7 @@ import {
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
 import { adminApi } from '@/lib/admin-api'
-import { IS_ROUND_A_MOCK } from '@/lib/opencode-client'
+import { IS_ROUND_A_MOCK, OPENCODE_DIRECTORY } from '@/lib/opencode-client'
 import { mockOpenCodeServer } from '@/mocks/opencode-mock-fetch'
 import {
   CATALOG_TABS,
@@ -383,8 +383,10 @@ export function AiopsChatPage() {
         ? 'border-rose-200 bg-rose-50 text-rose-700'
         : 'border-amber-200 bg-amber-50 text-amber-700'
 
+  const missingLiveDirectory = !IS_ROUND_A_MOCK && !OPENCODE_DIRECTORY
   const isBusyLock =
-    lockState === 'busy' || (!IS_ROUND_A_MOCK && lockState === 'unknown')
+    lockState === 'busy' ||
+    (!IS_ROUND_A_MOCK && (lockState === 'unknown' || missingLiveDirectory))
   const isStreaming =
     isRunning || threadState.runState.type === 'streaming'
 
@@ -572,7 +574,12 @@ export function AiopsChatPage() {
               </ThreadPrimitive.Viewport>
 
               <div className='w-full px-4 md:px-6'>
-                <OpenCodeInteractionsBar />
+                <OpenCodeInteractionsBar
+                  ownerIngressVerified={
+                    IS_ROUND_A_MOCK ||
+                    statusData?.owner_ingress_verified === true
+                  }
+                />
               </div>
 
               <div className='w-full border-t border-slate-100 bg-slate-50/60 px-4 py-3 md:px-6'>
@@ -580,9 +587,19 @@ export function AiopsChatPage() {
                   <div className='mb-2 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800'>
                     <AlertTriangle className='size-4 shrink-0 text-amber-600' />
                     <span>
-                      Trạng thái hạ tầng đang <strong>Đang bận</strong> (
-                      {statusData?.detail}). Nút gửi tạm khóa trên giao diện;
-                      khóa thực thi do máy chủ kiểm soát.
+                      {missingLiveDirectory ? (
+                        <>
+                          Thiếu cấu hình{' '}
+                          <code className='font-mono'>VITE_OPENCODE_DIRECTORY</code>{' '}
+                          cho bản live (fail-closed).
+                        </>
+                      ) : (
+                        <>
+                          Trạng thái hạ tầng đang <strong>Đang bận</strong> (
+                          {statusData?.detail}). Nút gửi tạm khóa trên giao diện;
+                          khóa thực thi do máy chủ kiểm soát.
+                        </>
+                      )}
                     </span>
                   </div>
                 )}

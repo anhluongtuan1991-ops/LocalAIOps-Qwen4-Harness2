@@ -90,8 +90,10 @@ try {
   await page.waitForSelector('text=NVIDIA GeForce RTX 2070 SUPER', { timeout: 10000 })
   const monBody = await page.locator('body').innerText()
   assert.ok(monBody.includes('Quadro P5000'), 'F3 FAIL: Missing Quadro P5000')
-  assert.ok(monBody.includes('P5000 OFF'), 'F3 FAIL: Missing P5000 OFF note')
+  assert.ok(monBody.includes('Strata Inference GPU'), 'F3 FAIL: Missing Strata Inference GPU placement')
+  assert.ok(monBody.includes('Không nằm trong cấu hình inference'), 'F3 FAIL: Missing non-inference GPU placement label')
   assert.ok(monBody.includes('Không có dữ liệu'), 'F3 FAIL: Missing fields must display Không có dữ liệu')
+  assert.ok(monBody.includes('Conversation Cache & Tích lũy'), 'F3 FAIL: Missing Conversation Cache section')
   assert.ok(monBody.includes('Mẫu đo thực trong phiên'), 'F3 FAIL: Missing in-session sample table')
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'f3-monitor-desktop.png') })
 

@@ -46,11 +46,29 @@ export interface MonitorGpuInfo {
   temp_c: number | null
   util_pct: number | null
   power_w: number | null
+  power_limit_w: number | null
   pcie_info: string | null
+  pcie_rx_mb: number | null
+  pcie_tx_mb: number | null
+  placement_label: string
+}
+
+export interface MonitorRecentRequest {
+  id: string
+  time_iso: string | null
+  duration_s: number | null
+  finish: string | null
+  decode_tok_s: number | null
+  first_engine_token_s: number | null
+  hit_rate: number | null
+  prompt_tokens: number | null
+  output_tokens: number | null
 }
 
 export interface MonitorTelemetryData {
   connection_state: 'ready' | 'busy' | 'disconnected' | 'stale'
+  live_state: string | null
+  live_phase: string | null
   strata_ok: boolean | null
   model: string | null
   parallel: number | null
@@ -59,19 +77,35 @@ export interface MonitorTelemetryData {
   ppc_running: boolean | null
   active_requests: number | null
   queued_requests: number | null
-  prefill_tok_s: number | null
-  decode_tok_s: number | null
-  ttft_ms: number | null
-  context_used_tokens: number | null
+  tok_s: number | null
+  tok_s_mean: number | null
+  prefill_tok_s_mean: number | null
+  tok_s_window_s: number | null
+  prompt_read: number | null
+  prompt_total: number | null
+  generated_tokens: number | null
   context_max_tokens: number | null
-  cache_hit_pct: number | null
+  kv_dtype: string | null
+  cache_enabled: boolean | null
+  cache_budget_mib: number | null
+  cache_bytes: number | null
+  cache_slots: number | null
+  cache_parked: number | null
+  cache_evictions: number | null
+  cache_requests: number | null
+  cache_requests_reused: number | null
+  cache_reused_tokens: number | null
   cumulative_requests: number | null
-  cumulative_tokens: number | null
+  cumulative_prompt_tokens: number | null
+  cumulative_output_tokens: number | null
   cpu_percent: number | null
+  cpu_name: string | null
   ram_used_gib: number | null
   ram_total_gib: number | null
   gpus: MonitorGpuInfo[]
+  recent_requests: MonitorRecentRequest[]
   source_label: string
+  source_time: string | null
   checked_at: string
   is_mock: boolean
 }
@@ -124,6 +158,7 @@ export const adminApi = {
               'Mode Chat Live độc quyền (:8443 → :4096, parallel=1; PPC & chat cũ tạm HOLD)',
             updated_at: new Date().toISOString(),
             is_mock: false,
+            owner_ingress_verified: data.owner_ingress_verified === true,
           }
         }
         return {
@@ -230,63 +265,167 @@ export const adminApi = {
     signal?: AbortSignal
   ): Promise<MonitorTelemetryData> {
     const checkedAt = new Date().toISOString()
+    const numOrNull = (v: unknown): number | null =>
+      typeof v === 'number' && Number.isFinite(v) ? v : null
+    const strOrNull = (v: unknown): string | null =>
+      typeof v === 'string' && v.trim() !== '' ? v : null
+
     if (!IS_ROUND_A_MOCK) {
       const [tel, st] = await Promise.all([
         fetchAdminJson<Record<string, unknown>>('/telemetry', signal),
         fetchAdminJson<Record<string, unknown>>('/status', signal),
       ])
-      if (!tel) {
-        return {
-          connection_state: 'disconnected',
-          strata_ok: false,
-          model: null,
-          parallel: null,
-          mode: typeof st?.mode === 'string' ? st.mode : null,
-          opencode_serve_up:
-            typeof st?.opencode_serve_up === 'boolean'
-              ? st.opencode_serve_up
-              : null,
-          ppc_running:
-            typeof st?.ppc_running === 'boolean' ? st.ppc_running : null,
-          active_requests: null,
-          queued_requests: null,
-          prefill_tok_s: null,
-          decode_tok_s: null,
-          ttft_ms: null,
-          context_used_tokens: null,
-          context_max_tokens: null,
-          cache_hit_pct: null,
-          cumulative_requests: null,
-          cumulative_tokens: null,
-          cpu_percent: null,
-          ram_used_gib: null,
-          ram_total_gib: null,
-          gpus: [],
-          source_label: 'Strata native / :18000 (/api/admin/telemetry)',
-          checked_at: checkedAt,
-          is_mock: false,
-        }
+      const emptyDisconnected = (
+        state: 'disconnected' | 'stale'
+      ): MonitorTelemetryData => ({
+        connection_state: state,
+        live_state: null,
+        live_phase: null,
+        strata_ok: tel && typeof tel.strata_ok === 'boolean' ? tel.strata_ok : false,
+        model: null,
+        parallel: null,
+        mode: strOrNull(st?.mode),
+        opencode_serve_up:
+          typeof st?.opencode_serve_up === 'boolean'
+            ? st.opencode_serve_up
+            : null,
+        ppc_running:
+          typeof st?.ppc_running === 'boolean' ? st.ppc_running : null,
+        active_requests: null,
+        queued_requests: null,
+        tok_s: null,
+        tok_s_mean: null,
+        prefill_tok_s_mean: null,
+        tok_s_window_s: null,
+        prompt_read: null,
+        prompt_total: null,
+        generated_tokens: null,
+        context_max_tokens: null,
+        kv_dtype: null,
+        cache_enabled: null,
+        cache_budget_mib: null,
+        cache_bytes: null,
+        cache_slots: null,
+        cache_parked: null,
+        cache_evictions: null,
+        cache_requests: null,
+        cache_requests_reused: null,
+        cache_reused_tokens: null,
+        cumulative_requests: null,
+        cumulative_prompt_tokens: null,
+        cumulative_output_tokens: null,
+        cpu_percent: null,
+        cpu_name: null,
+        ram_used_gib: null,
+        ram_total_gib: null,
+        gpus: [],
+        recent_requests: [],
+        source_label: 'Strata native / :18000 (/api/admin/telemetry)',
+        source_time: null,
+        checked_at: checkedAt,
+        is_mock: false,
+      })
+
+      if (!tel || tel.strata_ok === false) {
+        return emptyDisconnected('disconnected')
       }
 
-      const numOrNull = (v: unknown): number | null =>
-        typeof v === 'number' && Number.isFinite(v) ? v : null
+      const sm =
+        tel.strata_metrics && typeof tel.strata_metrics === 'object'
+          ? (tel.strata_metrics as Record<string, unknown>)
+          : null
+      const engine =
+        sm?.engine && typeof sm.engine === 'object'
+          ? (sm.engine as Record<string, unknown>)
+          : null
+      const live =
+        sm?.live && typeof sm.live === 'object'
+          ? (sm.live as Record<string, unknown>)
+          : null
+      const convCache =
+        sm?.conversation_cache && typeof sm.conversation_cache === 'object'
+          ? (sm.conversation_cache as Record<string, unknown>)
+          : null
+      const totals =
+        sm?.totals && typeof sm.totals === 'object'
+          ? (sm.totals as Record<string, unknown>)
+          : null
+      const hw =
+        sm?.hardware && typeof sm.hardware === 'object'
+          ? (sm.hardware as Record<string, unknown>)
+          : null
+      const hwStatic =
+        sm?.hardware_static && typeof sm.hardware_static === 'object'
+          ? (sm.hardware_static as Record<string, unknown>)
+          : null
       const ram =
         tel.ram && typeof tel.ram === 'object'
           ? (tel.ram as Record<string, unknown>)
           : null
+
+      const strataGpuName = strOrNull(hwStatic?.gpu_name)
+      const strataGpuCount = numOrNull(hwStatic?.gpu_count)
+      const pcieGen = numOrNull(hw?.gpu_pcie_gen)
+      const pcieGenMax = numOrNull(hw?.gpu_pcie_gen_max)
+      const pcieWidth = numOrNull(hw?.gpu_pcie_width)
+      const pcieWidthMax = numOrNull(hw?.gpu_pcie_width_max)
+      const strataPcieStr =
+        pcieGen !== null && pcieWidth !== null
+          ? `Gen${pcieGen}${pcieGenMax !== null ? `/${pcieGenMax}` : ''} x${pcieWidth}${pcieWidthMax !== null ? `/${pcieWidthMax}` : ''}`
+          : null
+
       const rawGpus = Array.isArray(tel.gpus)
         ? (tel.gpus as Array<Record<string, unknown>>)
         : []
-      const gpus: MonitorGpuInfo[] = rawGpus.map((g, idx) => ({
-        index: numOrNull(g.index) ?? idx,
-        name: typeof g.name === 'string' ? g.name : `GPU ${idx}`,
-        vram_used_mib: numOrNull(g.vram_used_mib),
-        vram_total_mib: numOrNull(g.vram_total_mib),
-        temp_c: numOrNull(g.temp_c),
-        util_pct: numOrNull(g.util_pct),
-        power_w: numOrNull(g.power_w),
-        pcie_info: typeof g.pcie === 'string' ? g.pcie : null,
-      }))
+      const gpus: MonitorGpuInfo[] = rawGpus.map((g, idx) => {
+        const name = strOrNull(g.name) ?? `GPU ${idx}`
+        const isStrataGpu =
+          strataGpuName !== null ? name === strataGpuName : null
+        const placementLabel =
+          isStrataGpu === true
+            ? 'Strata Inference GPU'
+            : isStrataGpu === false && strataGpuCount === 1
+              ? 'Không nằm trong cấu hình inference'
+              : 'Chưa xác nhận phân bổ inference'
+
+        return {
+          index: numOrNull(g.index) ?? idx,
+          name,
+          vram_used_mib: numOrNull(g.vram_used_mib),
+          vram_total_mib: numOrNull(g.vram_total_mib),
+          temp_c: numOrNull(g.temp_c),
+          util_pct: numOrNull(g.util_pct),
+          power_w: isStrataGpu === true ? numOrNull(hw?.gpu_power) : null,
+          power_limit_w:
+            isStrataGpu === true ? numOrNull(hw?.gpu_power_limit) : null,
+          pcie_info: isStrataGpu === true ? strataPcieStr : null,
+          pcie_rx_mb:
+            isStrataGpu === true ? numOrNull(hw?.gpu_pcie_rx_mb) : null,
+          pcie_tx_mb:
+            isStrataGpu === true ? numOrNull(hw?.gpu_pcie_tx_mb) : null,
+          placement_label: placementLabel,
+        }
+      })
+
+      const rawRequests = Array.isArray(sm?.requests)
+        ? (sm.requests as Array<Record<string, unknown>>)
+        : []
+      const recentRequests: MonitorRecentRequest[] = rawRequests
+        .slice(0, 8)
+        .map((r) => ({
+          id: strOrNull(r.id) ?? '—',
+          time_iso:
+            typeof r.time === 'number'
+              ? new Date(r.time * 1000).toISOString()
+              : null,
+          duration_s: numOrNull(r.duration_s),
+          finish: strOrNull(r.finish),
+          decode_tok_s: numOrNull(r.decode_tok_s),
+          first_engine_token_s: numOrNull(r.first_engine_token_s),
+          hit_rate: numOrNull(r.hit_rate),
+          prompt_tokens: numOrNull(r.prompt_tokens),
+          output_tokens: numOrNull(r.output_tokens),
+        }))
 
       const strataOk =
         typeof tel.strata_ok === 'boolean' ? tel.strata_ok : null
@@ -296,46 +435,79 @@ export const adminApi = {
           : typeof st?.ppc_running === 'boolean'
             ? st.ppc_running
             : null
-      const activeReq = numOrNull(tel.active_requests)
-      const isBusy =
+      const liveState = strOrNull(live?.state)
+      const isGenerating =
+        liveState === 'generating' ||
+        liveState === 'reading' ||
         ppcRunning === true ||
-        st?.status === 'busy' ||
-        (activeReq !== null && activeReq > 0)
+        st?.status === 'busy'
+
+      const ramUsedFromHw =
+        typeof hw?.ram_used === 'number'
+          ? Math.round((hw.ram_used / 1024 ** 3) * 100) / 100
+          : null
+      const ramTotalFromHw =
+        typeof hw?.ram_total === 'number'
+          ? Math.round((hw.ram_total / 1024 ** 3) * 100) / 100
+          : null
 
       return {
-        connection_state:
-          strataOk === false
-            ? 'disconnected'
-            : isBusy
-              ? 'busy'
-              : strataOk === true
-                ? 'ready'
-                : 'stale',
+        connection_state: isGenerating
+          ? 'busy'
+          : strataOk === true
+            ? 'ready'
+            : 'stale',
+        live_state: liveState,
+        live_phase: strOrNull(live?.phase),
         strata_ok: strataOk,
-        model: typeof tel.model === 'string' ? tel.model : null,
-        parallel:
-          numOrNull(tel.parallel) ?? numOrNull(st?.parallel) ?? null,
-        mode: typeof st?.mode === 'string' ? st.mode : null,
+        model: strOrNull(tel.model) ?? strOrNull(engine?.model),
+        parallel: numOrNull(tel.parallel) ?? numOrNull(st?.parallel),
+        mode: strOrNull(st?.mode),
         opencode_serve_up:
           typeof st?.opencode_serve_up === 'boolean'
             ? st.opencode_serve_up
             : null,
         ppc_running: ppcRunning,
-        active_requests: activeReq,
-        queued_requests: numOrNull(tel.queued_requests),
-        prefill_tok_s: numOrNull(tel.prefill_tok_s),
-        decode_tok_s: numOrNull(tel.decode_tok_s),
-        ttft_ms: numOrNull(tel.ttft_ms),
-        context_used_tokens: numOrNull(tel.context_used_tokens),
-        context_max_tokens: numOrNull(tel.context_max_tokens),
-        cache_hit_pct: numOrNull(tel.cache_hit_pct),
-        cumulative_requests: numOrNull(tel.cumulative_requests),
-        cumulative_tokens: numOrNull(tel.cumulative_tokens),
-        cpu_percent: numOrNull(tel.cpu_percent),
-        ram_used_gib: numOrNull(ram?.used_gib),
-        ram_total_gib: numOrNull(ram?.total_gib),
+        active_requests:
+          liveState === 'generating' || liveState === 'reading'
+            ? 1
+            : liveState === 'idle'
+              ? 0
+              : null,
+        queued_requests: numOrNull(live?.queued),
+        tok_s: numOrNull(live?.tok_s),
+        tok_s_mean: numOrNull(live?.tok_s_mean),
+        prefill_tok_s_mean: numOrNull(live?.prefill_tok_s_mean),
+        tok_s_window_s: numOrNull(live?.tok_s_window_s),
+        prompt_read: numOrNull(live?.prompt_read),
+        prompt_total: numOrNull(live?.prompt_total),
+        generated_tokens: numOrNull(live?.generated),
+        context_max_tokens: numOrNull(engine?.max_context),
+        kv_dtype: strOrNull(engine?.kv),
+        cache_enabled:
+          typeof convCache?.enabled === 'boolean' ? convCache.enabled : null,
+        cache_budget_mib: numOrNull(convCache?.budget_mib),
+        cache_bytes: numOrNull(convCache?.bytes),
+        cache_slots: numOrNull(convCache?.slots),
+        cache_parked: numOrNull(convCache?.parked),
+        cache_evictions: numOrNull(convCache?.evictions),
+        cache_requests: numOrNull(convCache?.requests),
+        cache_requests_reused: numOrNull(convCache?.requests_reused),
+        cache_reused_tokens: numOrNull(convCache?.reused_tokens),
+        cumulative_requests: numOrNull(totals?.requests),
+        cumulative_prompt_tokens: numOrNull(totals?.prompt_tokens),
+        cumulative_output_tokens: numOrNull(totals?.output_tokens),
+        cpu_percent: numOrNull(hw?.cpu),
+        cpu_name: strOrNull(hwStatic?.cpu_name),
+        ram_used_gib: numOrNull(ram?.used_gib) ?? ramUsedFromHw,
+        ram_total_gib: numOrNull(ram?.total_gib) ?? ramTotalFromHw,
         gpus,
-        source_label: 'Strata native / :18000 (/api/admin/telemetry)',
+        recent_requests: recentRequests,
+        source_label: strOrNull(sm?.source) ?? 'strata_native_metrics',
+        source_time:
+          typeof sm?.time === 'number'
+            ? new Date(sm.time * 1000).toISOString()
+            : null,
         checked_at: checkedAt,
         is_mock: false,
       }
@@ -343,6 +515,8 @@ export const adminApi = {
 
     return {
       connection_state: store.status.lock_state === 'busy' ? 'busy' : 'ready',
+      live_state: store.status.lock_state === 'busy' ? 'generating' : 'idle',
+      live_phase: null,
       strata_ok: true,
       model: store.telemetry.active_model,
       parallel: store.telemetry.strata_parallel,
@@ -351,15 +525,29 @@ export const adminApi = {
       ppc_running: store.status.lock_state === 'busy',
       active_requests: store.status.lock_state === 'busy' ? 1 : 0,
       queued_requests: 0,
-      prefill_tok_s: null,
-      decode_tok_s: null,
-      ttft_ms: null,
-      context_used_tokens: null,
+      tok_s: store.status.lock_state === 'busy' ? 31.4 : null,
+      tok_s_mean: store.status.lock_state === 'busy' ? 29.8 : null,
+      prefill_tok_s_mean: store.status.lock_state === 'busy' ? 68.4 : null,
+      tok_s_window_s: null,
+      prompt_read: null,
+      prompt_total: null,
+      generated_tokens: null,
       context_max_tokens: 65536,
-      cache_hit_pct: null,
-      cumulative_requests: null,
-      cumulative_tokens: null,
-      cpu_percent: store.telemetry.cpu_percent,
+      kv_dtype: 'int8',
+      cache_enabled: true,
+      cache_budget_mib: 24576,
+      cache_bytes: 7260038172,
+      cache_slots: 12,
+      cache_parked: 12,
+      cache_evictions: 12,
+      cache_requests: 134,
+      cache_requests_reused: 92,
+      cache_reused_tokens: 1500000,
+      cumulative_requests: 134,
+      cumulative_prompt_tokens: 1800000,
+      cumulative_output_tokens: 51000,
+      cpu_percent: 0.1,
+      cpu_name: 'Mock Xeon CPU',
       ram_used_gib: store.telemetry.ram_used_gb,
       ram_total_gib: store.telemetry.ram_total_gb,
       gpus: [
@@ -370,8 +558,12 @@ export const adminApi = {
           vram_total_mib: 8192,
           temp_c: 31,
           util_pct: 0,
-          power_w: null,
-          pcie_info: null,
+          power_w: 21.2,
+          power_limit_w: 180,
+          pcie_info: 'Gen1/3 x8/16',
+          pcie_rx_mb: 0.38,
+          pcie_tx_mb: 0.38,
+          placement_label: 'Strata Inference GPU',
         },
         {
           index: 1,
@@ -381,10 +573,16 @@ export const adminApi = {
           temp_c: 40,
           util_pct: 0,
           power_w: null,
+          power_limit_w: null,
           pcie_info: null,
+          pcie_rx_mb: null,
+          pcie_tx_mb: null,
+          placement_label: 'Không nằm trong cấu hình inference',
         },
       ],
+      recent_requests: [],
       source_label: 'Staging-Mock Fixture',
+      source_time: checkedAt,
       checked_at: checkedAt,
       is_mock: true,
     }
