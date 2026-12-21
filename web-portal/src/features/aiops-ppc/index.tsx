@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   BookOpen,
+  Check,
   ChevronDown,
   ChevronRight,
+  Copy,
   Cpu,
   FileCode2,
   FolderOpen,
@@ -15,6 +17,220 @@ import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
 import { adminApi } from '@/lib/admin-api'
 import type { ExperienceEntry } from '@/mocks/admin-fixtures'
+
+function renderInlineMarkdown(text: string): ReactNode[] {
+  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g)
+  return parts.map((part, idx) => {
+    if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
+      return (
+        <code
+          key={idx}
+          className='rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px] text-slate-800'
+        >
+          {part.slice(1, -1)}
+        </code>
+      )
+    }
+    if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
+      return (
+        <strong key={idx} className='font-semibold text-slate-900'>
+          {part.slice(2, -2)}
+        </strong>
+      )
+    }
+    return <span key={idx}>{part}</span>
+  })
+}
+
+function SafeMarkdownView({ markdown }: { markdown: string }) {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n')
+  const blocks: ReactNode[] = []
+  let i = 0
+
+  while (i < lines.length) {
+    const line = lines[i]
+    if (line.trim().startsWith('```')) {
+      const codeLines: string[] = []
+      i += 1
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        codeLines.push(lines[i])
+        i += 1
+      }
+      i += 1
+      blocks.push(
+        <pre
+          key={blocks.length}
+          className='overflow-x-auto rounded-md border border-slate-200 bg-slate-900 p-3 font-mono text-xs text-slate-100'
+        >
+          <code>{codeLines.join('\n')}</code>
+        </pre>
+      )
+      continue
+    }
+
+    if (
+      line.includes('|') &&
+      i + 1 < lines.length &&
+      /^\s*\|?[\s:-]+\|/.test(lines[i + 1])
+    ) {
+      const parseRow = (r: string) =>
+        r
+          .trim()
+          .replace(/^\|/, '')
+          .replace(/\|$/, '')
+          .split('|')
+          .map((c) => c.trim())
+      const headers = parseRow(line)
+      i += 2
+      const rows: string[][] = []
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) {
+        rows.push(parseRow(lines[i]))
+        i += 1
+      }
+      blocks.push(
+        <div
+          key={blocks.length}
+          className='overflow-x-auto rounded-md border border-slate-200 bg-white'
+        >
+          <table className='w-full border-collapse text-left text-xs'>
+            <thead className='bg-slate-50 text-slate-600'>
+              <tr>
+                {headers.map((h, idx) => (
+                  <th
+                    key={idx}
+                    className='border-b border-slate-200 px-3 py-1.5 font-medium whitespace-nowrap'
+                  >
+                    {renderInlineMarkdown(h)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className='divide-y divide-slate-100'>
+              {rows.map((r, rIdx) => (
+                <tr key={rIdx}>
+                  {headers.map((_, cIdx) => (
+                    <td
+                      key={cIdx}
+                      className='px-3 py-1.5 align-top text-slate-700'
+                    >
+                      {renderInlineMarkdown(r[cIdx] ?? '')}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )
+      continue
+    }
+
+    const headingMatch = line.match(/^(#{1,4})\s+(.*)$/)
+    if (headingMatch) {
+      const level = headingMatch[1].length
+      const cls =
+        level === 1
+          ? 'text-sm font-semibold text-slate-900'
+          : level === 2
+            ? 'text-xs font-semibold text-slate-900'
+            : 'text-xs font-medium text-slate-800'
+      blocks.push(
+        <div key={blocks.length} className={cls}>
+          {renderInlineMarkdown(headingMatch[2])}
+        </div>
+      )
+      i += 1
+      continue
+    }
+
+    if (/^\s*[-*]\s+/.test(line)) {
+      const items: string[] = []
+      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*[-*]\s+/, ''))
+        i += 1
+      }
+      blocks.push(
+        <ul
+          key={blocks.length}
+          className='list-disc space-y-1 pl-5 text-xs text-slate-700'
+        >
+          {items.map((it, idx) => (
+            <li key={idx}>{renderInlineMarkdown(it)}</li>
+          ))}
+        </ul>
+      )
+      continue
+    }
+
+    if (!line.trim()) {
+      i += 1
+      continue
+    }
+
+    blocks.push(
+      <p key={blocks.length} className='text-xs leading-relaxed text-slate-700'>
+        {renderInlineMarkdown(line)}
+      </p>
+    )
+    i += 1
+  }
+
+  return <div className='space-y-2'>{blocks}</div>
+}
+
+function ExperienceDetailPanel({
+  exp,
+}: {
+  exp: ExperienceEntry
+}) {
+  const [copied, setCopied] = useState(false)
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['harness-experience', exp.id],
+    queryFn: () => adminApi.getExperienceMarkdown(exp.id),
+    enabled: !exp.content,
+    retry: false,
+  })
+  const content = exp.content || data?.content || ''
+
+  return (
+    <div className='mt-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700'>
+      <div className='mb-2 flex items-center justify-between gap-2 border-b border-slate-200 pb-1.5'>
+        <span className='font-mono text-[11px] text-slate-500'>
+          {data?.path || exp.why_path || `harnesses/${exp.id}/EXPERIENCE.md`}
+        </span>
+        {content && (
+          <button
+            type='button'
+            className='inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-700 hover:bg-slate-100'
+            onClick={() => {
+              void navigator.clipboard?.writeText(content)
+              setCopied(true)
+              setTimeout(() => setCopied(false), 1500)
+            }}
+          >
+            {copied ? (
+              <Check className='size-3 text-emerald-600' />
+            ) : (
+              <Copy className='size-3' />
+            )}
+            <span>{copied ? 'Đã chép' : 'Copy'}</span>
+          </button>
+        )}
+      </div>
+      {content ? (
+        <SafeMarkdownView markdown={content} />
+      ) : isLoading ? (
+        <span className='text-slate-500'>Đang tải nội dung EXPERIENCE.md...</span>
+      ) : (
+        <span className='text-amber-800'>
+          {error instanceof Error
+            ? error.message
+            : `Chưa có nội dung tệp ${exp.why_path ?? 'EXPERIENCE.md'} từ Core.`}
+        </span>
+      )}
+    </div>
+  )
+}
 
 function PpcModeBadge({ mode }: { mode: ExperienceEntry['mode'] }) {
   const cls =
@@ -241,24 +457,7 @@ export function AiopsPpcPage() {
                           </button>
                         </div>
                       </div>
-                      {isOpen && (
-                        <div className='mt-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700'>
-                          {exp.content ? (
-                            <pre className='font-mono whitespace-pre-wrap'>
-                              {exp.content}
-                            </pre>
-                          ) : (
-                            <span>
-                              Chưa có nội dung tệp{' '}
-                              <code className='font-mono'>
-                                {exp.why_path ?? 'EXPERIENCE.md'}
-                              </code>{' '}
-                              từ Core <code className='font-mono'>/api/harness</code>{' '}
-                              (hiện mới trả về <code className='font-mono'>library_index</code>).
-                            </span>
-                          )}
-                        </div>
-                      )}
+                      {isOpen && <ExperienceDetailPanel exp={exp} />}
                     </div>
                   )
                 })}

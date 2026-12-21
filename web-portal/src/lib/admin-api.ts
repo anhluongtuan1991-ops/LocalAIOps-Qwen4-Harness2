@@ -1270,6 +1270,39 @@ export const adminApi = {
     return structuredClone(store.harness)
   },
 
+  async getExperienceMarkdown(
+    sessionId: string
+  ): Promise<{ content: string; path?: string }> {
+    if (!IS_ROUND_A_MOCK) {
+      const res = await fetch(
+        `/api/admin/harness/experience?session_id=${encodeURIComponent(sessionId)}`,
+        { headers: { Accept: 'application/json, text/markdown, text/plain' } }
+      )
+      if (!res.ok) {
+        throw new Error(`Không đọc được EXPERIENCE.md (HTTP ${res.status})`)
+      }
+      const ct = res.headers.get('content-type') ?? ''
+      if (ct.includes('application/json')) {
+        const data = (await res.json()) as {
+          content?: string
+          markdown?: string
+          path?: string
+        }
+        const content = data.content ?? data.markdown ?? ''
+        if (!content) {
+          throw new Error('Nội dung EXPERIENCE.md trống')
+        }
+        return { content, path: data.path }
+      }
+      const text = await res.text()
+      return { content: text }
+    }
+    return {
+      content: `# Experience (${sessionId})\n\nMock EXPERIENCE.md content.`,
+      path: `harnesses/${sessionId}/EXPERIENCE.md`,
+    }
+  },
+
   async listTrajectories(): Promise<TrajectoryRecord[]> {
     if (!IS_ROUND_A_MOCK) {
       const data = await fetchAdminJson<{
