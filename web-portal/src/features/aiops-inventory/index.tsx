@@ -1053,7 +1053,7 @@ export function AiopsInventoryPage() {
 
       {/* Dialog Thêm / Sửa Nhóm */}
       <Dialog open={groupDialogOpen} onOpenChange={setGroupDialogOpen}>
-        <DialogContent className='flex max-h-[85vh] flex-col sm:max-w-lg'>
+        <DialogContent className='flex max-h-[85vh] flex-col sm:max-w-xl'>
           <DialogHeader>
             <DialogTitle>
               {editingGroup ? 'Cập nhật nhóm hệ thống' : 'Thêm nhóm hệ thống'}
@@ -1062,17 +1062,19 @@ export function AiopsInventoryPage() {
               Phân nhóm máy chủ theo môi trường vận hành.
             </DialogDescription>
           </DialogHeader>
-          <div className='flex-1 space-y-3 overflow-y-auto py-2 pr-1'>
+          <div className='flex-1 space-y-4 overflow-y-auto py-1'>
             {groupError && (
               <div className='rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700'>
                 {groupError}
               </div>
             )}
-            <div className='grid grid-cols-1 gap-3 md:grid-cols-2'>
+            <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
               <div className='space-y-1.5'>
                 <Label htmlFor='grp-name'>Tên nhóm *</Label>
                 <Input
                   id='grp-name'
+                  autoComplete='off'
+                  className='h-9 w-full bg-white'
                   value={groupForm.name}
                   onChange={(e) =>
                     setGroupForm((f) => ({ ...f, name: e.target.value }))
@@ -1088,7 +1090,7 @@ export function AiopsInventoryPage() {
                     setGroupForm((f) => ({ ...f, environment: v }))
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className='h-9 w-full bg-white'>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1106,6 +1108,7 @@ export function AiopsInventoryPage() {
               <Textarea
                 id='grp-desc'
                 rows={3}
+                className='w-full bg-white'
                 value={groupForm.description}
                 onChange={(e) =>
                   setGroupForm((f) => ({ ...f, description: e.target.value }))
@@ -1145,13 +1148,13 @@ export function AiopsInventoryPage() {
               AI tự động dùng.
             </DialogDescription>
           </DialogHeader>
-          <div className='flex-1 space-y-3 overflow-y-auto py-2 pr-1'>
+          <div className='flex-1 space-y-4 overflow-y-auto py-1'>
             {systemError && (
               <div className='rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700'>
                 {systemError}
               </div>
             )}
-            <div className='grid grid-cols-1 gap-3 md:grid-cols-2'>
+            <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
               <div className='space-y-1.5'>
                 <Label>Nhóm trực thuộc *</Label>
                 <Select
@@ -1160,7 +1163,7 @@ export function AiopsInventoryPage() {
                     setSystemForm((f) => ({ ...f, group_id: v }))
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className='h-9 w-full bg-white'>
                     <SelectValue placeholder='Chọn nhóm' />
                   </SelectTrigger>
                   <SelectContent>
@@ -1176,6 +1179,8 @@ export function AiopsInventoryPage() {
                 <Label htmlFor='sys-name'>Tên hiển thị *</Label>
                 <Input
                   id='sys-name'
+                  autoComplete='off'
+                  className='h-9 w-full bg-white'
                   value={systemForm.display_name}
                   onChange={(e) =>
                     setSystemForm((f) => ({
@@ -1190,6 +1195,8 @@ export function AiopsInventoryPage() {
                 <Label htmlFor='sys-host'>Hostname / Địa chỉ *</Label>
                 <Input
                   id='sys-host'
+                  autoComplete='off'
+                  className='h-9 w-full bg-white'
                   value={systemForm.hostname}
                   onChange={(e) =>
                     setSystemForm((f) => ({ ...f, hostname: e.target.value }))
@@ -1201,6 +1208,8 @@ export function AiopsInventoryPage() {
                 <Label htmlFor='sys-os'>Hệ điều hành</Label>
                 <Input
                   id='sys-os'
+                  autoComplete='off'
+                  className='h-9 w-full bg-white'
                   value={systemForm.os_type}
                   onChange={(e) =>
                     setSystemForm((f) => ({ ...f, os_type: e.target.value }))
@@ -1212,6 +1221,8 @@ export function AiopsInventoryPage() {
               <Label htmlFor='sys-tags'>Tags (phân cách bởi dấu phẩy)</Label>
               <Input
                 id='sys-tags'
+                autoComplete='off'
+                className='h-9 w-full bg-white'
                 value={systemForm.tags}
                 onChange={(e) =>
                   setSystemForm((f) => ({ ...f, tags: e.target.value }))
@@ -1224,6 +1235,7 @@ export function AiopsInventoryPage() {
               <Textarea
                 id='sys-notes'
                 rows={2}
+                className='w-full bg-white'
                 value={systemForm.notes}
                 onChange={(e) =>
                   setSystemForm((f) => ({ ...f, notes: e.target.value }))
@@ -1277,13 +1289,13 @@ export function AiopsInventoryPage() {
               mới chưa bật cho AI.
             </DialogDescription>
           </DialogHeader>
-          <div className='flex-1 space-y-3 overflow-y-auto py-2 pr-1'>
+          <div className='flex-1 space-y-4 overflow-y-auto py-1'>
             {endpointError && (
               <div className='rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700'>
                 {endpointError}
               </div>
             )}
-            <div className='grid grid-cols-1 gap-3 md:grid-cols-2'>
+            <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
               <div className='space-y-1.5'>
                 <Label>Giao thức (Protocol)</Label>
                 <Select
@@ -1297,7 +1309,7 @@ export function AiopsInventoryPage() {
                     }))
                   }}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className='h-9 w-full bg-white'>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1313,6 +1325,8 @@ export function AiopsInventoryPage() {
                 <Label htmlFor='ep-name'>Tên kết nối *</Label>
                 <Input
                   id='ep-name'
+                  autoComplete='off'
+                  className='h-9 w-full bg-white'
                   value={endpointForm.display_name}
                   onChange={(e) =>
                     setEndpointForm((f) => ({
@@ -1327,6 +1341,8 @@ export function AiopsInventoryPage() {
                 <Label htmlFor='ep-addr'>Địa chỉ *</Label>
                 <Input
                   id='ep-addr'
+                  autoComplete='off'
+                  className='h-9 w-full bg-white'
                   value={endpointForm.address}
                   onChange={(e) =>
                     setEndpointForm((f) => ({ ...f, address: e.target.value }))
@@ -1338,6 +1354,7 @@ export function AiopsInventoryPage() {
                 <Input
                   id='ep-port'
                   type='number'
+                  className='h-9 w-full bg-white'
                   value={endpointForm.port}
                   onChange={(e) =>
                     setEndpointForm((f) => ({
@@ -1349,13 +1366,15 @@ export function AiopsInventoryPage() {
               </div>
             </div>
 
-            <div className='grid grid-cols-1 gap-3 md:grid-cols-2'>
+            <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
               {(endpointForm.protocol === 'SQL Server' ||
                 endpointForm.protocol === 'PostgreSQL') && (
                 <div className='space-y-1.5'>
                   <Label htmlFor='ep-db'>Tên cơ sở dữ liệu</Label>
                   <Input
                     id='ep-db'
+                    autoComplete='off'
+                    className='h-9 w-full bg-white'
                     value={endpointForm.database_name}
                     onChange={(e) =>
                       setEndpointForm((f) => ({
@@ -1379,6 +1398,8 @@ export function AiopsInventoryPage() {
                   </Label>
                   <Input
                     id='ep-path'
+                    autoComplete='off'
+                    className='h-9 w-full bg-white'
                     value={endpointForm.default_path}
                     onChange={(e) =>
                       setEndpointForm((f) => ({
@@ -1401,7 +1422,7 @@ export function AiopsInventoryPage() {
                     setEndpointForm((f) => ({ ...f, credential_id: v }))
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className='h-9 w-full bg-white'>
                     <SelectValue placeholder='Chọn tài khoản' />
                   </SelectTrigger>
                   <SelectContent>
@@ -1451,7 +1472,7 @@ export function AiopsInventoryPage() {
 
       {/* Dialog Thêm / Sửa Tài khoản dùng chung */}
       <Dialog open={credDialogOpen} onOpenChange={setCredDialogOpen}>
-        <DialogContent className='flex max-h-[85vh] flex-col sm:max-w-lg'>
+        <DialogContent className='flex max-h-[85vh] flex-col sm:max-w-xl'>
           <DialogHeader>
             <DialogTitle>
               {editingCred
@@ -1463,17 +1484,19 @@ export function AiopsInventoryPage() {
               khẩu, private key hoặc token sau khi lưu.
             </DialogDescription>
           </DialogHeader>
-          <div className='flex-1 space-y-3 overflow-y-auto py-2 pr-1'>
+          <div className='flex-1 space-y-4 overflow-y-auto py-1'>
             {credError && (
               <div className='rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700'>
                 {credError}
               </div>
             )}
-            <div className='grid grid-cols-1 gap-3 md:grid-cols-2'>
+            <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
               <div className='space-y-1.5'>
                 <Label htmlFor='cred-label'>Nhãn tài khoản *</Label>
                 <Input
                   id='cred-label'
+                  autoComplete='off'
+                  className='h-9 w-full bg-white'
                   value={credForm.label}
                   onChange={(e) =>
                     setCredForm((f) => ({ ...f, label: e.target.value }))
@@ -1485,6 +1508,8 @@ export function AiopsInventoryPage() {
                 <Label htmlFor='cred-user'>Tên đăng nhập *</Label>
                 <Input
                   id='cred-user'
+                  autoComplete='off'
+                  className='h-9 w-full bg-white'
                   value={credForm.username}
                   onChange={(e) =>
                     setCredForm((f) => ({ ...f, username: e.target.value }))
@@ -1503,7 +1528,7 @@ export function AiopsInventoryPage() {
                   }))
                 }
               >
-                <SelectTrigger>
+                <SelectTrigger className='h-9 w-full bg-white'>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1523,6 +1548,7 @@ export function AiopsInventoryPage() {
                 id='cred-secret'
                 type='password'
                 autoComplete='new-password'
+                className='h-9 w-full bg-white'
                 value={credForm.secret_value}
                 placeholder={editingCred ? '•••••••• (giữ nguyên nếu để trống)' : ''}
                 onChange={(e) =>

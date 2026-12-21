@@ -187,11 +187,15 @@ async function postAdminJson<T>(path: string, body: unknown): Promise<T> {
     const code =
       typeof parsed?.error === 'string' ? parsed.error : `http_${res.status}`
     const msg =
-      typeof parsed?.message === 'string'
-        ? parsed.message
-        : typeof parsed?.error === 'string'
-          ? parsed.error
-          : `Lỗi máy chủ (${res.status})`
+      res.status === 423
+        ? 'Cổng :8443 đang khóa thao tác ghi (HTTP 423 Locked). Cần Core mở quyền ghi /api/admin/*.'
+        : res.status === 404
+          ? 'API ghi dữ liệu chưa được mở trên Core (HTTP 404).'
+          : typeof parsed?.message === 'string'
+            ? parsed.message
+            : typeof parsed?.error === 'string'
+              ? parsed.error
+              : `Lỗi máy chủ (${res.status})`
     throw new AdminApiError(res.status, code, msg)
   }
   return (parsed ?? {}) as T
