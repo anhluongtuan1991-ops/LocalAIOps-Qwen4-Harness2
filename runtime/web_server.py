@@ -119,8 +119,51 @@ def collect_version_manifest() -> dict[str, Any]:
     return {"git_sha": git_sha, "app_root": str(app_root), "files_sha256": files_sha}
 
 
+_STRATA_ENGINE_FIELDS = (
+    "model", "max_context", "images", "gen", "version", "context", "kv",
+    "expert_slots", "experts", "expert_cache_mib", "spec", "mtp_max", "lookup",
+    "vram_free_mib", "arena_mib", "pool_workers", "pcie_frac",
+    "conversation_cache_mib", "conversation_cache_slots", "conversation_cache_min_tokens",
+    "prefill_cap", "drafting",
+)
+_STRATA_LIVE_FIELDS = (
+    "state", "queued", "phase", "prompt_tokens", "prompt_read", "prompt_total",
+    "generated", "max_tokens", "elapsed_s", "tok_s", "tok_s_mean",
+    "prefill_tok_s_mean", "reused", "tok_s_window_s",
+)
+_STRATA_CACHE_FIELDS = (
+    "enabled", "budget_mib", "slots", "parked", "bytes", "evictions", "parks",
+    "restores", "last_event", "last_tokens", "last_at", "refused_total",
+    "requests", "requests_reused", "reused_tokens", "prompt_tokens",
+    "last_reused", "last_prompt",
+)
+_STRATA_TOTALS_FIELDS = (
+    "since", "requests", "prompt_tokens", "reused", "output_tokens",
+    "prompt_ms", "decode_ms", "drafts_offered", "drafts_accepted",
+)
+_STRATA_HW_FIELDS = (
+    "gpu_util", "gpu_mem_used", "gpu_mem_total", "gpu_temp", "gpu_power",
+    "gpu_power_limit", "gpu_pcie_gen", "gpu_pcie_gen_max", "gpu_pcie_width",
+    "gpu_pcie_width_max", "gpu_pcie_rx_mb", "gpu_pcie_tx_mb",
+    "cpu", "ram_used", "ram_total", "disk_read_mb", "disk_write_mb",
+    "tok_s", "tok_s_mean", "prefill_tok_s_mean",
+)
+_STRATA_REQ_FIELDS = (
+    "id", "time", "duration_s", "finish", "gen", "prompt_tokens", "reused",
+    "output_tokens", "first_engine_token_s", "prompt_total", "prompt_read",
+    "engine_generated", "prompt_ms", "decode_ms", "decode_tok_s", "hit_rate",
+    "drafts_offered", "drafts_accepted",
+)
+
+
+def _project_dict(obj: Any, fields: tuple[str, ...]) -> dict[str, Any] | None:
+    if not isinstance(obj, dict):
+        return None
+    return {k: obj.get(k) for k in fields if k in obj}
+
+
 def collect_strata_native_metrics(strata_url: str = DEFAULT_STRATA_URL, timeout: int = 3) -> dict[str, Any] | None:
-    """Fetch read-only telemetry from local Strata GET /metrics without exposing control/prompt routes."""
+    """Fetch read-only telemetry from local Strata GET /metrics with strict field projection."""
     import urllib.request
 
     base = strata_url.rstrip("/")
@@ -133,30 +176,29 @@ def collect_strata_native_metrics(strata_url: str = DEFAULT_STRATA_URL, timeout:
         return None
     if not isinstance(raw, dict):
         return None
-    req_fields = (
-        "id", "time", "duration_s", "finish", "gen", "prompt_tokens", "reused",
-        "output_tokens", "first_engine_token_s", "prompt_total", "prompt_read",
-        "engine_generated", "prompt_ms", "decode_ms", "decode_tok_s", "hit_rate",
-        "drafts_offered", "drafts_accepted",
-    )
     reqs = [
-        {k: item.get(k) for k in req_fields if k in item}
+        _project_dict(item, _STRATA_REQ_FIELDS)
         for item in (raw.get("requests") or [])[-10:]
         if isinstance(item, dict)
     ]
-    hist = raw.get("history")
+    hist_raw = raw.get("history")
+    hist = []
+    if isinstance(hist_raw, list):
+        for h in hist_raw[-30:]:
+            if isinstance(h, dict):
+                proj = _project_dict(h, ("time", "tok_s", "gpu_temp", "gpu_util", "cpu", "ram_used", "queued"))
+                if proj:
+                    hist.append(proj)
     return {
         "source": "strata_native_metrics",
-        "api_monitor_off": True,
-        "time": raw.get("time"),
-        "engine": raw.get("engine"),
-        "live": raw.get("live"),
-        "conversation_cache": raw.get("conversation_cache"),
-        "totals": raw.get("totals"),
-        "hardware": raw.get("hardware"),
-        "hardware_static": raw.get("hardware_static"),
+        "time": raw.get("time") if isinstance(raw.get("time"), (int, float)) else None,
+        "engine": _project_dict(raw.get("engine"), _STRATA_ENGINE_FIELDS),
+        "live": _project_dict(raw.get("live"), _STRATA_LIVE_FIELDS),
+        "conversation_cache": _project_dict(raw.get("conversation_cache"), _STRATA_CACHE_FIELDS),
+        "totals": _project_dict(raw.get("totals"), _STRATA_TOTALS_FIELDS),
+        "hardware": _project_dict(raw.get("hardware"), _STRATA_HW_FIELDS),
         "requests": reqs,
-        "history": hist[-30:] if isinstance(hist, list) else [],
+        "history": hist,
     }
 
 

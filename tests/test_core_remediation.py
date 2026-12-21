@@ -358,15 +358,16 @@ class TestCoreRemediation(unittest.TestCase):
 
     def test_strata_native_metrics_redacted_get_only(self) -> None:
         fake_strata_payload = {
-            "engine": {"model": "qwen4-35b-a3b-compact", "version": "0.1.84"},
-            "live": {"state": "idle", "queued": 0},
-            "conversation_cache": {"enabled": True, "budget_mib": 24576, "slots": 12, "parked": 4, "evictions": 0},
-            "totals": {"requests": 5, "reused": 1000},
-            "hardware": {"gpu_temp": 35, "gpu_util": 0},
+            "engine": {"model": "qwen4-35b-a3b-compact", "version": "0.1.84", "extra_engine_secret": "DROP_ME"},
+            "live": {"state": "idle", "queued": 0, "raw_prompt_buf": "DROP_ME"},
+            "conversation_cache": {"enabled": True, "budget_mib": 24576, "slots": 12, "parked": 4, "evictions": 0, "secret_cache_key": "DROP_ME"},
+            "totals": {"requests": 5, "reused": 1000, "extra_total": "DROP_ME"},
+            "hardware": {"gpu_temp": 35, "gpu_util": 0, "host_secret": "DROP_ME"},
             "hardware_static": {"gpus": ["RTX 2070 SUPER"]},
-            "requests": [{"id": "r1", "prompt_tokens": 100, "reused": 90, "secret_prompt": "SHOULD_NOT_LEAK"}],
-            "history": [{"ts": 1}],
+            "requests": [{"id": "r1", "prompt_tokens": 100, "reused": 90, "secret_prompt": "DROP_ME"}],
+            "history": [{"time": 1.0, "tok_s": 40.0, "extra_hist": "DROP_ME"}],
             "time": 123456.0,
+            "raw_control": "DROP_ME",
         }
         fake_resp = mock.MagicMock()
         fake_resp.read.return_value = json.dumps(fake_strata_payload).encode("utf-8")
@@ -385,8 +386,14 @@ class TestCoreRemediation(unittest.TestCase):
                 c.close()
                 self.assertEqual(r.status, 200)
                 self.assertEqual(body["source"], "strata_native_metrics")
-                self.assertTrue(body["api_monitor_off"])
-                self.assertNotIn("secret_prompt", json.dumps(body))
+                self.assertNotIn("api_monitor_off", body)
+                self.assertNotIn("DROP_ME", json.dumps(body))
+                self.assertEqual(body["engine"]["model"], "qwen4-35b-a3b-compact")
+                self.assertEqual(body["live"]["state"], "idle")
+                self.assertEqual(body["conversation_cache"]["evictions"], 0)
+                self.assertEqual(body["hardware"]["gpu_temp"], 35)
+                self.assertEqual(body["requests"][0]["prompt_tokens"], 100)
+                self.assertEqual(body["history"][0]["tok_s"], 40.0)
 
                 c2 = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
                 c2.request("POST", "/api/monitor/metrics", body=b"{}")
