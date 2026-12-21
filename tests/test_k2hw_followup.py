@@ -11,8 +11,9 @@ from knowledge.k2hw_followup.parallel_runner import is_safe_k2hw_permission, run
 
 class TestK2HWFollowup(unittest.TestCase):
     def test_thermal_and_ram_guard_triggers_arm_stop(self) -> None:
-        self.assertIsNone(check_safety_thresholds([{"idx": 0, "temp_c": 78}], 20000))
-        self.assertIn("85C", check_safety_thresholds([{"idx": 0, "temp_c": 85}], 20000) or "")
+        self.assertIsNone(check_safety_thresholds([{"idx": 0, "temp_c": 85}, {"idx": 1, "temp_c": 85}], 20000))
+        self.assertIn("90C", check_safety_thresholds([{"idx": 0, "temp_c": 90}], 20000) or "")
+        self.assertIn("92C", check_safety_thresholds([{"idx": 1, "temp_c": 92}], 20000) or "")
         self.assertIn("4096", check_safety_thresholds([{"idx": 0, "temp_c": 60}], 3500) or "")
 
     def test_direct_context_fact_accuracy_checker(self) -> None:

@@ -19,10 +19,21 @@ if str(ROOT) not in sys.path:
 from knowledge.k2hw_eval.hw_runner import parse_engine_slice, read_eviction_counter, read_free_mib, read_vmstat
 
 
+# VBIOS-calibrated thermal hard-stop thresholds (from nvidia-smi -q -d TEMPERATURE):
+# GPU0 (RTX 2070 SUPER): Target=83C, MaxOp=88C, Slowdown=92C, Shutdown=95C -> stop at >=90C
+# GPU1 (Quadro P5000):   Target=83C, Slowdown=96C, Shutdown=99C             -> stop at >=92C
+GPU_TEMP_LIMITS_C = {0: 90, 1: 92}
+
+
 def check_safety_thresholds(gpus: List[Dict[str, Any]], available_ram_mib: int) -> Optional[str]:
     for g in gpus:
-        if g.get("temp_c", 0) >= 85:
-            return f"GPU{g.get('idx')} temp={g.get('temp_c')}C >= 85C"
+        idx = int(g.get("idx", 0))
+        limit = GPU_TEMP_LIMITS_C.get(idx, 90)
+        if g.get("temp_c", 0) >= limit:
+            return f"GPU{idx} temp={g.get('temp_c')}C >= {limit}C"
+        thr = str(g.get("throttle") or "").lower()
+        if "hw_thermal_slowdown" in thr and "not active" not in thr:
+            return f"GPU{idx} hw_thermal_slowdown active"
     if available_ram_mib < 4096:
         return f"RAM available={available_ram_mib} MiB < 4096 MiB"
     return None
