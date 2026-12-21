@@ -6,7 +6,6 @@ import {
   ChevronRight,
   FolderPlus,
   KeyRound,
-  Lock,
   MoreHorizontal,
   Pencil,
   Plug,
@@ -55,13 +54,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
-import {
-  adminApi,
-  AdminApiError,
-  hasAdminToken,
-  setAdminToken,
-} from '@/lib/admin-api'
-import { IS_ROUND_A_MOCK } from '@/lib/opencode-client'
+import { adminApi } from '@/lib/admin-api'
 import type {
   InventoryCredential,
   InventoryEndpoint,
@@ -163,10 +156,6 @@ export function AiopsInventoryPage() {
   })
 
   // Dialog states
-  const [adminTokenOpen, setAdminTokenOpen] = useState(false)
-  const [tokenInput, setTokenInput] = useState('')
-  const [tokenPresent, setTokenPresent] = useState(() => hasAdminToken())
-
   const [groupDialogOpen, setGroupDialogOpen] = useState(false)
   const [editingGroup, setEditingGroup] = useState<InventoryGroup | null>(null)
   const [groupError, setGroupError] = useState<string | null>(null)
@@ -244,9 +233,6 @@ export function AiopsInventoryPage() {
     const msg = err instanceof Error ? err.message : 'Thao tác thất bại'
     setLocalErr(msg)
     toast.error(msg)
-    if (err instanceof AdminApiError && err.code === 'admin_auth_required') {
-      setAdminTokenOpen(true)
-    }
   }
 
   const saveGroupMut = useMutation({
@@ -371,9 +357,6 @@ export function AiopsInventoryPage() {
     },
     onError: (e) => {
       toast.error(e instanceof Error ? e.message : 'Kiểm tra kết nối thất bại')
-      if (e instanceof AdminApiError && e.code === 'admin_auth_required') {
-        setAdminTokenOpen(true)
-      }
     },
   })
 
@@ -559,23 +542,6 @@ export function AiopsInventoryPage() {
             Danh mục Hệ thống
           </h1>
           <div className='flex items-center gap-2'>
-            {!IS_ROUND_A_MOCK && (
-              <Button
-                size='sm'
-                variant='outline'
-                className={`h-8 gap-1.5 text-xs ${
-                  tokenPresent
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                    : 'border-amber-200 bg-amber-50 text-amber-800'
-                }`}
-                onClick={() => setAdminTokenOpen(true)}
-              >
-                <Lock className='size-3.5' />
-                <span className='hidden sm:inline'>
-                  {tokenPresent ? 'Token đã nạp' : 'Admin Token'}
-                </span>
-              </Button>
-            )}
             <Button
               size='sm'
               variant='outline'
@@ -1580,69 +1546,6 @@ export function AiopsInventoryPage() {
               onClick={() => saveCredMut.mutate()}
             >
               {saveCredMut.isPending ? 'Đang lưu...' : 'Lưu'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Dialog Admin Token (chỉ lưu trong RAM trình duyệt, xóa khi tải lại trang) */}
-      <Dialog open={adminTokenOpen} onOpenChange={setAdminTokenOpen}>
-        <DialogContent className='sm:max-w-md'>
-          <DialogHeader>
-            <DialogTitle>Xác thực quyền ghi Admin Token</DialogTitle>
-            <DialogDescription>
-              Token chỉ giữ trong bộ nhớ phiên hiện tại (RAM), tự xóa khi làm
-              mới trang và không lưu vào trình duyệt.
-            </DialogDescription>
-          </DialogHeader>
-          <div className='space-y-3 py-2'>
-            <div className='space-y-1.5'>
-              <Label htmlFor='admin-tok-input'>Admin Token</Label>
-              <Input
-                id='admin-tok-input'
-                type='password'
-                autoComplete='off'
-                value={tokenInput}
-                onChange={(e) => setTokenInput(e.target.value)}
-                placeholder='Nhập Admin Token của máy chủ...'
-              />
-            </div>
-          </div>
-          <DialogFooter className='gap-2 sm:gap-2'>
-            {tokenPresent && (
-              <Button
-                type='button'
-                variant='outline'
-                onClick={() => {
-                  setAdminToken(null)
-                  setTokenInput('')
-                  setTokenPresent(false)
-                  setAdminTokenOpen(false)
-                  toast.info('Đã xóa Admin Token khỏi bộ nhớ')
-                }}
-              >
-                Khóa lại
-              </Button>
-            )}
-            <Button
-              type='button'
-              variant='outline'
-              onClick={() => setAdminTokenOpen(false)}
-            >
-              Hủy
-            </Button>
-            <Button
-              type='button'
-              disabled={!tokenInput.trim()}
-              onClick={() => {
-                setAdminToken(tokenInput)
-                setTokenInput('')
-                setTokenPresent(hasAdminToken())
-                setAdminTokenOpen(false)
-                toast.success('Đã nạp Admin Token vào bộ nhớ phiên')
-              }}
-            >
-              Lưu
             </Button>
           </DialogFooter>
         </DialogContent>

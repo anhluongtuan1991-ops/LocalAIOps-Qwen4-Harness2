@@ -30,17 +30,6 @@ class MockAdminStore {
 
 const store = new MockAdminStore()
 
-let inMemoryAdminToken: string | null = null
-
-export function setAdminToken(token: string | null): void {
-  const trimmed = token?.trim() ?? ''
-  inMemoryAdminToken = trimmed.length > 0 ? trimmed : null
-}
-
-export function hasAdminToken(): boolean {
-  return inMemoryAdminToken !== null
-}
-
 export class AdminApiError extends Error {
   status: number
   code: string
@@ -182,9 +171,6 @@ async function postAdminJson<T>(path: string, body: unknown): Promise<T> {
     'Content-Type': 'application/json',
     Accept: 'application/json',
   }
-  if (inMemoryAdminToken) {
-    headers['X-Admin-Token'] = inMemoryAdminToken
-  }
   const res = await fetch(`/api/admin${path}`, {
     method: 'POST',
     headers,
@@ -201,15 +187,11 @@ async function postAdminJson<T>(path: string, body: unknown): Promise<T> {
     const code =
       typeof parsed?.error === 'string' ? parsed.error : `http_${res.status}`
     const msg =
-      code === 'admin_auth_required'
-        ? 'Cần nhập Admin Token hợp lệ để thực hiện thao tác ghi.'
-        : code === 'admin_token_not_configured'
-          ? 'Máy chủ chưa cấu hình admin.token nên đang khóa ghi (403).'
-          : typeof parsed?.message === 'string'
-            ? parsed.message
-            : typeof parsed?.error === 'string'
-              ? parsed.error
-              : `Lỗi máy chủ (${res.status})`
+      typeof parsed?.message === 'string'
+        ? parsed.message
+        : typeof parsed?.error === 'string'
+          ? parsed.error
+          : `Lỗi máy chủ (${res.status})`
     throw new AdminApiError(res.status, code, msg)
   }
   return (parsed ?? {}) as T
