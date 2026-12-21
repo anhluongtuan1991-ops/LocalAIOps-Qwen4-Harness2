@@ -575,14 +575,37 @@ function InlineAntigravityArtifacts() {
           </div>
           <Button
             type='button'
-          size='sm'
-          variant='outline'
-          className='h-7 shrink-0 border-slate-200 bg-white px-2.5 text-xs'
-          onClick={() => openCatalogTab('json')}
-        >
-          Mở xem
-        </Button>
-      </div>
+            size='sm'
+            variant='outline'
+            className='h-7 shrink-0 border-slate-200 bg-white px-2.5 text-xs'
+            onClick={() => openCatalogTab('json')}
+          >
+            Mở xem
+          </Button>
+        </div>
+
+        <div className='flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs sm:col-span-2'>
+          <div className='flex min-w-0 items-center gap-2'>
+            <BookOpenCheck className='size-4 shrink-0 text-indigo-600' />
+            <div className='min-w-0'>
+              <div className='leading-snug font-medium text-slate-900'>
+                Báo cáo tối ưu SP & So sánh Execution Plan
+              </div>
+              <div className='text-[11px] text-slate-500'>
+                Đối chiếu Before/After .sqlplan, hiệu năng & tệp chứng minh
+              </div>
+            </div>
+          </div>
+          <Button
+            type='button'
+            size='sm'
+            variant='outline'
+            className='h-7 shrink-0 border-slate-200 bg-white px-2.5 text-xs'
+            onClick={() => openCatalogTab('report')}
+          >
+            So sánh Plan
+          </Button>
+        </div>
 
       <div className='flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs'>
         <div className='flex min-w-0 items-center gap-2'>

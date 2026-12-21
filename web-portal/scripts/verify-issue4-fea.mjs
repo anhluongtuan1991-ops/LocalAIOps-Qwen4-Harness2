@@ -72,7 +72,7 @@ try {
   // 2. FE-A03 & FE-A05: Conversation Files tab & Artifact UI
   await page.click('button:has-text("Tệp hội thoại")')
   await page.waitForSelector('text=Đầu vào (3)', { timeout: 5000 })
-  await page.waitForSelector('text=Đầu ra AI (4)', { timeout: 5000 })
+  await page.waitForSelector('text=Đầu ra AI (5)', { timeout: 5000 })
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'issue4-panel-files-desktop.png') })
   results.push('FE-A03 Panel Tệp hội thoại Đầu vào/Đầu ra: PASS')
 

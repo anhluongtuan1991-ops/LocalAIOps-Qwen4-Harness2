@@ -13,6 +13,7 @@ import {
 import { formatFileSize } from '@/features/aiops-chat/hooks/use-chat-attachments'
 import { computeSha256Hex } from '@/lib/file-library-api'
 import type { FileAssetRecord } from '@/mocks/file-library-fixtures'
+import { ExecutionPlanViewer } from './execution-plan-viewer'
 
 const PREVIEW_PAGE_LINES = 50
 
@@ -42,11 +43,13 @@ export function FilePreviewDialog({
   const [copied, setCopied] = useState(false)
   const [visibleLines, setVisibleLines] = useState(PREVIEW_PAGE_LINES)
   const [computedSha, setComputedSha] = useState<string | null>(null)
+  const [planViewMode, setPlanViewMode] = useState<'visual' | 'raw'>('visual')
 
   useEffect(() => {
     setVisibleLines(PREVIEW_PAGE_LINES)
     setCopied(false)
     setComputedSha(null)
+    setPlanViewMode('visual')
     if (file?.raw_bytes_text && !file.sha256) {
       let active = true
       void computeSha256Hex(file.raw_bytes_text).then((hex) => {
@@ -69,6 +72,10 @@ export function FilePreviewDialog({
   const shownLines = allLines.slice(0, visibleLines)
   const hasMoreLines = totalLines > visibleLines
   const shaDisplay = file.sha256 || computedSha
+  const isSqlPlan =
+    file.extension.toLowerCase() === '.sqlplan' ||
+    (file.mime_type.includes('xml') &&
+      (file.raw_bytes_text?.includes('ShowPlanXML') ?? false))
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -108,6 +115,32 @@ export function FilePreviewDialog({
               : 'Metadata tệp'}
           </span>
           <div className='flex items-center gap-1.5'>
+            {isSqlPlan && file.raw_bytes_text && (
+              <div className='mr-1 flex items-center rounded-md border border-slate-200 bg-white p-0.5'>
+                <button
+                  type='button'
+                  onClick={() => setPlanViewMode('visual')}
+                  className={`rounded px-2 py-0.5 text-xs transition-colors ${
+                    planViewMode === 'visual'
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Sơ đồ Plan
+                </button>
+                <button
+                  type='button'
+                  onClick={() => setPlanViewMode('raw')}
+                  className={`rounded px-2 py-0.5 text-xs transition-colors ${
+                    planViewMode === 'raw'
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Raw XML
+                </button>
+              </div>
+            )}
             {file.raw_bytes_text && (
               <>
                 <Button
@@ -156,9 +189,14 @@ export function FilePreviewDialog({
           </div>
         </div>
 
-        <div className='min-h-0 flex-1 overflow-auto rounded-md border border-slate-200 bg-slate-50'>
-          {file.preview_kind === 'text' && file.raw_bytes_text ? (
-            <div className='p-2 font-mono text-xs'>
+        <div className='min-h-0 flex-1 overflow-auto rounded-md border border-slate-200 bg-slate-50 p-2'>
+          {isSqlPlan && file.raw_bytes_text && planViewMode === 'visual' ? (
+            <ExecutionPlanViewer
+              rawText={file.raw_bytes_text}
+              title={file.filename}
+            />
+          ) : file.preview_kind === 'text' && file.raw_bytes_text ? (
+            <div className='font-mono text-xs'>
               <table className='w-full border-collapse'>
                 <tbody>
                   {shownLines.map((line, idx) => (

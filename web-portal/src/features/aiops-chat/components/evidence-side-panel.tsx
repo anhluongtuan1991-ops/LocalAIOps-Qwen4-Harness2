@@ -9,6 +9,7 @@ import {
   FileJson,
   FileText,
   FolderOpen,
+  GitCompareArrows,
   Maximize2,
   Minimize2,
   Plus,
@@ -36,11 +37,18 @@ import {
   downloadTextAsOriginalFile,
   FilePreviewDialog,
 } from '@/components/file-preview-dialog'
+import { ExecutionPlanCompareView } from '@/components/execution-plan-viewer'
 import { formatFileSize } from '@/features/aiops-chat/hooks/use-chat-attachments'
 import { fileLibraryApi } from '@/lib/file-library-api'
 import { IS_ROUND_A_MOCK, opencodeClient } from '@/lib/opencode-client'
 import type { AdminStatus, TelemetrySnapshot } from '@/mocks/admin-fixtures'
-import type { FileAssetRecord } from '@/mocks/file-library-fixtures'
+import {
+  INITIAL_SYNTHETIC_FILE_LIBRARY,
+  SYNTHETIC_SP_TECH_REPORT,
+  SYNTHETIC_SQLPLAN_AFTER_TEXT,
+  SYNTHETIC_SQLPLAN_TEXT,
+  type FileAssetRecord,
+} from '@/mocks/file-library-fixtures'
 
 export interface SessionFileDiff {
   file: string
@@ -50,7 +58,13 @@ export interface SessionFileDiff {
   status?: 'added' | 'deleted' | 'modified'
 }
 
-export type PanelTabKind = 'json' | 'terminal' | 'diff' | 'jsonl' | 'files'
+export type PanelTabKind =
+  | 'json'
+  | 'terminal'
+  | 'diff'
+  | 'jsonl'
+  | 'files'
+  | 'report'
 
 export interface LiveTerminalCommand {
   id: string
@@ -116,6 +130,12 @@ export const CATALOG_TABS: Record<PanelTabKind, PanelTabItem> = {
     title: 'Tệp hội thoại',
     breadcrumb: 'OpenCode › Tệp hội thoại',
   },
+  report: {
+    id: 'tab_report_sp',
+    kind: 'report',
+    title: 'Báo cáo & So sánh Plan',
+    breadcrumb: 'OpenCode › Báo cáo kỹ thuật & Execution Plan',
+  },
 }
 
 function TabIcon({ kind }: { kind: PanelTabKind }) {
@@ -127,6 +147,8 @@ function TabIcon({ kind }: { kind: PanelTabKind }) {
     return <FileCode2 className='size-3.5 shrink-0 text-violet-600' />
   if (kind === 'files')
     return <FolderOpen className='size-3.5 shrink-0 text-teal-600' />
+  if (kind === 'report')
+    return <GitCompareArrows className='size-3.5 shrink-0 text-indigo-600' />
   return <FileText className='size-3.5 shrink-0 text-amber-600' />
 }
 
@@ -343,6 +365,11 @@ function PanelInner({
     }
     if (activeTab.kind === 'jsonl') {
       return jsonlText
+    }
+    if (activeTab.kind === 'report') {
+      return IS_ROUND_A_MOCK
+        ? `${SYNTHETIC_SP_TECH_REPORT.title}\n${SYNTHETIC_SP_TECH_REPORT.provenance}\n\n${SYNTHETIC_SP_TECH_REPORT.summaryMarkdown}`
+        : 'WAIT_CORE_CONTRACT: Báo cáo kỹ thuật & Execution Plan live chưa có dữ liệu từ Core.'
     }
     return JSON.stringify(sessionDiffs, null, 2)
   }
@@ -879,14 +906,129 @@ function PanelInner({
                 </div>
               )}
             </div>
+          </div>
+        )}
 
-            <FilePreviewDialog
-              file={previewFile}
-              open={Boolean(previewFile)}
-              onOpenChange={(open) => {
-                if (!open) setPreviewFile(null)
-              }}
-            />
+        {activeTab.kind === 'report' && (
+          <div className='space-y-4'>
+            {!IS_ROUND_A_MOCK ? (
+              <div className='rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900'>
+                <div className='font-medium'>
+                  Chờ hợp đồng Core (WAIT_CORE_CONTRACT)
+                </div>
+                <p className='mt-1 text-amber-800'>
+                  Chế độ Live không tự sinh số liệu hay báo cáo tối ưu giả.
+                  Khi Core trả về tệp `.sqlplan` và báo cáo kỹ thuật qua artifact
+                  hội thoại, trình so sánh Execution Plan và bảng đối chứng sẽ
+                  hiển thị tại đây.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className='space-y-1'>
+                  <div className='flex flex-wrap items-center justify-between gap-2'>
+                    <h4 className='text-sm font-semibold text-slate-900'>
+                      {SYNTHETIC_SP_TECH_REPORT.title}
+                    </h4>
+                    <Badge
+                      variant='outline'
+                      className='border-amber-200 bg-amber-50 text-[10px] text-amber-800'
+                    >
+                      Fixture Synthetic Vòng A
+                    </Badge>
+                  </div>
+                  <p className='text-[11px] text-slate-500'>
+                    {SYNTHETIC_SP_TECH_REPORT.provenance}
+                  </p>
+                </div>
+
+                <ExecutionPlanCompareView
+                  beforeXml={SYNTHETIC_SQLPLAN_TEXT}
+                  afterXml={SYNTHETIC_SQLPLAN_AFTER_TEXT}
+                  beforeLabel='sp_GetPatientOrders.sqlplan (Before)'
+                  afterLabel='sp_GetPatientOrders_after.sqlplan (After)'
+                />
+
+                <div className='space-y-1.5'>
+                  <div className='text-xs font-medium text-slate-700'>
+                    Bảng đối chiếu hiệu năng & nguồn chứng minh
+                  </div>
+                  <div className='overflow-x-auto rounded-lg border border-slate-200'>
+                    <table className='w-full border-collapse text-left text-[11px]'>
+                      <thead className='bg-slate-50 text-slate-600'>
+                        <tr className='border-b border-slate-200'>
+                          <th className='px-2.5 py-1.5 font-medium'>Chỉ số</th>
+                          <th className='px-2.5 py-1.5 font-medium'>Trước</th>
+                          <th className='px-2.5 py-1.5 font-medium'>Sau</th>
+                          <th className='px-2.5 py-1.5 font-medium'>Nguồn</th>
+                        </tr>
+                      </thead>
+                      <tbody className='divide-y divide-slate-100'>
+                        {SYNTHETIC_SP_TECH_REPORT.metrics.map((m) => (
+                          <tr key={m.label}>
+                            <td className='px-2.5 py-1.5 font-medium text-slate-800'>
+                              {m.label}
+                            </td>
+                            <td className='px-2.5 py-1.5 text-slate-600'>
+                              {m.before}
+                            </td>
+                            <td className='px-2.5 py-1.5 font-medium text-emerald-700'>
+                              {m.after}
+                            </td>
+                            <td className='px-2.5 py-1.5 font-mono text-[10px] text-slate-500'>
+                              {m.source}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className='space-y-1.5 rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs text-slate-700'>
+                  {SYNTHETIC_SP_TECH_REPORT.summaryMarkdown
+                    .split('\n')
+                    .map((line, i) =>
+                      line.startsWith('### ') ? (
+                        <div
+                          key={i}
+                          className='pt-1 font-semibold text-slate-900'
+                        >
+                          {line.replace('### ', '')}
+                        </div>
+                      ) : line.trim() ? (
+                        <p key={i} className='leading-relaxed'>
+                          {line}
+                        </p>
+                      ) : null
+                    )}
+                </div>
+
+                <div className='space-y-1.5'>
+                  <div className='text-xs font-medium text-slate-700'>
+                    Tệp chứng minh liên kết (bấm để xem chi tiết / sơ đồ Plan)
+                  </div>
+                  <div className='flex flex-wrap gap-1.5'>
+                    {SYNTHETIC_SP_TECH_REPORT.linkedFileIds
+                      .map((id) =>
+                        INITIAL_SYNTHETIC_FILE_LIBRARY.find((f) => f.id === id)
+                      )
+                      .filter((f): f is FileAssetRecord => Boolean(f))
+                      .map((f) => (
+                        <button
+                          key={f.id}
+                          type='button'
+                          onClick={() => setPreviewFile(f)}
+                          className='inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 font-mono text-[11px] text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                        >
+                          <Eye className='size-3 text-slate-500' />
+                          <span>{f.filename}</span>
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -983,6 +1125,14 @@ function PanelInner({
           </div>
         )}
       </div>
+
+      <FilePreviewDialog
+        file={previewFile}
+        open={Boolean(previewFile)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewFile(null)
+        }}
+      />
     </div>
   )
 }
