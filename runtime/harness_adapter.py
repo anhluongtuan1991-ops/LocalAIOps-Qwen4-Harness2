@@ -128,14 +128,14 @@ def _sync_opencode_config(oc_cfg_path: Path, steps: int) -> None:
         oc_cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-def _kill_process_tree(proc: subprocess.Popen[str]) -> None:
+def _kill_process_tree(proc: subprocess.Popen[str], *, force_group: bool = False) -> None:
     """Terminate only the process tree belonging to this subprocess run."""
-    if proc.poll() is not None:
+    if not force_group and proc.poll() is not None:
         return
     try:
         if os.name == "posix":
             os.killpg(proc.pid, signal.SIGKILL)
-        elif os.name == "nt":
+        elif os.name == "nt" and proc.poll() is None:
             subprocess.run(
                 ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
                 capture_output=True,
@@ -298,11 +298,15 @@ def run_opencode_native(
             rc = -1
     finally:
         timer.cancel()
-        writer.join(timeout=2)
-        reader_out.join(timeout=2)
-        reader_err.join(timeout=2)
-        for stream in (proc.stdin, proc.stdout, proc.stderr):
-            if stream is not None:
+        writer.join(timeout=1)
+        reader_out.join(timeout=1)
+        reader_err.join(timeout=1)
+        if reader_out.is_alive() or reader_err.is_alive():
+            _kill_process_tree(proc, force_group=True)
+            reader_out.join(timeout=1)
+            reader_err.join(timeout=1)
+        for stream, th in ((proc.stdin, writer), (proc.stdout, reader_out), (proc.stderr, reader_err)):
+            if stream is not None and not th.is_alive():
                 try:
                     stream.close()
                 except OSError:
