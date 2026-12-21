@@ -19,7 +19,7 @@ if str(ROOT) not in sys.path:
 from knowledge.k2hw_eval.hw_runner import parse_engine_slice, read_eviction_counter, read_free_mib, read_vmstat
 
 
-# VBIOS-calibrated thermal hard-stop thresholds (from nvidia-smi -q -d TEMPERATURE):
+# Owner-approved VBIOS-calibrated thermal hard-stop thresholds (#7918227411):
 # GPU0 (RTX 2070 SUPER): Target=83C, MaxOp=88C, Slowdown=92C, Shutdown=95C -> stop at >=90C
 # GPU1 (Quadro P5000):   Target=83C, Slowdown=96C, Shutdown=99C             -> stop at >=92C
 GPU_TEMP_LIMITS_C = {0: 90, 1: 92}
@@ -69,7 +69,7 @@ def build_calibrated_corpus(target_tokens: int, seed: int) -> tuple[str, Dict[st
     }
     noise_unit = "2026-12-21T12:00:00Z INFO gw-node-01 route=/api/v1/ping status=200 latency=4ms bytes=128\n"
     unit_tok = count_tokens_strata(noise_unit * 20)
-    tok_per_line = (unit_tok / 20.0) if unit_tok else (len(noise_unit) / 3.8)
+    tok_per_line = (unit_tok / 20.0) if unit_tok else (len(noise_unit) / 1.85)
     n_lines = max(100, int((target_tokens - 150) / tok_per_line))
     half = n_lines // 2
 
