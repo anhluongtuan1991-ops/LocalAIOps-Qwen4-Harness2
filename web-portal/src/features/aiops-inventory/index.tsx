@@ -70,12 +70,20 @@ const DEFAULT_PORT: Record<InventoryEndpoint['protocol'], number> = {
   HTTPS: 443,
 }
 
+function isEndpointOk(status: string | null | undefined) {
+  return status === 'OK' || status === 'ONLINE'
+}
+
+function isEndpointUnchecked(status: string | null | undefined) {
+  return !status || status === 'UNCHECKED'
+}
+
 function EndpointStatusBadge({
   status,
 }: {
   status: InventoryEndpoint['last_check_status']
 }) {
-  if (status === 'OK') {
+  if (isEndpointOk(status)) {
     return (
       <Badge
         variant='outline'
@@ -86,7 +94,7 @@ function EndpointStatusBadge({
       </Badge>
     )
   }
-  if (status === 'FAIL') {
+  if (!isEndpointUnchecked(status)) {
     return (
       <Badge
         variant='outline'
@@ -109,10 +117,12 @@ function EndpointStatusBadge({
 }
 
 function SystemStatusBadge({ sys }: { sys: InventorySystem }) {
-  const hasFail = sys.endpoints.some((e) => e.last_check_status === 'FAIL')
+  const hasFail = sys.endpoints.some(
+    (e) => !isEndpointOk(e.last_check_status) && !isEndpointUnchecked(e.last_check_status)
+  )
   const allOk =
     sys.endpoints.length > 0 &&
-    sys.endpoints.every((e) => e.last_check_status === 'OK')
+    sys.endpoints.every((e) => isEndpointOk(e.last_check_status))
 
   if (hasFail) {
     return (
