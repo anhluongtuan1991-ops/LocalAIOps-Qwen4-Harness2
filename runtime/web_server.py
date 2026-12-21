@@ -34,7 +34,7 @@ PPC_STATE: dict[str, Any] = {"running": False, "last_result": None}
 
 
 def is_chat_live_exclusive() -> bool:
-    return os.environ.get("AIOPS_CHAT_LIVE_EXCLUSIVE", "0") == "1" or CHAT_LIVE_FLAG.is_file()
+    return os.environ.get("AIOPS_CHAT_LIVE_EXCLUSIVE", "0") == "1" or (DEFAULT_DATA_DIR / "data" / "chat_live_exclusive.flag").is_file()
 
 
 def _safe_contained_file(root_dir: Path, rel_path: str) -> Path | None:
