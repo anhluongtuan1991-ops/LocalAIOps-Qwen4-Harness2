@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ComposerPrimitive,
   ThreadPrimitive,
@@ -48,7 +48,53 @@ import {
   UserMessageView,
 } from './components/message-parts'
 import { OpenCodeInteractionsBar } from './components/opencode-interactions'
-import { TargetPicker, type SelectedTarget } from './components/target-picker'
+import {
+  buildTargetOptions,
+  InlineMentionPopover,
+  TargetPicker,
+  type SelectedTarget,
+} from './components/target-picker'
+
+interface MentionTrigger {
+  start: number
+  end: number
+  query: string
+}
+
+function findMentionTrigger(text: string, caret: number): MentionTrigger | null {
+  const before = text.slice(0, caret)
+  const match = before.match(/(?:^|\s)(@([^\s@]*))$/)
+  if (!match) return null
+  const fullToken = match[1]
+  const query = match[2] ?? ''
+  const start = caret - fullToken.length
+  return { start, end: caret, query }
+}
+
+function renderComposerBackdrop(
+  text: string,
+  targets: SelectedTarget[]
+): React.ReactNode {
+  if (!targets.length || !text) return text
+  const names = [...new Set(targets.map((t) => t.displayName))]
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length)
+  if (!names.length) return text
+  const escaped = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const re = new RegExp(`(@(?:${escaped.join('|')}))(?=\\s|$|[.,!?;:])`, 'g')
+  return text.split(re).map((part, idx) =>
+    part.startsWith('@') && names.includes(part.slice(1)) ? (
+      <mark
+        key={`${idx}-${part}`}
+        className='rounded-sm bg-sky-100 text-transparent'
+      >
+        {part}
+      </mark>
+    ) : (
+      part
+    )
+  )
+}
 import {
   ALLOWED_ATTACHMENT_EXTENSIONS,
   useChatAttachments,
@@ -224,9 +270,14 @@ export function AiopsChatPage() {
   const [showQuickApproval, setShowQuickApproval] = useState(IS_ROUND_A_MOCK)
   const [slashOpen, setSlashOpen] = useState(false)
   const [selectedTargets, setSelectedTargets] = useState<SelectedTarget[]>([])
-  const [targetPickerOpen, setTargetPickerOpen] = useState(false)
+  const [mentionTrigger, setMentionTrigger] = useState<MentionTrigger | null>(
+    null
+  )
+  const [mentionIndex, setMentionIndex] = useState(0)
   const [draftText, setDraftText] = useState('')
   const [isDraggingFile, setIsDraggingFile] = useState(false)
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const isComposingRef = useRef(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const {
     attachments,
@@ -335,15 +386,110 @@ export function AiopsChatPage() {
   const isStreaming =
     isRunning || threadState.runState.type === 'streaming'
 
+  const allTargetOptions = useMemo(
+    () => buildTargetOptions(inventory?.groups ?? [], inventory?.systems ?? []),
+    [inventory?.groups, inventory?.systems]
+  )
+
+  const filteredTargetOptions = useMemo(() => {
+    if (!mentionTrigger) return []
+    const q = mentionTrigger.query.trim().toLowerCase()
+    if (!q) return allTargetOptions
+    return allTargetOptions.filter((opt) => opt.searchText.includes(q))
+  }, [allTargetOptions, mentionTrigger])
+
+  useEffect(() => {
+    setSelectedTargets([])
+    setMentionTrigger(null)
+    setMentionIndex(0)
+  }, [activeSessionId])
+
+  const syncTargetsWithText = useCallback((nextText: string) => {
+    setSelectedTargets((prev) => {
+      const next = prev.filter((t) => nextText.includes(`@${t.displayName}`))
+      return next.length === prev.length ? prev : next
+    })
+  }, [])
+
+  const updateMentionFromCaret = useCallback(
+    (nextText: string, caret: number | null) => {
+      if (caret === null || isComposingRef.current) {
+        return
+      }
+      const trigger = findMentionTrigger(nextText, caret)
+      setMentionTrigger(trigger)
+      setMentionIndex(0)
+    },
+    []
+  )
+
+  const insertMentionAtTrigger = useCallback(
+    (opt: SelectedTarget) => {
+      const el = textareaRef.current
+      const trigger = mentionTrigger
+      const caret = el?.selectionStart ?? draftText.length
+      const start = trigger ? trigger.start : caret
+      const end = trigger ? trigger.end : caret
+      const before = draftText.slice(0, start)
+      const after = draftText.slice(end)
+      const inserted = `@${opt.displayName} `
+      const nextText = `${before}${inserted}${after}`
+      const nextCaret = before.length + inserted.length
+
+      setDraftText(nextText)
+      setSelectedTargets((prev) => {
+        const deduped = prev.some(
+          (s) => s.id === opt.id && s.kind === opt.kind
+        )
+          ? prev
+          : [...prev, opt]
+        return deduped.filter((t) => nextText.includes(`@${t.displayName}`))
+      })
+      setMentionTrigger(null)
+      setMentionIndex(0)
+
+      requestAnimationFrame(() => {
+        if (textareaRef.current) {
+          textareaRef.current.focus()
+          textareaRef.current.setSelectionRange(nextCaret, nextCaret)
+        }
+      })
+    },
+    [draftText, mentionTrigger]
+  )
+
+  const handleTargetShortcutClick = useCallback(() => {
+    const el = textareaRef.current
+    const caret = el?.selectionStart ?? draftText.length
+    const before = draftText.slice(0, caret)
+    const after = draftText.slice(caret)
+    const needsSpace = before.length > 0 && !/\s$/.test(before)
+    const insert = needsSpace ? ' @' : '@'
+    const nextText = `${before}${insert}${after}`
+    const nextCaret = before.length + insert.length
+    setDraftText(nextText)
+    setMentionTrigger({ start: nextCaret - 1, end: nextCaret, query: '' })
+    setMentionIndex(0)
+    requestAnimationFrame(() => {
+      if (textareaRef.current) {
+        textareaRef.current.focus()
+        textareaRef.current.setSelectionRange(nextCaret, nextCaret)
+      }
+    })
+  }, [draftText])
+
   const handleSendWithTargets = useCallback(async () => {
     const trimmed = draftText.trim()
     if ((!trimmed && attachments.length === 0) || isBusyLock || isStreaming) {
       return
     }
 
+    const activeTargets = selectedTargets.filter((t) =>
+      trimmed.includes(`@${t.displayName}`)
+    )
     const targetPrefix =
-      selectedTargets.length > 0
-        ? `[Target được chọn từ danh mục: ${selectedTargets.map((t) => t.label).join(', ')}] `
+      activeTargets.length > 0
+        ? `[Target được chọn từ danh mục: ${activeTargets.map((t) => `${t.label} (${t.kind}:${t.id})`).join(', ')}] `
         : ''
     const filePrefix = await preparePayloadContext()
 
@@ -357,6 +503,9 @@ export function AiopsChatPage() {
       ],
     })
     setDraftText('')
+    setSelectedTargets([])
+    setMentionTrigger(null)
+    setMentionIndex(0)
     clearAttachments()
   }, [
     attachments.length,
@@ -436,12 +585,23 @@ export function AiopsChatPage() {
                   </div>
                 )}
 
-                <div
-                  className={`overflow-hidden rounded-xl border bg-white transition-colors focus-within:border-slate-300 ${
-                    isDraggingFile
-                      ? 'border-blue-400 ring-2 ring-blue-100'
-                      : 'border-slate-200'
-                  }`}
+                <div className='relative'>
+                  <InlineMentionPopover
+                    open={Boolean(mentionTrigger) && !isBusyLock}
+                    query={mentionTrigger?.query ?? ''}
+                    options={filteredTargetOptions}
+                    selected={selectedTargets}
+                    activeIndex={mentionIndex}
+                    onHoverIndex={setMentionIndex}
+                    onSelect={insertMentionAtTrigger}
+                  />
+
+                  <div
+                    className={`overflow-hidden rounded-xl border bg-white transition-colors focus-within:border-slate-300 ${
+                      isDraggingFile
+                        ? 'border-blue-400 ring-2 ring-blue-100'
+                        : 'border-slate-200'
+                    }`}
                   onDragOver={(e) => {
                     e.preventDefault()
                     setIsDraggingFile(true)
@@ -547,45 +707,107 @@ export function AiopsChatPage() {
                       }}
                     />
 
-                    <textarea
-                      value={draftText}
-                      disabled={isBusyLock}
-                      rows={1}
-                      placeholder={
-                        isDraggingFile
-                          ? 'Thả tập tin vào đây để đính kèm...'
-                          : isBusyLock
-                            ? 'Hệ thống đang bận — tạm khóa gửi tin nhắn...'
-                            : 'Nhập lệnh hoặc câu hỏi AIOps... (gõ @ chọn mục tiêu, / gợi ý lệnh, hoặc kéo thả tệp)'
-                      }
-                      aria-label='Ô nhập nội dung hội thoại AIOps'
-                      className='min-h-[36px] w-full resize-none border-0 bg-transparent px-1 py-1 text-sm text-slate-900 placeholder:text-slate-400 outline-none disabled:cursor-not-allowed disabled:opacity-60'
-                      onChange={(e) => {
-                        const val = e.target.value
-                        setDraftText(val)
-                        if (val.endsWith('@')) {
-                          setTargetPickerOpen(true)
-                        } else if (val === '/') {
-                          setSlashOpen(true)
+                    <div className='relative w-full'>
+                      <div
+                        aria-hidden='true'
+                        className='pointer-events-none min-h-[36px] w-full px-1 py-1 text-sm leading-5 whitespace-pre-wrap break-words text-transparent'
+                      >
+                        {renderComposerBackdrop(draftText, selectedTargets)}
+                      </div>
+                      <textarea
+                        ref={textareaRef}
+                        value={draftText}
+                        disabled={isBusyLock}
+                        rows={1}
+                        placeholder={
+                          isDraggingFile
+                            ? 'Thả tập tin vào đây để đính kèm...'
+                            : isBusyLock
+                              ? 'Hệ thống đang bận — tạm khóa gửi tin nhắn...'
+                              : 'Nhập lệnh hoặc câu hỏi AIOps... (gõ @ chọn mục tiêu, / gợi ý lệnh, hoặc kéo thả tệp)'
                         }
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey) {
-                          e.preventDefault()
-                          void handleSendWithTargets()
-                        }
-                      }}
-                    />
+                        aria-label='Ô nhập nội dung hội thoại AIOps'
+                        className='absolute inset-0 min-h-[36px] w-full resize-none border-0 bg-transparent px-1 py-1 text-sm leading-5 text-slate-900 caret-slate-900 placeholder:text-slate-400 outline-none disabled:cursor-not-allowed disabled:opacity-60'
+                        onCompositionStart={() => {
+                          isComposingRef.current = true
+                        }}
+                        onCompositionEnd={(e) => {
+                          isComposingRef.current = false
+                          const el = e.currentTarget
+                          updateMentionFromCaret(el.value, el.selectionStart)
+                        }}
+                        onClick={(e) => {
+                          updateMentionFromCaret(
+                            e.currentTarget.value,
+                            e.currentTarget.selectionStart
+                          )
+                        }}
+                        onChange={(e) => {
+                          const val = e.target.value
+                          const caret = e.target.selectionStart
+                          setDraftText(val)
+                          syncTargetsWithText(val)
+                          updateMentionFromCaret(val, caret)
+                          if (val === '/') {
+                            setSlashOpen(true)
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.nativeEvent.isComposing || isComposingRef.current) {
+                            return
+                          }
+                          if (mentionTrigger) {
+                            if (e.key === 'ArrowDown') {
+                              e.preventDefault()
+                              if (filteredTargetOptions.length > 0) {
+                                setMentionIndex(
+                                  (i) => (i + 1) % filteredTargetOptions.length
+                                )
+                              }
+                              return
+                            }
+                            if (e.key === 'ArrowUp') {
+                              e.preventDefault()
+                              if (filteredTargetOptions.length > 0) {
+                                setMentionIndex(
+                                  (i) =>
+                                    (i - 1 + filteredTargetOptions.length) %
+                                    filteredTargetOptions.length
+                                )
+                              }
+                              return
+                            }
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault()
+                              const chosen =
+                                filteredTargetOptions[mentionIndex] ??
+                                filteredTargetOptions[0]
+                              if (chosen) {
+                                insertMentionAtTrigger(chosen)
+                              } else {
+                                setMentionTrigger(null)
+                              }
+                              return
+                            }
+                            if (e.key === 'Escape') {
+                              e.preventDefault()
+                              setMentionTrigger(null)
+                              return
+                            }
+                          }
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault()
+                            void handleSendWithTargets()
+                          }
+                        }}
+                      />
+                    </div>
 
                     <div className='mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-1.5'>
                       <div className='flex flex-wrap items-center gap-1'>
                         <TargetPicker
-                          groups={inventory?.groups ?? []}
-                          systems={inventory?.systems ?? []}
-                          selected={selectedTargets}
-                          onChange={setSelectedTargets}
-                          open={targetPickerOpen}
-                          onOpenChange={setTargetPickerOpen}
+                          onShortcutClick={handleTargetShortcutClick}
+                          disabled={isBusyLock}
                         />
 
                         <Button
@@ -679,6 +901,7 @@ export function AiopsChatPage() {
                       )}
                     </div>
                   </ComposerPrimitive.Root>
+                </div>
                 </div>
               </div>
             </ThreadPrimitive.Root>

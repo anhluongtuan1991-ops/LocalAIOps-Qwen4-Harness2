@@ -1,138 +1,136 @@
-import { useMemo, useState } from 'react'
-import { AtSign, Check, Server, X } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
+import { AtSign, Check, FolderTree, Server } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from '@/components/ui/command'
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover'
 import type { InventoryGroup, InventorySystem } from '@/mocks/admin-fixtures'
 
 export interface SelectedTarget {
   id: string
-  label: string
   kind: 'system' | 'group'
+  displayName: string
+  label: string
+  searchText: string
+}
+
+export function buildTargetOptions(
+  groups: InventoryGroup[],
+  systems: InventorySystem[]
+): SelectedTarget[] {
+  const sysOpts: SelectedTarget[] = systems
+    .filter((s) => s.enabled)
+    .map((s) => ({
+      id: s.id,
+      kind: 'system',
+      displayName: s.display_name,
+      label: `${s.display_name} (${s.hostname})`,
+      searchText: `${s.display_name} ${s.hostname} ${s.id}`.toLowerCase(),
+    }))
+  const groupOpts: SelectedTarget[] = groups.map((g) => ({
+    id: g.id,
+    kind: 'group',
+    displayName: g.name,
+    label: `${g.name} (Nhóm ${g.environment})`,
+    searchText: `${g.name} ${g.environment} ${g.id}`.toLowerCase(),
+  }))
+  return [...sysOpts, ...groupOpts]
 }
 
 interface TargetPickerProps {
-  groups: InventoryGroup[]
-  systems: InventorySystem[]
-  selected: SelectedTarget[]
-  onChange: (next: SelectedTarget[]) => void
-  open: boolean
-  onOpenChange: (open: boolean) => void
+  onShortcutClick: () => void
+  disabled?: boolean
 }
 
-export function TargetPicker({
-  groups,
-  systems,
-  selected,
-  onChange,
+export function TargetPicker({ onShortcutClick, disabled }: TargetPickerProps) {
+  return (
+    <Button
+      type='button'
+      variant='ghost'
+      size='sm'
+      disabled={disabled}
+      className='h-7 gap-1 px-2 text-xs text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+      aria-label='Chèn @ chọn máy chủ hoặc nhóm mục tiêu'
+      onClick={onShortcutClick}
+    >
+      <AtSign className='size-3.5' />
+      <span>Mục tiêu</span>
+    </Button>
+  )
+}
+
+interface InlineMentionPopoverProps {
+  open: boolean
+  query: string
+  options: SelectedTarget[]
+  selected: SelectedTarget[]
+  activeIndex: number
+  onHoverIndex: (idx: number) => void
+  onSelect: (opt: SelectedTarget) => void
+}
+
+export function InlineMentionPopover({
   open,
-  onOpenChange,
-}: TargetPickerProps) {
-  const [search, setSearch] = useState('')
-
-  const options = useMemo<SelectedTarget[]>(() => {
-    const groupOpts: SelectedTarget[] = groups.map((g) => ({
-      id: g.id,
-      label: `${g.name} (Nhóm ${g.environment})`,
-      kind: 'group',
-    }))
-    const sysOpts: SelectedTarget[] = systems
-      .filter((s) => s.enabled)
-      .map((s) => ({
-        id: s.id,
-        label: `${s.display_name} (${s.hostname})`,
-        kind: 'system',
-      }))
-    return [...sysOpts, ...groupOpts]
-  }, [groups, systems])
-
-  const toggle = (opt: SelectedTarget) => {
-    const exists = selected.some((s) => s.id === opt.id)
-    if (exists) {
-      onChange(selected.filter((s) => s.id !== opt.id))
-    } else {
-      onChange([...selected, opt])
-    }
-  }
+  query,
+  options,
+  selected,
+  activeIndex,
+  onHoverIndex,
+  onSelect,
+}: InlineMentionPopoverProps) {
+  if (!open) return null
 
   return (
-    <div className='flex flex-wrap items-center gap-1.5'>
-      <Popover open={open} onOpenChange={onOpenChange}>
-        <PopoverTrigger asChild>
-          <Button
-            type='button'
-            variant='ghost'
-            size='sm'
-            className='h-7 gap-1 px-2 text-xs text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-            aria-label='Chọn máy chủ hoặc nhóm mục tiêu'
-          >
-            <AtSign className='size-3.5' />
-            <span>Mục tiêu</span>
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent className='w-80 p-0' align='start'>
-          <Command>
-            <CommandInput
-              placeholder='Tìm máy chủ hoặc nhóm (@)...'
-              value={search}
-              onValueChange={setSearch}
-            />
-            <CommandList>
-              <CommandEmpty>Không tìm thấy mục tiêu phù hợp.</CommandEmpty>
-              <CommandGroup heading='Máy chủ & Nhóm (Mock Lab)'>
-                {options.map((opt) => {
-                  const isSelected = selected.some((s) => s.id === opt.id)
-                  return (
-                    <CommandItem
-                      key={opt.id}
-                      value={opt.label}
-                      onSelect={() => toggle(opt)}
-                    >
-                      <Server className='me-2 size-3.5 text-muted-foreground' />
-                      <span className='flex-1 truncate text-xs'>
-                        {opt.label}
-                      </span>
-                      {isSelected && <Check className='size-3.5 text-primary' />}
-                    </CommandItem>
-                  )
-                })}
-              </CommandGroup>
-            </CommandList>
-          </Command>
-        </PopoverContent>
-      </Popover>
+    <div
+      role='listbox'
+      aria-label='Danh sách máy chủ và nhóm mục tiêu'
+      className='absolute bottom-full left-0 z-50 mb-1.5 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg'
+    >
+      <div className='flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-3 py-1.5 text-[11px] font-medium text-slate-500'>
+        <span>Máy chủ & Nhóm mục tiêu</span>
+        {query && (
+          <span className='font-mono text-slate-700'>@{query}</span>
+        )}
+      </div>
 
-      {selected.map((target) => (
-        <Badge
-          key={target.id}
-          variant='outline'
-          className='gap-1 border-slate-200 bg-slate-100 py-0.5 text-xs font-normal text-slate-700'
-        >
-          <span className='max-w-[200px] truncate'>{target.label}</span>
-          <button
-            type='button'
-            className='rounded-xs hover:bg-muted-foreground/20'
-            aria-label={`Bỏ chọn ${target.label}`}
-            onClick={() =>
-              onChange(selected.filter((item) => item.id !== target.id))
-            }
-          >
-            <X className='size-3' />
-          </button>
-        </Badge>
-      ))}
+      <div className='max-h-56 overflow-y-auto p-1'>
+        {options.length === 0 ? (
+          <div className='px-3 py-4 text-center text-xs text-slate-500'>
+            Không tìm thấy mục tiêu phù hợp.
+          </div>
+        ) : (
+          options.map((opt, idx) => {
+            const isSelected = selected.some(
+              (s) => s.id === opt.id && s.kind === opt.kind
+            )
+            const isActive = idx === activeIndex
+            return (
+              <button
+                key={`${opt.kind}:${opt.id}`}
+                type='button'
+                role='option'
+                aria-selected={isActive}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  onSelect(opt)
+                }}
+                onMouseEnter={() => onHoverIndex(idx)}
+                className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-start text-xs transition-colors ${
+                  isActive
+                    ? 'bg-slate-100 text-slate-900'
+                    : 'text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                {opt.kind === 'group' ? (
+                  <FolderTree className='size-3.5 shrink-0 text-sky-600' />
+                ) : (
+                  <Server className='size-3.5 shrink-0 text-slate-400' />
+                )}
+                <span className='flex-1 truncate'>{opt.label}</span>
+                {isSelected && (
+                  <Check className='size-3.5 shrink-0 text-emerald-600' />
+                )}
+              </button>
+            )
+          })
+        )}
+      </div>
     </div>
   )
 }

@@ -415,12 +415,48 @@ function InlineAntigravityArtifacts() {
   )
 }
 
+function extractDisplayNameFromTargetToken(raw: string): string {
+  const withoutId = raw.replace(/\s*\[(?:system|group):[^\]]+\]\s*$/, '').trim()
+  const parenIdx = withoutId.indexOf(' (')
+  return (parenIdx > 0 ? withoutId.slice(0, parenIdx) : withoutId).trim()
+}
+
+function renderInlineMentions(
+  text: string,
+  mentionNames: string[]
+): ReactNode {
+  if (!mentionNames.length) return text
+  const sorted = [...new Set(mentionNames)]
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length)
+  if (!sorted.length) return text
+
+  const escaped = sorted.map((n) =>
+    n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  )
+  const re = new RegExp(`(@(?:${escaped.join('|')}))(?=\\s|$|[.,!?;:])`, 'g')
+  const parts = text.split(re)
+  return parts.map((part, idx) => {
+    if (part.startsWith('@') && sorted.includes(part.slice(1))) {
+      return (
+        <span
+          key={`${idx}-${part}`}
+          className='inline-flex items-center rounded border border-sky-200 bg-sky-50 px-1.5 py-0 text-xs font-medium text-sky-800'
+        >
+          {part}
+        </span>
+      )
+    }
+    return part
+  })
+}
+
 function UserTextPart({ text }: { text: string }) {
   let remaining = text
   const targetMatch = remaining.match(
     /^\[Target được chọn từ danh mục:\s*([^\]]+)\]\s*(.*)$/s
   )
-  const targets = targetMatch
+  const rawTargets = targetMatch
     ? targetMatch[1]
         .split(',')
         .map((s) => s.trim())
@@ -443,22 +479,30 @@ function UserTextPart({ text }: { text: string }) {
     remaining = fileMatch[2]
   }
 
-  if (targets.length === 0 && files.length === 0) {
+  const inlineMentionNames = rawTargets
+    .map(extractDisplayNameFromTargetToken)
+    .filter(Boolean)
+  const fallbackBadges = rawTargets.filter((raw) => {
+    const name = extractDisplayNameFromTargetToken(raw)
+    return !name || !remaining.includes(`@${name}`)
+  })
+
+  if (rawTargets.length === 0 && files.length === 0) {
     return <p className='whitespace-pre-wrap'>{text}</p>
   }
 
   return (
     <div className='space-y-1.5'>
-      {(targets.length > 0 || files.length > 0) && (
+      {(fallbackBadges.length > 0 || files.length > 0) && (
         <div className='flex flex-wrap gap-1'>
-          {targets.map((t) => (
+          {fallbackBadges.map((t) => (
             <Badge
               key={t}
               variant='outline'
               className='gap-1 border-slate-200 bg-white px-2 py-0 text-[11px] font-normal text-slate-700'
             >
               <AtSign className='size-3 text-slate-400' />
-              <span>{t}</span>
+              <span>{t.replace(/\s*\[(?:system|group):[^\]]+\]\s*$/, '')}</span>
             </Badge>
           ))}
           {files.map((f) => (
@@ -473,7 +517,11 @@ function UserTextPart({ text }: { text: string }) {
           ))}
         </div>
       )}
-      {remaining && <p className='whitespace-pre-wrap'>{remaining}</p>}
+      {remaining && (
+        <p className='whitespace-pre-wrap'>
+          {renderInlineMentions(remaining, inlineMentionNames)}
+        </p>
+      )}
     </div>
   )
 }
@@ -496,6 +544,47 @@ export function UserMessageView() {
         />
       </div>
     </MessagePrimitive.Root>
+  )
+}
+
+const HiddenReasoningPart = () => null
+
+function LiveRuntimeStatusLine() {
+  const statusLabel = useAuiState((s) => {
+    const status = s.message.status
+    if (!status) return null
+    if (status.type === 'requires-action') {
+      return 'Đang chờ xác nhận...'
+    }
+    if (status.type !== 'running') return null
+    const runningTool = s.message.content.find(
+      (p) => p.type === 'tool-call' && p.result === undefined
+    )
+    if (runningTool && runningTool.type === 'tool-call') {
+      const name = runningTool.toolName.toLowerCase()
+      if (
+        name.includes('websearch') ||
+        name.includes('web_search') ||
+        name.includes('exa')
+      ) {
+        return 'Đang tìm kiếm...'
+      }
+      return 'Đang thực thi...'
+    }
+    return 'Đang phân tích...'
+  })
+
+  if (!statusLabel) return null
+
+  return (
+    <div
+      role='status'
+      aria-live='polite'
+      className='mt-1 inline-flex items-center gap-1.5 text-xs text-slate-500'
+    >
+      <span className='size-1.5 animate-pulse rounded-full bg-sky-500' />
+      <span>{statusLabel}</span>
+    </div>
   )
 }
 
@@ -527,7 +616,7 @@ export function AssistantMessageView() {
           <MessagePrimitive.Parts
             components={{
               Text: MarkdownText,
-              Reasoning: ReasoningBlock,
+              Reasoning: HiddenReasoningPart,
               File: FilePartCard,
               ToolGroup: FlatToolGroup,
               tools: {
@@ -535,6 +624,7 @@ export function AssistantMessageView() {
               },
             }}
           />
+          <LiveRuntimeStatusLine />
           <InlineAntigravityArtifacts />
         </div>
 
