@@ -1,5 +1,6 @@
 import {
   createContext,
+  isValidElement,
   useContext,
   useState,
   type PropsWithChildren,
@@ -90,7 +91,69 @@ const POSITIVE_CELL_VALUES = new Set(['Bình thường', 'Ổn định', 'Sạch
 function extractNodeText(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node)
   if (Array.isArray(node)) return node.map(extractNodeText).join('')
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return extractNodeText(node.props.children)
+  }
   return ''
+}
+
+function formatByteSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function CodeBlockWithCopy({
+  children,
+}: {
+  children?: ReactNode
+}) {
+  const [copied, setCopied] = useState(false)
+  const rawText = extractNodeText(children).replace(/\n$/, '')
+  const lineCount = rawText ? rawText.split('\n').length : 0
+  const byteCount = rawText ? new TextEncoder().encode(rawText).length : 0
+
+  return (
+    <div className='my-2 overflow-hidden rounded-md border border-slate-200 bg-slate-50'>
+      <div className='flex items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-100/70 px-3 py-1 text-[11px] text-slate-500'>
+        <span className='font-mono'>
+          {lineCount} dòng · {formatByteSize(byteCount)}
+        </span>
+        <button
+          type='button'
+          className='inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-slate-600 transition-colors hover:bg-white hover:text-slate-900'
+          aria-label='Copy khối mã'
+          onClick={async (e) => {
+            e.stopPropagation()
+            try {
+              if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(rawText)
+              }
+              setCopied(true)
+              setTimeout(() => setCopied(false), 1500)
+            } catch {
+              toast.error('Không thể sao chép trong ngữ cảnh hiện tại')
+            }
+          }}
+        >
+          {copied ? (
+            <>
+              <Check className='size-3 text-emerald-600' />
+              <span className='text-emerald-700'>Đã copy</span>
+            </>
+          ) : (
+            <>
+              <Copy className='size-3' />
+              <span>Copy</span>
+            </>
+          )}
+        </button>
+      </div>
+      <pre className='overflow-x-auto p-3 font-mono text-xs text-slate-800'>
+        {children}
+      </pre>
+    </div>
+  )
 }
 
 export function MarkdownText() {
@@ -98,6 +161,7 @@ export function MarkdownText() {
     <MarkdownTextPrimitive
       remarkPlugins={[remarkGfm]}
       components={{
+        pre: ({ children }) => <CodeBlockWithCopy>{children}</CodeBlockWithCopy>,
         td: ({ children, ...rest }) => {
           const raw = extractNodeText(children).trim()
           if (POSITIVE_CELL_VALUES.has(raw)) {
@@ -113,7 +177,7 @@ export function MarkdownText() {
           return <td {...rest}>{children}</td>
         },
       }}
-      className='max-w-none space-y-2 text-sm text-slate-800 [&_blockquote]:border-s-2 [&_blockquote]:border-slate-200 [&_blockquote]:ps-3 [&_blockquote]:text-slate-500 [&_code]:rounded [&_code]:bg-slate-100 [&_code]:px-0.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-slate-900 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:border [&_pre]:border-slate-200 [&_pre]:bg-slate-50 [&_pre]:p-3 [&_table]:my-2 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_td]:border [&_td]:border-slate-200 [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:border [&_th]:border-slate-200 [&_th]:bg-slate-50 [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-start [&_th]:font-semibold [&_th]:text-slate-700 [&_ul]:list-disc [&_ul]:ps-5'
+      className='max-w-none space-y-2 text-sm text-slate-800 [&_blockquote]:border-s-2 [&_blockquote]:border-slate-200 [&_blockquote]:ps-3 [&_blockquote]:text-slate-500 [&_code]:rounded [&_code]:bg-slate-100 [&_code]:px-0.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-slate-900 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:my-2 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_td]:border [&_td]:border-slate-200 [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:border [&_th]:border-slate-200 [&_th]:bg-slate-50 [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-start [&_th]:font-semibold [&_th]:text-slate-700 [&_ul]:list-disc [&_ul]:ps-5'
     />
   )
 }
@@ -131,21 +195,70 @@ function getCommandPreview(argsText?: string): string {
   return ''
 }
 
+const ConsolidatedToolRunContext = createContext<{
+  expandedRuns: Record<number, boolean>
+  toggleRun: (runKey: number, currentExpanded: boolean) => void
+}>({
+  expandedRuns: {},
+  toggleRun: () => {},
+})
+
+function isIgnorableGapPart(part: { type: string; text?: unknown }): boolean {
+  if (part.type === 'reasoning') return true
+  if (part.type === 'text' && !String(part.text ?? '').trim()) return true
+  return false
+}
+
 export function FlatToolGroup({
   startIndex,
   endIndex,
   children,
 }: PropsWithChildren<{ startIndex: number; endIndex: number }>) {
-  const summaryKey = useAuiState((s) =>
-    s.message.content
-      .slice(startIndex, endIndex + 1)
+  const { expandedRuns, toggleRun } = useContext(ConsolidatedToolRunContext)
+  const runInfo = useAuiState((s) => {
+    const content = s.message.content
+    let firstStart = startIndex
+    while (firstStart > 0) {
+      const prev = content[firstStart - 1]
+      if (prev.type === 'tool-call' || isIgnorableGapPart(prev)) {
+        firstStart -= 1
+      } else {
+        break
+      }
+    }
+    while (
+      firstStart < startIndex &&
+      content[firstStart].type !== 'tool-call'
+    ) {
+      firstStart += 1
+    }
+
+    let lastEnd = endIndex
+    while (lastEnd + 1 < content.length) {
+      const next = content[lastEnd + 1]
+      if (next.type === 'tool-call' || isIgnorableGapPart(next)) {
+        lastEnd += 1
+      } else {
+        break
+      }
+    }
+
+    const summaryKey = content
+      .slice(firstStart, lastEnd + 1)
       .filter((p) => p.type === 'tool-call')
       .map(
         (p) =>
           `${p.toolName}:${p.isError ? 'e' : p.result === undefined ? 'r' : 'd'}`
       )
       .join('|')
-  )
+
+    return `${firstStart}::${summaryKey}`
+  })
+
+  const [firstStartStr, summaryKey = ''] = runInfo.split('::')
+  const firstStart = Number(firstStartStr)
+  const isRunLeader = startIndex === firstStart
+
   const items = summaryKey ? summaryKey.split('|') : []
   const count = items.length
   const parsed = items.map((s) => {
@@ -154,7 +267,10 @@ export function FlatToolGroup({
   })
   const hasRunning = parsed.some((p) => p.st === 'r')
   const hasError = parsed.some((p) => p.st === 'e')
-  const [expanded, setExpanded] = useState(hasRunning || hasError)
+  const expanded =
+    firstStart in expandedRuns
+      ? expandedRuns[firstStart]
+      : hasRunning || hasError
 
   const firstTool = parsed[0]?.name ?? 'công cụ'
   const allSameTool = parsed.every((p) => p.name === firstTool)
@@ -163,14 +279,23 @@ export function FlatToolGroup({
   const summaryText = hasRunning
     ? `Đang chạy ${count} lệnh ${labelTool}`
     : hasError
-      ? `Đã chạy ${count} lệnh ${labelTool} · Có lỗi`
-      : `Đã chạy ${count} lệnh ${labelTool} · Hoàn tất`
+      ? `${count} lệnh ${labelTool} · Có lỗi`
+      : `${count} lệnh ${labelTool} · Hoàn tất`
+
+  if (!isRunLeader) {
+    if (!expanded) return null
+    return (
+      <div className='space-y-1.5 border-l border-slate-200 pl-4'>
+        {children}
+      </div>
+    )
+  }
 
   return (
     <div className='my-1'>
       <button
         type='button'
-        onClick={() => setExpanded((v) => !v)}
+        onClick={() => toggleRun(firstStart, expanded)}
         aria-expanded={expanded}
         className={`inline-flex items-center gap-1 py-0.5 text-xs transition-colors ${
           hasError
@@ -589,6 +714,11 @@ function LiveRuntimeStatusLine() {
 }
 
 export function AssistantMessageView() {
+  const [expandedRuns, setExpandedRuns] = useState<Record<number, boolean>>({})
+  const toggleRun = (runKey: number, currentExpanded: boolean) => {
+    setExpandedRuns((prev) => ({ ...prev, [runKey]: !currentExpanded }))
+  }
+
   return (
     <MessagePrimitive.Root className='group w-full border-b border-slate-100 bg-white px-4 py-4 md:px-6'>
       <div className='w-full'>
@@ -612,21 +742,23 @@ export function AssistantMessageView() {
           </ActionBarPrimitive.Root>
         </div>
 
-        <div className='space-y-1 text-sm'>
-          <MessagePrimitive.Parts
-            components={{
-              Text: MarkdownText,
-              Reasoning: HiddenReasoningPart,
-              File: FilePartCard,
-              ToolGroup: FlatToolGroup,
-              tools: {
-                Fallback: ToolCallCard,
-              },
-            }}
-          />
-          <LiveRuntimeStatusLine />
-          <InlineAntigravityArtifacts />
-        </div>
+        <ConsolidatedToolRunContext.Provider value={{ expandedRuns, toggleRun }}>
+          <div className='space-y-1 text-sm'>
+            <MessagePrimitive.Parts
+              components={{
+                Text: MarkdownText,
+                Reasoning: HiddenReasoningPart,
+                File: FilePartCard,
+                ToolGroup: FlatToolGroup,
+                tools: {
+                  Fallback: ToolCallCard,
+                },
+              }}
+            />
+            <LiveRuntimeStatusLine />
+            <InlineAntigravityArtifacts />
+          </div>
+        </ConsolidatedToolRunContext.Provider>
 
         <MessagePrimitive.Error>
           <div className='mt-2 flex items-start gap-2 rounded-md border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700'>
