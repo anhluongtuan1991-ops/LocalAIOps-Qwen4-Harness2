@@ -4,9 +4,11 @@ import {
   Check,
   Copy,
   Download,
+  Eye,
   FileCode2,
   FileJson,
   FileText,
+  FolderOpen,
   Maximize2,
   Minimize2,
   Plus,
@@ -30,8 +32,15 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import {
+  downloadTextAsOriginalFile,
+  FilePreviewDialog,
+} from '@/components/file-preview-dialog'
+import { formatFileSize } from '@/features/aiops-chat/hooks/use-chat-attachments'
+import { fileLibraryApi } from '@/lib/file-library-api'
 import { IS_ROUND_A_MOCK, opencodeClient } from '@/lib/opencode-client'
 import type { AdminStatus, TelemetrySnapshot } from '@/mocks/admin-fixtures'
+import type { FileAssetRecord } from '@/mocks/file-library-fixtures'
 
 export interface SessionFileDiff {
   file: string
@@ -41,7 +50,7 @@ export interface SessionFileDiff {
   status?: 'added' | 'deleted' | 'modified'
 }
 
-export type PanelTabKind = 'json' | 'terminal' | 'diff' | 'jsonl'
+export type PanelTabKind = 'json' | 'terminal' | 'diff' | 'jsonl' | 'files'
 
 export interface LiveTerminalCommand {
   id: string
@@ -76,10 +85,7 @@ export interface PanelTabItem {
   breadcrumb: string
 }
 
-export const CATALOG_TABS: Record<
-  'json' | 'terminal' | 'diff' | 'jsonl',
-  PanelTabItem
-> = {
+export const CATALOG_TABS: Record<PanelTabKind, PanelTabItem> = {
   json: {
     id: 'tab_json_health',
     kind: 'json',
@@ -104,6 +110,12 @@ export const CATALOG_TABS: Record<
     title: 'Log kiểm toán (JSONL)',
     breadcrumb: 'OpenCode › Log kiểm toán (JSONL)',
   },
+  files: {
+    id: 'tab_session_files',
+    kind: 'files',
+    title: 'Tệp hội thoại',
+    breadcrumb: 'OpenCode › Tệp hội thoại',
+  },
 }
 
 function TabIcon({ kind }: { kind: PanelTabKind }) {
@@ -113,6 +125,8 @@ function TabIcon({ kind }: { kind: PanelTabKind }) {
     return <Terminal className='size-3.5 shrink-0 text-emerald-600' />
   if (kind === 'diff')
     return <FileCode2 className='size-3.5 shrink-0 text-violet-600' />
+  if (kind === 'files')
+    return <FolderOpen className='size-3.5 shrink-0 text-teal-600' />
   return <FileText className='size-3.5 shrink-0 text-amber-600' />
 }
 
@@ -201,7 +215,7 @@ interface EvidenceSplitPanelProps {
   onClearFocusCommand: () => void
   onSelectTab: (id: string) => void
   onCloseTab: (id: string) => void
-  onOpenCatalogTab: (kind: 'json' | 'terminal' | 'diff' | 'jsonl') => void
+  onOpenCatalogTab: (kind: PanelTabKind) => void
   onClosePanel: () => void
   telemetry?: TelemetrySnapshot | null
   statusData?: AdminStatus
@@ -246,7 +260,7 @@ function PanelInner({
   onClearFocusCommand: () => void
   onSelectTab: (id: string) => void
   onCloseTab: (id: string) => void
-  onOpenCatalogTab: (kind: 'json' | 'terminal' | 'diff' | 'jsonl') => void
+  onOpenCatalogTab: (kind: PanelTabKind) => void
   onClosePanel: () => void
   isMaximized: boolean
   onToggleMaximize: () => void
@@ -259,6 +273,18 @@ function PanelInner({
   onToggleQuickApproval: () => void
 }) {
   const [refreshTick, setRefreshTick] = useState(0)
+  const [previewFile, setPreviewFile] = useState<FileAssetRecord | null>(null)
+
+  const { data: sessionFilesResp } = useQuery({
+    queryKey: ['session-files', sessionId, refreshTick],
+    queryFn: () => fileLibraryApi.listFiles(sessionId || undefined),
+    enabled: activeTab.kind === 'files',
+  })
+  const sessionFiles = sessionFilesResp?.items ?? []
+  const inputSessionFiles = sessionFiles.filter((f) => f.direction === 'input')
+  const outputSessionFiles = sessionFiles.filter(
+    (f) => f.direction === 'output'
+  )
 
   const {
     data: sessionDiffs = [],
@@ -705,6 +731,162 @@ function PanelInner({
                 </div>
               ))
             )}
+          </div>
+        )}
+
+        {activeTab.kind === 'files' && (
+          <div className='space-y-3'>
+            {!IS_ROUND_A_MOCK && (
+              <div className='rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900'>
+                <strong>WAIT_CORE_CONTRACT:</strong> Core chưa cung cấp API danh
+                sách tệp theo hội thoại. Hiển thị metadata native nếu có.
+              </div>
+            )}
+
+            <div>
+              <div className='mb-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase'>
+                Đầu vào ({inputSessionFiles.length})
+              </div>
+              {inputSessionFiles.length === 0 ? (
+                <div className='rounded-md border border-dashed border-slate-200 p-3 text-center text-[11px] text-slate-500'>
+                  Chưa có tệp đầu vào trong hội thoại này.
+                </div>
+              ) : (
+                <div className='space-y-1.5'>
+                  {inputSessionFiles.map((f) => (
+                    <div
+                      key={f.id}
+                      className='flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-2'
+                    >
+                      <div className='min-w-0 flex-1'>
+                        <div className='truncate font-mono text-xs font-medium text-slate-900'>
+                          {f.filename}
+                        </div>
+                        <div className='text-[11px] text-slate-500'>
+                          {f.mime_type} · {formatFileSize(f.size_bytes)} ·{' '}
+                          {f.source === 'reused' ? 'Tái sử dụng' : 'Upload'}
+                        </div>
+                      </div>
+                      <div className='flex shrink-0 items-center gap-1'>
+                        <Button
+                          type='button'
+                          size='icon'
+                          variant='ghost'
+                          className='size-7 text-slate-500'
+                          aria-label={`Xem trước ${f.filename}`}
+                          onClick={() => setPreviewFile(f)}
+                        >
+                          <Eye className='size-3.5' />
+                        </Button>
+                        {f.raw_bytes_text && (
+                          <Button
+                            type='button'
+                            size='icon'
+                            variant='ghost'
+                            className='size-7 text-slate-500'
+                            aria-label={`Tải ${f.filename}`}
+                            onClick={() =>
+                              downloadTextAsOriginalFile(
+                                f.filename,
+                                f.raw_bytes_text ?? '',
+                                f.mime_type
+                              )
+                            }
+                          >
+                            <Download className='size-3.5' />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <div className='mb-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase'>
+                Đầu ra AI ({outputSessionFiles.length})
+              </div>
+              {outputSessionFiles.length === 0 ? (
+                <div className='rounded-md border border-dashed border-slate-200 p-3 text-center text-[11px] text-slate-500'>
+                  Chưa có tệp đầu ra do AI tạo trong hội thoại này.
+                </div>
+              ) : (
+                <div className='space-y-1.5'>
+                  {outputSessionFiles.map((f) => (
+                    <div
+                      key={f.id}
+                      className='flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-2'
+                    >
+                      <div className='min-w-0 flex-1'>
+                        <div className='truncate font-mono text-xs font-medium text-slate-900'>
+                          {f.filename}
+                        </div>
+                        <div className='text-[11px] text-slate-500'>
+                          {f.extension} · {formatFileSize(f.size_bytes)} ·{' '}
+                          {f.status === 'ready' ? 'Sẵn sàng' : f.status}
+                        </div>
+                      </div>
+                      <div className='flex shrink-0 items-center gap-1'>
+                        <Button
+                          type='button'
+                          size='icon'
+                          variant='ghost'
+                          className='size-7 text-slate-500'
+                          aria-label={`Xem trước ${f.filename}`}
+                          onClick={() => setPreviewFile(f)}
+                        >
+                          <Eye className='size-3.5' />
+                        </Button>
+                        {f.raw_bytes_text && (
+                          <>
+                            <Button
+                              type='button'
+                              size='icon'
+                              variant='ghost'
+                              className='size-7 text-slate-500'
+                              aria-label={`Copy ${f.filename}`}
+                              onClick={async () => {
+                                await navigator.clipboard?.writeText(
+                                  f.raw_bytes_text ?? ''
+                                )
+                                toast.success(`Đã sao chép ${f.filename}`)
+                              }}
+                            >
+                              <Copy className='size-3.5' />
+                            </Button>
+                            <Button
+                              type='button'
+                              size='icon'
+                              variant='ghost'
+                              className='size-7 text-slate-500'
+                              aria-label={`Tải ${f.filename}`}
+                              onClick={() =>
+                                downloadTextAsOriginalFile(
+                                  f.filename,
+                                  f.raw_bytes_text ?? '',
+                                  f.mime_type
+                                )
+                              }
+                            >
+                              <Download className='size-3.5' />
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <FilePreviewDialog
+              file={previewFile}
+              open={Boolean(previewFile)}
+              onOpenChange={(open) => {
+                if (!open) setPreviewFile(null)
+              }}
+            />
           </div>
         )}
 

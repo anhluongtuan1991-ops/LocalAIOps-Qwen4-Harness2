@@ -43,6 +43,7 @@ import {
   type LiveTerminalCommand,
   type LiveTokenTotals,
   type PanelTabItem,
+  type PanelTabKind,
 } from './components/evidence-side-panel'
 import {
   AssistantMessageView,
@@ -99,6 +100,7 @@ function renderComposerBackdrop(
 }
 import {
   ALLOWED_ATTACHMENT_EXTENSIONS,
+  consumeStagedReuseFiles,
   useChatAttachments,
 } from './hooks/use-chat-attachments'
 
@@ -285,19 +287,29 @@ export function AiopsChatPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const {
     attachments,
+    rejectedFiles,
     addFiles,
+    addReusedRecord,
     removeAttachment,
     clearAttachments,
+    clearRejectedFiles,
+    retryAttachment,
     preparePayloadContext,
   } = useChatAttachments()
+
+  useEffect(() => {
+    const reused = consumeStagedReuseFiles()
+    for (const rec of reused) {
+      addReusedRecord(rec)
+    }
+  }, [addReusedRecord])
 
   const activeSessionId =
     session?.id ??
     threadState.sessionId ??
     (IS_ROUND_A_MOCK ? 'ses_demo_lab_01' : '')
 
-  const openCatalogTab = useCallback(
-    (kind: 'json' | 'terminal' | 'diff' | 'jsonl') => {
+  const openCatalogTab = useCallback((kind: PanelTabKind) => {
       const template = CATALOG_TABS[kind]
       setTabs((prev) => {
         if (prev.some((t) => t.id === template.id)) return prev
@@ -305,9 +317,7 @@ export function AiopsChatPage() {
       })
       setActiveTabId(template.id)
       setPanelOpen(true)
-    },
-    []
-  )
+    }, [])
 
   const openTerminalCommand = useCallback(
     (command: string) => {
@@ -580,7 +590,17 @@ export function AiopsChatPage() {
       activeTargets.length > 0
         ? `[Target được chọn từ danh mục: ${activeTargets.map((t) => `${t.label} (${t.kind}:${t.id})`).join(', ')}] `
         : ''
-    const filePrefix = await preparePayloadContext()
+    let filePrefix = ''
+    try {
+      filePrefix = await preparePayloadContext()
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : 'Không thể đính kèm tệp. Dữ liệu nháp vẫn được giữ nguyên.'
+      )
+      return
+    }
 
     aui.thread().append({
       role: 'user',
@@ -796,16 +816,39 @@ export function AiopsChatPage() {
                       void handleSendWithTargets()
                     }}
                   >
+                    {rejectedFiles.length > 0 && (
+                      <div className='mb-1.5 flex items-center justify-between gap-2 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700'>
+                        <span>
+                          Tệp chưa hỗ trợ:{' '}
+                          <strong>{rejectedFiles.join(', ')}</strong>
+                        </span>
+                        <button
+                          type='button'
+                          className='font-medium underline'
+                          onClick={clearRejectedFiles}
+                        >
+                          Đóng
+                        </button>
+                      </div>
+                    )}
+
                     {attachments.length > 0 && (
                       <div className='mb-1.5 flex flex-wrap gap-1.5'>
                         {attachments.map((att) => (
                           <div
                             key={att.id}
-                            className='inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs text-slate-700'
+                            className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${
+                              att.status === 'error'
+                                ? 'border-rose-200 bg-rose-50 text-rose-800'
+                                : 'border-slate-200 bg-slate-50 text-slate-700'
+                            }`}
                           >
                             <FileText className='size-3.5 shrink-0 text-slate-500' />
                             <span className='max-w-[160px] truncate font-medium'>
                               {att.name}
+                              {att.duplicateIndex
+                                ? ` #${att.duplicateIndex}`
+                                : ''}
                             </span>
                             <span className='text-[11px] text-slate-400'>
                               {att.sizeLabel}
@@ -814,13 +857,28 @@ export function AiopsChatPage() {
                               variant='outline'
                               className='border-slate-200 bg-white px-1 py-0 text-[10px] text-slate-500'
                             >
-                              {IS_ROUND_A_MOCK
-                                ? 'Staging-Mock'
-                                : import.meta.env.VITE_ENABLE_LIVE_UPLOAD ===
-                                    'true'
-                                  ? 'Sẵn sàng'
-                                  : 'Chỉ tên tệp'}
+                              {att.status === 'uploading'
+                                ? 'Đang upload'
+                                : att.status === 'uploaded'
+                                  ? 'Đã tải lên'
+                                  : att.status === 'error'
+                                    ? 'Lỗi upload'
+                                    : IS_ROUND_A_MOCK
+                                      ? 'Đã chọn (Mock)'
+                                      : import.meta.env
+                                            .VITE_ENABLE_LIVE_UPLOAD === 'true'
+                                        ? 'Chờ upload'
+                                        : 'Chỉ tên tệp'}
                             </Badge>
+                            {att.status === 'error' && (
+                              <button
+                                type='button'
+                                className='font-medium text-rose-700 underline hover:text-rose-900'
+                                onClick={() => retryAttachment(att.id)}
+                              >
+                                Thử lại
+                              </button>
+                            )}
                             <button
                               type='button'
                               aria-label={`Gỡ tệp ${att.name}`}
@@ -892,6 +950,38 @@ export function AiopsChatPage() {
                           updateMentionFromCaret(val, caret)
                           if (val === '/') {
                             setSlashOpen(true)
+                          }
+                        }}
+                        onPaste={(e) => {
+                          const pastedFiles: File[] = []
+                          const items = e.clipboardData?.items
+                          if (items) {
+                            for (const item of Array.from(items)) {
+                              if (item.kind === 'file') {
+                                const f = item.getAsFile()
+                                if (f) {
+                                  const ext =
+                                    f.type === 'image/jpeg'
+                                      ? 'jpg'
+                                      : f.type === 'image/webp'
+                                        ? 'webp'
+                                        : 'png'
+                                  const named =
+                                    f.name && f.name !== 'image.png'
+                                      ? f
+                                      : new File(
+                                          [f],
+                                          `clipboard-${Date.now()}.${ext}`,
+                                          { type: f.type || 'image/png' }
+                                        )
+                                  pastedFiles.push(named)
+                                }
+                              }
+                            }
+                          }
+                          if (pastedFiles.length > 0) {
+                            e.preventDefault()
+                            addFiles(pastedFiles)
                           }
                         }}
                         onKeyDown={(e) => {

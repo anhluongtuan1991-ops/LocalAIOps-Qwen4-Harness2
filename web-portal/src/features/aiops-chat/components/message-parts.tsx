@@ -30,9 +30,20 @@ import remarkGfm from 'remark-gfm'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  downloadTextAsOriginalFile,
+  FilePreviewDialog,
+} from '@/components/file-preview-dialog'
+import { formatFileSize } from '@/features/aiops-chat/hooks/use-chat-attachments'
+import { IS_ROUND_A_MOCK } from '@/lib/opencode-client'
+import {
+  INITIAL_SYNTHETIC_FILE_LIBRARY,
+  type FileAssetRecord,
+} from '@/mocks/file-library-fixtures'
+import type { PanelTabKind } from './evidence-side-panel'
 
 export interface SidePanelActions {
-  openCatalogTab: (kind: 'json' | 'terminal' | 'diff' | 'jsonl') => void
+  openCatalogTab: (kind: PanelTabKind) => void
   openTerminalCommand: (
     command: string,
     output: string,
@@ -482,27 +493,88 @@ export function FilePartCard({
 
 function InlineAntigravityArtifacts() {
   const { openCatalogTab } = useContext(OpenSidePanelContext)
+  const [previewArtifact, setPreviewArtifact] =
+    useState<FileAssetRecord | null>(null)
   const hasFilePart = useAuiState((s) =>
     s.message.content.some((p) => p.type === 'file')
   )
   if (!hasFilePart) return null
 
+  const syntheticOutputs = IS_ROUND_A_MOCK
+    ? INITIAL_SYNTHETIC_FILE_LIBRARY.filter(
+        (f) => f.direction === 'output'
+      ).slice(0, 2)
+    : []
+
   return (
-    <div className='mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2'>
-      <div className='flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs'>
-        <div className='flex min-w-0 items-center gap-2'>
-          <BookOpenCheck className='size-4 shrink-0 text-emerald-600' />
-          <div className='min-w-0'>
-            <div className='leading-snug font-medium text-slate-900'>
-              Báo cáo kiểm tra · Walkthrough
+    <div className='mt-2 space-y-2'>
+      {syntheticOutputs.length > 0 && (
+        <div className='grid grid-cols-1 gap-2 sm:grid-cols-2'>
+          {syntheticOutputs.map((art) => (
+            <div
+              key={art.id}
+              className='flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs'
+            >
+              <div className='flex min-w-0 items-center gap-2'>
+                <FileText className='size-4 shrink-0 text-sky-600' />
+                <div className='min-w-0'>
+                  <div className='truncate font-mono leading-snug font-medium text-slate-900'>
+                    {art.filename}
+                  </div>
+                  <div className='text-[11px] text-slate-500'>
+                    Đầu ra AI · {art.extension} ·{' '}
+                    {formatFileSize(art.size_bytes)}
+                  </div>
+                </div>
+              </div>
+              <div className='flex shrink-0 items-center gap-1'>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  className='h-7 border-slate-200 bg-white px-2 text-xs'
+                  onClick={() => setPreviewArtifact(art)}
+                >
+                  Xem
+                </Button>
+                {art.raw_bytes_text && (
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    className='h-7 border-slate-200 bg-white px-2 text-xs'
+                    onClick={() =>
+                      downloadTextAsOriginalFile(
+                        art.filename,
+                        art.raw_bytes_text ?? '',
+                        art.mime_type
+                      )
+                    }
+                  >
+                    Tải
+                  </Button>
+                )}
+              </div>
             </div>
-            <div className='text-[11px] text-slate-500'>
-              Tổng hợp đĩa & dịch vụ Lab-01
+          ))}
+        </div>
+      )}
+
+      <div className='grid grid-cols-1 gap-2 sm:grid-cols-2'>
+        <div className='flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs'>
+          <div className='flex min-w-0 items-center gap-2'>
+            <BookOpenCheck className='size-4 shrink-0 text-emerald-600' />
+            <div className='min-w-0'>
+              <div className='leading-snug font-medium text-slate-900'>
+                Báo cáo kiểm tra · Walkthrough
+              </div>
+              <div className='text-[11px] text-slate-500'>
+                Tổng hợp đĩa & dịch vụ Lab-01
+              </div>
             </div>
           </div>
-        </div>
-        <Button
-          type='button'
+          <Button
+            type='button'
           size='sm'
           variant='outline'
           className='h-7 shrink-0 border-slate-200 bg-white px-2.5 text-xs'
@@ -524,18 +596,27 @@ function InlineAntigravityArtifacts() {
             </div>
           </div>
         </div>
-        <Button
-          type='button'
-          size='sm'
-          className='h-7 shrink-0 gap-1 bg-slate-900 px-2.5 text-xs text-white hover:bg-slate-800'
-          onClick={() => {
-            openCatalogTab('diff')
-          }}
-        >
-          <Play className='size-3 fill-current' />
-          <span>Tiến hành</span>
-        </Button>
+          <Button
+            type='button'
+            size='sm'
+            className='h-7 shrink-0 gap-1 bg-slate-900 px-2.5 text-xs text-white hover:bg-slate-800'
+            onClick={() => {
+              openCatalogTab('files')
+            }}
+          >
+            <Play className='size-3 fill-current' />
+            <span>Tệp hội thoại</span>
+          </Button>
+        </div>
       </div>
+
+      <FilePreviewDialog
+        file={previewArtifact}
+        open={Boolean(previewArtifact)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewArtifact(null)
+        }}
+      />
     </div>
   )
 }

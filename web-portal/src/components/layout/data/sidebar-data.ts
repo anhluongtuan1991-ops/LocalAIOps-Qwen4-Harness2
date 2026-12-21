@@ -2,6 +2,7 @@ import {
   Activity,
   BotMessageSquare,
   Cpu,
+  FolderOpen,
   Gauge,
   Server,
 } from 'lucide-react'
@@ -48,6 +49,11 @@ export const sidebarData: SidebarData = {
           title: 'Monitor AI',
           url: '/monitor',
           icon: Gauge,
+        },
+        {
+          title: 'Thư viện tệp',
+          url: '/files',
+          icon: FolderOpen,
         },
       ],
     },
