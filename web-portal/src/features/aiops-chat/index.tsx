@@ -6,6 +6,8 @@ import {
   useAuiState,
 } from '@assistant-ui/react'
 import {
+  useOpenCodePermissions,
+  useOpenCodeQuestions,
   useOpenCodeSession,
   useOpenCodeThreadState,
 } from '@assistant-ui/react-opencode'
@@ -111,6 +113,8 @@ export function AiopsChatPage() {
   const isRunning = useAuiState((s) => s.thread.isRunning)
   const session = useOpenCodeSession()
   const threadState = useOpenCodeThreadState()
+  const { pending: allPermissions } = useOpenCodePermissions()
+  const allQuestions = useOpenCodeQuestions()
   const queryClient = useQueryClient()
 
   const [panelOpen, setPanelOpen] = useState(false)
@@ -390,6 +394,87 @@ export function AiopsChatPage() {
   const isStreaming =
     isRunning || threadState.runState.type === 'streaming'
 
+  const activeSessionPermissions = useMemo(
+    () =>
+      activeSessionId
+        ? allPermissions.filter((p) => p.sessionId === activeSessionId)
+        : [],
+    [activeSessionId, allPermissions]
+  )
+  const activeSessionQuestions = useMemo(
+    () =>
+      activeSessionId
+        ? allQuestions.filter((q) => q.sessionID === activeSessionId)
+        : [],
+    [activeSessionId, allQuestions]
+  )
+
+  const aiStateBadge = useMemo(() => {
+    if (activeSessionPermissions.length > 0) {
+      return {
+        label: 'Chờ phê duyệt',
+        className: 'border-amber-200 bg-amber-50 text-amber-800',
+      }
+    }
+    if (activeSessionQuestions.length > 0) {
+      return {
+        label: 'Chờ trả lời câu hỏi',
+        className: 'border-blue-200 bg-blue-50 text-blue-700',
+      }
+    }
+    const lastId = threadState.messageOrder[threadState.messageOrder.length - 1]
+    const lastMsg = lastId ? threadState.messagesById[lastId] : undefined
+    if (isStreaming) {
+      const parts = lastMsg?.parts ?? []
+      const hasRunningTool = parts.some(
+        (p) =>
+          p.type === 'tool' &&
+          (p.state?.status === 'running' || p.state?.status === 'pending')
+      )
+      if (hasRunningTool) {
+        return {
+          label: 'Đang thực thi công cụ',
+          className: 'border-sky-200 bg-sky-50 text-sky-700',
+        }
+      }
+      const hasReasoning = parts.some((p) => p.type === 'reasoning')
+      const hasText = parts.some((p) => p.type === 'text' && p.text.trim())
+      if (hasReasoning && !hasText) {
+        return {
+          label: 'Đang suy luận',
+          className: 'border-violet-200 bg-violet-50 text-violet-700',
+        }
+      }
+      return {
+        label: 'Đang phản hồi',
+        className: 'border-sky-200 bg-sky-50 text-sky-700',
+      }
+    }
+    if (
+      threadState.runState.type === 'error' ||
+      (lastMsg?.info?.role === 'assistant' && Boolean(lastMsg.info.error))
+    ) {
+      return {
+        label: 'Lỗi',
+        className: 'border-rose-200 bg-rose-50 text-rose-700',
+      }
+    }
+    if (threadState.messageOrder.length > 0) {
+      return {
+        label: 'Hoàn tất',
+        className: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+      }
+    }
+    return null
+  }, [
+    activeSessionPermissions.length,
+    activeSessionQuestions.length,
+    isStreaming,
+    threadState.messageOrder,
+    threadState.messagesById,
+    threadState.runState.type,
+  ])
+
   const allTargetOptions = useMemo(
     () => buildTargetOptions(inventory?.groups ?? [], inventory?.systems ?? []),
     [inventory?.groups, inventory?.systems]
@@ -533,6 +618,14 @@ export function AiopsChatPage() {
             <Badge variant='outline' className={`text-xs ${lockBadgeClass}`}>
               {lockLabel}
             </Badge>
+            {aiStateBadge && (
+              <Badge
+                variant='outline'
+                className={`text-xs ${aiStateBadge.className}`}
+              >
+                {aiStateBadge.label}
+              </Badge>
+            )}
           </div>
           <Button
             type='button'
@@ -696,7 +789,12 @@ export function AiopsChatPage() {
                               variant='outline'
                               className='border-slate-200 bg-white px-1 py-0 text-[10px] text-slate-500'
                             >
-                              {IS_ROUND_A_MOCK ? 'Staging-Mock' : 'Sẵn sàng'}
+                              {IS_ROUND_A_MOCK
+                                ? 'Staging-Mock'
+                                : import.meta.env.VITE_ENABLE_LIVE_UPLOAD ===
+                                    'true'
+                                  ? 'Sẵn sàng'
+                                  : 'Chỉ tên tệp'}
                             </Badge>
                             <button
                               type='button'
@@ -942,13 +1040,16 @@ export function AiopsChatPage() {
               onClosePanel={() => setPanelOpen(false)}
               telemetry={telemetry}
               statusData={statusData}
-              onTriggerPermission={() =>
+              onTriggerPermission={() => {
+                if (!IS_ROUND_A_MOCK) return
                 mockOpenCodeServer.triggerDemoPermission(activeSessionId)
-              }
-              onTriggerQuestion={() =>
+              }}
+              onTriggerQuestion={() => {
+                if (!IS_ROUND_A_MOCK) return
                 mockOpenCodeServer.triggerDemoQuestion(activeSessionId)
-              }
+              }}
               onToggleLock={async () => {
+                if (!IS_ROUND_A_MOCK) return
                 const next =
                   statusData?.lock_state === 'busy'
                     ? 'unknown'

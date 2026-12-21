@@ -288,79 +288,128 @@ function QuestionList({
 }) {
   const extras = useOpenCodeRuntimeExtras()
   const [busyId, setBusyId] = useState<string | null>(null)
-  const [answersByQst, setAnswersByQst] = useState<Record<string, string[]>>(
-    {}
-  )
+  const [errorById, setErrorById] = useState<Record<string, string>>({})
+  const [answersByQst, setAnswersByQst] = useState<
+    Record<string, Record<number, string[]>>
+  >({})
 
   return (
     <>
       {questions.map((qst) => {
         const isBusy = busyId === qst.id
-        const currentSelected = answersByQst[qst.id] ?? []
+        const qstAnswersMap = answersByQst[qst.id] ?? {}
+        const allAnswered = qst.questions.every(
+          (_, idx) => (qstAnswersMap[idx] ?? []).length > 0
+        )
+        const errMsg = errorById[qst.id]
         return (
           <Alert key={qst.id} className='border-blue-200 bg-blue-50/70'>
             <HelpCircle className='size-4 text-blue-700' />
-            <AlertTitle className='text-sm text-blue-950'>
-              Câu hỏi xác nhận từ tác nhân OpenCode
+            <AlertTitle className='flex flex-wrap items-center gap-2 text-sm text-blue-950'>
+              <span>Câu hỏi xác nhận từ tác nhân OpenCode</span>
+              <Badge
+                variant='outline'
+                className='border-blue-300 bg-white/80 text-[11px] font-normal text-blue-800'
+              >
+                Chỉ trả lời câu hỏi · Không cấp quyền thực thi
+              </Badge>
             </AlertTitle>
             <AlertDescription className='mt-2 space-y-3 text-xs text-blue-950'>
-              {qst.questions.map((item, idx) => (
-                <div key={idx} className='space-y-1.5'>
-                  <p className='font-medium'>{item.question}</p>
-                  {item.options && item.options.length > 0 && (
-                    <div className='flex flex-wrap gap-1.5'>
-                      {item.options.map((opt) => {
-                        const active = currentSelected.includes(opt.label)
-                        return (
-                          <Button
-                            key={opt.label}
-                            type='button'
-                            size='sm'
-                            variant={active ? 'default' : 'outline'}
-                            className='h-auto py-1 text-xs'
-                            onClick={() => {
-                              setAnswersByQst((prev) => ({
-                                ...prev,
-                                [qst.id]: item.multiple
-                                  ? active
-                                    ? currentSelected.filter(
-                                        (x) => x !== opt.label
-                                      )
-                                    : [...currentSelected, opt.label]
-                                  : [opt.label],
-                              }))
-                            }}
-                          >
-                            {opt.label}
-                          </Button>
-                        )
-                      })}
-                    </div>
-                  )}
-                  {item.custom && (
-                    <Input
-                      placeholder='Hoặc nhập câu trả lời tùy chỉnh...'
-                      className='h-8 bg-background text-xs'
-                      value={currentSelected[0] ?? ''}
-                      onChange={(e) =>
-                        setAnswersByQst((prev) => ({
-                          ...prev,
-                          [qst.id]: e.target.value ? [e.target.value] : [],
-                        }))
-                      }
-                    />
-                  )}
+              {qst.questions.map((item, idx) => {
+                const currentSelected = qstAnswersMap[idx] ?? []
+                return (
+                  <div key={idx} className='space-y-1.5'>
+                    <p className='font-medium'>{item.question}</p>
+                    {item.options && item.options.length > 0 && (
+                      <div className='flex flex-wrap gap-1.5'>
+                        {item.options.map((opt) => {
+                          const active = currentSelected.includes(opt.label)
+                          return (
+                            <Button
+                              key={opt.label}
+                              type='button'
+                              size='sm'
+                              variant={active ? 'default' : 'outline'}
+                              className='h-auto py-1 text-xs'
+                              onClick={() => {
+                                setAnswersByQst((prev) => {
+                                  const qMap = prev[qst.id] ?? {}
+                                  return {
+                                    ...prev,
+                                    [qst.id]: {
+                                      ...qMap,
+                                      [idx]: item.multiple
+                                        ? active
+                                          ? currentSelected.filter(
+                                              (x) => x !== opt.label
+                                            )
+                                          : [...currentSelected, opt.label]
+                                        : [opt.label],
+                                    },
+                                  }
+                                })
+                              }}
+                            >
+                              {opt.label}
+                            </Button>
+                          )
+                        })}
+                      </div>
+                    )}
+                    {item.custom && (
+                      <Input
+                        placeholder='Hoặc nhập câu trả lời tùy chỉnh...'
+                        className='h-8 bg-background text-xs'
+                        value={currentSelected[0] ?? ''}
+                        onChange={(e) => {
+                          const val = e.target.value
+                          setAnswersByQst((prev) => {
+                            const qMap = prev[qst.id] ?? {}
+                            return {
+                              ...prev,
+                              [qst.id]: {
+                                ...qMap,
+                                [idx]: val ? [val] : [],
+                              },
+                            }
+                          })
+                        }}
+                      />
+                    )}
+                  </div>
+                )
+              })}
+              {errMsg && (
+                <div className='flex items-start gap-1.5 rounded border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700'>
+                  <AlertCircle className='mt-0.5 size-3.5 shrink-0' />
+                  <span>{errMsg}</span>
                 </div>
-              ))}
+              )}
               <div className='flex flex-wrap gap-2'>
                 <Button
                   type='button'
                   size='sm'
-                  disabled={isBusy || currentSelected.length === 0}
+                  disabled={isBusy || !allAnswered}
                   onClick={async () => {
                     setBusyId(qst.id)
+                    setErrorById((prev) => {
+                      const next = { ...prev }
+                      delete next[qst.id]
+                      return next
+                    })
                     try {
-                      await extras.replyToQuestion(qst.id, [currentSelected])
+                      const payload = qst.questions.map(
+                        (_, idx) => qstAnswersMap[idx] ?? []
+                      )
+                      await extras.replyToQuestion(qst.id, payload)
+                    } catch (err) {
+                      setErrorById((prev) => ({
+                        ...prev,
+                        [qst.id]:
+                          err instanceof Error && err.message
+                            ? err.message
+                            : 'Không thể gửi câu trả lời.',
+                      }))
                     } finally {
                       setBusyId(null)
                     }
@@ -375,8 +424,21 @@ function QuestionList({
                   disabled={isBusy}
                   onClick={async () => {
                     setBusyId(qst.id)
+                    setErrorById((prev) => {
+                      const next = { ...prev }
+                      delete next[qst.id]
+                      return next
+                    })
                     try {
                       await extras.rejectQuestion(qst.id)
+                    } catch (err) {
+                      setErrorById((prev) => ({
+                        ...prev,
+                        [qst.id]:
+                          err instanceof Error && err.message
+                            ? err.message
+                            : 'Không thể từ chối câu hỏi.',
+                      }))
                     } finally {
                       setBusyId(null)
                     }
