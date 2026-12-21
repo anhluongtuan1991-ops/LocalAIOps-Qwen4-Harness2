@@ -1379,6 +1379,8 @@ export const adminApi = {
   },
 
   async getTrajectoryDetail(sessionId: string): Promise<{
+    telemetry_synced?: boolean
+    oc_session_id?: string | null
     tokens: TrajectoryRecord['tokens']
     commands: TrajectoryRecord['commands']
     parts: unknown[]
@@ -1386,6 +1388,8 @@ export const adminApi = {
   } | null> {
     if (IS_ROUND_A_MOCK || !sessionId) return null
     const data = await fetchAdminJson<{
+      telemetry_synced?: boolean
+      oc_session_id?: string | null
       tokens?: {
         input?: number | null
         cache_read?: number | null
@@ -1510,30 +1514,44 @@ export const adminApi = {
       }
     }
 
-    const tokens: TrajectoryRecord['tokens'] = data.tokens
-      ? {
-          input:
-            typeof data.tokens.input === 'number' ? data.tokens.input : null,
-          cache_read:
-            typeof data.tokens.cache_read === 'number'
-              ? data.tokens.cache_read
-              : null,
-          output:
-            typeof data.tokens.output === 'number' ? data.tokens.output : null,
-          reasoning:
-            typeof data.tokens.reasoning === 'number'
-              ? data.tokens.reasoning
-              : null,
-        }
-      : hasTokens
-        ? {
-            input: inputSum,
-            cache_read: cacheReadSum,
-            output: outputSum,
-            reasoning: reasoningSum,
-          }
-        : { input: null, cache_read: null, output: null, reasoning: null }
+    const isExplicitUnsynced =
+      data.telemetry_synced === false &&
+      allParts.length === 0 &&
+      commands.length === 0
 
-    return { tokens, commands, parts: allParts, messages }
+    const tokens: TrajectoryRecord['tokens'] = isExplicitUnsynced
+      ? { input: null, cache_read: null, output: null, reasoning: null }
+      : data.tokens
+        ? {
+            input:
+              typeof data.tokens.input === 'number' ? data.tokens.input : null,
+            cache_read:
+              typeof data.tokens.cache_read === 'number'
+                ? data.tokens.cache_read
+                : null,
+            output:
+              typeof data.tokens.output === 'number' ? data.tokens.output : null,
+            reasoning:
+              typeof data.tokens.reasoning === 'number'
+                ? data.tokens.reasoning
+                : null,
+          }
+        : hasTokens
+          ? {
+              input: inputSum,
+              cache_read: cacheReadSum,
+              output: outputSum,
+              reasoning: reasoningSum,
+            }
+          : { input: null, cache_read: null, output: null, reasoning: null }
+
+    return {
+      telemetry_synced: data.telemetry_synced,
+      oc_session_id: data.oc_session_id,
+      tokens,
+      commands,
+      parts: allParts,
+      messages,
+    }
   },
 }

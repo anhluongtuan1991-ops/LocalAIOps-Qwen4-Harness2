@@ -213,6 +213,12 @@ export function AiopsTrajectoriesPage() {
       commands: mergedCommands,
       raw_json: {
         ...selectedBase.raw_json,
+        ...(detailData.oc_session_id !== undefined
+          ? { oc_session_id: detailData.oc_session_id }
+          : {}),
+        ...(detailData.telemetry_synced !== undefined
+          ? { telemetry_synced: detailData.telemetry_synced }
+          : {}),
         tokens: mergedTokens,
         tool_calls: mergedCommands,
         parts: detailData.parts,
@@ -223,7 +229,9 @@ export function AiopsTrajectoriesPage() {
 
   const hasTelemetrySynced = Boolean(
     selected &&
-      (selected.tokens.input !== null ||
+      detailData?.telemetry_synced !== false &&
+      (detailData?.telemetry_synced === true ||
+        selected.tokens.input !== null ||
         selected.tokens.cache_read !== null ||
         selected.tokens.output !== null ||
         selected.tokens.reasoning !== null ||
