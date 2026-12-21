@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import {
   ThreadListItemPrimitive,
   ThreadListPrimitive,
@@ -18,9 +18,61 @@ import {
   SidebarSeparator,
   useSidebar,
 } from '@/components/ui/sidebar'
+import {
+  getSessionDirectory,
+  getSessionDirectoryVersion,
+  OPENCODE_DIRECTORY,
+  subscribeSessionDirectories,
+} from '@/lib/opencode-client'
 import { AppTitle } from './app-title'
 import { sidebarData } from './data/sidebar-data'
 import { NavGroup } from './nav-group'
+
+function SidebarThreadItem({ onSelect }: { onSelect: () => void }) {
+  useSyncExternalStore(
+    subscribeSessionDirectories,
+    getSessionDirectoryVersion,
+    getSessionDirectoryVersion
+  )
+  const threadId = useAuiState(
+    (s) => s.threadListItem.remoteId ?? s.threadListItem.id
+  )
+  const dir = getSessionDirectory(threadId)
+  const isLegacyCwd =
+    Boolean(dir) && Boolean(OPENCODE_DIRECTORY) && dir !== OPENCODE_DIRECTORY
+
+  return (
+    <ThreadListItemPrimitive.Root className='group flex min-h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-slate-600 hover:bg-slate-100 data-[active]:bg-slate-100 data-[active]:font-medium data-[active]:text-slate-900'>
+      <ThreadListItemPrimitive.Trigger
+        className='flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-start'
+        onClick={onSelect}
+      >
+        <span className='min-w-0 flex-1 truncate'>
+          <ThreadListItemPrimitive.Title fallback='Phiên chưa đặt tên' />
+        </span>
+        {isLegacyCwd && (
+          <span
+            className='shrink-0 rounded border border-slate-200 bg-slate-50 px-1 py-0.5 text-[9px] font-normal text-slate-500'
+            title={`Thư mục cũ: ${dir}`}
+          >
+            cwd cũ
+          </span>
+        )}
+      </ThreadListItemPrimitive.Trigger>
+      <ThreadListItemPrimitive.Delete asChild>
+        <Button
+          type='button'
+          variant='ghost'
+          size='icon'
+          className='size-6 shrink-0 text-slate-400 opacity-0 group-hover:opacity-100 hover:text-slate-700'
+          aria-label='Xóa phiên hội thoại'
+        >
+          <Trash2 className='size-3' />
+        </Button>
+      </ThreadListItemPrimitive.Delete>
+    </ThreadListItemPrimitive.Root>
+  )
+}
 
 export function AppSidebar() {
   const { setOpenMobile } = useSidebar()
@@ -83,25 +135,7 @@ export function AppSidebar() {
                 <ThreadListPrimitive.Items
                   components={{
                     ThreadListItem: () => (
-                      <ThreadListItemPrimitive.Root className='group flex min-h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-slate-600 hover:bg-slate-100 data-[active]:bg-slate-100 data-[active]:font-medium data-[active]:text-slate-900'>
-                        <ThreadListItemPrimitive.Trigger
-                          className='min-w-0 flex-1 truncate py-1.5 text-start'
-                          onClick={ensureChatRoute}
-                        >
-                          <ThreadListItemPrimitive.Title fallback='Phiên chưa đặt tên' />
-                        </ThreadListItemPrimitive.Trigger>
-                        <ThreadListItemPrimitive.Delete asChild>
-                          <Button
-                            type='button'
-                            variant='ghost'
-                            size='icon'
-                            className='size-6 shrink-0 text-slate-400 opacity-0 group-hover:opacity-100 hover:text-slate-700'
-                            aria-label='Xóa phiên hội thoại'
-                          >
-                            <Trash2 className='size-3' />
-                          </Button>
-                        </ThreadListItemPrimitive.Delete>
-                      </ThreadListItemPrimitive.Root>
+                      <SidebarThreadItem onSelect={ensureChatRoute} />
                     ),
                   }}
                 />

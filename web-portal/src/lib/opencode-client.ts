@@ -10,12 +10,75 @@ export const OPENCODE_BASE_URL =
 export const OPENCODE_DIRECTORY =
   import.meta.env.VITE_OPENCODE_DIRECTORY || undefined
 
-const liveFetchWithDirectory: typeof fetch = (input, init) => {
+const sessionDirectoryMap = new Map<string, string>()
+const sessionDirListeners = new Set<() => void>()
+let sessionDirVersion = 0
+
+function updateSessionDirectories(items: unknown) {
+  if (!Array.isArray(items)) return
+  let changed = false
+  for (const item of items) {
+    if (
+      item &&
+      typeof item === 'object' &&
+      typeof (item as { id?: unknown }).id === 'string' &&
+      typeof (item as { directory?: unknown }).directory === 'string'
+    ) {
+      const id = (item as { id: string }).id
+      const dir = (item as { directory: string }).directory
+      if (sessionDirectoryMap.get(id) !== dir) {
+        sessionDirectoryMap.set(id, dir)
+        changed = true
+      }
+    }
+  }
+  if (changed) {
+    sessionDirVersion += 1
+    for (const fn of sessionDirListeners) fn()
+  }
+}
+
+export function subscribeSessionDirectories(listener: () => void) {
+  sessionDirListeners.add(listener)
+  return () => {
+    sessionDirListeners.delete(listener)
+  }
+}
+
+export function getSessionDirectoryVersion() {
+  return sessionDirVersion
+}
+
+export function getSessionDirectory(
+  sessionId: string | undefined
+): string | undefined {
+  return sessionId ? sessionDirectoryMap.get(sessionId) : undefined
+}
+
+const liveFetchWithDirectory: typeof fetch = async (input, init) => {
   const req = new Request(input, init)
+  const url = new URL(req.url, window.location.origin)
+  const isSessionList =
+    req.method === 'GET' && url.pathname.endsWith('/experimental/session')
+
+  if (isSessionList) {
+    url.searchParams.delete('directory')
+    const headers = new Headers(req.headers)
+    headers.delete('x-opencode-directory')
+    const res = await fetch(new Request(url.toString(), req), { headers })
+    try {
+      const cloned = res.clone()
+      const data = await cloned.json()
+      updateSessionDirectories(data)
+    } catch {
+      // ignore non-JSON responses
+    }
+    return res
+  }
+
   if (!OPENCODE_DIRECTORY) {
     return fetch(req)
   }
-  const url = new URL(req.url, window.location.origin)
   if (!url.searchParams.has('directory')) {
     url.searchParams.set('directory', OPENCODE_DIRECTORY)
   }
