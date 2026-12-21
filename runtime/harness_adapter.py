@@ -102,11 +102,10 @@ def build_opencode_agents_md(staging_dir: Path, inventory: InventoryStore | None
         )
     if meta:
         cli_hint = (
-            "Truy cập danh mục và kết nối qua tài khoản mã hóa bằng CLI (không lộ mật khẩu):\n"
-            "- `python3 -m runtime.inventory list`\n"
-            "- `python3 -m runtime.inventory get <tên/alias>`\n"
-            "- `python3 -m runtime.inventory test <endpoint_id>`\n"
-            "- `python3 -m runtime.inventory exec <endpoint_id> \"<lệnh/SQL>\"`"
+            "Truy cập danh mục và kết nối qua tài khoản mã hóa (không lộ mật khẩu):\n"
+            "- Đọc SQL an toàn (SELECT/CTE/DMV, không popup): dùng tool `db_read(endpoint_id, sql)`\n"
+            "- Ghi/DDL SQL (cần Owner duyệt): `python3 -m runtime.inventory exec-rw <endpoint_id> \"<SQL>\"`\n"
+            "- Danh mục / kiểm tra / SSH / HTTP: `python3 -m runtime.inventory list|get|test|exec`"
         )
         parts.append(f"# CONFIGURED INVENTORY\n{meta}\n\n{cli_hint}")
     return "\n\n---\n\n".join(parts)

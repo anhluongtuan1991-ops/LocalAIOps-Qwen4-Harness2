@@ -578,9 +578,11 @@ class InventoryStore:
                     return data
             except Exception:
                 pass
+        # Fail-closed when policy file is missing or malformed
         return {
-            "allowed_environments": ["LAB", "DEV"],
+            "allowed_environments": [],
             "allowed_endpoints": [],
+            "allowed_databases": {},
             "deny_environments": ["Production", "PROD"],
         }
 
@@ -592,26 +594,32 @@ class InventoryStore:
                 (eid,),
             ).fetchone()
         if not row:
-            return {"exists": False, "enabled": False, "read_allowed": False, "reason": f"Endpoint {eid} not found"}
+            return {"exists": False, "enabled": False, "read_allowed": False, "write_allowed": False, "allowed_databases": [], "reason": f"Endpoint {eid} not found"}
         ep = dict(row)
         enabled = bool(ep["enabled"]) and bool(ep["system_enabled"])
         proto = ep["protocol"]
         if proto not in ("SQL Server", "PostgreSQL"):
-            return {"exists": True, "enabled": enabled, "read_allowed": False, "reason": f"Protocol {proto} is not a SQL endpoint", **ep}
+            return {**ep, "exists": True, "enabled": enabled, "read_allowed": False, "write_allowed": False, "allowed_databases": [], "reason": f"Protocol {proto} is not a SQL endpoint"}
         policy = self._load_sql_pilot_policy()
         env_norm = str(ep.get("group_env") or "").strip().upper()
         deny_envs = {str(x).strip().upper() for x in (policy.get("deny_environments") or ["PRODUCTION", "PROD"])}
         allow_envs = {str(x).strip().upper() for x in (policy.get("allowed_environments") or [])}
         allow_eps = {str(x).strip() for x in (policy.get("allowed_endpoints") or [])}
         if env_norm in deny_envs:
-            return {"exists": True, "enabled": enabled, "read_allowed": False, "reason": f"Environment {ep.get('group_env')} is denied for auto read", **ep}
-        read_ok = enabled and ((eid in allow_eps) or (env_norm in allow_envs))
+            return {**ep, "exists": True, "enabled": enabled, "read_allowed": False, "write_allowed": False, "allowed_databases": [], "reason": f"Environment {ep.get('group_env')} is denied"}
+        # Explicit AND: endpoint must be enabled, explicitly listed in allowed_endpoints, AND in allowed_environments
+        in_policy = enabled and (eid in allow_eps) and (env_norm in allow_envs)
+        default_db = ep.get("database_name") or ("master" if proto == "SQL Server" else "postgres")
+        db_map = policy.get("allowed_databases") if isinstance(policy.get("allowed_databases"), dict) else {}
+        allowed_dbs = list(db_map.get(eid) or [default_db])
         return {
             **ep,
             "exists": True,
             "enabled": enabled,
-            "read_allowed": read_ok,
-            "reason": "Allowed by SQL read policy" if read_ok else "Endpoint/environment not in SQL read_allow policy",
+            "read_allowed": in_policy,
+            "write_allowed": in_policy,
+            "allowed_databases": allowed_dbs,
+            "reason": "Allowed by explicit SQL pilot policy" if in_policy else "Endpoint/environment not in explicit SQL pilot policy",
         }
 
     def inspect_sql_target(self, eid: str, sql: str) -> dict[str, Any]:
@@ -631,7 +639,7 @@ class InventoryStore:
             }
         proto = pol["protocol"]
         if proto in ("SQL Server", "PostgreSQL"):
-            cls = classify_sql_statement(sql, proto)
+            cls = classify_sql_statement(sql, proto, allowed_databases=pol.get("allowed_databases"))
         else:
             cls = {"is_safe_read": False, "operation_category": "UNSAFE_OR_UNKNOWN", "reason": pol.get("reason"), "risk": "Unsupported SQL protocol"}
         return {
@@ -657,7 +665,7 @@ class InventoryStore:
         if not pol.get("read_allowed"):
             return {"ok": False, "status": "BLOCKED", "error_code": "READ_NOT_ALLOWED_ON_ENDPOINT", "error": pol.get("reason", "Endpoint not in read_allow policy")}
         proto = pol["protocol"]
-        cls = classify_sql_statement(sql, proto)
+        cls = classify_sql_statement(sql, proto, allowed_databases=pol.get("allowed_databases"))
         if not cls.get("is_safe_read"):
             return {
                 "ok": False,
@@ -674,14 +682,16 @@ class InventoryStore:
         return res
 
     def exec_db_write(self, eid: str, sql: str, *, timeout_s: int = 60) -> dict[str, Any]:
-        """Execute a SQL statement on an enabled SQL endpoint (called after native db_write approval)."""
+        """Execute a SQL statement on an enabled SQL endpoint (enforces policy + called after native ASK)."""
         pol = self.get_endpoint_policy(eid)
         if not pol.get("exists") or not pol.get("enabled"):
             return {"ok": False, "status": "BLOCKED", "error_code": "ENDPOINT_NOT_FOUND_OR_DISABLED", "error": pol.get("reason", "Endpoint disabled or missing")}
+        if not pol.get("write_allowed"):
+            return {"ok": False, "status": "BLOCKED", "error_code": "WRITE_NOT_ALLOWED_ON_ENDPOINT", "error": pol.get("reason", "Endpoint/environment not in SQL pilot policy")}
         proto = pol["protocol"]
         if proto not in ("SQL Server", "PostgreSQL"):
             return {"ok": False, "status": "BLOCKED", "error_code": "UNSUPPORTED_SQL_PROTOCOL", "error": f"Unsupported SQL protocol: {proto}"}
-        cls = classify_sql_statement(sql, proto)
+        cls = classify_sql_statement(sql, proto, allowed_databases=pol.get("allowed_databases"))
         res = self.exec_on_endpoint(eid, sql, timeout_s=timeout_s, allow_write=True)
         res["operation_category"] = cls.get("operation_category")
         return res

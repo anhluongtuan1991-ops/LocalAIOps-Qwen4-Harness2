@@ -57,16 +57,23 @@ class TestSqlNativePermission(unittest.TestCase):
             "SELECT xp_cmdshell('id')",
             "SELECT 1 FROM",  # malformed
             "sElEcT 1; /* multi */ uPdAtE dbo.t SET a=1",
+            "SELECT * FROM OtherDatabase.dbo.QA_Test",
+            "SELECT dbo.my_custom_fn(1)",
         ]
         for q in unsafe_tsql:
-            res = classify_sql_statement(q, "SQL Server")
+            res = classify_sql_statement(q, "SQL Server", allowed_databases=["master"])
             self.assertFalse(res["is_safe_read"], f"Expected UNSAFE for T-SQL: {q!r} -> {res}")
+
+        # Allowed 3-part within explicit allowed_databases
+        res_3p_ok = classify_sql_statement("SELECT TOP 1 name FROM master.sys.databases", "SQL Server", allowed_databases=["master"])
+        self.assertTrue(res_3p_ok["is_safe_read"])
 
         unsafe_pg = [
             "SELECT pg_sleep(5)",
             "SELECT * FROM dblink('host=1.2.3.4', 'SELECT 1') AS t(a int)",
             "SELECT pg_read_file('/etc/passwd')",
             "COPY users TO '/tmp/out.csv'",
+            "SELECT public.now()",
         ]
         for q in unsafe_pg:
             res = classify_sql_statement(q, "PostgreSQL")
@@ -83,6 +90,7 @@ class TestSqlNativePermission(unittest.TestCase):
             s_prod = inv.create_or_update_system(group_id=g_prod, display_name="PROD", hostname="127.0.0.2")["id"]
             s_dis = inv.create_or_update_system(group_id=g_dev, display_name="DIS", hostname="127.0.0.3", enabled=False)["id"]
             ep_dev = inv.create_or_update_endpoint(system_id=s_dev, display_name="DEV-SQL", protocol="SQL Server", address="127.0.0.1", port=1485, database_name="master", credential_id=c["id"])
+            ep_dev_unlisted = inv.create_or_update_endpoint(system_id=s_dev, display_name="DEV-UNLISTED", protocol="SQL Server", address="127.0.0.1", port=1486, database_name="master", credential_id=c["id"])
             ep_prod = inv.create_or_update_endpoint(system_id=s_prod, display_name="PROD-SQL", protocol="SQL Server", address="127.0.0.2", port=1433, database_name="prod", credential_id=c["id"])
             ep_dis = inv.create_or_update_endpoint(system_id=s_dis, display_name="DIS-SQL", protocol="SQL Server", address="127.0.0.3", port=1433, database_name="master", credential_id=c["id"])
 
@@ -90,6 +98,7 @@ class TestSqlNativePermission(unittest.TestCase):
             pol_file.write_text(json.dumps({
                 "allowed_environments": ["LAB", "DEV"],
                 "allowed_endpoints": [ep_dev["id"]],
+                "allowed_databases": {ep_dev["id"]: ["master"]},
                 "deny_environments": ["Production", "PROD"],
             }), encoding="utf-8")
 
@@ -110,20 +119,46 @@ class TestSqlNativePermission(unittest.TestCase):
                 self.assertTrue(r_ok["ast_read_verified"])
                 self.assertEqual(fake_pytds.connect.call_count, 1)
 
-                # 2. Unsafe write/batch/DROP in exec_db_read -> BLOCKED BEFORE driver connect!
-                for bad in ("INSERT INTO t VALUES (1)", "SELECT 1; DROP TABLE t", "SELECT * INTO #t FROM sys.databases"):
+                # 2. Unsafe write/batch/DROP/cross-DB in exec_db_read -> BLOCKED BEFORE driver connect!
+                for bad in ("INSERT INTO t VALUES (1)", "SELECT 1; DROP TABLE t", "SELECT * INTO #t FROM sys.databases", "SELECT * FROM OtherDB.dbo.Secret"):
                     r_bad = inv.exec_db_read(ep_dev["id"], bad)
                     self.assertFalse(r_bad["ok"])
                     self.assertEqual(r_bad["error_code"], "UNSAFE_OR_WRITE_SQL_BLOCKED")
                 self.assertEqual(fake_pytds.connect.call_count, 1)  # driver NOT called on any blocked query
 
-                # 3. PROD & disabled endpoints blocked in exec_db_read
+                # 3. Unlisted DEV, PROD & disabled endpoints blocked in both exec_db_read and exec_db_write
+                r_unlisted = inv.exec_db_read(ep_dev_unlisted["id"], "SELECT 1")
+                self.assertFalse(r_unlisted["ok"])
+                self.assertEqual(r_unlisted["error_code"], "READ_NOT_ALLOWED_ON_ENDPOINT")
                 r_prod = inv.exec_db_read(ep_prod["id"], "SELECT 1")
                 self.assertFalse(r_prod["ok"])
                 self.assertEqual(r_prod["error_code"], "READ_NOT_ALLOWED_ON_ENDPOINT")
                 r_dis = inv.exec_db_read(ep_dis["id"], "SELECT 1")
                 self.assertFalse(r_dis["ok"])
                 self.assertEqual(r_dis["error_code"], "ENDPOINT_NOT_FOUND_OR_DISABLED")
+
+                w_unlisted = inv.exec_db_write(ep_dev_unlisted["id"], "INSERT INTO t VALUES (1)")
+                self.assertFalse(w_unlisted["ok"])
+                self.assertEqual(w_unlisted["error_code"], "WRITE_NOT_ALLOWED_ON_ENDPOINT")
+                w_prod = inv.exec_db_write(ep_prod["id"], "INSERT INTO t VALUES (1)")
+                self.assertFalse(w_prod["ok"])
+                self.assertEqual(w_prod["error_code"], "WRITE_NOT_ALLOWED_ON_ENDPOINT")
+                self.assertEqual(fake_pytds.connect.call_count, 1)
+
+            # 4. Missing or malformed policy file -> FAIL CLOSED
+            with mock.patch.dict("os.environ", {"AIOPS_SQL_PILOT_POLICY": str(root / "missing_policy.json")}), \
+                 mock.patch.dict(sys.modules, {"pytds": fake_pytds}):
+                r_miss = inv.exec_db_read(ep_dev["id"], "SELECT 1")
+                self.assertFalse(r_miss["ok"])
+                self.assertEqual(r_miss["error_code"], "READ_NOT_ALLOWED_ON_ENDPOINT")
+
+            bad_pol = root / "bad_policy.json"
+            bad_pol.write_text("{NOT_JSON", encoding="utf-8")
+            with mock.patch.dict("os.environ", {"AIOPS_SQL_PILOT_POLICY": str(bad_pol)}), \
+                 mock.patch.dict(sys.modules, {"pytds": fake_pytds}):
+                r_mal = inv.exec_db_read(ep_dev["id"], "SELECT 1")
+                self.assertFalse(r_mal["ok"])
+                self.assertEqual(r_mal["error_code"], "READ_NOT_ALLOWED_ON_ENDPOINT")
 
                 # 4. inspect_sql_target returns accurate metadata for db_write popup
                 meta = inv.inspect_sql_target(ep_dev["id"], "INSERT INTO dbo.test(a) VALUES (1)")

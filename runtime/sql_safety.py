@@ -73,8 +73,13 @@ def _dialect_for_protocol(protocol: str) -> str:
     raise ValueError(f"Unsupported SQL protocol: {protocol!r}")
 
 
-def classify_sql_statement(sql: str, protocol: str) -> dict[str, Any]:
-    """Classify a SQL string via real AST parsing; fail closed on any ambiguity or unsafe construct."""
+def classify_sql_statement(
+    sql: str,
+    protocol: str,
+    *,
+    allowed_databases: list[str] | set[str] | None = None,
+) -> dict[str, Any]:
+    """Classify a SQL string via real AST parsing; fail closed on any ambiguity, cross-DB, or unsafe construct."""
     if not isinstance(sql, str) or not sql.strip():
         return {
             "is_safe_read": False,
@@ -143,6 +148,17 @@ def classify_sql_statement(sql: str, protocol: str) -> dict[str, Any]:
                     "risk": "Linked-server queries cross server boundaries.",
                     "dialect": dialect,
                 }
+            if node.catalog:
+                cat_norm = str(node.catalog).strip("[]\"` ").lower()
+                allowed_norm = {str(d).strip("[]\"` ").lower() for d in (allowed_databases or ()) if str(d).strip()}
+                if cat_norm not in allowed_norm:
+                    return {
+                        "is_safe_read": False,
+                        "operation_category": "EXEC_OR_ADMIN",
+                        "reason": f"Cross-database reference blocked ({node.catalog}); allowed={sorted(allowed_norm)}",
+                        "risk": "Query targets a database outside the endpoint's approved database scope.",
+                        "dialect": dialect,
+                    }
             for hint in node.args.get("hints") or []:
                 h_txt = hint.sql(dialect=dialect).lower()
                 if any(lh in h_txt for lh in _UNSAFE_LOCK_HINTS):
@@ -155,6 +171,18 @@ def classify_sql_statement(sql: str, protocol: str) -> dict[str, Any]:
                     }
         if isinstance(node, exp.Anonymous):
             fn_name = str(node.name or "").strip().lower()
+            parent = node.parent
+            if isinstance(parent, exp.Dot):
+                # Qualified call like public.now() or dbo.fn() — only allow sys.* or pg_catalog.* safe funcs
+                qual = str(parent.this or "").strip("[]\"` ").lower()
+                if qual not in ("sys", "pg_catalog"):
+                    return {
+                        "is_safe_read": False,
+                        "operation_category": "EXEC_OR_ADMIN",
+                        "reason": f"Schema-qualified function call blocked ({qual}.{fn_name})",
+                        "risk": "User-schema qualified functions may execute arbitrary or side-effect code.",
+                        "dialect": dialect,
+                    }
             fn_short = fn_name.split(".")[-1]
             if fn_short not in _SAFE_ANONYMOUS_FUNCS or fn_short in _UNSAFE_FUNC_NAMES:
                 return {
@@ -165,6 +193,16 @@ def classify_sql_statement(sql: str, protocol: str) -> dict[str, Any]:
                     "dialect": dialect,
                 }
         elif isinstance(node, exp.Func):
+            if isinstance(node.parent, exp.Dot):
+                qual = str(node.parent.this or "").strip("[]\"` ").lower()
+                if qual not in ("sys", "pg_catalog"):
+                    return {
+                        "is_safe_read": False,
+                        "operation_category": "EXEC_OR_ADMIN",
+                        "reason": f"Schema-qualified function call blocked ({qual}.{node.sql_name()})",
+                        "risk": "User-schema qualified functions may shadow built-ins or cause side effects.",
+                        "dialect": dialect,
+                    }
             fn_name = str(node.sql_name() or "").strip().lower()
             fn_short = fn_name.split(".")[-1]
             if fn_short in _UNSAFE_FUNC_NAMES or fn_short.startswith(("xp_", "sp_")):
