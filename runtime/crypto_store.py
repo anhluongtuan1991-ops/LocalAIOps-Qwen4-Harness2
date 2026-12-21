@@ -16,10 +16,15 @@ class KeyMissingError(RuntimeError):
 
 
 def ensure_key(key_file: Path = DEFAULT_KEY_FILE, *, has_existing_secrets: bool = False) -> tuple[bytes, str]:
-    """Load existing Fernet key; only generate a new key when no encrypted secrets exist."""
-    if key_file.is_file():
-        raw = key_file.read_bytes().strip()
-        Fernet(raw)  # validate format
+    """Load existing Fernet key; fail closed if unreadable/invalid or missing when secrets exist."""
+    if key_file.exists():
+        try:
+            raw = key_file.read_bytes().strip()
+            Fernet(raw)  # validate format
+        except Exception as exc:
+            raise KeyMissingError(
+                f"Fernet key file {key_file} is unreadable or invalid; refusing to overwrite."
+            ) from exc
         key_id = hashlib.sha256(raw).hexdigest()[:12]
         return raw, key_id
     if has_existing_secrets:
@@ -28,7 +33,15 @@ def ensure_key(key_file: Path = DEFAULT_KEY_FILE, *, has_existing_secrets: bool 
         )
     key_file.parent.mkdir(parents=True, exist_ok=True)
     raw = Fernet.generate_key()
-    key_file.write_bytes(raw)
+    try:
+        fd = os.open(str(key_file), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            os.write(fd, raw)
+        finally:
+            os.close(fd)
+    except FileExistsError:
+        raw = key_file.read_bytes().strip()
+        Fernet(raw)
     try:
         os.chmod(key_file, 0o600)
     except OSError:
@@ -37,8 +50,13 @@ def ensure_key(key_file: Path = DEFAULT_KEY_FILE, *, has_existing_secrets: bool 
     return raw, key_id
 
 
-def encrypt_secret(plaintext: str, key_file: Path = DEFAULT_KEY_FILE) -> tuple[str, str]:
-    raw, key_id = ensure_key(key_file, has_existing_secrets=False)
+def encrypt_secret(
+    plaintext: str,
+    key_file: Path = DEFAULT_KEY_FILE,
+    *,
+    has_existing_secrets: bool = False,
+) -> tuple[str, str]:
+    raw, key_id = ensure_key(key_file, has_existing_secrets=has_existing_secrets)
     token = Fernet(raw).encrypt(plaintext.encode("utf-8")).decode("ascii")
     return token, key_id
 

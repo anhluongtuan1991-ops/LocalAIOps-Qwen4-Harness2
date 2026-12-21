@@ -37,6 +37,49 @@ def is_chat_live_exclusive() -> bool:
     return os.environ.get("AIOPS_CHAT_LIVE_EXCLUSIVE", "0") == "1" or CHAT_LIVE_FLAG.is_file()
 
 
+def _safe_contained_file(root_dir: Path, rel_path: str) -> Path | None:
+    """Resolve rel_path under root_dir using path-component containment (blocks sibling prefix & symlinks)."""
+    try:
+        root_resolved = root_dir.resolve(strict=True)
+        rel_clean = urllib.parse.unquote(rel_path).lstrip("/")
+        if not rel_clean:
+            return None
+        candidate = (root_resolved / rel_clean).resolve(strict=True)
+    except (OSError, ValueError):
+        return None
+    if not candidate.is_relative_to(root_resolved) or not candidate.is_file():
+        return None
+    return candidate
+
+
+def _is_admin_mutation_allowed(headers: Any) -> tuple[bool, int, dict[str, Any]]:
+    """Fail-closed admin mutation boundary: blocked during CHAT_LIVE_EXCLUSIVE or missing token."""
+    if is_chat_live_exclusive():
+        return False, 409, {
+            "ok": False,
+            "status": "HOLD",
+            "error_code": "CHAT_LIVE_EXCLUSIVE",
+            "error": "Admin mutations are on HOLD while Chat Live (:8443) is in exclusive mode.",
+        }
+    expected_tok = os.environ.get("AIOPS_ADMIN_TOKEN", "").strip()
+    if not expected_tok:
+        tok_file = DEFAULT_DATA_DIR / "secrets" / "admin.token"
+        if tok_file.is_file():
+            try:
+                expected_tok = tok_file.read_text(encoding="utf-8").strip()
+            except OSError:
+                expected_tok = ""
+    if expected_tok:
+        supplied = str(headers.get("X-Admin-Token") or "").strip()
+        if not supplied:
+            auth = str(headers.get("Authorization") or "")
+            if auth.lower().startswith("bearer "):
+                supplied = auth[7:].strip()
+        if supplied != expected_tok:
+            return False, 403, {"ok": False, "error": "admin_auth_required"}
+    return True, 200, {}
+
+
 def collect_admin_status() -> dict[str, Any]:
     import urllib.request
     exclusive = is_chat_live_exclusive()
@@ -209,10 +252,8 @@ class Handler(BaseHTTPRequestHandler):
             )
             return
         if path.startswith("/api/files/"):
-            rel = urllib.parse.unquote(path[len("/api/files/"):]).lstrip("/")
-            ws = (DEFAULT_DATA_DIR / "workspace").resolve()
-            target = (ws / rel).resolve()
-            if not str(target).startswith(str(ws)) or not target.is_file():
+            target = _safe_contained_file(DEFAULT_DATA_DIR / "workspace", path[len("/api/files/"):])
+            if target is None:
                 self._send_json(404, {"error": "file_not_found"})
                 return
             data = target.read_bytes()
@@ -225,8 +266,8 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         rel_ui = "index.html" if path == "/" else path.lstrip("/")
-        ui_target = (WEB_DIR / rel_ui).resolve()
-        if not str(ui_target).startswith(str(WEB_DIR.resolve())) or not ui_target.is_file():
+        ui_target = _safe_contained_file(WEB_DIR, rel_ui)
+        if ui_target is None:
             self._send_json(404, {"error": "not_found"})
             return
         data = ui_target.read_bytes()
@@ -241,6 +282,12 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         try:
+            if path in ("/api/groups", "/api/systems", "/api/endpoints", "/api/credentials", "/api/credentials/rotate") or (path.startswith("/api/endpoints/") and path.endswith("/check")):
+                allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
+                if not allowed:
+                    self._send_json(code, err_body)
+                    return
+
             if path == "/api/groups":
                 b = self._read_json()
                 g = INVENTORY.upsert_group(
@@ -503,6 +550,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_DELETE(self) -> None:
         path = urllib.parse.urlparse(self.path).path
+        allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
+        if not allowed:
+            self._send_json(code, err_body)
+            return
         if path.startswith("/api/groups/"):
             ok, msg = INVENTORY.delete_group(path.split("/")[3])
             self._send_json(200 if ok else 409, {"ok": ok, "message": msg})

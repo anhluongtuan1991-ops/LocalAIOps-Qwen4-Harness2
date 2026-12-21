@@ -172,12 +172,18 @@ class InventoryStore:
             raise ValueError(f"Unsupported secret_type {secret_type!r}; expected {SECRET_TYPES}")
         now = time.time()
         with contextlib.closing(self._conn()) as conn:
+            has_existing = (
+                conn.execute(
+                    "SELECT COUNT(*) FROM credentials WHERE encrypted_payload IS NOT NULL AND encrypted_payload != ''"
+                ).fetchone()[0]
+                > 0
+            )
             if cid:
                 row = conn.execute("SELECT * FROM credentials WHERE id=?", (cid,)).fetchone()
                 if not row:
                     raise ValueError(f"Credential {cid} not found")
                 if secret_value:
-                    enc, key_id = encrypt_secret(secret_value, self.key_file)
+                    enc, key_id = encrypt_secret(secret_value, self.key_file, has_existing_secrets=has_existing)
                 else:
                     enc, key_id = row["encrypted_payload"], row["key_id"]
                 conn.execute(
@@ -187,7 +193,7 @@ class InventoryStore:
             else:
                 if not secret_value:
                     raise ValueError("secret_value is required when creating a credential")
-                enc, key_id = encrypt_secret(secret_value, self.key_file)
+                enc, key_id = encrypt_secret(secret_value, self.key_file, has_existing_secrets=has_existing)
                 cid = _slug("cred")
                 conn.execute(
                     "INSERT INTO credentials (id, label, username, secret_type, encrypted_payload, key_id, metadata_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -484,14 +490,19 @@ class InventoryStore:
         http_method: str = "GET",
         http_path: str = "",
         timeout_s: int = 60,
+        allow_write: bool = False,
+        max_raw_bytes: int = 10 * 1024 * 1024,
         _bypass_enabled_check: bool = False,
     ) -> dict[str, Any]:
-        """Execute a model-generated command, SQL, or HTTP call on an enabled endpoint using decrypted credentials."""
+        """Execute a command, SQL, or HTTP call on an enabled endpoint (read-only enforced by default)."""
         if _bypass_enabled_check:
-            with contextlib.closing(self._conn()) as conn:
-                ep = dict(conn.execute("SELECT * FROM endpoints WHERE id=?", (eid,)).fetchone())
-        else:
-            ep = self._get_enabled_endpoint(eid)
+            return {
+                "ok": False,
+                "status": "BLOCKED",
+                "error_code": "BYPASS_FORBIDDEN",
+                "error": "Bypassing enabled endpoint check is forbidden.",
+            }
+        ep = self._get_enabled_endpoint(eid)
         proto = ep["protocol"]
         addr = ep["address"]
         port = int(ep["port"])
@@ -501,9 +512,11 @@ class InventoryStore:
             import pg8000
             user, _, secret = self._decrypt_credential(ep["credential_id"])
             conn = pg8000.connect(host=addr, port=port, user=user, password=secret, database=ep["database_name"] or "postgres", timeout=min(60, timeout_s))
-            conn.autocommit = True
+            conn.autocommit = bool(allow_write)
             try:
                 cur = conn.cursor()
+                if not allow_write:
+                    cur.execute("SET TRANSACTION READ ONLY")
                 cur.execute(payload)
                 rows = cur.fetchall() if cur.description else []
                 cols = [d[0] for d in cur.description] if cur.description else []
@@ -518,6 +531,7 @@ class InventoryStore:
                 return {
                     "ok": True,
                     "protocol": proto,
+                    "read_only_enforced": not allow_write,
                     "columns": cols,
                     "rows": all_rows[:200],
                     "row_count": len(all_rows),
@@ -526,9 +540,21 @@ class InventoryStore:
                     "elapsed_s": round(time.monotonic() - t0, 3),
                 }
             finally:
+                if not allow_write:
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
                 conn.close()
 
         if proto == "SQL Server":
+            if not allow_write:
+                return {
+                    "ok": False,
+                    "status": "BLOCKED",
+                    "error_code": "WRITE_UNENFORCEABLE_ON_SYSADMIN",
+                    "error": "SQL Server endpoint uses privileged login where engine-level read-only cannot be enforced; explicit allow_write=True approval required.",
+                }
             import pytds
             user, _, secret = self._decrypt_credential(ep["credential_id"])
             with pytds.connect(server=addr, port=port, user=user, password=secret, database=ep["database_name"] or "master", autocommit=True, timeout=min(60, timeout_s)) as conn:
@@ -556,31 +582,94 @@ class InventoryStore:
                     }
 
         if proto in ("HTTP", "HTTPS"):
-            url = f"{proto.lower()}://{addr}:{port}{http_path or ep['default_path'] or '/'}"
-            data = payload.encode("utf-8") if (payload and http_method.upper() in ("POST", "PUT", "PATCH")) else None
-            hdrs = {"Content-Type": "application/json"} if data else {}
-            req = urllib.request.Request(url, data=data, headers=hdrs, method=http_method.upper())
-            with urllib.request.urlopen(req, timeout=min(60, timeout_s)) as r:
-                raw_bytes = r.read(2 * 1024 * 1024)
-                body = raw_bytes.decode("utf-8", errors="replace")
-                raw_path = None
-                view = body
-                if len(body) > 16000:
-                    raw_path = self._save_raw_output(f"http_{eid}", body, ext="txt")
-                    view = body[:10000] + f"\n...[truncated; full {len(body)} chars saved at {raw_path}]...\n" + body[-4000:]
+            method_u = http_method.upper()
+            if not allow_write and method_u not in ("GET", "HEAD"):
                 return {
-                    "ok": True,
-                    "protocol": proto,
-                    "status": r.status,
-                    "url": url,
-                    "body": view,
-                    "total_chars": len(body),
-                    "truncated": len(body) > 16000,
-                    "raw_output_path": raw_path,
-                    "elapsed_s": round(time.monotonic() - t0, 3),
+                    "ok": False,
+                    "status": "BLOCKED",
+                    "error_code": "HTTP_MUTATION_BLOCKED",
+                    "error": f"HTTP {method_u} mutation blocked in default read-only mode; explicit Owner approval required.",
                 }
+            url = f"{proto.lower()}://{addr}:{port}{http_path or ep['default_path'] or '/'}"
+            data = payload.encode("utf-8") if (payload and method_u in ("POST", "PUT", "PATCH")) else None
+            hdrs = {"Content-Type": "application/json"} if data else {}
+            req = urllib.request.Request(url, data=data, headers=hdrs, method=method_u)
+            buf = bytearray()
+            raw_truncated = False
+            raw_complete = False
+            stream_err = ""
+            http_status = 0
+            try:
+                with urllib.request.urlopen(req, timeout=min(60, timeout_s)) as r:
+                    http_status = r.status
+                    while True:
+                        remaining = max_raw_bytes - len(buf)
+                        if remaining <= 0:
+                            extra = r.read(1)
+                            if extra:
+                                raw_truncated = True
+                            else:
+                                raw_complete = True
+                            break
+                        read_sz = min(65536, remaining)
+                        chunk = r.read(read_sz)
+                        if not chunk:
+                            raw_complete = True
+                            break
+                        buf.extend(chunk)
+                        if len(chunk) < read_sz:
+                            raw_complete = True
+                            break
+            except Exception as exc:
+                stream_err = f"{type(exc).__name__}: {exc}"
+                raw_complete = False
+
+            raw_bytes = bytes(buf)
+            raw_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+            body = raw_bytes.decode("utf-8", errors="replace")
+            raw_path = None
+            view = body
+            preview_truncated = len(body) > 16000
+            if preview_truncated or raw_truncated or (stream_err and raw_bytes):
+                raw_path = self._save_raw_output(f"http_{eid}", body, ext="txt")
+            if preview_truncated:
+                view = body[:10000] + f"\n...[preview truncated; {len(raw_bytes)} bytes (complete={raw_complete}) saved at {raw_path}]...\n" + body[-4000:]
+            return {
+                "ok": (not stream_err) and (not raw_truncated) and raw_complete,
+                "partial": bool(stream_err or raw_truncated),
+                "protocol": proto,
+                "status": http_status,
+                "url": url,
+                "body": view,
+                "preview": view,
+                "total_chars": len(body),
+                "raw_bytes": len(raw_bytes),
+                "raw_sha256": raw_sha256,
+                "raw_limit_bytes": max_raw_bytes,
+                "raw_complete": raw_complete,
+                "raw_truncated": raw_truncated,
+                "truncated": preview_truncated or raw_truncated,
+                "raw_output_path": raw_path,
+                "error": stream_err or ("raw_quota_exceeded" if raw_truncated else ""),
+                "elapsed_s": round(time.monotonic() - t0, 3),
+            }
 
         if proto == "SSH":
+            if not allow_write:
+                return {
+                    "ok": False,
+                    "status": "BLOCKED",
+                    "error_code": "SSH_EXEC_APPROVAL_REQUIRED",
+                    "error": "SSH shell execution is blocked in default read-only mode; explicit Owner approval required.",
+                }
+            known_hosts = Path(os.environ.get("AIOPS_SSH_KNOWN_HOSTS", str(self.key_file.parent / "ssh_known_hosts")))
+            if not known_hosts.is_file():
+                return {
+                    "ok": False,
+                    "status": "BLOCKED",
+                    "error_code": "HOST_KEY_VERIFICATION_FAILED",
+                    "error": f"Pinned SSH known_hosts file missing at {known_hosts}; refusing blind host key trust.",
+                }
             if not ep["credential_id"]:
                 return {"ok": False, "error": "AUTH_MISSING: SSH endpoint has no credential"}
             user, stype, secret = self._decrypt_credential(ep["credential_id"])
@@ -589,7 +678,7 @@ class InventoryStore:
                 import fcntl, pty, select, subprocess, termios
                 master, slave = pty.openpty()
                 cmd = [
-                    "ssh", "-T", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+                    "ssh", "-T", "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={known_hosts}",
                     "-o", "ConnectTimeout=10", "-p", str(port), f"{user}@{addr}", payload,
                 ]
 
