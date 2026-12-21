@@ -152,6 +152,17 @@ export function AiopsChatPage() {
               ? state.time.start
               : undefined
 
+          const rawStdout = typeof meta?.stdout === 'string' ? meta.stdout : ''
+          const rawStderr = typeof meta?.stderr === 'string' ? meta.stderr : ''
+          const rawCombined =
+            state.status === 'completed' && typeof state.output === 'string'
+              ? state.output
+              : ''
+          const errText =
+            state.status === 'error' && typeof state.error === 'string'
+              ? state.error
+              : ''
+
           cmds.push({
             id: part.id,
             command: cmd,
@@ -159,14 +170,9 @@ export function AiopsChatPage() {
             exitCode,
             durationMs,
             startedAt,
-            stdout:
-              state.status === 'completed' && typeof state.output === 'string'
-                ? state.output
-                : '',
-            stderr:
-              state.status === 'error' && typeof state.error === 'string'
-                ? state.error
-                : '',
+            stdout: rawStdout,
+            stderr: rawStderr || errText,
+            combinedOutput: !rawStdout && !rawStderr ? rawCombined : undefined,
           })
           jsonl.push(
             JSON.stringify({
@@ -511,7 +517,7 @@ export function AiopsChatPage() {
                               variant='outline'
                               className='border-slate-200 bg-white px-1 py-0 text-[10px] text-slate-500'
                             >
-                              Mock Vòng A
+                              {IS_ROUND_A_MOCK ? 'Staging-Mock' : 'Sẵn sàng'}
                             </Badge>
                             <button
                               type='button'

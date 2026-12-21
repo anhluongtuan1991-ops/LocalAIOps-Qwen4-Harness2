@@ -48,10 +48,11 @@ export interface LiveTerminalCommand {
   command: string
   status: 'completed' | 'error' | 'running'
   exitCode?: number | null
-  durationMs?: number
+  durationMs?: number | null
   startedAt?: number
   stdout: string
   stderr: string
+  combinedOutput?: string
 }
 
 export interface LiveArtifactFile {
@@ -118,6 +119,47 @@ function TabIcon({ kind }: { kind: PanelTabKind }) {
 function formatTokenCount(val: number | null): string {
   if (val === null) return 'Không có dữ liệu'
   return val.toLocaleString('vi-VN')
+}
+
+export function formatCommandExportText(c: LiveTerminalCommand): string {
+  const exitLabel =
+    c.exitCode !== null && c.exitCode !== undefined
+      ? String(c.exitCode)
+      : 'Không có dữ liệu'
+  const durLabel =
+    c.durationMs !== null && c.durationMs !== undefined
+      ? `${c.durationMs}ms`
+      : 'Không có dữ liệu'
+  const parts = [
+    `$ ${c.command}`,
+    `status: ${c.status} | exit: ${exitLabel} | duration: ${durLabel}`,
+  ]
+  if (c.stdout) {
+    parts.push(`[stdout]\n${c.stdout}`)
+  }
+  if (c.stderr) {
+    parts.push(`[stderr]\n${c.stderr}`)
+  }
+  if (c.combinedOutput && !c.stdout && !c.stderr) {
+    parts.push(`[output tổng hợp]\n${c.combinedOutput}`)
+  }
+  return parts.join('\n')
+}
+
+export function formatExitBadgeLabel(
+  status: LiveTerminalCommand['status'],
+  exitCode?: number | null
+): string {
+  const statusText =
+    status === 'error'
+      ? 'Lỗi'
+      : status === 'running'
+        ? 'Đang chạy'
+        : 'Hoàn tất'
+  if (exitCode !== null && exitCode !== undefined) {
+    return `${statusText} · exit: ${exitCode}`
+  }
+  return `${statusText} · exit: Không có dữ liệu`
 }
 
 function JsonSyntaxView({ data }: { data: unknown }) {
@@ -271,9 +313,7 @@ function PanelInner({
       )
     }
     if (activeTab.kind === 'terminal') {
-      return liveCommands
-        .map((c) => `$ ${c.command}\n${c.stdout || c.stderr}`)
-        .join('\n\n')
+      return liveCommands.map(formatCommandExportText).join('\n\n')
     }
     if (activeTab.kind === 'jsonl') {
       return jsonlText
@@ -568,11 +608,7 @@ function PanelInner({
                               : 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
                         }
                       >
-                        {cmd.status === 'error'
-                          ? `exit: ${cmd.exitCode ?? 1}`
-                          : cmd.status === 'running'
-                            ? 'đang chạy'
-                            : `exit: ${cmd.exitCode ?? 0}`}
+                        {formatExitBadgeLabel(cmd.status, cmd.exitCode)}
                       </Badge>
                       {cmd.durationMs != null && (
                         <span className='text-[11px] text-slate-400'>
@@ -587,9 +623,19 @@ function PanelInner({
                     </pre>
                   )}
                   {cmd.stderr && (
-                    <pre className='overflow-x-auto bg-rose-50 p-2.5 font-mono text-[11px] whitespace-pre-wrap text-rose-700'>
+                    <pre className='overflow-x-auto border-t border-rose-100 bg-rose-50 p-2.5 font-mono text-[11px] whitespace-pre-wrap text-rose-700'>
                       {cmd.stderr}
                     </pre>
+                  )}
+                  {cmd.combinedOutput && !cmd.stdout && !cmd.stderr && (
+                    <div className='bg-white p-2.5'>
+                      <div className='mb-1 text-[10px] font-medium text-slate-400'>
+                        Output tổng hợp (native không tách stdout/stderr)
+                      </div>
+                      <pre className='overflow-x-auto font-mono text-[11px] whitespace-pre-wrap text-slate-800'>
+                        {cmd.combinedOutput}
+                      </pre>
+                    </div>
                   )}
                 </div>
               ))
@@ -652,8 +698,8 @@ function PanelInner({
           <div className='space-y-3'>
             <div className='text-[11px] text-slate-500'>
               {IS_ROUND_A_MOCK
-                ? 'Nguồn: OpenCode native session/event stream (Staging-Mock).'
-                : 'Nguồn: OpenCode native session/event stream (chỉ phản ánh luồng sự kiện phiên hiện tại, không phải raw server audit log).'}
+                ? 'Bản trích xuất từ OpenCode (Staging-Mock). Raw audit log chưa khả dụng.'
+                : 'Bản trích xuất từ OpenCode native session/event stream. Raw audit log chưa khả dụng.'}
             </div>
 
             <div className='grid grid-cols-2 gap-2 sm:grid-cols-4'>

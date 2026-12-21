@@ -404,7 +404,6 @@ function InlineAntigravityArtifacts() {
           size='sm'
           className='h-7 shrink-0 gap-1 bg-slate-900 px-2.5 text-xs text-white hover:bg-slate-800'
           onClick={() => {
-            toast.info('Đang mở xem trước thay đổi (Mock Vòng A)')
             openCatalogTab('diff')
           }}
         >
@@ -432,7 +431,7 @@ function UserTextPart({ text }: { text: string }) {
   }
 
   const fileMatch = remaining.match(
-    /^\[Tệp đính kèm \(Mock Vòng A\):\s*([^\]]+)\]\s*(.*)$/s
+    /^\[Tệp đính kèm(?:\s*\([^)]+\))?:\s*([^\]]+)\]\s*(.*)$/s
   )
   const files = fileMatch
     ? fileMatch[1]

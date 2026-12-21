@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import { toast } from 'sonner'
+import { IS_ROUND_A_MOCK } from '@/lib/opencode-client'
 
 export const ALLOWED_ATTACHMENT_EXTENSIONS = [
   '.log',
@@ -99,7 +100,10 @@ export function useChatAttachments() {
     const summary = attachments
       .map((a) => `${a.name} (${a.sizeLabel})`)
       .join(', ')
-    return `[Tệp đính kèm (Mock Vòng A): ${summary}] `
+    if (!IS_ROUND_A_MOCK) {
+      return `[Tệp đính kèm: ${summary}] `
+    }
+    return `[Tệp đính kèm (Staging-Mock): ${summary}] `
   }, [attachments])
 
   return {

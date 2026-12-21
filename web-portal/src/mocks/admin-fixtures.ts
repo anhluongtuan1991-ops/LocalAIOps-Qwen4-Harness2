@@ -93,7 +93,7 @@ export interface HarnessState {
     note: string
   }
   experiences: ExperienceEntry[]
-  is_mock: true
+  is_mock: boolean
 }
 
 export interface TrajectoryCommand {
