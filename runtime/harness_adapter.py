@@ -58,6 +58,28 @@ def extract_opencode_text(trajectory_path: Path) -> str:
     return "\n\n".join(texts).strip()
 
 
+def extract_opencode_errors(trajectory_path: Path) -> list[str]:
+    """Extract error event messages from native OpenCode JSON event stream."""
+    if not trajectory_path.is_file():
+        return []
+    errs: list[str] = []
+    for raw in trajectory_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if ev.get("type") == "error":
+            err = ev.get("error") or {}
+            name = str(err.get("name") or "Error")
+            data = err.get("data") or {}
+            msg = str(data.get("message") or err.get("message") or "")
+            errs.append(f"{name}: {msg}".strip(": "))
+    return errs
+
+
 def build_opencode_agents_md(staging_dir: Path, inventory: InventoryStore | None = None) -> str:
     """Compose AGENTS.md from staged Harness² always-on files and secret-free inventory metadata."""
     parts: list[str] = []

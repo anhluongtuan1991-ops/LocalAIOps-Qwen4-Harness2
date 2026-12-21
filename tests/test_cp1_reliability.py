@@ -313,6 +313,91 @@ class TestCP1Reliability(unittest.TestCase):
             self.assertTrue((run_dirs[0] / "result.attempt1.json").is_file())
             self.assertEqual((run_dirs[0] / "answer.md").read_text(encoding="utf-8"), "clean_success")
 
+    def test_cp1_03_parent_exit_with_descendant_holding_pipe(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ws = root / "ws"
+            traj = root / "traj.jsonl"
+            pid_file = root / "grandchild.pid"
+            script = (
+                "import json, subprocess, sys, time\n"
+                f"pid_file = {repr(str(pid_file))}\n"
+                "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'], stdout=sys.stdout, stderr=sys.stderr)\n"
+                "open(pid_file, 'w').write(str(child.pid))\n"
+                "print(json.dumps({'type': 'text', 'part': {'text': 'PARENT_EXITED_OK'}}), flush=True)\n"
+            )
+            t0 = time.monotonic()
+            with mock.patch("runtime.harness_adapter.OpencodeSubstrate.preflight", return_value=None), \
+                 mock.patch("runtime.harness_adapter.OpencodeSubstrate.run_argv", return_value=[sys.executable, "-c", script]), \
+                 mock.patch("runtime.harness_adapter.OpencodeSubstrate.run_env", return_value=dict(os.environ)):
+                res = run_opencode_native("parent_exit", ws, model="strata/qwen4-35b-a3b-compact", timeout=15, trajectory_out=traj)
+            elapsed = time.monotonic() - t0
+            self.assertLess(elapsed, 6.0)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["exit_code"], 0)
+            self.assertIn("PARENT_EXITED_OK", res["stdout"])
+            # Clean up leaked grandchild from test
+            try:
+                cpid = int(pid_file.read_text(encoding="utf-8").strip())
+                if os.name == "nt":
+                    import subprocess as _sp
+                    _sp.run(["taskkill", "/F", "/PID", str(cpid)], capture_output=True)
+                else:
+                    os.kill(cpid, 9)
+            except Exception:
+                pass
+
+    def test_cp1_05_oversize_single_turn_surfaces_context_overflow_error(self) -> None:
+        from runtime import web_server
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            store = SessionStore(root / "sessions.db")
+            sid = store.create_session("CP1-05 overflow")["id"]
+
+            def _mock_run(prompt, ws, **kwargs):
+                traj = kwargs["trajectory_out"]
+                traj.parent.mkdir(parents=True, exist_ok=True)
+                traj.write_text(
+                    json.dumps({
+                        "type": "error",
+                        "sessionID": "ses_ovf",
+                        "error": {"name": "ContextOverflowError", "data": {"message": "prompt (90000 tokens) exceeds 65536"}},
+                    }) + "\n",
+                    encoding="utf-8",
+                )
+                return {"ok": True, "exit_code": 0, "stdout": "", "stderr": "", "timed_out": False, "callback_errors": [], "oc_session_id": "ses_ovf", "elapsed_s": 0.2}
+
+            with mock.patch.object(web_server, "DEFAULT_DATA_DIR", root), \
+                 mock.patch.object(web_server, "STORE", store), \
+                 mock.patch.object(web_server, "get_active_model", return_value="qwen4-35b-a3b-compact"), \
+                 mock.patch.object(web_server, "run_opencode_native", side_effect=_mock_run):
+                from http.server import ThreadingHTTPServer
+                srv = ThreadingHTTPServer(("127.0.0.1", 0), web_server.Handler)
+                port = srv.server_address[1]
+                th = threading.Thread(target=srv.serve_forever, daemon=True)
+                th.start()
+                done_ev = None
+                try:
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+                    conn.request("POST", f"/api/sessions/{sid}/chat", body=json.dumps({"message": "BIG_PAYLOAD"}).encode(), headers={"Content-Type": "application/json"})
+                    raw = conn.getresponse().read().decode("utf-8")
+                    conn.close()
+                    for line in raw.splitlines():
+                        if line.startswith("data: "):
+                            ev = json.loads(line[6:])
+                            if ev.get("type") == "done":
+                                done_ev = ev
+                finally:
+                    srv.shutdown()
+                    srv.server_close()
+
+            self.assertIsNotNone(done_ev)
+            self.assertEqual(done_ev["status"], "ERROR")
+            self.assertIn("ContextOverflowError", done_ev["content"])
+            msgs = store.get_messages(sid)
+            self.assertEqual(msgs[0]["content"], "BIG_PAYLOAD")
+
 
 if __name__ == "__main__":
     unittest.main()

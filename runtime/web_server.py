@@ -18,7 +18,7 @@ from typing import Any
 from harness2.core.library import Library
 
 from .agent_loop import DEFAULT_DATA_DIR, DEFAULT_ENV_CONFIG, SessionStore, ensure_default_harness
-from .harness_adapter import extract_opencode_text, run_opencode_native, run_propose_probe_compose
+from .harness_adapter import extract_opencode_errors, extract_opencode_text, run_opencode_native, run_propose_probe_compose
 from .inventory import InventoryStore
 from .strata_client import DEFAULT_STRATA_URL, get_active_model, stream_chat
 from .strata_substrate import STRATA_SURFACE
@@ -400,9 +400,11 @@ class Handler(BaseHTTPRequestHandler):
                         if run_res.get("oc_session_id"):
                             STORE.set_oc_session_id(sid, run_res["oc_session_id"])
                         ans = extract_opencode_text(traj_path)
-                        status = "DONE" if (run_res["ok"] and ans) else ("ERROR" if not run_res["ok"] else "INCOMPLETE")
-                        if not run_res["ok"]:
-                            err_note = run_res.get("stderr") or ", ".join(run_res.get("callback_errors") or [])
+                        oc_errors = extract_opencode_errors(traj_path)
+                        has_err = (not run_res["ok"]) or bool(oc_errors)
+                        status = "DONE" if (not has_err and ans) else ("ERROR" if has_err else "INCOMPLETE")
+                        if has_err:
+                            err_note = run_res.get("stderr") or "; ".join(oc_errors) or ", ".join(run_res.get("callback_errors") or [])
                             if not ans:
                                 ans = f"[OpenCode rc={run_res['exit_code']}] {err_note}".strip()
                             elif err_note:
