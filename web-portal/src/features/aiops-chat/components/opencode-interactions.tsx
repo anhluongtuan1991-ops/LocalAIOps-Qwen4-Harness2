@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   useOpenCodePermissions,
   useOpenCodeQuestions,
@@ -10,6 +10,20 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { IS_ROUND_A_MOCK } from '@/lib/opencode-client'
+
+type SqlInspectResult = {
+  ok?: boolean
+  endpoint_id?: string
+  endpoint_name?: string
+  system_name?: string
+  database?: string
+  protocol?: string
+  operation_category?: string
+  reason?: string
+  risk?: string
+  is_safe_read?: boolean
+}
 
 function redactSecrets(text: string): string {
   return text
@@ -53,12 +67,50 @@ export function OpenCodeInteractionsBar({
   const questions = useOpenCodeQuestions()
   const [busyId, setBusyId] = useState<string | null>(null)
   const [errorById, setErrorById] = useState<Record<string, string>>({})
+  const [inspectedById, setInspectedById] = useState<
+    Record<string, SqlInspectResult>
+  >({})
   const inFlightRef = useRef<Set<string>>(new Set())
+  const inspectedAttemptedRef = useRef<Set<string>>(new Set())
 
   const activeSessionId = session?.id
   const permissions = activeSessionId
     ? allPermissions.filter((p) => p.sessionId === activeSessionId)
     : []
+
+  useEffect(() => {
+    if (IS_ROUND_A_MOCK || permissions.length === 0) return
+    let cancelled = false
+    for (const perm of permissions) {
+      if (perm.permission !== 'bash') continue
+      if (inspectedAttemptedRef.current.has(perm.id)) continue
+      const cmd = formatPermissionCommand(perm)
+      if (!/runtime\.inventory\s+exec(?:-ro|-rw)?\b/i.test(cmd)) continue
+      inspectedAttemptedRef.current.add(perm.id)
+      void (async () => {
+        try {
+          const res = await fetch('/api/admin/sql/inspect', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify({ command: cmd }),
+          })
+          if (!res.ok) return
+          const data = (await res.json()) as SqlInspectResult
+          if (!cancelled && data && typeof data === 'object') {
+            setInspectedById((prev) => ({ ...prev, [perm.id]: data }))
+          }
+        } catch {
+          // Fail gracefully when Nginx allowlist is not enabled yet
+        }
+      })()
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [permissions])
 
   if (permissions.length === 0 && questions.length === 0) {
     return null
@@ -95,20 +147,45 @@ export function OpenCodeInteractionsBar({
       {permissions.map((perm) => {
         const isBusy = busyId === perm.id
         const commandText = formatPermissionCommand(perm)
+        const inspect = inspectedById[perm.id]
+        const inspectedTarget =
+          inspect && (inspect.system_name || inspect.endpoint_name)
+            ? `${inspect.system_name ?? ''}${
+                inspect.system_name && inspect.endpoint_name ? ' / ' : ''
+              }${inspect.endpoint_name ?? ''}${
+                inspect.database ? ` (${inspect.database})` : ''
+              }`
+            : null
         const targetText =
-          typeof perm.metadata?.target === 'string'
+          inspectedTarget ??
+          (typeof perm.metadata?.target === 'string'
             ? perm.metadata.target
             : typeof perm.metadata?.host === 'string'
               ? perm.metadata.host
+              : null)
+        const opCategory =
+          typeof inspect?.operation_category === 'string' &&
+          inspect.operation_category
+            ? inspect.operation_category
+            : typeof perm.metadata?.operation_category === 'string'
+              ? perm.metadata.operation_category
               : null
         const reasonText =
-          typeof perm.metadata?.reason === 'string'
-            ? perm.metadata.reason
-            : typeof perm.metadata?.description === 'string'
-              ? perm.metadata.description
-              : typeof perm.title === 'string' && perm.title.trim()
-                ? perm.title
-                : 'chưa cung cấp'
+          typeof inspect?.reason === 'string' && inspect.reason
+            ? inspect.reason
+            : typeof perm.metadata?.reason === 'string'
+              ? perm.metadata.reason
+              : typeof perm.metadata?.description === 'string'
+                ? perm.metadata.description
+                : typeof perm.title === 'string' && perm.title.trim()
+                  ? perm.title
+                  : 'chưa cung cấp'
+        const riskText =
+          typeof inspect?.risk === 'string' && inspect.risk
+            ? inspect.risk
+            : typeof perm.metadata?.risk === 'string'
+              ? perm.metadata.risk
+              : null
         const errMsg = errorById[perm.id]
 
         return (
@@ -122,6 +199,14 @@ export function OpenCodeInteractionsBar({
               {perm.toolName && (
                 <Badge variant='outline' className='font-mono text-[11px]'>
                   {perm.toolName}
+                </Badge>
+              )}
+              {opCategory && (
+                <Badge
+                  variant='outline'
+                  className='border-rose-300 bg-rose-50 font-mono text-[11px] text-rose-800'
+                >
+                  {opCategory}
                 </Badge>
               )}
               <Badge
@@ -141,7 +226,8 @@ export function OpenCodeInteractionsBar({
                     Mục tiêu: <strong>{targetText}</strong>
                   </span>
                 )}
-                <span>Lý do / Rủi ro: {reasonText}</span>
+                <span>Lý do: {reasonText}</span>
+                {riskText && <span>Rủi ro: {riskText}</span>}
               </div>
 
               {commandText && (
