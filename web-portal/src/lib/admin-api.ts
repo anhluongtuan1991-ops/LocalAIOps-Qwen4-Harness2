@@ -212,6 +212,7 @@ export const adminApi = {
           detail: String(data.detail ?? ''),
           updated_at: String(data.updated_at ?? new Date().toISOString()),
           is_mock: false,
+          owner_ingress_verified: data.owner_ingress_verified === true,
         }
       }
       if (data && typeof data.status === 'string') {
@@ -219,6 +220,7 @@ export const adminApi = {
         const ocUp = data.opencode_serve_up === true
         const strataUp = data.strata_up === true
         const ppcRunning = data.ppc_running === true
+        const ownerVerified = data.owner_ingress_verified === true
         if (ppcRunning || data.status === 'busy') {
           return {
             lock_state: 'busy',
@@ -226,6 +228,7 @@ export const adminApi = {
             detail: 'Đang có tác vụ PPC/Inference chạy trên máy chủ',
             updated_at: new Date().toISOString(),
             is_mock: false,
+            owner_ingress_verified: ownerVerified,
           }
         }
         if (exclusive && ocUp && strataUp && data.status === 'idle') {
@@ -236,7 +239,7 @@ export const adminApi = {
               'Mode Chat Live độc quyền (:8443 → :4096, parallel=1; PPC & chat cũ tạm HOLD)',
             updated_at: new Date().toISOString(),
             is_mock: false,
-            owner_ingress_verified: data.owner_ingress_verified === true,
+            owner_ingress_verified: ownerVerified,
           }
         }
         return {
@@ -251,6 +254,7 @@ export const adminApi = {
                 : 'Không xác định được trạng thái sẵn sàng',
           updated_at: new Date().toISOString(),
           is_mock: false,
+          owner_ingress_verified: ownerVerified,
         }
       }
       return {
@@ -260,6 +264,7 @@ export const adminApi = {
           'Endpoint /api/admin/status chưa khả dụng (khóa gửi chat live fail-closed)',
         updated_at: new Date().toISOString(),
         is_mock: false,
+        owner_ingress_verified: false,
       }
     }
     return { ...store.status }

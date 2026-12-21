@@ -677,23 +677,48 @@ export function AiopsChatPage() {
 
               <div className='w-full border-t border-slate-100 bg-slate-50/60 px-4 py-3 md:px-6'>
                 {isBusyLock && (
-                  <div className='mb-2 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800'>
-                    <AlertTriangle className='size-4 shrink-0 text-amber-600' />
-                    <span>
-                      {missingLiveDirectory ? (
-                        <>
-                          Thiếu cấu hình{' '}
-                          <code className='font-mono'>VITE_OPENCODE_DIRECTORY</code>{' '}
-                          cho bản live (fail-closed).
-                        </>
-                      ) : (
-                        <>
-                          Trạng thái hạ tầng đang <strong>Đang bận</strong> (
-                          {statusData?.detail}). Nút gửi tạm khóa trên giao diện;
-                          khóa thực thi do máy chủ kiểm soát.
-                        </>
-                      )}
-                    </span>
+                  <div className='mb-2 flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800'>
+                    <div className='flex items-center gap-2'>
+                      <AlertTriangle className='size-4 shrink-0 text-amber-600' />
+                      <span>
+                        {missingLiveDirectory ? (
+                          <>
+                            Thiếu cấu hình{' '}
+                            <code className='font-mono'>
+                              VITE_OPENCODE_DIRECTORY
+                            </code>{' '}
+                            cho bản live (fail-closed).
+                          </>
+                        ) : lockState === 'busy' ? (
+                          <>
+                            Hạ tầng đang <strong>Đang bận</strong> (
+                            {statusData?.detail}). Nút gửi tạm khóa; nội dung
+                            đang nhập vẫn được giữ nguyên.
+                          </>
+                        ) : (
+                          <>
+                            Chưa xác minh được trạng thái sẵn sàng (
+                            {statusData?.detail}). Nút gửi tạm khóa; nội dung
+                            đang nhập vẫn được giữ nguyên.
+                          </>
+                        )}
+                      </span>
+                    </div>
+                    {!missingLiveDirectory && (
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='outline'
+                        className='h-6 shrink-0 border-amber-300 bg-white px-2 text-[11px] text-amber-900 hover:bg-amber-100'
+                        onClick={() =>
+                          void queryClient.invalidateQueries({
+                            queryKey: ['admin-status'],
+                          })
+                        }
+                      >
+                        Thử lại
+                      </Button>
+                    )}
                   </div>
                 )}
 

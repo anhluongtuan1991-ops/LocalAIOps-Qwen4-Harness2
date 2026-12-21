@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   useOpenCodePermissions,
   useOpenCodeQuestions,
@@ -70,6 +70,9 @@ export function OpenCodeInteractionsBar({
   const [inspectedById, setInspectedById] = useState<
     Record<string, SqlInspectResult>
   >({})
+  const [inspectErrorById, setInspectErrorById] = useState<
+    Record<string, string>
+  >({})
   const inFlightRef = useRef<Set<string>>(new Set())
   const inspectedAttemptedRef = useRef<Set<string>>(new Set())
 
@@ -78,39 +81,51 @@ export function OpenCodeInteractionsBar({
     ? allPermissions.filter((p) => p.sessionId === activeSessionId)
     : []
 
+  const runSqlInspect = useCallback(async (permId: string, cmd: string) => {
+    setInspectErrorById((prev) => {
+      const next = { ...prev }
+      delete next[permId]
+      return next
+    })
+    try {
+      const res = await fetch('/api/admin/sql/inspect', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ command: cmd }),
+      })
+      if (!res.ok) {
+        setInspectErrorById((prev) => ({
+          ...prev,
+          [permId]: `Metadata SQL chưa khả dụng (HTTP ${res.status})`,
+        }))
+        return
+      }
+      const data = (await res.json()) as SqlInspectResult
+      if (data && typeof data === 'object') {
+        setInspectedById((prev) => ({ ...prev, [permId]: data }))
+      }
+    } catch {
+      setInspectErrorById((prev) => ({
+        ...prev,
+        [permId]: 'Metadata SQL chưa khả dụng (lỗi kết nối)',
+      }))
+    }
+  }, [])
+
   useEffect(() => {
     if (IS_ROUND_A_MOCK || permissions.length === 0) return
-    let cancelled = false
     for (const perm of permissions) {
       if (perm.permission !== 'bash') continue
       if (inspectedAttemptedRef.current.has(perm.id)) continue
       const cmd = formatPermissionCommand(perm)
       if (!/runtime\.inventory\s+exec(?:-ro|-rw)?\b/i.test(cmd)) continue
       inspectedAttemptedRef.current.add(perm.id)
-      void (async () => {
-        try {
-          const res = await fetch('/api/admin/sql/inspect', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Accept: 'application/json',
-            },
-            body: JSON.stringify({ command: cmd }),
-          })
-          if (!res.ok) return
-          const data = (await res.json()) as SqlInspectResult
-          if (!cancelled && data && typeof data === 'object') {
-            setInspectedById((prev) => ({ ...prev, [perm.id]: data }))
-          }
-        } catch {
-          // Fail gracefully when Nginx allowlist is not enabled yet
-        }
-      })()
+      void runSqlInspect(perm.id, cmd)
     }
-    return () => {
-      cancelled = true
-    }
-  }, [permissions])
+  }, [permissions, runSqlInspect])
 
   if (permissions.length === 0 && questions.length === 0) {
     return null
@@ -186,6 +201,7 @@ export function OpenCodeInteractionsBar({
             : typeof perm.metadata?.risk === 'string'
               ? perm.metadata.risk
               : null
+        const inspectErr = inspectErrorById[perm.id]
         const errMsg = errorById[perm.id]
 
         return (
@@ -229,6 +245,22 @@ export function OpenCodeInteractionsBar({
                 <span>Lý do: {reasonText}</span>
                 {riskText && <span>Rủi ro: {riskText}</span>}
               </div>
+
+              {inspectErr && (
+                <div className='flex flex-wrap items-center justify-between gap-2 rounded border border-amber-200 bg-white/80 px-2.5 py-1 text-[11px] text-amber-800'>
+                  <span>
+                    {inspectErr} — vẫn có thể phê duyệt hoặc từ chối bình
+                    thường.
+                  </span>
+                  <button
+                    type='button'
+                    className='font-medium underline hover:text-amber-950'
+                    onClick={() => void runSqlInspect(perm.id, commandText)}
+                  >
+                    Thử lại
+                  </button>
+                </div>
+              )}
 
               {commandText && (
                 <div className='max-h-36 overflow-auto rounded border border-amber-200 bg-background px-2.5 py-1.5 font-mono text-xs whitespace-pre-wrap break-all text-slate-800'>
