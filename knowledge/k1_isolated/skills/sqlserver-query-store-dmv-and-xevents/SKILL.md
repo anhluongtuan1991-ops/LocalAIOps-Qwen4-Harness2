@@ -1,6 +1,6 @@
 ---
 name: sqlserver-query-store-dmv-and-xevents
-description: Khai thác Query Store, tính toán Delta DMV chính xác khi Plan Cache bay hơi, thu thập Extended Events nhẹ và viết truy vấn chẩn đoán tương thích bộ lọc AST chỉ đọc (OpenCode db_read) — dùng cho giám sát lịch sử hiệu năng, kiểm toán nghiệm thu tuần và điều tra hồi cứu.
+description: "Khai thác Query Store, tính toán Delta DMV chính xác khi Plan Cache bay hơi, thu thập Extended Events nhẹ và viết truy vấn chẩn đoán tương thích bộ lọc AST chỉ đọc (OpenCode db_read) — dùng cho giám sát lịch sử hiệu năng, kiểm toán nghiệm thu tuần và điều tra hồi cứu."
 ---
 
 # sqlserver-query-store-dmv-and-xevents — Giám sát Lịch sử bằng Query Store, DMV Delta & Tương thích AST Read-Only

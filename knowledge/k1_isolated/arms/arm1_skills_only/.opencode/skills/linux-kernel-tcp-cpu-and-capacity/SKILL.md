@@ -1,6 +1,6 @@
 ---
 name: linux-kernel-tcp-cpu-and-capacity
-description: Phương pháp chẩn đoán và tối ưu ngăn xếp TCP nhân Linux (TIME_WAIT ephemeral port exhaustion, ip_local_port_range, tcp_tw_reuse, nf_conntrack), tiến trình Nginx worker shutting down treo CPU, phân vùng CPU/NUMA cho máy chủ đồng cư Nginx+HAProxy, và phân định nghẽn giữa Linux Proxy với Windows Server IIS upstream.
+description: "Phương pháp chẩn đoán và tối ưu ngăn xếp TCP nhân Linux (TIME_WAIT ephemeral port exhaustion, ip_local_port_range, tcp_tw_reuse, nf_conntrack), tiến trình Nginx worker shutting down treo CPU, phân vùng CPU/NUMA cho máy chủ đồng cư Nginx+HAProxy, và phân định nghẽn giữa Linux Proxy với Windows Server IIS upstream."
 ---
 
 # linux-kernel-tcp-cpu-and-capacity — Tinh Chỉnh Nhân Linux TCP, CPU/NUMA & Phân Định Tải Đa Hệ Điều Hành
@@ -49,5 +49,5 @@ Kích hoạt kỹ năng này khi gặp các hiện tượng hiệu năng và tà
 - Không bao giờ `kill -9` tiến trình `nginx: master process` hay các worker đang `active` phục vụ lưu lượng hiện hành.
 
 ## 6. Tài liệu hoặc script liên quan
-- Script kiểm toán tài nguyên & phân tích timer: `knowledge/infrastructure/scripts/haproxy_nginx_log_forensics.py`, `knowledge/infrastructure/scripts/linux_storage_and_port_auditor.py`
+- Script kiểm toán tài nguyên & phân tích timer: `scripts/infra/haproxy_nginx_log_forensics.py`, `scripts/infra/linux_storage_and_port_auditor.py`
 - Kinh nghiệm thực chiến liên quan: `EXP-INFRA-05`, `EXP-INFRA-08`, `EXP-INFRA-11`, `EXP-INFRA-13`.

@@ -1,6 +1,6 @@
 ---
 name: sqlserver-backup-recovery-and-operational-safety
-description: Kiểm toán lỗ hổng Backup/Recovery đa máy chủ, chẩn đoán toàn diện lỗi ghi (INSERT/UPDATE thất bại) không rơi vào tầm nhìn đường hầm, và thực thi kỷ luật an toàn vận hành Production — dùng khi rà soát an toàn dữ liệu, sửa Job Backup hoặc xử lý lỗi không ghi được DB.
+description: "Kiểm toán lỗ hổng Backup/Recovery đa máy chủ, chẩn đoán toàn diện lỗi ghi (INSERT/UPDATE thất bại) không rơi vào tầm nhìn đường hầm, và thực thi kỷ luật an toàn vận hành Production — dùng khi rà soát an toàn dữ liệu, sửa Job Backup hoặc xử lý lỗi không ghi được DB."
 ---
 
 # sqlserver-backup-recovery-and-operational-safety — Kiểm toán Backup, Chẩn đoán Lỗi Ghi & Kỷ luật Vận hành Production

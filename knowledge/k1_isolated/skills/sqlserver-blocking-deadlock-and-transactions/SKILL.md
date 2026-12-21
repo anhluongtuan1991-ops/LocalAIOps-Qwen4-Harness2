@@ -1,6 +1,6 @@
 ---
 name: sqlserver-blocking-deadlock-and-transactions
-description: Điều tra cây khóa Blocking (bao gồm cả Root Blocker đang sleeping giữ giao dịch mở), giải mã đồ thị Deadlock và gia cố quản lý giao dịch TRY...CATCH / XACT_STATE() — dùng khi phát sinh kẹt khóa LCK_M_*, deadlock 1205 hoặc lỗi giao dịch hỏng (Error 0 / Error 3930).
+description: "Điều tra cây khóa Blocking (bao gồm cả Root Blocker đang sleeping giữ giao dịch mở), giải mã đồ thị Deadlock và gia cố quản lý giao dịch TRY...CATCH / XACT_STATE() — dùng khi phát sinh kẹt khóa LCK_M_*, deadlock 1205 hoặc lỗi giao dịch hỏng (Error 0 / Error 3930)."
 ---
 
 # sqlserver-blocking-deadlock-and-transactions — Điều tra Blocking, Deadlock & Gia cố Giao dịch

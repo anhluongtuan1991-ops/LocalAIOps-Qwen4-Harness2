@@ -1,6 +1,6 @@
 ---
 name: sqlserver-zero-index-query-tuning
-description: Tối ưu hiệu năng Stored Procedure, Function và View bằng biến đổi cấu trúc T-SQL thuần túy không cần tạo Index mới (Zero-Index Tuning), kèm quy trình kiểm định tương đương kết quả 4 bước — dùng khi hệ thống hạn chế hoặc cấm thay đổi Index trên bảng nghiệp vụ cốt lõi.
+description: "Tối ưu hiệu năng Stored Procedure, Function và View bằng biến đổi cấu trúc T-SQL thuần túy không cần tạo Index mới (Zero-Index Tuning), kèm quy trình kiểm định tương đương kết quả 4 bước — dùng khi hệ thống hạn chế hoặc cấm thay đổi Index trên bảng nghiệp vụ cốt lõi."
 ---
 
 # sqlserver-zero-index-query-tuning — Tối ưu Truy vấn T-SQL Không Tạo Index & Kiểm định Tương đương

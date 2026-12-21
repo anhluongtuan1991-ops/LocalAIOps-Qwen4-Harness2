@@ -1,6 +1,6 @@
 ---
 name: ha-failover-and-double-proxy-migration
-description: Phương pháp thiết kế chuyển đổi kiến trúc cân bằng tải nhiều giai đoạn (PA1 -> PA2 loại bỏ bước nhảy proxy kép qua loopback mà vẫn sẵn sàng rollback tức thì), cô lập sự cố theo mặt phẳng dịch vụ (Bulkhead) và thẩm định năng lực chịu tải thực tế của cổng tích hợp trạng thái (TCP/MLLP/Gateway) khi mất kết nối dài hạn.
+description: "Phương pháp thiết kế chuyển đổi kiến trúc cân bằng tải nhiều giai đoạn (PA1 -> PA2 loại bỏ bước nhảy proxy kép qua loopback mà vẫn sẵn sàng rollback tức thì), cô lập sự cố theo mặt phẳng dịch vụ (Bulkhead) và thẩm định năng lực chịu tải thực tế của cổng tích hợp trạng thái (TCP/MLLP/Gateway) khi mất kết nối dài hạn."
 ---
 
 # ha-failover-and-double-proxy-migration — Chuyển Đổi Kiến Trúc Proxy Đa Giai Đoạn & Khả Năng Chịu Lỗi HA
@@ -40,5 +40,5 @@ Kích hoạt kỹ năng này khi:
 - Tuyệt đối không tự ý chạy bài test bơm tải giả lập (`stress / load soak`) lên cổng giao dịch hoặc hệ thống lâm sàng đang vận hành thật.
 
 ## 6. Tài liệu hoặc script liên quan
-- Script phân tích đối chiếu lưu lượng & độ trễ trước/sau chuyển đổi: `knowledge/infrastructure/scripts/haproxy_nginx_log_forensics.py`
+- Script phân tích đối chiếu lưu lượng & độ trễ trước/sau chuyển đổi: `scripts/infra/haproxy_nginx_log_forensics.py`
 - Kinh nghiệm thực chiến liên quan: `EXP-INFRA-08`, `EXP-INFRA-13`, `EXP-INFRA-14`, `EXP-INFRA-16`.

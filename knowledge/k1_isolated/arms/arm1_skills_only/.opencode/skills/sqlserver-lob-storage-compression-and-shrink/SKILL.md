@@ -1,6 +1,6 @@
 ---
 name: sqlserver-lob-storage-compression-and-shrink
-description: Phân tích dung lượng LOB (ntext/image/MAX), chụp X-quang bản đồ GAM không quét bảng, thiết kế nén GZIP COMPRESS() trong suốt qua VIEW và thu gọn file dữ liệu lớn (Stepped DBCC SHRINKFILE) an toàn trên cụm AlwaysOn — dùng khi DB phình hàng trăm GB gây cạn ổ đĩa.
+description: "Phân tích dung lượng LOB (ntext/image/MAX), chụp X-quang bản đồ GAM không quét bảng, thiết kế nén GZIP COMPRESS() trong suốt qua VIEW và thu gọn file dữ liệu lớn (Stepped DBCC SHRINKFILE) an toàn trên cụm AlwaysOn — dùng khi DB phình hàng trăm GB gây cạn ổ đĩa."
 ---
 
 # sqlserver-lob-storage-compression-and-shrink — Xử lý Phình Dữ liệu LOB, Nén Trong Suốt & Shrink An toàn trên AlwaysOn

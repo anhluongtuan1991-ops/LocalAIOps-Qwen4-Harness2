@@ -1,6 +1,6 @@
 ---
 name: edge-security-scanner-and-dlp-governance
-description: Phương pháp kiểm toán lỗ hổng bảo mật chỉ đọc trên cổng biên, xây dựng bộ lọc chặn IP dò quét chuẩn IANA/RFC chống khóa nhầm IP nội bộ/NAT/Antivirus, và quy trình kiểm soát chống thất thoát dữ liệu nhạy cảm (DLP) trước khi xuất báo cáo hoặc commit Git.
+description: "Phương pháp kiểm toán lỗ hổng bảo mật chỉ đọc trên cổng biên, xây dựng bộ lọc chặn IP dò quét chuẩn IANA/RFC chống khóa nhầm IP nội bộ/NAT/Antivirus, và quy trình kiểm soát chống thất thoát dữ liệu nhạy cảm (DLP) trước khi xuất báo cáo hoặc commit Git."
 ---
 
 # edge-security-scanner-and-dlp-governance — Kiểm Toán An Toàn Cổng Biên, Chống Chặn Nhầm IP & Kỷ Luật DLP
@@ -42,5 +42,5 @@ Kích hoạt kỹ năng này khi:
 - Không đưa IP nội bộ, tên máy chủ nhạy cảm hoặc đoạn log thô chưa làm sạch vào câu truy vấn gửi lên công cụ tìm kiếm Web bên ngoài.
 
 ## 6. Tài liệu hoặc script liên quan
-- Bộ lọc phân loại IP chuẩn IANA & trình quét khử nhạy cảm DLP: `knowledge/infrastructure/scripts/safe_scanner_blocklist_and_dlp.py`
+- Bộ lọc phân loại IP chuẩn IANA & trình quét khử nhạy cảm DLP: `scripts/infra/safe_scanner_blocklist_and_dlp.py`
 - Kinh nghiệm thực chiến liên quan: `EXP-INFRA-01`, `EXP-INFRA-03`, `EXP-INFRA-04`.

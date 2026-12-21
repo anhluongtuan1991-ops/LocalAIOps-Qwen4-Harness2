@@ -1,6 +1,6 @@
 ---
 name: tls-dns-oauth-network-chain
-description: Phương pháp chẩn đoán chuỗi kết nối liên tầng DNS, Routing/NAT, TLS/SNI, đồng bộ thời gian NTP/Chrony và xác thực SSO/OAuth2/OIDC xuyên qua Reverse Proxy & WebView mà không làm rò rỉ token xác thực.
+description: "Phương pháp chẩn đoán chuỗi kết nối liên tầng DNS, Routing/NAT, TLS/SNI, đồng bộ thời gian NTP/Chrony và xác thực SSO/OAuth2/OIDC xuyên qua Reverse Proxy & WebView mà không làm rò rỉ token xác thực."
 ---
 
 # tls-dns-oauth-network-chain — Điều Tra Mạng Liên Tầng, TLS/SNI, NTP & Chuỗi SSO/OAuth2
@@ -47,5 +47,5 @@ Kích hoạt kỹ năng này khi gặp một trong các triệu chứng:
 - Khi cần thử nghiệm phản hồi của endpoint đăng nhập, chỉ gửi probe tài khoản giả định không tồn tại ở tần suất thấp (1–2 request), tuyệt đối không dùng tài khoản người dùng thật và không kích hoạt cơ chế khóa tài khoản hàng loạt.
 
 ## 6. Tài liệu hoặc script liên quan
-- Bộ khử token OAuth/Header tự động: `knowledge/infrastructure/scripts/safe_scanner_blocklist_and_dlp.py`
+- Bộ khử token OAuth/Header tự động: `scripts/infra/safe_scanner_blocklist_and_dlp.py`
 - Kinh nghiệm thực chiến liên quan: `EXP-INFRA-04`, `EXP-INFRA-08`, `EXP-INFRA-11`, `EXP-INFRA-15`.

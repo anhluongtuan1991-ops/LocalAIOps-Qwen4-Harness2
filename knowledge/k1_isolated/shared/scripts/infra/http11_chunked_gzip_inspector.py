@@ -103,12 +103,20 @@ def parse_raw_http11_chunked_response(raw_bytes: bytes) -> dict[str, Any]:
     gzip_decompressed_bytes: int | None = None
     if "gzip" in ce_vals and not issues:
         try:
-            d_obj = zlib.decompressobj(16 + zlib.MAX_WBITS)
-            decompressed = d_obj.decompress(bytes(assembled), max_decompressed_bytes + 1)
-            if len(decompressed) > max_decompressed_bytes or not d_obj.eof:
-                issues.append(f"GZIP_DECOMPRESS_LIMIT_EXCEEDED:>{max_decompressed_bytes}")
-            else:
-                gzip_decompressed_bytes = len(decompressed)
+            rem = bytes(assembled)
+            total_out = 0
+            while rem:
+                d_obj = zlib.decompressobj(16 + zlib.MAX_WBITS)
+                budget = (max_decompressed_bytes - total_out) + 1
+                chunk = d_obj.decompress(rem, budget)
+                total_out += len(chunk)
+                if total_out > max_decompressed_bytes or not d_obj.eof:
+                    issues.append(f"GZIP_DECOMPRESS_LIMIT_EXCEEDED:>{max_decompressed_bytes}")
+                    total_out = -1
+                    break
+                rem = d_obj.unused_data
+            if total_out >= 0:
+                gzip_decompressed_bytes = total_out
         except Exception as exc:
             issues.append(f"GZIP_DECOMPRESS_ERROR:{type(exc).__name__}:{exc}")
 

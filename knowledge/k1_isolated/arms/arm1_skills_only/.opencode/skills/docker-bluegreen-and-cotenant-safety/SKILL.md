@@ -1,6 +1,6 @@
 ---
 name: docker-bluegreen-and-cotenant-safety
-description: Phương pháp vận hành Docker an toàn trên máy chủ đồng cư nhiều hệ thống và quy trình nâng cấp container biên không gián đoạn (Blue/Green Swap): phân giải mạng custom bridge, phát hiện cổng DNAT ẩn khi tắt userland-proxy, tránh bẫy trùng cổng/tên DB PostgreSQL, bảo vệ SQLite WAL và kiểm định tương đương 5 lớp.
+description: "Phương pháp vận hành Docker an toàn trên máy chủ đồng cư nhiều hệ thống và quy trình nâng cấp container biên không gián đoạn (Blue/Green Swap): phân giải mạng custom bridge, phát hiện cổng DNAT ẩn khi tắt userland-proxy, tránh bẫy trùng cổng/tên DB PostgreSQL, bảo vệ SQLite WAL và kiểm định tương đương 5 lớp."
 ---
 
 # docker-bluegreen-and-cotenant-safety — Vận Hành Docker Đồng Cư & Cắt Chuyển Blue/Green 5 Lớp
@@ -51,5 +51,5 @@ Kích hoạt kỹ năng này khi làm việc trên máy chủ Linux chạy Docke
 - Trước mọi thao tác cập nhật schema/API có DB đi kèm, bắt buộc sao lưu `pg_dump` đúng tên database thật qua `docker exec <db_container>` và xác nhận tệp sao lưu `> 0 bytes` hợp lệ.
 
 ## 6. Tài liệu hoặc script liên quan
-- Bộ kiểm toán 5 lớp Blue/Green & cổng đồng cư: `knowledge/infrastructure/scripts/docker_bluegreen_parity_checker.py`, `knowledge/infrastructure/scripts/linux_storage_and_port_auditor.py`
+- Bộ kiểm toán 5 lớp Blue/Green & cổng đồng cư: `scripts/infra/docker_bluegreen_parity_checker.py`, `scripts/infra/linux_storage_and_port_auditor.py`
 - Kinh nghiệm thực chiến liên quan: `EXP-INFRA-03`, `EXP-INFRA-07`.

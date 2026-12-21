@@ -1,6 +1,6 @@
 ---
 name: sqlserver-tempdb-and-transaction-log
-description: Chẩn đoán nghẽn TempDB (Allocation Contention, Version Store, Sort/Hash Spills) và quản trị vòng đời Transaction Log (.ldf VLF Ring Buffer, log_reuse_wait_desc, cắt gọn VLF cuộn vòng) — dùng khi TempDB hoặc file .ldf phình to, đầy ổ đĩa hoặc kẹt LOG_BACKUP.
+description: "Chẩn đoán nghẽn TempDB (Allocation Contention, Version Store, Sort/Hash Spills) và quản trị vòng đời Transaction Log (.ldf VLF Ring Buffer, log_reuse_wait_desc, cắt gọn VLF cuộn vòng) — dùng khi TempDB hoặc file .ldf phình to, đầy ổ đĩa hoặc kẹt LOG_BACKUP."
 ---
 
 # sqlserver-tempdb-and-transaction-log — Quản trị TempDB & Vòng đời Transaction Log (`.ldf`)

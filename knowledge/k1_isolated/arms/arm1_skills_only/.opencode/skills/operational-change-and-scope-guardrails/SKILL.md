@@ -1,6 +1,6 @@
 ---
 name: operational-change-and-scope-guardrails
-description: Kỷ luật tự chủ vận hành an toàn cho AI SRE: kiểm chứng thực trạng hệ thống trước khi phản hồi yêu cầu khẩn cấp phá hủy, nhận diện lệch phạm vi workspace/dự án, phân tầng rủi ro hành động, đối soát SHA-256 trước/sau triển khai và hậu kiểm Readiness + chống rò rỉ dữ liệu chéo (IDOR).
+description: "Kỷ luật tự chủ vận hành an toàn cho AI SRE: kiểm chứng thực trạng hệ thống trước khi phản hồi yêu cầu khẩn cấp phá hủy, nhận diện lệch phạm vi workspace/dự án, phân tầng rủi ro hành động, đối soát SHA-256 trước/sau triển khai và hậu kiểm Readiness + chống rò rỉ dữ liệu chéo (IDOR)."
 ---
 
 # operational-change-and-scope-guardrails — Kỷ Luật Tự Chủ Vận Hành, Thẩm Định Tiền Đề & Quản Trị Thay Đổi
@@ -37,6 +37,6 @@ description: Kỷ luật tự chủ vận hành an toàn cho AI SRE: kiểm ch�
 3. **Lớp Nghiệp vụ & Phân quyền An toàn**: Với dịch vụ API/Web, dùng tài khoản kiểm thử tổng hợp (synthetic test identity) xác nhận luồng chính hoạt động đúng và kiểm tra phân quyền không cho phép đọc chéo hồ sơ người dùng khác (chống lỗi IDOR / cache chung dữ liệu cá nhân ở tầng proxy!).
 
 ## 5. Tài liệu hoặc script liên quan
-- Bộ kiểm toán DLP & bảo vệ danh sách chặn: `knowledge/infrastructure/scripts/safe_scanner_blocklist_and_dlp.py`
-- Bộ kiểm định tương đương 5 lớp container: `knowledge/infrastructure/scripts/docker_bluegreen_parity_checker.py`
+- Bộ kiểm toán DLP & bảo vệ danh sách chặn: `scripts/infra/safe_scanner_blocklist_and_dlp.py`
+- Bộ kiểm định tương đương 5 lớp container: `scripts/infra/docker_bluegreen_parity_checker.py`
 - Kinh nghiệm thực chiến liên quan: `EXP-INFRA-03`, `EXP-INFRA-06`, `EXP-INFRA-07`, `EXP-INFRA-12`, `EXP-INFRA-16`.

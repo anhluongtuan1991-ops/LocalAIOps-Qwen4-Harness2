@@ -53,16 +53,29 @@ class TestK1NativeAdmission(unittest.TestCase):
 
     def test_qa_gate_http_gzip_decompression_cap(self) -> None:
         insp = _load_mod(K1 / "shared" / "scripts" / "infra" / "http11_chunked_gzip_inspector.py", "k1_http_insp")
-        big_gz = gzip.compress(b"A" * (5 * 1024 * 1024))
-        wire = (
-            b"HTTP/1.1 200 OK\r\n"
-            b"Content-Encoding: gzip\r\n"
-            + f"Content-Length: {len(big_gz)}\r\n\r\n".encode("ascii")
-            + big_gz
-        )
-        parsed = insp.parse_raw_http11_chunked_response(wire)
-        self.assertFalse(parsed["valid"])
-        self.assertTrue(any("GZIP_DECOMPRESS_LIMIT_EXCEEDED" in i for i in parsed["issues"]))
+        for payload in (
+            gzip.compress(b"A" * (5 * 1024 * 1024)),
+            gzip.compress(b"x") + gzip.compress(b"A" * (5 * 1024 * 1024)),
+        ):
+            wire = (
+                b"HTTP/1.1 200 OK\r\n"
+                b"Content-Encoding: gzip\r\n"
+                + f"Content-Length: {len(payload)}\r\n\r\n".encode("ascii")
+                + payload
+            )
+            parsed = insp.parse_raw_http11_chunked_response(wire)
+            self.assertFalse(parsed["valid"])
+            self.assertTrue(any("GZIP_DECOMPRESS_LIMIT_EXCEEDED" in i for i in parsed["issues"]))
+
+    def test_staged_skill_and_experience_links_resolved_cleanly(self) -> None:
+        for sk in (K1 / "skills").glob("*/SKILL.md"):
+            txt = sk.read_text(encoding="utf-8")
+            self.assertNotIn("knowledge/infrastructure/", txt, msg=f"Unpatched link in {sk}")
+            self.assertNotIn("knowledge/sqlserver/", txt, msg=f"Unpatched link in {sk}")
+        idx_p = K1 / "candidate_experiences" / "INDEX.md"
+        idx_txt = idx_p.read_text(encoding="utf-8")
+        for rel in re.findall(r"\((\./[^)]+\.md)\)", idx_txt):
+            self.assertTrue((idx_p.parent / rel).is_file(), msg=f"Broken link in INDEX.md: {rel}")
 
     def test_sql_scripts_ast_classification_on_head(self) -> None:
         sdir = K1 / "shared" / "scripts" / "sqlserver"

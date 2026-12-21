@@ -1,6 +1,6 @@
 ---
 name: sqlserver-execution-plan-and-ce
-description: Phân tích Execution Plan (Estimated/Actual), Statistics và sai lệch Cardinality Estimation — dùng khi cần xác định nguyên nhân gốc khiến một câu SQL hoặc Stored Procedure quét bảng lớn, chọn sai phép Join, xin thừa RAM hoặc tràn TempDB.
+description: "Phân tích Execution Plan (Estimated/Actual), Statistics và sai lệch Cardinality Estimation — dùng khi cần xác định nguyên nhân gốc khiến một câu SQL hoặc Stored Procedure quét bảng lớn, chọn sai phép Join, xin thừa RAM hoặc tràn TempDB."
 ---
 
 # sqlserver-execution-plan-and-ce — Phân tích Execution Plan, Statistics & Cardinality Estimation

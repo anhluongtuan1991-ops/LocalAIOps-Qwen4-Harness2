@@ -1,6 +1,6 @@
 ---
 name: observability-burst-and-reconciliation
-description: Phương pháp phân tích nhật ký lưu lượng lớn (hàng triệu dòng), thuật toán Sweep-Line 3 mức an toàn với request 0ms, phát hiện bão SPA N+1 fan-out trong cửa sổ trượt 1000ms, quy ước phân vị minh bạch và kiểm định đối soát số học 3 cổng (3-Gate Reconciliation) trước khi xuất báo cáo RCA.
+description: "Phương pháp phân tích nhật ký lưu lượng lớn (hàng triệu dòng), thuật toán Sweep-Line 3 mức an toàn với request 0ms, phát hiện bão SPA N+1 fan-out trong cửa sổ trượt 1000ms, quy ước phân vị minh bạch và kiểm định đối soát số học 3 cổng (3-Gate Reconciliation) trước khi xuất báo cáo RCA."
 ---
 
 # observability-burst-and-reconciliation — Phân Tích Log Quy Mô Lớn, Bão Vi Mô & Đối Soát Số Học 3 Cổng
@@ -45,5 +45,5 @@ Mọi báo cáo số liệu phải vượt qua đủ 3 cổng bất biến trư�
 - Với đường ống ETL tự động hằng ngày, luôn kiểm tra ngưỡng dung lượng đĩa trống tối thiểu trước khi giải nén và nạp dữ liệu qua bảng `staging -> publish` nguyên tử.
 
 ## 6. Tài liệu hoặc script liên quan
-- Bộ engine phân tích log, Sweep-Line, Fan-Out & Đối soát 3 Cổng chuẩn: `knowledge/infrastructure/scripts/haproxy_nginx_log_forensics.py`
+- Bộ engine phân tích log, Sweep-Line, Fan-Out & Đối soát 3 Cổng chuẩn: `scripts/infra/haproxy_nginx_log_forensics.py`
 - Kinh nghiệm thực chiến liên quan: `EXP-INFRA-05`, `EXP-INFRA-09`, `EXP-INFRA-15`.

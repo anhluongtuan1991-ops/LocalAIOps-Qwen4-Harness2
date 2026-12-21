@@ -1,6 +1,6 @@
 ---
 name: sqlserver-alwayson-ha-and-replication
-description: Quản trị và xử lý sự cố AlwaysOn Availability Groups, Failover Cluster, nghẽn hàng đợi Send/Redo Queue và kiểm soát lệch cấu hình các Database ngoài cụm AG — dùng cho môi trường SQL Server High Availability đa node và Read-Scale Replicas.
+description: "Quản trị và xử lý sự cố AlwaysOn Availability Groups, Failover Cluster, nghẽn hàng đợi Send/Redo Queue và kiểm soát lệch cấu hình các Database ngoài cụm AG — dùng cho môi trường SQL Server High Availability đa node và Read-Scale Replicas."
 ---
 
 # sqlserver-alwayson-ha-and-replication — Quản trị AlwaysOn Availability Groups & Độ trễ Đồng bộ Đa Node

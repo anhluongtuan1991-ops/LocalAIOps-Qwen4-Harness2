@@ -1,6 +1,6 @@
 ---
 name: sqlserver-memory-grant-and-buffer-pool
-description: Chẩn đoán và xử lý nghẽn cấp phát bộ nhớ truy vấn (RESOURCE_SEMAPHORE / Bom RAM Grant), sụt giảm Page Life Expectancy (PLE) và truy vấn giám sát tự gây nghẽn — dùng khi SQL Server thiếu RAM, PLE tụt thấp hoặc phát sinh Memory Grant hàng gigabyte.
+description: "Chẩn đoán và xử lý nghẽn cấp phát bộ nhớ truy vấn (RESOURCE_SEMAPHORE / Bom RAM Grant), sụt giảm Page Life Expectancy (PLE) và truy vấn giám sát tự gây nghẽn — dùng khi SQL Server thiếu RAM, PLE tụt thấp hoặc phát sinh Memory Grant hàng gigabyte."
 ---
 
 # sqlserver-memory-grant-and-buffer-pool — Quản trị Memory Grant, RESOURCE_SEMAPHORE & Buffer Pool

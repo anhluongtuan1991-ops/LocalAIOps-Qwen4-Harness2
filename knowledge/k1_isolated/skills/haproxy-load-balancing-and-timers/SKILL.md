@@ -1,6 +1,6 @@
 ---
 name: haproxy-load-balancing-and-timers
-description: Phương pháp chẩn đoán chuyên sâu HAProxy 2.x+: giải mã bộ 5 đồng hồ định thời (TR/Tw/Tc/Tr/Ta & cờ +Ta logasap), mã kết thúc 4 ký tự (%tsc), đọc stats socket an toàn (show stat / show errors), kiểm định khung truyền HTTP/1.1 chunked-gzip mức socket, tinh chỉnh healthcheck và nhân bản proxy sidecar cho tác vụ batch nặng.
+description: "Phương pháp chẩn đoán chuyên sâu HAProxy 2.x+: giải mã bộ 5 đồng hồ định thời (TR/Tw/Tc/Tr/Ta & cờ +Ta logasap), mã kết thúc 4 ký tự (%tsc), đọc stats socket an toàn (show stat / show errors), kiểm định khung truyền HTTP/1.1 chunked-gzip mức socket, tinh chỉnh healthcheck và nhân bản proxy sidecar cho tác vụ batch nặng."
 ---
 
 # haproxy-load-balancing-and-timers — Chẩn Đoán HAProxy, Healthcheck & Khung Giao Thức
@@ -49,6 +49,6 @@ description: Phương pháp chẩn đoán chuyên sâu HAProxy 2.x+: giải mã 
 - Khi tách/cô lập 1 node lỗi để bảo trì, phải kiểm chứng công suất tải còn lại của các node khỏe trong pool đủ gánh lưu lượng hiện hành.
 
 ## 6. Tài liệu hoặc script liên quan
-- Script giải mã timer HAProxy & phân rã lỗi: `knowledge/infrastructure/scripts/haproxy_nginx_log_forensics.py`
-- Script kiểm định byte-stream `chunked gzip`: `knowledge/infrastructure/scripts/http11_chunked_gzip_inspector.py`
+- Script giải mã timer HAProxy & phân rã lỗi: `scripts/infra/haproxy_nginx_log_forensics.py`
+- Script kiểm định byte-stream `chunked gzip`: `scripts/infra/http11_chunked_gzip_inspector.py`
 - Kinh nghiệm thực chiến liên quan: `EXP-INFRA-02`, `EXP-INFRA-05`, `EXP-INFRA-09`, `EXP-INFRA-14`.

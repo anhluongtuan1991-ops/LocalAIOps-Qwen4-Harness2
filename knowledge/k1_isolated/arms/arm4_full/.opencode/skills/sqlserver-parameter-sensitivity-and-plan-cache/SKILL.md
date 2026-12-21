@@ -1,6 +1,6 @@
 ---
 name: sqlserver-parameter-sensitivity-and-plan-cache
-description: Chẩn đoán và xử lý Parameter Sniffing, lệch phân phối dữ liệu (Data Skew), độ trễ đuôi p99 và lỗi mất Plan Cache ("Ghost Stored Procedure") — dùng khi thủ tục lúc nhanh lúc chậm cực đoan theo tham số hoặc biên dịch lại liên tục.
+description: "Chẩn đoán và xử lý Parameter Sniffing, lệch phân phối dữ liệu (Data Skew), độ trễ đuôi p99 và lỗi mất Plan Cache (\"Ghost Stored Procedure\") — dùng khi thủ tục lúc nhanh lúc chậm cực đoan theo tham số hoặc biên dịch lại liên tục."
 ---
 
 # sqlserver-parameter-sensitivity-and-plan-cache — Parameter Sniffing, Data Skew & Ổn định Plan Cache

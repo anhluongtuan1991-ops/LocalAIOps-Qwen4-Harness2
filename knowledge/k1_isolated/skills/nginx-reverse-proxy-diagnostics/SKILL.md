@@ -1,6 +1,6 @@
 ---
 name: nginx-reverse-proxy-diagnostics
-description: Phương pháp điều tra và xử lý sự cố Nginx / Nginx Proxy Manager (L7 HTTP/HTTPS, HTTP/2, WebSocket, L4 stream): ngữ nghĩa $uri vs $request_uri, quy tắc khai báo geo/map, phân rã thời gian upstream (uct/uht/urt), bẫy kế thừa keepalive, mã đóng ngầm 444, lỗi HTTP/2 421 Misdirected Request và kiểm soát cache SPA/WebView.
+description: "Phương pháp điều tra và xử lý sự cố Nginx / Nginx Proxy Manager (L7 HTTP/HTTPS, HTTP/2, WebSocket, L4 stream): ngữ nghĩa $uri vs $request_uri, quy tắc khai báo geo/map, phân rã thời gian upstream (uct/uht/urt), bẫy kế thừa keepalive, mã đóng ngầm 444, lỗi HTTP/2 421 Misdirected Request và kiểm soát cache SPA/WebView."
 ---
 
 # nginx-reverse-proxy-diagnostics — Điều Tra & Tối Ưu Nginx Reverse Proxy
@@ -54,6 +54,6 @@ Không phỏng đoán từ một tệp `.conf` rời rạc. Thực hiện theo c
 - Không tin cậy `$http_x_forwarded_for` từ Internet nếu chưa khóa `set_real_ip_from <trusted_proxy_cidr>; real_ip_recursive on;`.
 
 ## 6. Tài liệu hoặc script liên quan
-- Script phân tích thời gian upstream & phân vị chuẩn: `knowledge/infrastructure/scripts/haproxy_nginx_log_forensics.py`
-- Script phân loại IP an toàn cho `geo`/`map`: `knowledge/infrastructure/scripts/safe_scanner_blocklist_and_dlp.py`
+- Script phân tích thời gian upstream & phân vị chuẩn: `scripts/infra/haproxy_nginx_log_forensics.py`
+- Script phân loại IP an toàn cho `geo`/`map`: `scripts/infra/safe_scanner_blocklist_and_dlp.py`
 - Kinh nghiệm thực chiến liên quan: `EXP-INFRA-01`, `EXP-INFRA-04`, `EXP-INFRA-08`, `EXP-INFRA-10`, `EXP-INFRA-12`.

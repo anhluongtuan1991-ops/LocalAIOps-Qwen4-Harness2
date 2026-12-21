@@ -1,6 +1,6 @@
 ---
 name: sqlserver-index-and-statistics-architecture
-description: Khảo sát bất đối xứng Index, đánh giá hiệu quả sử dụng Index (Reads vs Writes), thiết kế chỉ mục phủ/lọc và quản trị bảo trì Index/Statistics an toàn — dùng khi được phép quy hoạch Index hoặc kiểm toán lỗi bảo trì Index/Statistics.
+description: "Khảo sát bất đối xứng Index, đánh giá hiệu quả sử dụng Index (Reads vs Writes), thiết kế chỉ mục phủ/lọc và quản trị bảo trì Index/Statistics an toàn — dùng khi được phép quy hoạch Index hoặc kiểm toán lỗi bảo trì Index/Statistics."
 ---
 
 # sqlserver-index-and-statistics-architecture — Kiến trúc Index, Statistics & Bảo trì An toàn

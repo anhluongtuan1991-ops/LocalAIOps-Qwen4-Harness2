@@ -1,6 +1,6 @@
 ---
 name: linux-storage-vfs-and-systemd
-description: Phương pháp chẩn đoán lưu trữ Linux VFS/ext4/XFS, ma trận 4 nguyên nhân ENOSPC (block, inode, deleted-open FD, 5% reserved blocks), quy hoạch tách phân vùng OS/App/DB, sửa lỗi quyền logrotate (/var/log su root syslog), quản lý khóa flock(2) OFD không rò rỉ FD và cấu hình systemd drop-in bền vững.
+description: "Phương pháp chẩn đoán lưu trữ Linux VFS/ext4/XFS, ma trận 4 nguyên nhân ENOSPC (block, inode, deleted-open FD, 5% reserved blocks), quy hoạch tách phân vùng OS/App/DB, sửa lỗi quyền logrotate (/var/log su root syslog), quản lý khóa flock(2) OFD không rò rỉ FD và cấu hình systemd drop-in bền vững."
 ---
 
 # linux-storage-vfs-and-systemd — Quản Trị Lưu Trữ Linux VFS, Khóa Tiến Trình & Systemd
@@ -52,6 +52,6 @@ Kích hoạt kỹ năng này khi gặp các vấn đề vận hành máy chủ U
 - Khi ghi tệp trạng thái/JSON quan trọng từ script, luôn tạo tệp tạm trong **cùng thư mục đích** (`same filesystem`) rồi `flush -> fsync -> close -> os.replace()` nguyên tử.
 
 ## 6. Tài liệu hoặc script liên quan
-- Bộ kiểm toán lưu trữ `ENOSPC`, `flock` OFD & ghi file nguyên tử: `knowledge/infrastructure/scripts/linux_storage_and_port_auditor.py`
-- Wrapper Bash chuẩn cho job định kỳ: `knowledge/infrastructure/scripts/flock_safe_cron_wrapper.sh`
+- Bộ kiểm toán lưu trữ `ENOSPC`, `flock` OFD & ghi file nguyên tử: `scripts/infra/linux_storage_and_port_auditor.py`
+- Wrapper Bash chuẩn cho job định kỳ: `scripts/infra/flock_safe_cron_wrapper.sh`
 - Kinh nghiệm thực chiến liên quan: `EXP-INFRA-06`, `EXP-INFRA-14`, `EXP-INFRA-15`, `EXP-INFRA-16`.

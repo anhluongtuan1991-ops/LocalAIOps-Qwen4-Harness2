@@ -1,6 +1,6 @@
 ---
 name: sqlserver-triage-and-wait-stats
-description: Chẩn đoán nhanh sự cố nóng và phân nhánh điểm nghẽn SQL Server qua tỷ lệ Wait/Elapsed, hàng đợi Scheduler/Memory/ThreadPool và thống kê Wait Statistics — dùng khi hệ thống SQL Server bị chậm, treo, timeout hoặc CPU/RAM/I/O tăng bất thường.
+description: "Chẩn đoán nhanh sự cố nóng và phân nhánh điểm nghẽn SQL Server qua tỷ lệ Wait/Elapsed, hàng đợi Scheduler/Memory/ThreadPool và thống kê Wait Statistics — dùng khi hệ thống SQL Server bị chậm, treo, timeout hoặc CPU/RAM/I/O tăng bất thường."
 ---
 
 # sqlserver-triage-and-wait-stats — Phân loại Sự cố Nóng & Chẩn đoán Wait Statistics
