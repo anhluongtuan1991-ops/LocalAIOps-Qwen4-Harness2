@@ -1309,7 +1309,27 @@ export const adminApi = {
         sessions?: Array<{
           id?: string
           title?: string
+          domain?: string
+          target?: string
+          status?: string
           created_at?: number
+          updated_at?: number
+          tokens?: {
+            input?: number | null
+            cache_read?: number | null
+            output?: number | null
+            reasoning?: number | null
+          }
+          tool_calls?: Array<{
+            id?: string
+            tool?: string
+            command?: string
+            exit_code?: number | null
+            duration_ms?: number | null
+            stdout?: string
+            stderr?: string
+          }>
+          parts?: unknown[]
         }>
       }>('/sessions')
       if (!data?.sessions) return []
@@ -1317,21 +1337,203 @@ export const adminApi = {
         id: String(s.id ?? ''),
         session_id: String(s.id ?? ''),
         title: String(s.title ?? s.id ?? 'Phiên thực thi'),
-        target: 'Native session (:18000)',
-        status: 'completed' as const,
+        target: String(s.target ?? 'Native session (:18000)'),
+        status:
+          s.status === 'error' || s.status === 'aborted'
+            ? s.status
+            : ('completed' as const),
         created_at: s.created_at
           ? new Date(s.created_at * 1000).toISOString()
           : new Date().toISOString(),
         tokens: {
-          input: null,
-          cache_read: null,
-          output: null,
-          reasoning: null,
+          input:
+            typeof s.tokens?.input === 'number' ? s.tokens.input : null,
+          cache_read:
+            typeof s.tokens?.cache_read === 'number'
+              ? s.tokens.cache_read
+              : null,
+          output:
+            typeof s.tokens?.output === 'number' ? s.tokens.output : null,
+          reasoning:
+            typeof s.tokens?.reasoning === 'number'
+              ? s.tokens.reasoning
+              : null,
         },
-        commands: [],
+        commands: Array.isArray(s.tool_calls)
+          ? s.tool_calls.map((tc, idx) => ({
+              id: String(tc.id ?? `tc_${idx}`),
+              tool: String(tc.tool ?? 'bash'),
+              command: String(tc.command ?? ''),
+              exit_code:
+                typeof tc.exit_code === 'number' ? tc.exit_code : null,
+              duration_ms:
+                typeof tc.duration_ms === 'number' ? tc.duration_ms : null,
+              stdout: String(tc.stdout ?? ''),
+              stderr: String(tc.stderr ?? ''),
+            }))
+          : [],
         raw_json: s as unknown as Record<string, unknown>,
       }))
     }
     return structuredClone(store.trajectories)
+  },
+
+  async getTrajectoryDetail(sessionId: string): Promise<{
+    tokens: TrajectoryRecord['tokens']
+    commands: TrajectoryRecord['commands']
+    parts: unknown[]
+    messages: unknown[]
+  } | null> {
+    if (IS_ROUND_A_MOCK || !sessionId) return null
+    const data = await fetchAdminJson<{
+      tokens?: {
+        input?: number | null
+        cache_read?: number | null
+        output?: number | null
+        reasoning?: number | null
+      }
+      tool_calls?: Array<{
+        id?: string
+        tool?: string
+        command?: string
+        exit_code?: number | null
+        duration_ms?: number | null
+        stdout?: string
+        stderr?: string
+      }>
+      parts?: unknown[]
+      messages?: Array<{
+        info?: {
+          tokens?: {
+            input?: number
+            output?: number
+            reasoning?: number
+            cache?: { read?: number }
+          }
+        }
+        tokens?: {
+          input?: number
+          cache_read?: number
+          output?: number
+          reasoning?: number
+        }
+        parts?: Array<{
+          id?: string
+          type?: string
+          tool?: string
+          state?: {
+            status?: string
+            input?: Record<string, unknown>
+            output?: string
+            error?: string
+            metadata?: Record<string, unknown>
+          }
+        }>
+      }>
+    }>(`/sessions/${encodeURIComponent(sessionId)}/messages`)
+    if (!data) return null
+
+    const messages = Array.isArray(data.messages) ? data.messages : []
+    const allParts: unknown[] = Array.isArray(data.parts) ? [...data.parts] : []
+    const commands: TrajectoryRecord['commands'] = Array.isArray(
+      data.tool_calls
+    )
+      ? data.tool_calls.map((tc, idx) => ({
+          id: String(tc.id ?? `tc_${idx}`),
+          tool: String(tc.tool ?? 'bash'),
+          command: String(tc.command ?? ''),
+          exit_code: typeof tc.exit_code === 'number' ? tc.exit_code : null,
+          duration_ms:
+            typeof tc.duration_ms === 'number' ? tc.duration_ms : null,
+          stdout: String(tc.stdout ?? ''),
+          stderr: String(tc.stderr ?? ''),
+        }))
+      : []
+
+    let inputSum = 0
+    let cacheReadSum = 0
+    let outputSum = 0
+    let reasoningSum = 0
+    let hasTokens = false
+
+    for (const msg of messages) {
+      const tok = msg.info?.tokens ?? msg.tokens
+      if (tok) {
+        if (typeof tok.input === 'number') {
+          inputSum += tok.input
+          hasTokens = true
+        }
+        const cr =
+          'cache' in tok && tok.cache
+            ? tok.cache.read
+            : 'cache_read' in tok
+              ? tok.cache_read
+              : undefined
+        if (typeof cr === 'number') {
+          cacheReadSum += cr
+          hasTokens = true
+        }
+        if (typeof tok.output === 'number') {
+          outputSum += tok.output
+          hasTokens = true
+        }
+        if (typeof tok.reasoning === 'number') {
+          reasoningSum += tok.reasoning
+          hasTokens = true
+        }
+      }
+      if (Array.isArray(msg.parts)) {
+        for (const p of msg.parts) {
+          allParts.push(p)
+          if (p.type === 'tool' && !Array.isArray(data.tool_calls)) {
+            const inp = p.state?.input ?? {}
+            const cmd =
+              typeof inp.command === 'string'
+                ? inp.command
+                : typeof inp.query === 'string'
+                  ? inp.query
+                  : String(p.tool ?? 'tool')
+            const meta = p.state?.metadata
+            commands.push({
+              id: String(p.id ?? `cmd_${commands.length}`),
+              tool: String(p.tool ?? 'bash'),
+              command: cmd,
+              exit_code:
+                typeof meta?.exitCode === 'number' ? meta.exitCode : null,
+              duration_ms:
+                typeof meta?.durationMs === 'number' ? meta.durationMs : null,
+              stdout: typeof p.state?.output === 'string' ? p.state.output : '',
+              stderr: typeof p.state?.error === 'string' ? p.state.error : '',
+            })
+          }
+        }
+      }
+    }
+
+    const tokens: TrajectoryRecord['tokens'] = data.tokens
+      ? {
+          input:
+            typeof data.tokens.input === 'number' ? data.tokens.input : null,
+          cache_read:
+            typeof data.tokens.cache_read === 'number'
+              ? data.tokens.cache_read
+              : null,
+          output:
+            typeof data.tokens.output === 'number' ? data.tokens.output : null,
+          reasoning:
+            typeof data.tokens.reasoning === 'number'
+              ? data.tokens.reasoning
+              : null,
+        }
+      : hasTokens
+        ? {
+            input: inputSum,
+            cache_read: cacheReadSum,
+            output: outputSum,
+            reasoning: reasoningSum,
+          }
+        : { input: null, cache_read: null, output: null, reasoning: null }
+
+    return { tokens, commands, parts: allParts, messages }
   },
 }
