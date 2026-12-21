@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from .crypto_store import DEFAULT_KEY_FILE, decrypt_secret, encrypt_secret, rotate_key
-from .sql_safety import classify_sql_statement
+from .sql_safety import classify_sql_statement, verify_sql_database_scope
 
 SUPPORTED_PROTOCOLS = ("SSH", "SQL Server", "PostgreSQL", "HTTP", "HTTPS")
 SECRET_TYPES = ("password", "private_key", "token")
@@ -639,8 +639,17 @@ class InventoryStore:
             }
         proto = pol["protocol"]
         if proto in ("SQL Server", "PostgreSQL"):
+            scope = verify_sql_database_scope(sql, proto, allowed_databases=pol.get("allowed_databases"))
             cls = classify_sql_statement(sql, proto, allowed_databases=pol.get("allowed_databases"))
+            if not scope.get("ok"):
+                cls = {
+                    **cls,
+                    "is_safe_read": False,
+                    "reason": scope.get("reason") or cls.get("reason"),
+                    "risk": scope.get("risk") or cls.get("risk"),
+                }
         else:
+            scope = {"ok": False}
             cls = {"is_safe_read": False, "operation_category": "UNSAFE_OR_UNKNOWN", "reason": pol.get("reason"), "risk": "Unsupported SQL protocol"}
         return {
             "ok": True,
@@ -649,6 +658,8 @@ class InventoryStore:
             "system_name": pol.get("system_name") or "",
             "database": pol.get("database_name") or ("master" if proto == "SQL Server" else "postgres"),
             "protocol": proto,
+            "allowed_databases": list(pol.get("allowed_databases") or []),
+            "db_scope_ok": bool(scope.get("ok")),
             "enabled": bool(pol.get("enabled")),
             "read_allowed": bool(pol.get("read_allowed")),
             "is_safe_read": bool(cls.get("is_safe_read")),
@@ -665,6 +676,16 @@ class InventoryStore:
         if not pol.get("read_allowed"):
             return {"ok": False, "status": "BLOCKED", "error_code": "READ_NOT_ALLOWED_ON_ENDPOINT", "error": pol.get("reason", "Endpoint not in read_allow policy")}
         proto = pol["protocol"]
+        scope = verify_sql_database_scope(sql, proto, allowed_databases=pol.get("allowed_databases"))
+        if not scope.get("ok"):
+            return {
+                "ok": False,
+                "status": "BLOCKED",
+                "error_code": scope.get("error_code") or "CROSS_DATABASE_BLOCKED",
+                "reason": scope.get("reason"),
+                "risk": scope.get("risk"),
+                "error": f"Blocked in db_read ({scope.get('error_code')}): {scope.get('reason')}",
+            }
         cls = classify_sql_statement(sql, proto, allowed_databases=pol.get("allowed_databases"))
         if not cls.get("is_safe_read"):
             return {
@@ -692,6 +713,17 @@ class InventoryStore:
         if proto not in ("SQL Server", "PostgreSQL"):
             return {"ok": False, "status": "BLOCKED", "error_code": "UNSUPPORTED_SQL_PROTOCOL", "error": f"Unsupported SQL protocol: {proto}"}
         cls = classify_sql_statement(sql, proto, allowed_databases=pol.get("allowed_databases"))
+        scope = verify_sql_database_scope(sql, proto, allowed_databases=pol.get("allowed_databases"))
+        if not scope.get("ok"):
+            return {
+                "ok": False,
+                "status": "BLOCKED",
+                "error_code": scope.get("error_code") or "CROSS_DATABASE_BLOCKED",
+                "operation_category": cls.get("operation_category"),
+                "reason": scope.get("reason"),
+                "risk": scope.get("risk"),
+                "error": f"Blocked in db_write ({scope.get('error_code')}): {scope.get('reason')}",
+            }
         res = self.exec_on_endpoint(eid, sql, timeout_s=timeout_s, allow_write=True)
         res["operation_category"] = cls.get("operation_category")
         return res
@@ -1089,7 +1121,11 @@ if __name__ == "__main__":
     elif args.cmd == "test":
         print(json.dumps(store.check_endpoint(args.endpoint_id), ensure_ascii=False, indent=2))
     elif args.cmd == "exec":
-        print(json.dumps(store.exec_on_endpoint(args.endpoint_id, args.payload, http_method=args.method, http_path=args.path), ensure_ascii=False, indent=2))
+        pol = store.get_endpoint_policy(args.endpoint_id)
+        if pol.get("protocol") in ("SQL Server", "PostgreSQL"):
+            print(json.dumps(store.exec_db_read(args.endpoint_id, args.payload), ensure_ascii=False, indent=2))
+        else:
+            print(json.dumps(store.exec_on_endpoint(args.endpoint_id, args.payload, http_method=args.method, http_path=args.path), ensure_ascii=False, indent=2))
     elif args.cmd == "inspect-sql":
         print(json.dumps(store.inspect_sql_target(args.endpoint_id, args.sql), ensure_ascii=False, indent=2))
     elif args.cmd == "exec-ro":

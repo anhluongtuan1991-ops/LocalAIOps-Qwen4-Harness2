@@ -6,6 +6,7 @@ import json
 import mimetypes
 import os
 import queue
+import shlex
 import subprocess
 import threading
 import time
@@ -90,6 +91,23 @@ def _is_admin_mutation_allowed(headers: Any) -> tuple[bool, int, dict[str, Any]]
             "message": "Thiếu hoặc sai X-Admin-Token quản trị.",
         }
     return True, 200, {}
+
+
+def _parse_inventory_sql_command(command: str) -> tuple[str, str] | None:
+    """Extract (endpoint_id, sql) from a shell command invoking runtime.inventory exec/exec-ro/exec-rw."""
+    try:
+        tokens = shlex.split(command or "")
+    except ValueError:
+        return None
+    for idx, tok in enumerate(tokens):
+        if tok == "runtime.inventory" and idx + 3 < len(tokens):
+            subcmd = tokens[idx + 1]
+            if subcmd in ("exec", "exec-ro", "exec-rw"):
+                eid = tokens[idx + 2]
+                sql = tokens[idx + 3]
+                if eid and sql:
+                    return eid, sql
+    return None
 
 
 def collect_admin_status() -> dict[str, Any]:
@@ -454,16 +472,31 @@ class Handler(BaseHTTPRequestHandler):
             "/api/admin/systems",
             "/api/admin/endpoints",
             "/api/admin/credentials",
+            "/api/admin/sql/inspect",
         )
         is_admin_ep_check = path.startswith("/api/admin/endpoints/") and path.endswith("/check")
         if path in admin_inventory_routes or is_admin_ep_check:
             path = "/api/" + path[len("/api/admin/"):]
         try:
-            if path in ("/api/groups", "/api/systems", "/api/endpoints", "/api/credentials", "/api/credentials/rotate") or (path.startswith("/api/endpoints/") and path.endswith("/check")):
+            if path in ("/api/groups", "/api/systems", "/api/endpoints", "/api/credentials", "/api/credentials/rotate", "/api/sql/inspect") or (path.startswith("/api/endpoints/") and path.endswith("/check")):
                 allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
                 if not allowed:
                     self._send_json(code, err_body)
                     return
+
+            if path == "/api/sql/inspect":
+                b = self._read_json()
+                eid = str(b.get("endpoint_id") or "").strip()
+                sql = str(b.get("sql") or "").strip()
+                if (not eid or not sql) and b.get("command"):
+                    parsed_cmd = _parse_inventory_sql_command(str(b.get("command") or ""))
+                    if parsed_cmd:
+                        eid, sql = parsed_cmd
+                if not eid or not sql:
+                    self._send_json(400, {"ok": False, "error": "invalid_sql_inspect_request", "message": "Cần endpoint_id + sql hoặc command runtime.inventory hợp lệ."})
+                    return
+                self._send_json(200, INVENTORY.inspect_sql_target(eid, sql))
+                return
 
             if path == "/api/groups":
                 b = self._read_json()

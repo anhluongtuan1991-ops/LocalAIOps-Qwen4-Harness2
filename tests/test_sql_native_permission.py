@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -119,12 +120,38 @@ class TestSqlNativePermission(unittest.TestCase):
                 self.assertTrue(r_ok["ast_read_verified"])
                 self.assertEqual(fake_pytds.connect.call_count, 1)
 
-                # 2. Unsafe write/batch/DROP/cross-DB in exec_db_read -> BLOCKED BEFORE driver connect!
-                for bad in ("INSERT INTO t VALUES (1)", "SELECT 1; DROP TABLE t", "SELECT * INTO #t FROM sys.databases", "SELECT * FROM OtherDB.dbo.Secret"):
+                # 2. Unsafe write/batch/DROP in exec_db_read -> BLOCKED BEFORE driver connect!
+                for bad in ("INSERT INTO t VALUES (1)", "SELECT 1; DROP TABLE t", "SELECT * INTO #t FROM sys.databases"):
                     r_bad = inv.exec_db_read(ep_dev["id"], bad)
                     self.assertFalse(r_bad["ok"])
                     self.assertEqual(r_bad["error_code"], "UNSAFE_OR_WRITE_SQL_BLOCKED")
+                r_xdb = inv.exec_db_read(ep_dev["id"], "SELECT * FROM OtherDB.dbo.Secret")
+                self.assertFalse(r_xdb["ok"])
+                self.assertEqual(r_xdb["error_code"], "CROSS_DATABASE_BLOCKED")
                 self.assertEqual(fake_pytds.connect.call_count, 1)  # driver NOT called on any blocked query
+
+                # 2b. exec_db_write enforces DB scope independently BEFORE driver connect!
+                for bad_w in (
+                    "INSERT INTO OtherDatabase.dbo.QA_Test(id) VALUES (1)",
+                    "UPDATE [OtherDatabase].[dbo].[QA_Test] SET x=1",
+                    "DELETE FROM OtherDatabase.dbo.QA_Test",
+                    "USE OtherDatabase; INSERT INTO dbo.t VALUES (1)",
+                    "CREATE DATABASE RogueDB",
+                    "DROP DATABASE master",
+                    "EXEC OtherDatabase.dbo.sp_who",
+                    "SELECT ((( FROM",
+                ):
+                    w_bad = inv.exec_db_write(ep_dev["id"], bad_w)
+                    self.assertFalse(w_bad["ok"], msg=f"Expected blocked for: {bad_w}")
+                    self.assertIn(w_bad["error_code"], ("CROSS_DATABASE_BLOCKED", "DB_SCOPE_UNVERIFIED"))
+                self.assertEqual(fake_pytds.connect.call_count, 1)  # driver NOT called on out-of-scope write!
+
+                # 2c. exec_db_write allows writes within approved DB scope (master)
+                w_ok = inv.exec_db_write(ep_dev["id"], "INSERT INTO dbo._tmp(a) VALUES (1)")
+                self.assertTrue(w_ok["ok"])
+                w_ok2 = inv.exec_db_write(ep_dev["id"], "INSERT INTO master.dbo._tmp(a) VALUES (1)")
+                self.assertTrue(w_ok2["ok"])
+                self.assertEqual(fake_pytds.connect.call_count, 3)
 
                 # 3. Unlisted DEV, PROD & disabled endpoints blocked in both exec_db_read and exec_db_write
                 r_unlisted = inv.exec_db_read(ep_dev_unlisted["id"], "SELECT 1")
@@ -143,7 +170,7 @@ class TestSqlNativePermission(unittest.TestCase):
                 w_prod = inv.exec_db_write(ep_prod["id"], "INSERT INTO t VALUES (1)")
                 self.assertFalse(w_prod["ok"])
                 self.assertEqual(w_prod["error_code"], "WRITE_NOT_ALLOWED_ON_ENDPOINT")
-                self.assertEqual(fake_pytds.connect.call_count, 1)
+                self.assertEqual(fake_pytds.connect.call_count, 3)
 
             # 4. Missing or malformed policy file -> FAIL CLOSED
             with mock.patch.dict("os.environ", {"AIOPS_SQL_PILOT_POLICY": str(root / "missing_policy.json")}), \
@@ -166,6 +193,39 @@ class TestSqlNativePermission(unittest.TestCase):
                 self.assertEqual(meta["endpoint_name"], "DEV-SQL")
                 self.assertEqual(meta["database"], "master")
                 self.assertEqual(meta["operation_category"], "WRITE_DML")
+
+    def test_legacy_cli_exec_subject_to_pilot_policy_and_web_inspect_parser(self) -> None:
+        from runtime.web_server import _parse_inventory_sql_command
+        import subprocess
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            inv = InventoryStore(root / "s.db", key_file=root / "k.key")
+            g_dev = inv.upsert_group("DEV", environment="Staging")["id"]
+            sys_dev = inv.create_or_update_system(group_id=g_dev, display_name="DEV", hostname="10.0.0.2")["id"]
+            cred = inv.create_or_update_credential(label="c", username="u", secret_type="password", secret_value="p")["id"]
+            ep_dev = inv.create_or_update_endpoint(system_id=sys_dev, display_name="DEV-SQL", protocol="SQL Server", address="127.0.0.1", port=1433, database_name="master", credential_id=cred, enabled=True)
+            pol_file = root / "pol.json"
+            pol_file.write_text(json.dumps({"allowed_environments": ["Staging"], "allowed_endpoints": [ep_dev["id"]], "allowed_databases": {ep_dev["id"]: ["master"]}}), encoding="utf-8")
+
+            env = {**os.environ, "AIOPS_SQL_PILOT_POLICY": str(pol_file)}
+            proc = subprocess.run(
+                [sys.executable, "-m", "runtime.inventory", "--db", str(root / "s.db"), "exec", ep_dev["id"], "INSERT INTO dbo.t VALUES (1)"],
+                cwd=str(Path(__file__).resolve().parent.parent),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            out = json.loads(proc.stdout)
+            self.assertFalse(out["ok"])
+            self.assertEqual(out["error_code"], "UNSAFE_OR_WRITE_SQL_BLOCKED")
+
+        parsed = _parse_inventory_sql_command(
+            'python3 -m runtime.inventory exec-rw ep_e0b258d8 "INSERT INTO dbo._tmp VALUES (1)"'
+        )
+        self.assertEqual(parsed, ("ep_e0b258d8", "INSERT INTO dbo._tmp VALUES (1)"))
+        self.assertIsNone(_parse_inventory_sql_command("ls -la"))
 
 
 if __name__ == "__main__":

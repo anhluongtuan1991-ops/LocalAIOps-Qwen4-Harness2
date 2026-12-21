@@ -73,6 +73,129 @@ def _dialect_for_protocol(protocol: str) -> str:
     raise ValueError(f"Unsupported SQL protocol: {protocol!r}")
 
 
+_CROSS_BOUNDARY_FUNCS = frozenset({
+    "openrowset", "opendatasource", "openquery", "dblink", "dblink_exec", "dblink_connect",
+})
+
+
+def _norm_ident(val: Any) -> str:
+    return str(val or "").strip("[]\"` ").lower()
+
+
+def verify_sql_database_scope(
+    sql: str,
+    protocol: str,
+    *,
+    allowed_databases: list[str] | set[str] | None = None,
+) -> dict[str, Any]:
+    """Independently verify that all SQL statements stay within allowed_databases; fail closed on any ambiguity."""
+    if not isinstance(sql, str) or not sql.strip():
+        return {
+            "ok": False,
+            "error_code": "DB_SCOPE_UNVERIFIED",
+            "reason": "Empty or non-string SQL payload",
+            "risk": "Database scope cannot be verified for empty SQL.",
+            "dialect": None,
+        }
+    allowed_norm = {_norm_ident(d) for d in (allowed_databases or ()) if _norm_ident(d)}
+    if not allowed_norm:
+        return {
+            "ok": False,
+            "error_code": "DB_SCOPE_UNVERIFIED",
+            "reason": "No allowed_databases configured for endpoint",
+            "risk": "Fail-closed: endpoint has no approved database scope.",
+            "dialect": None,
+        }
+
+    dialect = _dialect_for_protocol(protocol)
+    try:
+        trees = sqlglot.parse(sql, read=dialect, error_level=sqlglot.ErrorLevel.RAISE)
+    except Exception as exc:
+        return {
+            "ok": False,
+            "error_code": "DB_SCOPE_UNVERIFIED",
+            "reason": f"SQL AST parse error ({type(exc).__name__}): {str(exc)[:160]}",
+            "risk": "Unparsed SQL cannot be verified to stay within allowed databases.",
+            "dialect": dialect,
+        }
+
+    trees = [t for t in trees if t is not None]
+    if not trees:
+        return {
+            "ok": False,
+            "error_code": "DB_SCOPE_UNVERIFIED",
+            "reason": "No SQL statements parsed",
+            "risk": "Database scope cannot be verified.",
+            "dialect": dialect,
+        }
+
+    for tree in trees:
+        for node in tree.walk():
+            if isinstance(node, (exp.Command, exp.Execute)):
+                return {
+                    "ok": False,
+                    "error_code": "DB_SCOPE_UNVERIFIED",
+                    "reason": f"Unverified procedural/command statement ({type(node).__name__}) cannot guarantee database scope",
+                    "risk": "Procedural or unparsed commands may switch or access other databases.",
+                    "dialect": dialect,
+                }
+            if isinstance(node, exp.Use):
+                target_db = _norm_ident(node.this.name if hasattr(node.this, "name") else node.this)
+                if target_db not in allowed_norm:
+                    return {
+                        "ok": False,
+                        "error_code": "CROSS_DATABASE_BLOCKED",
+                        "reason": f"USE database blocked ({target_db}); allowed={sorted(allowed_norm)}",
+                        "risk": "Switching database context outside approved scope is forbidden.",
+                        "dialect": dialect,
+                    }
+            if isinstance(node, (exp.Create, exp.Drop, exp.Alter)):
+                kind = str(node.args.get("kind") or "").strip().upper()
+                if kind == "DATABASE":
+                    return {
+                        "ok": False,
+                        "error_code": "CROSS_DATABASE_BLOCKED",
+                        "reason": f"Database-level DDL blocked ({type(node).__name__} DATABASE)",
+                        "risk": "Creating, altering, or dropping databases is outside single-database scope.",
+                        "dialect": dialect,
+                    }
+            if isinstance(node, exp.Table):
+                if len(node.parts) > 3:
+                    return {
+                        "ok": False,
+                        "error_code": "CROSS_DATABASE_BLOCKED",
+                        "reason": f"4-part linked-server table reference blocked ({node.sql(dialect=dialect)})",
+                        "risk": "Linked-server queries cross server and database boundaries.",
+                        "dialect": dialect,
+                    }
+                if node.catalog:
+                    cat_norm = _norm_ident(node.catalog)
+                    if cat_norm not in allowed_norm:
+                        return {
+                            "ok": False,
+                            "error_code": "CROSS_DATABASE_BLOCKED",
+                            "reason": f"Cross-database reference blocked ({node.catalog}); allowed={sorted(allowed_norm)}",
+                            "risk": "Query targets a database outside the endpoint's approved database scope.",
+                            "dialect": dialect,
+                        }
+            if isinstance(node, (exp.Anonymous, exp.Func)):
+                fn = _norm_ident(node.name if isinstance(node, exp.Anonymous) else node.sql_name()).split(".")[-1]
+                if fn in _CROSS_BOUNDARY_FUNCS:
+                    return {
+                        "ok": False,
+                        "error_code": "CROSS_DATABASE_BLOCKED",
+                        "reason": f"Cross-database/remote function blocked ({fn})",
+                        "risk": "Remote or cross-database functions bypass database scope.",
+                        "dialect": dialect,
+                    }
+
+    return {
+        "ok": True,
+        "allowed_databases": sorted(allowed_norm),
+        "dialect": dialect,
+    }
+
+
 def classify_sql_statement(
     sql: str,
     protocol: str,
