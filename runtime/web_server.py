@@ -1,12 +1,14 @@
 """Fixed-endpoint Vietnamese Web UI & SSE API server for LocalAIOps-Qwen4-Harness2."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import mimetypes
 import os
 import queue
 import shlex
+import sqlite3
 import subprocess
 import threading
 import time
@@ -123,6 +125,86 @@ def _parse_inventory_sql_command(command: str) -> tuple[str, str] | None:
     if subcmd not in ("exec", "exec-ro", "exec-rw") or not eid or not sql:
         return None
     return eid, sql
+
+
+def enrich_session_details(sid: str) -> dict[str, Any]:
+    """Read-only enrichment of session messages with OpenCode tokens, parts, and tool_calls."""
+    messages = STORE.get_messages(sid)
+    oc_sid = STORE.get_oc_session_id(sid) or sid
+    tokens = {"input": 0, "cache_read": 0, "output": 0, "reasoning": 0}
+    parts_out: list[dict[str, Any]] = []
+    tool_calls: list[dict[str, Any]] = []
+    telemetry_synced = False
+
+    oc_db = DEFAULT_DATA_DIR / "workspace" / "portal_live" / ".ocdata" / "opencode" / "opencode-local.db"
+    if oc_db.is_file():
+        try:
+            with contextlib.closing(sqlite3.connect(f"file:{oc_db}?mode=ro", uri=True)) as conn:
+                msg_rows = conn.execute(
+                    "SELECT id, data FROM message WHERE session_id = ? ORDER BY time_created ASC",
+                    (oc_sid,),
+                ).fetchall()
+                part_rows = conn.execute(
+                    "SELECT id, message_id, data FROM part WHERE session_id = ? ORDER BY time_created ASC",
+                    (oc_sid,),
+                ).fetchall()
+            if msg_rows or part_rows:
+                telemetry_synced = True
+            for _, raw_m in msg_rows:
+                dm = json.loads(raw_m or "{}")
+                if dm.get("role") == "assistant":
+                    tk = dm.get("tokens") or {}
+                    tokens["input"] += int(tk.get("input") or 0)
+                    tokens["cache_read"] += int((tk.get("cache") or {}).get("read") or 0)
+                    tokens["output"] += int(tk.get("output") or 0)
+                    tokens["reasoning"] += int(tk.get("reasoning") or 0)
+            for pid, mid, raw_p in part_rows:
+                dp = json.loads(raw_p or "{}")
+                ptype = str(dp.get("type") or "")
+                if ptype == "tool":
+                    st = dp.get("state") or {}
+                    tc = {
+                        "id": pid,
+                        "message_id": mid,
+                        "tool": dp.get("tool"),
+                        "status": st.get("status"),
+                        "input": st.get("input"),
+                        "output_preview": str(st.get("output") or "")[:4000],
+                        "error": st.get("error"),
+                    }
+                    tool_calls.append(tc)
+                    parts_out.append({"id": pid, "message_id": mid, "type": "tool", **tc})
+                elif ptype in ("text", "reasoning"):
+                    parts_out.append({
+                        "id": pid,
+                        "message_id": mid,
+                        "type": ptype,
+                        "text": str(dp.get("text") or ""),
+                    })
+        except Exception:
+            pass
+
+    if not telemetry_synced and messages:
+        for m in messages:
+            st = m.get("stats") or {}
+            if any(k in st for k in ("tokens_in", "tokens_out", "input", "output", "cache_read", "reasoning")):
+                telemetry_synced = True
+                tokens["input"] += int(st.get("input") or st.get("tokens_in") or 0)
+                tokens["cache_read"] += int(st.get("cache_read") or 0)
+                tokens["output"] += int(st.get("output") or st.get("tokens_out") or 0)
+                tokens["reasoning"] += int(st.get("reasoning") or 0)
+            for tr in (m.get("tool_traces") or []):
+                tool_calls.append(tr)
+
+    return {
+        "session_id": sid,
+        "oc_session_id": oc_sid,
+        "telemetry_synced": telemetry_synced,
+        "tokens": tokens,
+        "tool_calls": tool_calls,
+        "parts": parts_out,
+        "messages": messages,
+    }
 
 
 def collect_admin_status(headers: Any = None) -> dict[str, Any]:
@@ -427,7 +509,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path.startswith("/api/sessions/") and path.endswith("/messages"):
             sid = path.split("/")[3]
-            self._send_json(200, {"messages": STORE.get_messages(sid)})
+            self._send_json(200, enrich_session_details(sid))
             return
         if path == "/api/harness":
             tree = ensure_default_harness(DEFAULT_DATA_DIR / "harness_active", DEFAULT_DATA_DIR / "workspace")

@@ -567,6 +567,47 @@ class TestCoreRemediation(unittest.TestCase):
                     srv.shutdown()
                     srv.server_close()
 
+    def test_session_details_enriched_from_opencode_db_readonly(self) -> None:
+        import contextlib
+        import sqlite3
+        from runtime.agent_loop import SessionStore
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "data").mkdir(parents=True)
+            oc_dir = root / "workspace" / "portal_live" / ".ocdata" / "opencode"
+            oc_dir.mkdir(parents=True)
+            oc_db = oc_dir / "opencode-local.db"
+            with contextlib.closing(sqlite3.connect(oc_db)) as c:
+                c.execute("CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT)")
+                c.execute("CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT)")
+                c.execute(
+                    "INSERT INTO message VALUES (?, ?, ?, ?)",
+                    ("m1", "ses_oc_1", 1, json.dumps({"role": "assistant", "tokens": {"input": 100, "output": 50, "reasoning": 200, "cache": {"read": 900}}})),
+                )
+                c.execute(
+                    "INSERT INTO part VALUES (?, ?, ?, ?, ?)",
+                    ("p1", "m1", "ses_oc_1", 1, json.dumps({"type": "tool", "tool": "db_read", "state": {"status": "completed", "input": {"sql": "SELECT 1"}, "output": "ok"}})),
+                )
+                c.execute(
+                    "INSERT INTO part VALUES (?, ?, ?, ?, ?)",
+                    ("p2", "m1", "ses_oc_1", 2, json.dumps({"type": "text", "text": "Done"})),
+                )
+                c.commit()
+
+            store = SessionStore(root / "data" / "sessions.db")
+            ses = store.create_session("t")
+            store.set_oc_session_id(ses["id"], "ses_oc_1")
+            inv = InventoryStore(root / "data" / "sessions.db", key_file=root / "fernet.key")
+            with mock.patch.object(web_server, "DEFAULT_DATA_DIR", root), \
+                 mock.patch.object(web_server, "STORE", store), \
+                 mock.patch.object(web_server, "INVENTORY", inv):
+                res = web_server.enrich_session_details(ses["id"])
+                self.assertTrue(res["telemetry_synced"])
+                self.assertEqual(res["tokens"], {"input": 100, "cache_read": 900, "output": 50, "reasoning": 200})
+                self.assertEqual(len(res["tool_calls"]), 1)
+                self.assertEqual(res["tool_calls"][0]["tool"], "db_read")
+                self.assertEqual(len(res["parts"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
