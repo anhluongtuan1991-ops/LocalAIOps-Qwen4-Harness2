@@ -43,7 +43,7 @@ function formatPermissionCommand(perm: {
 }
 
 export function OpenCodeInteractionsBar({
-  ownerIngressVerified = true,
+  ownerIngressVerified = false,
 }: {
   ownerIngressVerified?: boolean
 }) {

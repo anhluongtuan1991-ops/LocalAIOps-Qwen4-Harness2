@@ -142,12 +142,13 @@ try {
 
   // 1. Test /monitor idle -> generating -> error/disconnected -> restored
   await page.goto(`${BASE_URL}/monitor`, { waitUntil: 'networkidle' })
-  await page.waitForSelector('text=State: idle · Queue: 0', { timeout: 10000 })
+  await page.waitForSelector('text=Model Loaded · Idle', { timeout: 10000 })
   const idleText = await page.locator('body').innerText()
-  assert.ok(idleText.includes('65536 tok'), 'Missing engine.max_context')
-  assert.ok(idleText.includes('134 req'), 'Missing totals.requests')
+  assert.ok(idleText.includes('Hàng đợi: 0'), 'Missing live.queued 0')
+  assert.ok(idleText.includes('Context Max: 65536 tok'), 'Missing engine.max_context')
+  assert.ok(idleText.includes('92 / 134'), 'Missing cache_requests_reused / cache_requests')
   assert.ok(idleText.includes('CPU: 0.1 %'), 'Missing hardware.cpu 0.1%')
-  assert.ok(idleText.includes('First Engine Token (s)'), 'Must distinguish First Engine Token from TTFT')
+  assert.ok(idleText.includes('First Engine Token (s) không phải end-to-end TTFT'), 'Must distinguish First Engine Token from TTFT')
   assert.ok(idleText.includes('Không nằm trong cấu hình inference'), 'Missing P5000 placement label')
 
   // Transition to generating
@@ -156,7 +157,7 @@ try {
   await page.waitForSelector('text=Current: 31.4 tok/s', { timeout: 5000 })
   const genText = await page.locator('body').innerText()
   assert.ok(genText.includes('Mean: 29.8 tok/s'), 'Missing tok_s_mean')
-  assert.ok(genText.includes('Prefill mean: 68.4 tok/s'), 'Missing prefill_tok_s_mean')
+  assert.ok(genText.includes('Prefill: 68.4 tok/s'), 'Missing prefill_tok_s_mean')
 
   // Transition to error/disconnected: must NOT keep old 31.4 tok/s as current!
   telemetryPhase = 'error'
@@ -168,7 +169,7 @@ try {
   // Restore
   telemetryPhase = 'idle'
   await page.getByRole('button', { name: /Làm mới/i }).click()
-  await page.waitForSelector('text=State: idle · Queue: 0', { timeout: 5000 })
+  await page.waitForSelector('text=Model Loaded · Idle', { timeout: 5000 })
 
   // 2. Test /chat outgoing SDK requests carry portal_live directory
   await page.goto(`${BASE_URL}/chat`, { waitUntil: 'networkidle' })

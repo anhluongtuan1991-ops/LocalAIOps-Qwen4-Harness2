@@ -30,12 +30,41 @@ class MockAdminStore {
 
 const store = new MockAdminStore()
 
+let inMemoryAdminToken: string | null = null
+
+export function setAdminToken(token: string | null): void {
+  const trimmed = token?.trim() ?? ''
+  inMemoryAdminToken = trimmed.length > 0 ? trimmed : null
+}
+
+export function hasAdminToken(): boolean {
+  return inMemoryAdminToken !== null
+}
+
+export class AdminApiError extends Error {
+  status: number
+  code: string
+  constructor(status: number, code: string, message: string) {
+    super(message)
+    this.name = 'AdminApiError'
+    this.status = status
+    this.code = code
+  }
+}
+
 function assertMockWriteAllowed() {
   if (!IS_ROUND_A_MOCK) {
     throw new Error(
-      'Chế độ Vòng B1 chỉ đọc (read-only): thao tác ghi Admin/Inventory chưa được mở.'
+      'Thao tác này hiện đang bị khóa trong chế độ chỉ đọc.'
     )
   }
+}
+
+export interface MonitorMcpServer {
+  name: string
+  status: 'connected' | 'error' | 'unknown'
+  tool_count: number | null
+  tools?: string[]
 }
 
 export interface MonitorGpuInfo {
@@ -43,6 +72,7 @@ export interface MonitorGpuInfo {
   name: string
   vram_used_mib: number | null
   vram_total_mib: number | null
+  vram_free_mib: number | null
   temp_c: number | null
   util_pct: number | null
   power_w: number | null
@@ -55,13 +85,18 @@ export interface MonitorGpuInfo {
 
 export interface MonitorRecentRequest {
   id: string
+  time_epoch: number | null
   time_iso: string | null
   duration_s: number | null
   finish: string | null
   decode_tok_s: number | null
+  prefill_tok_s: number | null
   first_engine_token_s: number | null
   hit_rate: number | null
   prompt_tokens: number | null
+  prompt_read: number | null
+  prompt_total: number | null
+  reused: number | null
   output_tokens: number | null
 }
 
@@ -71,6 +106,7 @@ export interface MonitorTelemetryData {
   live_phase: string | null
   strata_ok: boolean | null
   model: string | null
+  engine_version: string | null
   parallel: number | null
   mode: string | null
   opencode_serve_up: boolean | null
@@ -81,17 +117,32 @@ export interface MonitorTelemetryData {
   tok_s_mean: number | null
   prefill_tok_s_mean: number | null
   tok_s_window_s: number | null
+  live_prompt_tokens: number | null
   prompt_read: number | null
   prompt_total: number | null
   generated_tokens: number | null
+  live_max_tokens: number | null
+  live_elapsed_s: number | null
+  live_reused: number | null
   context_max_tokens: number | null
   kv_dtype: string | null
+  expert_slots: number | null
+  experts_total: number | null
+  expert_cache_mib: number | null
+  vram_free_mib: number | null
   cache_enabled: boolean | null
   cache_budget_mib: number | null
   cache_bytes: number | null
   cache_slots: number | null
   cache_parked: number | null
   cache_evictions: number | null
+  cache_parks: number | null
+  cache_restores: number | null
+  cache_last_event: string | null
+  cache_last_tokens: number | null
+  cache_last_at: string | null
+  cache_last_reused: number | null
+  cache_last_prompt: number | null
   cache_requests: number | null
   cache_requests_reused: number | null
   cache_reused_tokens: number | null
@@ -102,8 +153,11 @@ export interface MonitorTelemetryData {
   cpu_name: string | null
   ram_used_gib: number | null
   ram_total_gib: number | null
+  disk_read_mb: number | null
+  disk_write_mb: number | null
   gpus: MonitorGpuInfo[]
   recent_requests: MonitorRecentRequest[]
+  mcp_servers: MonitorMcpServer[] | null
   source_label: string
   source_time: string | null
   checked_at: string
@@ -121,6 +175,44 @@ async function fetchAdminJson<T>(
   } catch {
     return null
   }
+}
+
+async function postAdminJson<T>(path: string, body: unknown): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  }
+  if (inMemoryAdminToken) {
+    headers['X-Admin-Token'] = inMemoryAdminToken
+  }
+  const res = await fetch(`/api/admin${path}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  })
+  const text = await res.text()
+  let parsed: Record<string, unknown> | null = null
+  try {
+    parsed = text ? (JSON.parse(text) as Record<string, unknown>) : null
+  } catch {
+    parsed = null
+  }
+  if (!res.ok) {
+    const code =
+      typeof parsed?.error === 'string' ? parsed.error : `http_${res.status}`
+    const msg =
+      code === 'admin_auth_required'
+        ? 'Cần nhập Admin Token hợp lệ để thực hiện thao tác ghi.'
+        : code === 'admin_token_not_configured'
+          ? 'Máy chủ chưa cấu hình admin.token nên đang khóa ghi (403).'
+          : typeof parsed?.message === 'string'
+            ? parsed.message
+            : typeof parsed?.error === 'string'
+              ? parsed.error
+              : `Lỗi máy chủ (${res.status})`
+    throw new AdminApiError(res.status, code, msg)
+  }
+  return (parsed ?? {}) as T
 }
 
 export const adminApi = {
@@ -283,6 +375,7 @@ export const adminApi = {
         live_phase: null,
         strata_ok: tel && typeof tel.strata_ok === 'boolean' ? tel.strata_ok : false,
         model: null,
+        engine_version: null,
         parallel: null,
         mode: strOrNull(st?.mode),
         opencode_serve_up:
@@ -297,17 +390,32 @@ export const adminApi = {
         tok_s_mean: null,
         prefill_tok_s_mean: null,
         tok_s_window_s: null,
+        live_prompt_tokens: null,
         prompt_read: null,
         prompt_total: null,
         generated_tokens: null,
+        live_max_tokens: null,
+        live_elapsed_s: null,
+        live_reused: null,
         context_max_tokens: null,
         kv_dtype: null,
+        expert_slots: null,
+        experts_total: null,
+        expert_cache_mib: null,
+        vram_free_mib: null,
         cache_enabled: null,
         cache_budget_mib: null,
         cache_bytes: null,
         cache_slots: null,
         cache_parked: null,
         cache_evictions: null,
+        cache_parks: null,
+        cache_restores: null,
+        cache_last_event: null,
+        cache_last_tokens: null,
+        cache_last_at: null,
+        cache_last_reused: null,
+        cache_last_prompt: null,
         cache_requests: null,
         cache_requests_reused: null,
         cache_reused_tokens: null,
@@ -318,8 +426,11 @@ export const adminApi = {
         cpu_name: null,
         ram_used_gib: null,
         ram_total_gib: null,
+        disk_read_mb: null,
+        disk_write_mb: null,
         gpus: [],
         recent_requests: [],
+        mcp_servers: null,
         source_label: 'Strata native / :18000 (/api/admin/telemetry)',
         source_time: null,
         checked_at: checkedAt,
@@ -379,30 +490,51 @@ export const adminApi = {
         : []
       const gpus: MonitorGpuInfo[] = rawGpus.map((g, idx) => {
         const name = strOrNull(g.name) ?? `GPU ${idx}`
+        const explicitRole = strOrNull(g.role) ?? strOrNull(g.placement)
         const isStrataGpu =
-          strataGpuName !== null ? name === strataGpuName : null
-        const placementLabel =
-          isStrataGpu === true
+          typeof g.inference_active === 'boolean'
+            ? g.inference_active
+            : strataGpuName !== null
+              ? name === strataGpuName
+              : null
+        const placementLabel = explicitRole
+          ? explicitRole
+          : isStrataGpu === true
             ? 'Strata Inference GPU'
             : isStrataGpu === false && strataGpuCount === 1
               ? 'Không nằm trong cấu hình inference'
               : 'Chưa xác nhận phân bổ inference'
 
+        const vramUsed = numOrNull(g.vram_used_mib)
+        const vramTotal = numOrNull(g.vram_total_mib)
+        const vramFree =
+          numOrNull(g.vram_free_mib) ??
+          (vramUsed !== null && vramTotal !== null
+            ? Math.max(0, vramTotal - vramUsed)
+            : null)
+
         return {
           index: numOrNull(g.index) ?? idx,
           name,
-          vram_used_mib: numOrNull(g.vram_used_mib),
-          vram_total_mib: numOrNull(g.vram_total_mib),
+          vram_used_mib: vramUsed,
+          vram_total_mib: vramTotal,
+          vram_free_mib: vramFree,
           temp_c: numOrNull(g.temp_c),
           util_pct: numOrNull(g.util_pct),
-          power_w: isStrataGpu === true ? numOrNull(hw?.gpu_power) : null,
+          power_w:
+            numOrNull(g.power_w) ??
+            (isStrataGpu === true ? numOrNull(hw?.gpu_power) : null),
           power_limit_w:
-            isStrataGpu === true ? numOrNull(hw?.gpu_power_limit) : null,
-          pcie_info: isStrataGpu === true ? strataPcieStr : null,
+            numOrNull(g.power_limit_w) ??
+            (isStrataGpu === true ? numOrNull(hw?.gpu_power_limit) : null),
+          pcie_info:
+            strOrNull(g.pcie) ?? (isStrataGpu === true ? strataPcieStr : null),
           pcie_rx_mb:
-            isStrataGpu === true ? numOrNull(hw?.gpu_pcie_rx_mb) : null,
+            numOrNull(g.pcie_rx_mb) ??
+            (isStrataGpu === true ? numOrNull(hw?.gpu_pcie_rx_mb) : null),
           pcie_tx_mb:
-            isStrataGpu === true ? numOrNull(hw?.gpu_pcie_tx_mb) : null,
+            numOrNull(g.pcie_tx_mb) ??
+            (isStrataGpu === true ? numOrNull(hw?.gpu_pcie_tx_mb) : null),
           placement_label: placementLabel,
         }
       })
@@ -411,21 +543,46 @@ export const adminApi = {
         ? (sm.requests as Array<Record<string, unknown>>)
         : []
       const recentRequests: MonitorRecentRequest[] = rawRequests
-        .slice(0, 8)
-        .map((r) => ({
-          id: strOrNull(r.id) ?? '—',
-          time_iso:
-            typeof r.time === 'number'
-              ? new Date(r.time * 1000).toISOString()
-              : null,
-          duration_s: numOrNull(r.duration_s),
-          finish: strOrNull(r.finish),
-          decode_tok_s: numOrNull(r.decode_tok_s),
-          first_engine_token_s: numOrNull(r.first_engine_token_s),
-          hit_rate: numOrNull(r.hit_rate),
-          prompt_tokens: numOrNull(r.prompt_tokens),
-          output_tokens: numOrNull(r.output_tokens),
-        }))
+        .map((r) => {
+          const tEpoch = numOrNull(r.time)
+          return {
+            id: strOrNull(r.id) ?? '—',
+            time_epoch: tEpoch,
+            time_iso:
+              tEpoch !== null ? new Date(tEpoch * 1000).toISOString() : null,
+            duration_s: numOrNull(r.duration_s),
+            finish: strOrNull(r.finish),
+            decode_tok_s: numOrNull(r.decode_tok_s),
+            prefill_tok_s: numOrNull(r.prefill_tok_s),
+            first_engine_token_s: numOrNull(r.first_engine_token_s),
+            hit_rate: numOrNull(r.hit_rate),
+            prompt_tokens: numOrNull(r.prompt_tokens),
+            prompt_read: numOrNull(r.prompt_read),
+            prompt_total: numOrNull(r.prompt_total),
+            reused: numOrNull(r.reused),
+            output_tokens: numOrNull(r.output_tokens),
+          }
+        })
+        .sort((a, b) => (b.time_epoch ?? 0) - (a.time_epoch ?? 0))
+
+      const rawMcp = Array.isArray(tel.mcp_servers)
+        ? (tel.mcp_servers as Array<Record<string, unknown>>)
+        : Array.isArray(sm?.mcp)
+          ? (sm.mcp as Array<Record<string, unknown>>)
+          : null
+      const mcpServers: MonitorMcpServer[] | null = rawMcp
+        ? rawMcp.map((m) => ({
+            name: strOrNull(m.name) ?? 'mcp',
+            status:
+              m.status === 'connected' || m.status === 'error'
+                ? m.status
+                : 'unknown',
+            tool_count: numOrNull(m.tool_count),
+            tools: Array.isArray(m.tools)
+              ? m.tools.filter((x): x is string => typeof x === 'string')
+              : undefined,
+          }))
+        : null
 
       const strataOk =
         typeof tel.strata_ok === 'boolean' ? tel.strata_ok : null
@@ -461,6 +618,7 @@ export const adminApi = {
         live_phase: strOrNull(live?.phase),
         strata_ok: strataOk,
         model: strOrNull(tel.model) ?? strOrNull(engine?.model),
+        engine_version: strOrNull(engine?.version) ?? strOrNull(engine?.engine),
         parallel: numOrNull(tel.parallel) ?? numOrNull(st?.parallel),
         mode: strOrNull(st?.mode),
         opencode_serve_up:
@@ -479,11 +637,19 @@ export const adminApi = {
         tok_s_mean: numOrNull(live?.tok_s_mean),
         prefill_tok_s_mean: numOrNull(live?.prefill_tok_s_mean),
         tok_s_window_s: numOrNull(live?.tok_s_window_s),
+        live_prompt_tokens: numOrNull(live?.prompt_tokens),
         prompt_read: numOrNull(live?.prompt_read),
         prompt_total: numOrNull(live?.prompt_total),
         generated_tokens: numOrNull(live?.generated),
+        live_max_tokens: numOrNull(live?.max_tokens),
+        live_elapsed_s: numOrNull(live?.elapsed_s),
+        live_reused: numOrNull(live?.reused),
         context_max_tokens: numOrNull(engine?.max_context),
         kv_dtype: strOrNull(engine?.kv),
+        expert_slots: numOrNull(engine?.expert_slots),
+        experts_total: numOrNull(engine?.experts),
+        expert_cache_mib: numOrNull(engine?.expert_cache_mib),
+        vram_free_mib: numOrNull(engine?.vram_free_mib),
         cache_enabled:
           typeof convCache?.enabled === 'boolean' ? convCache.enabled : null,
         cache_budget_mib: numOrNull(convCache?.budget_mib),
@@ -491,6 +657,16 @@ export const adminApi = {
         cache_slots: numOrNull(convCache?.slots),
         cache_parked: numOrNull(convCache?.parked),
         cache_evictions: numOrNull(convCache?.evictions),
+        cache_parks: numOrNull(convCache?.parks),
+        cache_restores: numOrNull(convCache?.restores),
+        cache_last_event: strOrNull(convCache?.last_event),
+        cache_last_tokens: numOrNull(convCache?.last_tokens),
+        cache_last_at:
+          typeof convCache?.last_at === 'number'
+            ? new Date(convCache.last_at * 1000).toISOString()
+            : null,
+        cache_last_reused: numOrNull(convCache?.last_reused),
+        cache_last_prompt: numOrNull(convCache?.last_prompt),
         cache_requests: numOrNull(convCache?.requests),
         cache_requests_reused: numOrNull(convCache?.requests_reused),
         cache_reused_tokens: numOrNull(convCache?.reused_tokens),
@@ -501,8 +677,11 @@ export const adminApi = {
         cpu_name: strOrNull(hwStatic?.cpu_name),
         ram_used_gib: numOrNull(ram?.used_gib) ?? ramUsedFromHw,
         ram_total_gib: numOrNull(ram?.total_gib) ?? ramTotalFromHw,
+        disk_read_mb: numOrNull(hw?.disk_read_mb),
+        disk_write_mb: numOrNull(hw?.disk_write_mb),
         gpus,
         recent_requests: recentRequests,
+        mcp_servers: mcpServers,
         source_label: strOrNull(sm?.source) ?? 'strata_native_metrics',
         source_time:
           typeof sm?.time === 'number'
@@ -519,6 +698,7 @@ export const adminApi = {
       live_phase: null,
       strata_ok: true,
       model: store.telemetry.active_model,
+      engine_version: '0.1.84',
       parallel: store.telemetry.strata_parallel,
       mode: 'mock_staging',
       opencode_serve_up: true,
@@ -529,17 +709,32 @@ export const adminApi = {
       tok_s_mean: store.status.lock_state === 'busy' ? 29.8 : null,
       prefill_tok_s_mean: store.status.lock_state === 'busy' ? 68.4 : null,
       tok_s_window_s: null,
+      live_prompt_tokens: null,
       prompt_read: null,
       prompt_total: null,
       generated_tokens: null,
+      live_max_tokens: null,
+      live_elapsed_s: null,
+      live_reused: null,
       context_max_tokens: 65536,
       kv_dtype: 'int8',
+      expert_slots: 2831,
+      experts_total: 10240,
+      expert_cache_mib: 3437,
+      vram_free_mib: 630,
       cache_enabled: true,
       cache_budget_mib: 24576,
       cache_bytes: 7260038172,
       cache_slots: 12,
       cache_parked: 12,
       cache_evictions: 12,
+      cache_parks: 35,
+      cache_restores: 11,
+      cache_last_event: 'parked',
+      cache_last_tokens: 14115,
+      cache_last_at: checkedAt,
+      cache_last_reused: 9611,
+      cache_last_prompt: 14047,
       cache_requests: 134,
       cache_requests_reused: 92,
       cache_reused_tokens: 1500000,
@@ -550,12 +745,15 @@ export const adminApi = {
       cpu_name: 'Mock Xeon CPU',
       ram_used_gib: store.telemetry.ram_used_gb,
       ram_total_gib: store.telemetry.ram_total_gb,
+      disk_read_mb: 0,
+      disk_write_mb: 0.01,
       gpus: [
         {
           index: 0,
           name: 'NVIDIA GeForce RTX 2070 SUPER',
           vram_used_mib: 7213,
           vram_total_mib: 8192,
+          vram_free_mib: 979,
           temp_c: 31,
           util_pct: 0,
           power_w: 21.2,
@@ -570,6 +768,7 @@ export const adminApi = {
           name: 'Quadro P5000',
           vram_used_mib: 7,
           vram_total_mib: 16384,
+          vram_free_mib: 16377,
           temp_c: 40,
           util_pct: 0,
           power_w: null,
@@ -581,6 +780,7 @@ export const adminApi = {
         },
       ],
       recent_requests: [],
+      mcp_servers: null,
       source_label: 'Staging-Mock Fixture',
       source_time: checkedAt,
       checked_at: checkedAt,
@@ -613,7 +813,14 @@ export const adminApi = {
       return {
         groups: sysData?.groups ?? [],
         systems: sysData?.systems ?? [],
-        credentials: credData?.credentials ?? [],
+        credentials: (credData?.credentials ?? []).map((c) => {
+          const raw = c as InventoryCredential & { secret_masked?: string }
+          return {
+            ...raw,
+            masked_preview:
+              raw.masked_preview ?? raw.secret_masked ?? '••••••••',
+          }
+        }),
       }
     }
     return {
@@ -623,21 +830,48 @@ export const adminApi = {
     }
   },
 
-  async createGroup(input: {
+  async upsertGroup(input: {
+    id?: string
     name: string
-    environment: 'Lab' | 'Staging'
+    environment: string
     description: string
   }): Promise<InventoryGroup> {
-    assertMockWriteAllowed()
+    if (!IS_ROUND_A_MOCK) {
+      return postAdminJson<InventoryGroup>('/groups', {
+        id: input.id || undefined,
+        name: input.name.trim(),
+        environment: input.environment.trim(),
+        description: input.description.trim(),
+      })
+    }
+    if (input.id) {
+      const idx = store.groups.findIndex((g) => g.id === input.id)
+      if (idx === -1) throw new Error('Không tìm thấy nhóm.')
+      store.groups[idx] = {
+        ...store.groups[idx],
+        name: input.name.trim(),
+        environment: input.environment as 'Lab' | 'Staging',
+        description: input.description.trim(),
+      }
+      return structuredClone(store.groups[idx])
+    }
     const group: InventoryGroup = {
       id: `grp_${Date.now().toString(36)}`,
       name: input.name.trim(),
-      environment: input.environment,
+      environment: input.environment as 'Lab' | 'Staging',
       description: input.description.trim(),
       created_at: Date.now(),
     }
     store.groups.push(group)
     return structuredClone(group)
+  },
+
+  async createGroup(input: {
+    name: string
+    environment: 'Lab' | 'Staging'
+    description: string
+  }): Promise<InventoryGroup> {
+    return this.upsertGroup(input)
   },
 
   async deleteGroup(groupId: string): Promise<void> {
@@ -656,8 +890,19 @@ export const adminApi = {
     os_type: string
     notes: string
     tags: string[]
+    enabled?: boolean
   }): Promise<InventorySystem> {
-    assertMockWriteAllowed()
+    if (!IS_ROUND_A_MOCK) {
+      return postAdminJson<InventorySystem>('/systems', {
+        group_id: input.group_id,
+        display_name: input.display_name.trim(),
+        hostname: input.hostname.trim(),
+        os_type: input.os_type.trim(),
+        notes: input.notes.trim(),
+        tags: input.tags,
+        enabled: input.enabled ?? false,
+      })
+    }
     const sys: InventorySystem = {
       id: `sys_${Date.now().toString(36)}`,
       group_id: input.group_id,
@@ -666,7 +911,7 @@ export const adminApi = {
       os_type: input.os_type.trim(),
       notes: input.notes.trim(),
       tags: input.tags,
-      enabled: true,
+      enabled: input.enabled ?? false,
       created_at: Date.now(),
       endpoints: [],
     }
@@ -689,7 +934,12 @@ export const adminApi = {
       >
     >
   ): Promise<InventorySystem> {
-    assertMockWriteAllowed()
+    if (!IS_ROUND_A_MOCK) {
+      return postAdminJson<InventorySystem>('/systems', {
+        id,
+        ...patch,
+      })
+    }
     const idx = store.systems.findIndex((s) => s.id === id)
     if (idx === -1) throw new Error('Không tìm thấy máy chủ.')
     store.systems[idx] = { ...store.systems[idx], ...patch }
@@ -708,7 +958,20 @@ export const adminApi = {
       'id' | 'system_id' | 'last_check_status' | 'last_check_at' | 'last_check_detail'
     > & { id?: string }
   ): Promise<InventoryEndpoint> {
-    assertMockWriteAllowed()
+    if (!IS_ROUND_A_MOCK) {
+      return postAdminJson<InventoryEndpoint>('/endpoints', {
+        id: input.id || undefined,
+        system_id: systemId,
+        display_name: input.display_name.trim(),
+        protocol: input.protocol,
+        address: input.address.trim(),
+        port: input.port,
+        database_name: input.database_name.trim(),
+        default_path: input.default_path.trim(),
+        credential_id: input.credential_id,
+        enabled: input.enabled,
+      })
+    }
     const sys = store.systems.find((s) => s.id === systemId)
     if (!sys) throw new Error('Không tìm thấy máy chủ.')
 
@@ -750,6 +1013,19 @@ export const adminApi = {
     sys.endpoints = sys.endpoints.filter((e) => e.id !== endpointId)
   },
 
+  async checkEndpoint(
+    systemId: string,
+    endpointId: string
+  ): Promise<InventoryEndpoint> {
+    if (!IS_ROUND_A_MOCK) {
+      return postAdminJson<InventoryEndpoint>(
+        `/endpoints/${encodeURIComponent(endpointId)}/check`,
+        {}
+      )
+    }
+    return this.checkEndpointMock(systemId, endpointId)
+  },
+
   async checkEndpointMock(
     systemId: string,
     endpointId: string
@@ -764,15 +1040,44 @@ export const adminApi = {
     return structuredClone(ep)
   },
 
-  async createCredential(input: {
+  async upsertCredential(input: {
+    id?: string
     label: string
     username: string
     secret_type: 'password' | 'private_key' | 'token'
-    secret_value: string
+    secret_value?: string
   }): Promise<InventoryCredential> {
-    assertMockWriteAllowed()
-    void input.secret_value
+    if (!IS_ROUND_A_MOCK) {
+      const payload: Record<string, unknown> = {
+        id: input.id || undefined,
+        label: input.label.trim(),
+        username: input.username.trim(),
+        secret_type: input.secret_type,
+      }
+      if (input.secret_value && input.secret_value.length > 0) {
+        payload.secret_value = input.secret_value
+      }
+      const res = await postAdminJson<
+        InventoryCredential & { secret_masked?: string }
+      >('/credentials', payload)
+      return {
+        ...res,
+        masked_preview: res.masked_preview ?? res.secret_masked ?? '••••••••',
+      }
+    }
     const now = Date.now()
+    if (input.id) {
+      const idx = store.credentials.findIndex((c) => c.id === input.id)
+      if (idx === -1) throw new Error('Không tìm thấy tài khoản.')
+      store.credentials[idx] = {
+        ...store.credentials[idx],
+        label: input.label.trim(),
+        username: input.username.trim(),
+        secret_type: input.secret_type,
+        updated_at: now,
+      }
+      return structuredClone(store.credentials[idx])
+    }
     const cred: InventoryCredential = {
       id: `cred_${now.toString(36)}`,
       label: input.label.trim(),
@@ -785,6 +1090,15 @@ export const adminApi = {
     }
     store.credentials.push(cred)
     return structuredClone(cred)
+  },
+
+  async createCredential(input: {
+    label: string
+    username: string
+    secret_type: 'password' | 'private_key' | 'token'
+    secret_value: string
+  }): Promise<InventoryCredential> {
+    return this.upsertCredential(input)
   },
 
   async deleteCredential(id: string): Promise<void> {

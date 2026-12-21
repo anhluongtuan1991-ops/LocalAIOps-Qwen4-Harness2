@@ -94,7 +94,7 @@ try {
   assert.ok(monBody.includes('Không nằm trong cấu hình inference'), 'F3 FAIL: Missing non-inference GPU placement label')
   assert.ok(monBody.includes('Không có dữ liệu'), 'F3 FAIL: Missing fields must display Không có dữ liệu')
   assert.ok(monBody.includes('Conversation Cache & Tích lũy'), 'F3 FAIL: Missing Conversation Cache section')
-  assert.ok(monBody.includes('Mẫu đo thực trong phiên'), 'F3 FAIL: Missing in-session sample table')
+  assert.ok(monBody.includes('Chi tiết mẫu đo thực trong phiên'), 'F3 FAIL: Missing in-session sample table')
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'f3-monitor-desktop.png') })
 
   // 3. F3: Monitor AI Mobile 390x844
