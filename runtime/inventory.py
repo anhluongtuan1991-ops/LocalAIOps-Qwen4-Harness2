@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from .crypto_store import DEFAULT_KEY_FILE, decrypt_secret, encrypt_secret, rotate_key
+from .sql_safety import classify_sql_statement
 
 SUPPORTED_PROTOCOLS = ("SSH", "SQL Server", "PostgreSQL", "HTTP", "HTTPS")
 SECRET_TYPES = ("password", "private_key", "token")
@@ -568,6 +569,123 @@ class InventoryStore:
                 return self._record_check(eid, "AUTH_FAILED", msg[:200])
             return self._record_check(eid, "UNREACHABLE", f"{type(exc).__name__}: {msg[:180]}")
 
+    def _load_sql_pilot_policy(self) -> dict[str, Any]:
+        policy_path = Path(os.environ.get("AIOPS_SQL_PILOT_POLICY", "/data/aiops-qwen4/config/sql_pilot_policy.json"))
+        if policy_path.is_file():
+            try:
+                data = json.loads(policy_path.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return data
+            except Exception:
+                pass
+        return {
+            "allowed_environments": ["LAB", "DEV"],
+            "allowed_endpoints": [],
+            "deny_environments": ["Production", "PROD"],
+        }
+
+    def get_endpoint_policy(self, eid: str) -> dict[str, Any]:
+        with contextlib.closing(self._conn()) as conn:
+            row = conn.execute(
+                "SELECT e.*, s.display_name AS system_name, s.enabled AS system_enabled, g.name AS group_name, g.environment AS group_env "
+                "FROM endpoints e JOIN systems s ON e.system_id = s.id JOIN groups g ON s.group_id = g.id WHERE e.id=?",
+                (eid,),
+            ).fetchone()
+        if not row:
+            return {"exists": False, "enabled": False, "read_allowed": False, "reason": f"Endpoint {eid} not found"}
+        ep = dict(row)
+        enabled = bool(ep["enabled"]) and bool(ep["system_enabled"])
+        proto = ep["protocol"]
+        if proto not in ("SQL Server", "PostgreSQL"):
+            return {"exists": True, "enabled": enabled, "read_allowed": False, "reason": f"Protocol {proto} is not a SQL endpoint", **ep}
+        policy = self._load_sql_pilot_policy()
+        env_norm = str(ep.get("group_env") or "").strip().upper()
+        deny_envs = {str(x).strip().upper() for x in (policy.get("deny_environments") or ["PRODUCTION", "PROD"])}
+        allow_envs = {str(x).strip().upper() for x in (policy.get("allowed_environments") or [])}
+        allow_eps = {str(x).strip() for x in (policy.get("allowed_endpoints") or [])}
+        if env_norm in deny_envs:
+            return {"exists": True, "enabled": enabled, "read_allowed": False, "reason": f"Environment {ep.get('group_env')} is denied for auto read", **ep}
+        read_ok = enabled and ((eid in allow_eps) or (env_norm in allow_envs))
+        return {
+            **ep,
+            "exists": True,
+            "enabled": enabled,
+            "read_allowed": read_ok,
+            "reason": "Allowed by SQL read policy" if read_ok else "Endpoint/environment not in SQL read_allow policy",
+        }
+
+    def inspect_sql_target(self, eid: str, sql: str) -> dict[str, Any]:
+        pol = self.get_endpoint_policy(eid)
+        if not pol.get("exists"):
+            return {
+                "ok": False,
+                "endpoint_id": eid,
+                "endpoint_name": "unknown",
+                "database": "unknown",
+                "protocol": "unknown",
+                "enabled": False,
+                "read_allowed": False,
+                "operation_category": "UNSAFE_OR_UNKNOWN",
+                "reason": pol.get("reason", "Endpoint not found"),
+                "risk": "Target endpoint does not exist.",
+            }
+        proto = pol["protocol"]
+        if proto in ("SQL Server", "PostgreSQL"):
+            cls = classify_sql_statement(sql, proto)
+        else:
+            cls = {"is_safe_read": False, "operation_category": "UNSAFE_OR_UNKNOWN", "reason": pol.get("reason"), "risk": "Unsupported SQL protocol"}
+        return {
+            "ok": True,
+            "endpoint_id": eid,
+            "endpoint_name": pol.get("display_name") or pol.get("system_name") or eid,
+            "system_name": pol.get("system_name") or "",
+            "database": pol.get("database_name") or ("master" if proto == "SQL Server" else "postgres"),
+            "protocol": proto,
+            "enabled": bool(pol.get("enabled")),
+            "read_allowed": bool(pol.get("read_allowed")),
+            "is_safe_read": bool(cls.get("is_safe_read")),
+            "operation_category": cls.get("operation_category"),
+            "reason": cls.get("reason"),
+            "risk": cls.get("risk"),
+        }
+
+    def exec_db_read(self, eid: str, sql: str, *, timeout_s: int = 60) -> dict[str, Any]:
+        """Execute a strictly AST-verified single read-only SQL query on an enabled pilot/lab endpoint."""
+        pol = self.get_endpoint_policy(eid)
+        if not pol.get("exists") or not pol.get("enabled"):
+            return {"ok": False, "status": "BLOCKED", "error_code": "ENDPOINT_NOT_FOUND_OR_DISABLED", "error": pol.get("reason", "Endpoint disabled or missing")}
+        if not pol.get("read_allowed"):
+            return {"ok": False, "status": "BLOCKED", "error_code": "READ_NOT_ALLOWED_ON_ENDPOINT", "error": pol.get("reason", "Endpoint not in read_allow policy")}
+        proto = pol["protocol"]
+        cls = classify_sql_statement(sql, proto)
+        if not cls.get("is_safe_read"):
+            return {
+                "ok": False,
+                "status": "BLOCKED",
+                "error_code": "UNSAFE_OR_WRITE_SQL_BLOCKED",
+                "operation_category": cls.get("operation_category"),
+                "reason": cls.get("reason"),
+                "risk": cls.get("risk"),
+                "error": f"Blocked in db_read ({cls.get('operation_category')}): {cls.get('reason')}. Use db_write (requires Owner approval).",
+            }
+        res = self.exec_on_endpoint(eid, sql, timeout_s=timeout_s, allow_write=False)
+        res["ast_read_verified"] = True
+        res["operation_category"] = cls.get("operation_category")
+        return res
+
+    def exec_db_write(self, eid: str, sql: str, *, timeout_s: int = 60) -> dict[str, Any]:
+        """Execute a SQL statement on an enabled SQL endpoint (called after native db_write approval)."""
+        pol = self.get_endpoint_policy(eid)
+        if not pol.get("exists") or not pol.get("enabled"):
+            return {"ok": False, "status": "BLOCKED", "error_code": "ENDPOINT_NOT_FOUND_OR_DISABLED", "error": pol.get("reason", "Endpoint disabled or missing")}
+        proto = pol["protocol"]
+        if proto not in ("SQL Server", "PostgreSQL"):
+            return {"ok": False, "status": "BLOCKED", "error_code": "UNSUPPORTED_SQL_PROTOCOL", "error": f"Unsupported SQL protocol: {proto}"}
+        cls = classify_sql_statement(sql, proto)
+        res = self.exec_on_endpoint(eid, sql, timeout_s=timeout_s, allow_write=True)
+        res["operation_category"] = cls.get("operation_category")
+        return res
+
     def exec_on_endpoint(
         self,
         eid: str,
@@ -942,6 +1060,15 @@ if __name__ == "__main__":
     p_exec.add_argument("payload", nargs="?", default="")
     p_exec.add_argument("--method", default="GET")
     p_exec.add_argument("--path", default="")
+    p_insp = sub.add_parser("inspect-sql")
+    p_insp.add_argument("endpoint_id")
+    p_insp.add_argument("sql")
+    p_ro = sub.add_parser("exec-ro")
+    p_ro.add_argument("endpoint_id")
+    p_ro.add_argument("sql")
+    p_rw = sub.add_parser("exec-rw")
+    p_rw.add_argument("endpoint_id")
+    p_rw.add_argument("sql")
     args = parser.parse_args()
 
     store = InventoryStore(Path(args.db))
@@ -953,3 +1080,9 @@ if __name__ == "__main__":
         print(json.dumps(store.check_endpoint(args.endpoint_id), ensure_ascii=False, indent=2))
     elif args.cmd == "exec":
         print(json.dumps(store.exec_on_endpoint(args.endpoint_id, args.payload, http_method=args.method, http_path=args.path), ensure_ascii=False, indent=2))
+    elif args.cmd == "inspect-sql":
+        print(json.dumps(store.inspect_sql_target(args.endpoint_id, args.sql), ensure_ascii=False, indent=2))
+    elif args.cmd == "exec-ro":
+        print(json.dumps(store.exec_db_read(args.endpoint_id, args.sql), ensure_ascii=False, indent=2))
+    elif args.cmd == "exec-rw":
+        print(json.dumps(store.exec_db_write(args.endpoint_id, args.sql), ensure_ascii=False, indent=2))
