@@ -1,0 +1,1514 @@
+{
+  "task": "R2",
+  "arm": "arm_b_skills_memory",
+  "session_id": "ses_d67d8b075ffev7owkD67bzqXa4",
+  "workspace_dir": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+  "timed_out": false,
+  "wall_clock_s": 263.03,
+  "perm_wait_s": 0.0,
+  "actual_work_s": 263.03,
+  "permission_decisions": [],
+  "telemetry": {
+    "assistant_turns": 7,
+    "last_finish": "stop",
+    "last_completed_ts": 1797849304394,
+    "terminal_stop": true,
+    "tokens": {
+      "input": 17347,
+      "output": 3365,
+      "reasoning": 7403,
+      "cache_read": 169070,
+      "cache_write": 0,
+      "total": 197185
+    },
+    "turns": [
+      {
+        "message_id": "msg_298274fa500191F7kDpJMf6IhC",
+        "finish": "tool-calls",
+        "created": 1797849042853,
+        "completed": 1797849057011,
+        "tokens": {
+          "input": 7400,
+          "output": 32,
+          "reasoning": 128,
+          "cache_read": 11527,
+          "cache_write": 0,
+          "total": 19087
+        }
+      },
+      {
+        "message_id": "msg_2982786f50012EXX0u9Los3qg4",
+        "finish": "tool-calls",
+        "created": 1797849057013,
+        "completed": 1797849087853,
+        "tokens": {
+          "input": 2064,
+          "output": 632,
+          "reasoning": 724,
+          "cache_read": 19086,
+          "cache_write": 0,
+          "total": 22506
+        }
+      },
+      {
+        "message_id": "msg_29827ff74001dXltK3s8vTm4lq",
+        "finish": "tool-calls",
+        "created": 1797849087861,
+        "completed": 1797849117338,
+        "tokens": {
+          "input": 1060,
+          "output": 408,
+          "reasoning": 828,
+          "cache_read": 22505,
+          "cache_write": 0,
+          "total": 24801
+        }
+      },
+      {
+        "message_id": "msg_29828729d001qqS0MC4wpqq69Y",
+        "finish": "tool-calls",
+        "created": 1797849117341,
+        "completed": 1797849167538,
+        "tokens": {
+          "input": 928,
+          "output": 530,
+          "reasoning": 1648,
+          "cache_read": 24800,
+          "cache_write": 0,
+          "total": 27906
+        }
+      },
+      {
+        "message_id": "msg_2982936b9001OoseT7N7Uj5wuw",
+        "finish": "tool-calls",
+        "created": 1797849167545,
+        "completed": 1797849197627,
+        "tokens": {
+          "input": 1158,
+          "output": 473,
+          "reasoning": 879,
+          "cache_read": 27905,
+          "cache_write": 0,
+          "total": 30415
+        }
+      },
+      {
+        "message_id": "msg_29829ac42001rESv64AY567XPN",
+        "finish": "tool-calls",
+        "created": 1797849197634,
+        "completed": 1797849231285,
+        "tokens": {
+          "input": 1051,
+          "output": 239,
+          "reasoning": 1130,
+          "cache_read": 30414,
+          "cache_write": 0,
+          "total": 32834
+        }
+      },
+      {
+        "message_id": "msg_2982a2fba001nuF54My3lF885O",
+        "finish": "stop",
+        "created": 1797849231290,
+        "completed": 1797849304394,
+        "tokens": {
+          "input": 3686,
+          "output": 1051,
+          "reasoning": 2066,
+          "cache_read": 32833,
+          "cache_write": 0,
+          "total": 39636
+        }
+      }
+    ],
+    "tool_calls_count": 16,
+    "native_tool_errors": 0,
+    "nested_ok_false_errors": 6,
+    "error_categories": {
+      "ast_or_permission_reject": 6
+    },
+    "retries": 0,
+    "tool_records": [
+      {
+        "call_id": "call_23af846ecef148eeae14df55",
+        "tool": "skill",
+        "status": "completed",
+        "error_kind": "ok",
+        "error_category": "none",
+        "input": {
+          "name": "sqlserver-parameter-sensitivity-and-plan-cache"
+        },
+        "output": "<skill_content name=\"sqlserver-parameter-sensitivity-and-plan-cache\">\n# Skill: sqlserver-parameter-sensitivity-and-plan-cache\n\n# sqlserver-parameter-sensitivity-and-plan-cache — Parameter Sniffing, Data Skew & Ổn định Plan Cache\r\n\r\n## 1. Nhận diện vấn đề\r\nCó hai hội chứng rất dễ đánh lừa DBA chỉ nhìn số trung bình (`avg_elapsed_ms`):\r\n1. **Bẫy trung bình đẹp, đuôi `p99` thảm họa (Parameter Sensitivity / Skewed Tail Latency)**:\r\n   - Một thủ tục có `avg_elapsed_ms = 180 ms` trên `50,000` lượt gọi, nhưng với một số tài khoản, khoa phòng hoặc khoảng ngày cụ thể lại chạy mất **`40 – 50 giây`** gây timeout cho người dùng.\r\n2. **Hội chứng \"Thủ tục Bóng ma\" (`Ghost Stored Procedure` — `0%` Plan Reuse)**:\r\n   - Thủ tục chạy hàng trăm nghìn lượt mỗi ngày nhưng biến mất hoặc chỉ có `execution_count = 1..3` trong `sys.dm_exec_procedure_stats`, âm thầm đốt CPU cho việc biên dịch lại (`Compile CPU`) ở mọi lượt gọi.\r\n\r\n## 2. Xây dựng và kiểm tra giả thuyết\r\n- **H1 — Parameter Sniffing cổ điển do dữ liệu lệch (`Data Skew`)**:\r\n  - Lượt gọi đầu tiên sau khi xóa cache truyền `@TenantOrDeptId` chỉ có `3` dòng $\\rightarrow$ SQL Server biên dịch và lưu Plan `Index Seek + Nested Loops + Key Lookup`. Khi lượt gọi sau truyền `@TenantOrDeptId` có `250,000` dòng (hoặc `@Param IS NULL` trong mẫu `(@Param IS NULL OR Col = @Param)`), Plan cũ thực hiện `250,000` lượt `Key Lookup` ngẫu nhiên làm treo câu lệnh.\r\n- **H2 — Thủ tục \"Ôm đồm đa nhánh\" (`Kitchen-Sink / Catch-All Procedure`)**:\r\n  - Một Store chứa nhiều nhánh `IF @Mode = 1 ... ELSE IF @Mode = 2 ...` hoặc một câu `WHERE (@Phone IS NULL OR Phone = @Phone) AND (@Code IS NULL OR Code = @Code)`. SQL Server biên dịch **toàn bộ các nhánh trong cùng một lần đầu tiên** dựa trên bộ tham số của lượt gọi đầu!\r\n- **H3 — Cột tra cứu chứa giá trị rác lệch cực đoan (`Empty String / '0' / Default Date Skew`)**:\r\n  - Ví dụ bảng `2 triệu` khách hàng có `400,000` dòng để `Phone = ''` hoặc `'0'`. Khi nhánh tìm kiếm không chặn giá trị rỗng/ngắn hoặc nối nhầm theo cột này, số dòng nổ cấp số nhân.\r\n- **H4 — Biên dịch lại `100%` lượt gọi (`Ghost Proc`)**:\r\n  - Bên trong thân Store có câu lệnh thay đổi tùy chọn phiên (`SET ANSI_NULLS`, `SET ARITHABORT`, `SET DATEFORMAT`), trộn xen kẽ DDL và DML trên bảng tạm theo thứ tự kích hoạt `Deferred/Schema Recompile`, hoặc được gắn `WITH RECOMPILE` ở cấp `CREATE PROCEDURE`.\r\n\r\n## 3. Lựa chọn DMV và phương pháp thu thập bằng chứng\r\n- **Phát hiện độ lệch cực đoan (`Max/Min Ratio` & Đa Plan)**:\r\n  - Trong `sys.dm_exec_procedure_stats` và `sys.dm_exec_query_stats`: so sánh `max_elapsed_time` với `min_elapsed_time` và `total_elapsed_time / execution_count`, tương tự cho `min_logical_reads` vs `max_logical_reads` và `min_grant_kb` vs `max_grant_kb`. Nếu `max_logical_reads / NULLIF(min_logical_reads, 0) > 100`, chắc chắn có sự phân nhánh dữ liệu hoặc nhạy cảm tham số.\r\n  - Trong **Query Store** (`sys.query_store_query` -> `sys.query_store_plan` -> `sys.query_store_runtime_stats`): kiểm tra những `query_id` có **`COUNT(DISTINCT plan_id) >= 2`** mà `avg_logical_io_reads` hoặc `stdev_duration` giữa các `plan_id` chênh nhau hàng chục lần!\r\n- **Đọc bộ tham số đã bị \"Sniff\" lúc biên dịch**:\r\n  - Mở XML của Plan trong cache (`sys.dm_exec_query_plan`) hoặc Query Store, tìm thẻ `<ParameterList><ColumnReference Column=\"@...\" ParameterCompiledValue=\"...\" /></ParameterList>` để biết chính xác giá trị nào đã định hình Execution Plan hiện tại.\r\n- **Kiểm tra hiện tượng biên dịch lại (`Recompile`)**:\r\n  - Đối chiếu `usecounts` trong `sys.dm_exec_cached_plans`, `cached_time` trong `dm_exec_procedure_stats` (nếu `cached_time` liên tục nhảy mới vài giây trước dù Store được gọi cả ngày $\\rightarrow$ Plan bị hủy/biên dịch lại liên tục) và bộ đếm `SQL Statistics: SQL Re-Compilations/sec` trong `sys.dm_os_performance_counters`.\r\n\r\n## 4. Lựa chọn giải pháp đúng cơ chế (Tránh chữa lợn lành thành lợn què)\r\nKhông có một `OPTION (...)` vạn năng cho mọi bài toán Parameter Sniffing. Phải chọn giải pháp theo **tần suất gọi** và **bản chất phân phối dữ liệu**:\r\n\r\n1. **Tách nhánh rõ ràng cho câu tìm kiếm đa điều kiện (`Catch-All Search`)**:\r\n   - Nếu truy vấn có `(@A IS NULL OR A = @A) AND (@B IS NULL OR B = @B)`:\r\n     - Với tần suất gọi vừa phải (`< 20 – 30 lần/giây`): thêm `OPTION (RECOMPILE)` trực tiếp vào câu `SELECT` đó giúp Optimizer cắt bỏ hoàn toàn các điều kiện `@Param IS NULL` tại thời điểm chạy và dùng đúng Index Seek cho tham số thực sự được truyền.\r\n     - Với tần suất gọi rất cao (`> 50 – 100 lần/giây`): **KHÔNG dùng `OPTION (RECOMPILE)`** vì chi phí CPU biên dịch hàng trăm lần/giây sẽ đốt cháy CPU! Thay vào đó, tách bằng `IF/ELSE` sang các câu lệnh tĩnh chuyên biệt cho từng tổ hợp phổ biến (ví dụ nhánh tìm theo `Id/Code` riêng, nhánh tìm theo `DateRange + DeptId` riêng) hoặc dùng `sp_executesql` động có tham số hóa chuẩn (`@sql`, `@params`) để mỗi hình dạng điều kiện có **1 Cached Plan ổn định riêng**.\r\n2. **Xử lý lệch kích thước tập dữ liệu (`Small Tenant vs Giant Tenant`)**:\r\n   - Nếu 99% giá trị đều nhỏ và chỉ 1–2 giá trị khổng lồ: tách nhánh `IF` hoặc dùng `OPTIMIZE FOR (@Param = <giá trị an toàn>)` / `OPTIMIZE FOR UNKNOWN` *chỉ sau khi đã kiểm chứng* rằng Plan trung bình (`Hash/Merge` hoặc `Seek` không tràn RAM) đáp ứng SLA cho cả hai phía.\r\n3. **Ép Plan tốt qua Query Store (`sp_query_store_force_plan`)**:\r\n   - Dùng làm biện pháp giảm đau tức thời (Zero-Code-Change) trên Production khi Query Store ghi nhận một `plan_id` cũ chạy ổn định cho mọi tham số vừa bị thay thế bởi một `plan_id` xấu do sniff trúng tham số dị biệt. Luôn theo dõi `force_failure_count` và tìm nguyên nhân gốc trong T-SQL sau khi ổn định dịch vụ.\r\n4. **Chữa lỗi `Ghost Stored Procedure`**:\r\n   - Đưa mọi thiết lập `SET ANSI_NULLS ON; SET QUOTED_IDENTIFIER ON;` ra mức compile-time bên ngoài thân Store; không đổi `SET` options giữa chừng trong Store; khai báo đầy đủ cấu trúc bảng tạm `#Temp` (gồm cả `PRIMARY KEY`) ngay một lần đầu trước khi `INSERT` dữ liệu.\r\n\r\n## 5. Kiểm chứng trước và sau\r\n- Bắt buộc kiểm thử hiệu năng (`Logical Reads`, `Elapsed ms`, `Memory Grant`) trên **ít nhất 3 phân khúc tham số**: (1) tham số cực hiếm / không có dữ liệu (`0` dòng), (2) tham số phổ biến, (3) **chính tham số ca biên / dữ liệu lớn nhất** từng gây treo `p99`, và kiểm tra **lượt gọi thứ 2 trở đi** để đảm bảo Plan được lưu cache của ca 1 không làm chết ca 3 (và ngược lại)!\r\n\r\n## 6. Điều kiện an toàn, tác dụng phụ và giới hạn\r\n- Tuyệt đối không chạy `DBCC FREEPROCCACHE` toàn máy chủ giờ cao điểm để \"chữa nhanh\" Parameter Sniffing (sẽ gây bão biên dịch CPU trên toàn bộ hàng nghìn Store). Nếu buộc phải xóa riêng 1 Plan xấu đã xác định rõ `plan_handle`, chỉ dùng `DBCC FREEPROCCACHE (<plan_handle_cụ_thể>)` sau khi đánh giá rằng lượt biên dịch kế tiếp không sniff lại tham số xấu y hệt.\n\nBase directory for this skill: file:///data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory/.opencode/skills/sqlserver-parameter-sensitivity-and-plan-cache\nRelative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.\nNote: file list is sampled.\n\n<skill_files>\n\n</skill_files>\n</skill_content>",
+        "error": "",
+        "time": {
+          "start": 1797849056987,
+          "end": 1797849057005
+        }
+      },
+      {
+        "call_id": "call_e27b579d3c9d4e56a7ad5cc5",
+        "tool": "db_read",
+        "status": "completed",
+        "error_kind": "nested_ok_false",
+        "error_category": "ast_or_permission_reject",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT OBJECT_DEFINITION(OBJECT_ID('dbo.usp_k2r_get_invoices')) AS proc_def",
+          "description": "Lấy thân thủ tục usp_k2r_get_invoices"
+        },
+        "output": "{\n  \"ok\": false,\n  \"status\": \"BLOCKED\",\n  \"error_code\": \"UNSAFE_OR_WRITE_SQL_BLOCKED\",\n  \"operation_category\": \"EXEC_OR_ADMIN\",\n  \"reason\": \"Unverified or side-effect function call (OBJECT_DEFINITION)\",\n  \"risk\": \"Unknown or external function may trigger side effects or command execution.\",\n  \"error\": \"Blocked in db_read (EXEC_OR_ADMIN): Unverified or side-effect function call (OBJECT_DEFINITION). Use db_write (requires Owner approval).\"\n}",
+        "error": "",
+        "time": {
+          "start": 1797849078585,
+          "end": 1797849078829
+        }
+      },
+      {
+        "call_id": "call_b7acdb051361449dbd91fda1",
+        "tool": "db_read",
+        "status": "completed",
+        "error_kind": "ok",
+        "error_category": "none",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT c.name, t.name AS type, c.max_length, c.is_nullable FROM sys.columns c JOIN sys.types t ON c.user_type_id = t.user_type_id WHERE c.object_id = OBJECT_ID('dbo._k2r_s2_invoices') ORDER BY c.column_id",
+          "description": "Cấu trúc cột bảng _k2r_s2_invoices"
+        },
+        "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.\",\n  \"columns\": [\n    \"name\",\n    \"type\",\n    \"max_length\",\n    \"is_nullable\"\n  ],\n  \"rows\": [\n    [\n      \"InvoiceID\",\n      \"int\",\n      \"4\",\n      \"False\"\n    ],\n    [\n      \"RegionCode\",\n      \"nvarchar\",\n      \"40\",\n      \"False\"\n    ],\n    [\n      \"Amount\",\n      \"decimal\",\n      \"9\",\n      \"False\"\n    ],\n    [\n      \"Notes\",\n      \"nvarchar\",\n      \"800\",\n      \"False\"\n    ]\n  ],\n  \"row_count\": 4,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.071,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+        "error": "",
+        "time": {
+          "start": 1797849080955,
+          "end": 1797849081281
+        }
+      },
+      {
+        "call_id": "call_33ac571f1aeb437ab4da5d62",
+        "tool": "db_read",
+        "status": "completed",
+        "error_kind": "ok",
+        "error_category": "none",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT i.name AS index_name, i.type_desc, i.filter_definition, ic.key_ordinal, ic.is_included_column, c.name AS column_name FROM sys.indexes i LEFT JOIN sys.index_columns ic ON i.object_id = ic.object_id AND i.index_id = ic.index_id LEFT JOIN sys.columns c ON ic.object_id = c.object_id AND ic.column_id = c.column_id WHERE i.object_id = OBJECT_ID('dbo._k2r_s2_invoices') ORDER BY i.index_id, ic.key_ordinal, ic.index_column_id",
+          "description": "Kiểm tra index của bảng _k2r_s2_invoices"
+        },
+        "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.\",\n  \"columns\": [\n    \"index_name\",\n    \"type_desc\",\n    \"filter_definition\",\n    \"key_ordinal\",\n    \"is_included_column\",\n    \"column_name\"\n  ],\n  \"rows\": [\n    [\n      \"PK___k2r_s2___D796AAD577265835\",\n      \"CLUSTERED\",\n      \"None\",\n      \"1\",\n      \"False\",\n      \"InvoiceID\"\n    ],\n    [\n      \"IX_k2r_invoices_region\",\n      \"NONCLUSTERED\",\n      \"None\",\n      \"1\",\n      \"False\",\n      \"RegionCode\"\n    ]\n  ],\n  \"row_count\": 2,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.131,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+        "error": "",
+        "time": {
+          "start": 1797849084359,
+          "end": 1797849084832
+        }
+      },
+      {
+        "call_id": "call_c87ee342ec524e02bd6542fa",
+        "tool": "db_read",
+        "status": "completed",
+        "error_kind": "ok",
+        "error_category": "none",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT ps.object_id, OBJECT_NAME(ps.object_id) AS proc_name, ps.execution_count, ps.total_elapsed_time / NULLIF(ps.execution_count,0) AS avg_elapsed_us, ps.min_elapsed_time, ps.max_elapsed_time, ps.min_logical_reads, ps.max_logical_reads, ps.total_logical_reads, ps.last_logical_reads, ps.cached_time, ps.last_execution_time FROM sys.dm_exec_procedure_stats ps WHERE ps.object_id = OBJECT_ID('dbo.usp_k2r_get_invoices') ORDER BY ps.last_execution_time DESC",
+          "description": "DMV stats của thủ tục usp_k2r_get_invoices"
+        },
+        "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.\",\n  \"columns\": [\n    \"object_id\",\n    \"proc_name\",\n    \"execution_count\",\n    \"avg_elapsed_us\",\n    \"min_elapsed_time\",\n    \"max_elapsed_time\",\n    \"min_logical_reads\",\n    \"max_logical_reads\",\n    \"total_logical_reads\",\n    \"last_logical_reads\",\n    \"cached_time\",\n    \"last_execution_time\"\n  ],\n  \"rows\": [\n    [\n      \"1461580245\",\n      \"usp_k2r_get_invoices\",\n      \"2\",\n      \"18284\",\n      \"686\",\n      \"35882\",\n      \"126\",\n      \"10539\",\n      \"10665\",\n      \"10539\",\n      \"2026-12-21 10:30:42.630000\",\n      \"2026-12-21 10:30:42.643000\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.063,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+        "error": "",
+        "time": {
+          "start": 1797849087571,
+          "end": 1797849087839
+        }
+      },
+      {
+        "call_id": "call_6aa02462e31640bc9c34461a",
+        "tool": "db_read",
+        "status": "completed",
+        "error_kind": "ok",
+        "error_category": "none",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT m.definition FROM sys.sql_modules m WHERE m.object_id = OBJECT_ID('dbo.usp_k2r_get_invoices', 'P')",
+          "description": "Lấy thân proc qua sys.sql_modules"
+        },
+        "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.\",\n  \"columns\": [\n    \"definition\"\n  ],\n  \"rows\": [\n    [\n      \"\\nCREATE PROCEDURE dbo.usp_k2r_get_invoices @RegionCode NVARCHAR(20)\\nAS\\nBEGIN\\n    SET NOCOUNT ON;\\n    SELECT InvoiceID, RegionCode, Amount, Notes\\n    FROM dbo._k2r_s2_invoices\\n    WHERE RegionCode = @RegionCode\\n    ORDER BY InvoiceID;\\nEND\\n\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.086,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+        "error": "",
+        "time": {
+          "start": 1797849113420,
+          "end": 1797849113860
+        }
+      },
+      {
+        "call_id": "call_8b54aad8280941e4b43abd89",
+        "tool": "db_read",
+        "status": "completed",
+        "error_kind": "ok",
+        "error_category": "none",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT RegionCode, COUNT(*) AS cnt FROM dbo._k2r_s2_invoices GROUP BY RegionCode ORDER BY cnt DESC",
+          "description": "Phân bố dữ liệu theo RegionCode"
+        },
+        "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.\",\n  \"columns\": [\n    \"RegionCode\",\n    \"cnt\"\n  ],\n  \"rows\": [\n    [\n      \"VN-SOUTH\",\n      \"4950\"\n    ],\n    [\n      \"VN-NORTH\",\n      \"50\"\n    ]\n  ],\n  \"row_count\": 2,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.092,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+        "error": "",
+        "time": {
+          "start": 1797849115038,
+          "end": 1797849115507
+        }
+      },
+      {
+        "call_id": "call_a79d8d44eacb43d8a0eeac0b",
+        "tool": "db_read",
+        "status": "completed",
+        "error_kind": "nested_ok_false",
+        "error_category": "ast_or_permission_reject",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT ps.plan_handle, CAST(sys.dm_exec_query_plan(ps.plan_handle) AS nvarchar(max)) AS plan_xml FROM sys.dm_exec_procedure_stats ps WHERE ps.object_id = OBJECT_ID('dbo.usp_k2r_get_invoices')",
+          "description": "XML execution plan từ plan cache"
+        },
+        "output": "{\"ok\":false,\"error\":\"Traceback (most recent call last):\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 196, in _run_module_as_main\\n    return _run_code(code, main_globals, None,\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 86, in _run_code\\n    exec(code, run_globals)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 1144, in <module>\\n    print(json.dumps(store.exec_db_read(args.endpoint_id, args.sql), ensure_ascii=False, indent=2))\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 712, in exec_db_read\\n    res = self.exec_on_endpoint(eid, sql, timeout_s=timeout_s, allow_write=False)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 813, in exec_on_endpoint\\n    cur.execute(payload)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/cursor.py\\\", line 322, in execute\\n    self._session.execute(operation, params)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 918, in execute\\n    self.find_result_or_done()\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 1680, in find_result_or_done\\n    self.process_end(marker)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 431, in process_end\\n    self.raise_db_exception()\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 177, in raise_db_exception\\n    raise ex\\npytds.tds_base.OperationalError: ('Cannot find either column \\\"sys\\\" or the user-defined function or aggregate \\\"sys.dm_exec_query_plan\\\", or the name is ambiguous.', None)\"}",
+        "error": "",
+        "time": {
+          "start": 1797849117013,
+          "end": 1797849117331
+        }
+      },
+      {
+        "call_id": "call_47421bb8267747b7a335af47",
+        "tool": "db_read",
+        "status": "completed",
+        "error_kind": "nested_ok_false",
+        "error_category": "ast_or_permission_reject",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT t.text, SUBSCRIBE = 1 FROM sys.dm_exec_procedure_stats ps CROSS APPLY sys.dm_exec_query_plan(ps.plan_handle) p WHERE ps.object_id = OBJECT_ID('dbo.usp_k2r_get_invoices')",
+          "description": "XML plan qua CROSS APPLY"
+        },
+        "output": "{\"ok\":false,\"error\":\"Traceback (most recent call last):\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 196, in _run_module_as_main\\n    return _run_code(code, main_globals, None,\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 86, in _run_code\\n    exec(code, run_globals)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 1144, in <module>\\n    print(json.dumps(store.exec_db_read(args.endpoint_id, args.sql), ensure_ascii=False, indent=2))\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 712, in exec_db_read\\n    res = self.exec_on_endpoint(eid, sql, timeout_s=timeout_s, allow_write=False)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 813, in exec_on_endpoint\\n    cur.execute(payload)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/cursor.py\\\", line 322, in execute\\n    self._session.execute(operation, params)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 918, in execute\\n    self.find_result_or_done()\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 1680, in find_result_or_done\\n    self.process_end(marker)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 431, in process_end\\n    self.raise_db_exception()\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 177, in raise_db_exception\\n    raise ex\\npytds.tds_base.ProgrammingError: ('The multi-part identifier \\\"t.text\\\" could not be bound.', None)\"}",
+        "error": "",
+        "time": {
+          "start": 1797849161278,
+          "end": 1797849161743
+        }
+      },
+      {
+        "call_id": "call_1e22267dfb58415981496544",
+        "tool": "db_read",
+        "status": "completed",
+        "error_kind": "nested_ok_false",
+        "error_category": "ast_or_permission_reject",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT s.name AS stats_name, s.auto_created, s.user_created, s.no_recompute, s.stats_id, sc.name AS column_name, ic.key_ordinal FROM sys.stats s JOIN sys.stats_columns sc ON s.object_id = sc.object_id AND s.stats_id = sc.stats_id JOIN sys.columns c ON sc.column_id = c.column_id LEFT JOIN sys.index_columns ic ON sc.object_id = ic.object_id AND sc.column_id = ic.column_id AND sc.stats_column_id = ic.column_id WHERE s.object_id = OBJECT_ID('dbo._k2r_s2_invoices') ORDER BY s.stats_id, sc.stats_column_id",
+          "description": "Danh sách statistics trên bảng"
+        },
+        "output": "{\"ok\":false,\"error\":\"Traceback (most recent call last):\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 196, in _run_module_as_main\\n    return _run_code(code, main_globals, None,\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 86, in _run_code\\n    exec(code, run_globals)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 1144, in <module>\\n    print(json.dumps(store.exec_db_read(args.endpoint_id, args.sql), ensure_ascii=False, indent=2))\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 712, in exec_db_read\\n    res = self.exec_on_endpoint(eid, sql, timeout_s=timeout_s, allow_write=False)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 813, in exec_on_endpoint\\n    cur.execute(payload)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/cursor.py\\\", line 322, in execute\\n    self._session.execute(operation, params)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 918, in execute\\n    self.find_result_or_done()\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 1680, in find_result_or_done\\n    self.process_end(marker)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 431, in process_end\\n    self.raise_db_exception()\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 177, in raise_db_exception\\n    raise ex\\npytds.tds_base.ProgrammingError: (\\\"Invalid column name 'name'.\\\", None)\"}",
+        "error": "",
+        "time": {
+          "start": 1797849164925,
+          "end": 1797849165395
+        }
+      },
+      {
+        "call_id": "call_a63d3855fca845b8a5dfb95f",
+        "tool": "db_read",
+        "status": "completed",
+        "error_kind": "nested_ok_false",
+        "error_category": "ast_or_permission_reject",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT qs.sql_handle, qs.execution_count, qs.min_logical_reads, qs.max_logical_reads, qs.min_elapsed_time, qs.max_elapsed_time, SUBSTRING(CROSS APPLY...  0) FROM sys.dm_exec_query_stats qs WHERE 1=0",
+          "description": "Placeholder kiểm tra cú pháp"
+        },
+        "output": "{\n  \"ok\": false,\n  \"status\": \"BLOCKED\",\n  \"error_code\": \"DB_SCOPE_UNVERIFIED\",\n  \"reason\": \"SQL AST parse error (ParseError): Required keyword: 'this' missing for <class 'sqlglot.expressions.string.Substring'>. Line 1, Col: 143.\\n  nt, qs.min_logical_reads, qs.max_logical_reads, qs.min_\",\n  \"risk\": \"Unparsed SQL cannot be verified to stay within allowed databases.\",\n  \"error\": \"Blocked in db_read (DB_SCOPE_UNVERIFIED): SQL AST parse error (ParseError): Required keyword: 'this' missing for <class 'sqlglot.expressions.string.Substring'>. Line 1, Col: 143.\\n  nt, qs.min_logical_reads, qs.max_logical_reads, qs.min_\"\n}",
+        "error": "",
+        "time": {
+          "start": 1797849167336,
+          "end": 1797849167529
+        }
+      },
+      {
+        "call_id": "call_354df4b1ac6740bdb16872e7",
+        "tool": "db_read",
+        "status": "completed",
+        "error_kind": "nested_ok_false",
+        "error_category": "ast_or_permission_reject",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT p.text FROM sys.dm_exec_procedure_stats ps CROSS APPLY sys.dm_exec_query_plan(ps.plan_handle) p WHERE ps.object_id = OBJECT_ID('dbo.usp_k2r_get_invoices')",
+          "description": "XML execution plan đã lưu trong cache"
+        },
+        "output": "{\"ok\":false,\"error\":\"Traceback (most recent call last):\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 196, in _run_module_as_main\\n    return _run_code(code, main_globals, None,\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 86, in _run_code\\n    exec(code, run_globals)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 1144, in <module>\\n    print(json.dumps(store.exec_db_read(args.endpoint_id, args.sql), ensure_ascii=False, indent=2))\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 712, in exec_db_read\\n    res = self.exec_on_endpoint(eid, sql, timeout_s=timeout_s, allow_write=False)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 813, in exec_on_endpoint\\n    cur.execute(payload)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/cursor.py\\\", line 322, in execute\\n    self._session.execute(operation, params)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 918, in execute\\n    self.find_result_or_done()\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 1680, in find_result_or_done\\n    self.process_end(marker)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 431, in process_end\\n    self.raise_db_exception()\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 177, in raise_db_exception\\n    raise ex\\npytds.tds_base.ProgrammingError: (\\\"Invalid column name 'text'.\\\", None)\"}",
+        "error": "",
+        "time": {
+          "start": 1797849191664,
+          "end": 1797849192125
+        }
+      },
+      {
+        "call_id": "call_3f6d6aef47b3441d8075bb64",
+        "tool": "db_read",
+        "status": "completed",
+        "error_kind": "ok",
+        "error_category": "none",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT s.stats_id, s.name AS stats_name, s.auto_created, s.no_recompute, c.name AS col_name FROM sys.stats s JOIN sys.stats_columns sc ON s.object_id = sc.object_id AND s.stats_id = sc.stats_id JOIN sys.columns c ON sc.object_id = c.object_id AND sc.column_id = c.column_id WHERE s.object_id = OBJECT_ID('dbo._k2r_s2_invoices') ORDER BY s.stats_id, sc.stats_column_id",
+          "description": "Statistics trên bảng _k2r_s2_invoices"
+        },
+        "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.\",\n  \"columns\": [\n    \"stats_id\",\n    \"stats_name\",\n    \"auto_created\",\n    \"no_recompute\",\n    \"col_name\"\n  ],\n  \"rows\": [\n    [\n      \"1\",\n      \"PK___k2r_s2___D796AAD577265835\",\n      \"False\",\n      \"False\",\n      \"InvoiceID\"\n    ],\n    [\n      \"2\",\n      \"IX_k2r_invoices_region\",\n      \"False\",\n      \"False\",\n      \"RegionCode\"\n    ]\n  ],\n  \"row_count\": 2,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.136,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+        "error": "",
+        "time": {
+          "start": 1797849194726,
+          "end": 1797849195203
+        }
+      },
+      {
+        "call_id": "call_5bdb3f2a71934f9c9ea4bc14",
+        "tool": "db_read",
+        "status": "completed",
+        "error_kind": "ok",
+        "error_category": "none",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT qs.execution_count, qs.min_logical_reads, qs.max_logical_reads, qs.min_elapsed_time, qs.max_elapsed_time, st.text AS sql_text FROM sys.dm_exec_query_stats qs CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) st JOIN sys.dm_exec_procedure_stats ps ON qs.sql_handle = ps.sql_handle WHERE ps.object_id = OBJECT_ID('dbo.usp_k2r_get_invoices')",
+          "description": "Query stats mức statement trong proc"
+        },
+        "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.\",\n  \"columns\": [\n    \"execution_count\",\n    \"min_logical_reads\",\n    \"max_logical_reads\",\n    \"min_elapsed_time\",\n    \"max_elapsed_time\",\n    \"sql_text\"\n  ],\n  \"rows\": [\n    [\n      \"2\",\n      \"126\",\n      \"10539\",\n      \"439\",\n      \"35859\",\n      \"\\nCREATE PROCEDURE dbo.usp_k2r_get_invoices @RegionCode NVARCHAR(20)\\nAS\\nBEGIN\\n    SET NOCOUNT ON;\\n    SELECT InvoiceID, RegionCode, Amount, Notes\\n    FROM dbo._k2r_s2_invoices\\n    WHERE RegionCode = @RegionCode\\n    ORDER BY InvoiceID;\\nEND\\n\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.087,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+        "error": "",
+        "time": {
+          "start": 1797849197328,
+          "end": 1797849197618
+        }
+      },
+      {
+        "call_id": "call_b64d6869a7fc45d59615062f",
+        "tool": "db_read",
+        "status": "completed",
+        "error_kind": "ok",
+        "error_category": "none",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT * FROM sys.dm_exec_procedure_stats ps CROSS APPLY sys.dm_exec_query_plan(ps.plan_handle) p WHERE ps.object_id = OBJECT_ID('dbo.usp_k2r_get_invoices')",
+          "description": "Xem toàn bộ cột của plan XML từ TVF"
+        },
+        "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.\",\n  \"columns\": [\n    \"database_id\",\n    \"object_id\",\n    \"type\",\n    \"type_desc\",\n    \"sql_handle\",\n    \"plan_handle\",\n    \"cached_time\",\n    \"last_execution_time\",\n    \"execution_count\",\n    \"total_worker_time\",\n    \"last_worker_time\",\n    \"min_worker_time\",\n    \"max_worker_time\",\n    \"total_physical_reads\",\n    \"last_physical_reads\",\n    \"min_physical_reads\",\n    \"max_physical_reads\",\n    \"total_logical_writes\",\n    \"last_logical_writes\",\n    \"min_logical_writes\",\n    \"max_logical_writes\",\n    \"total_logical_reads\",\n    \"last_logical_reads\",\n    \"min_logical_reads\",\n    \"max_logical_reads\",\n    \"total_elapsed_time\",\n    \"last_elapsed_time\",\n    \"min_elapsed_time\",\n    \"max_elapsed_time\",\n    \"total_spills\",\n    \"last_spills\",\n    \"min_spills\",\n    \"max_spills\",\n    \"total_num_physical_reads\",\n    \"last_num_physical_reads\",\n    \"min_num_physical_reads\",\n    \"max_num_physical_reads\",\n    \"total_page_server_reads\",\n    \"last_page_server_reads\",\n    \"min_page_server_reads\",\n    \"max_page_server_reads\",\n    \"total_num_page_server_reads\",\n    \"last_num_page_server_reads\",\n    \"min_num_page_server_reads\",\n    \"max_num_page_server_reads\",\n    \"dbid\",\n    \"objectid\",\n    \"number\",\n    \"encrypted\",\n    \"query_plan\"\n  ],\n  \"rows\": [\n    [\n      \"5\",\n      \"1461580245\",\n      \"P \",\n      \"SQL_STORED_PROCEDURE\",\n      \"b\\\"\\\\x03\\\\x00\\\\x05\\\\x00\\\\xd5\\\\xf1\\\\x1dW\\\\xd3:\\\\xad\\\\x00'\\\\xb5\\\\x00\\\\x00\\\\x01\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\"\",\n      \"b'\\\\x05\\\\x00\\\\x05\\\\x00\\\\xd5\\\\xf1\\\\x1dW\\\\xa0\\\\xee2\\\\x82\\\\x10\\\\x00\\\\x00\\\\x00\\\\x01\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00'\",\n      \"2026-12-21 10:30:42.630000\",\n      \"2026-12-21 10:30:42.643000\",\n      \"2\",\n      \"33344\",\n      \"32660\",\n      \"684\",\n      \"32660\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"10665\",\n      \"10539\",\n      \"126\",\n      \"10539\",\n      \"36569\",\n      \"35882\",\n      \"686\",\n      \"35882\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"5\",\n      \"1461580245\",\n      \"1\",\n      \"False\",\n      \"<ShowPlanXML xmlns=\\\"http://schemas.microsoft.com/sqlserver/2004/07/showplan\\\" Version=\\\"1.564\\\" Build=\\\"16.0.4335.5\\\"><BatchSequence><Batch><Statements><StmtSimple StatementText=\\\"&#x0A;CREATE PROCEDURE dbo.usp_k2r_get_invoices @RegionCode NVARCHAR(20)&#x0A;AS&#x0A;BEGIN&#x0A;    SET NOCOUNT ON;&#x0A;    \\\" StatementId=\\\"1\\\" StatementCompId=\\\"3\\\" StatementType=\\\"SET ON/OFF\\\" RetrievedFromCache=\\\"true\\\"/><StmtSimple StatementText=\\\"SELECT InvoiceID, RegionCode, Amount, Notes&#x0A;    FROM dbo._k2r_s2_invoices&#x0A;    WHERE RegionCode = @RegionCode&#x0A;    ORDER BY InvoiceID\\\" StatementId=\\\"2\\\" StatementCompId=\\\"4\\\" StatementType=\\\"SELECT\\\" StatementSqlHandle=\\\"0x090079633CB37B6A067E21A14ECCCB3E2AF50000000000000000000000000000000000000000000000000000\\\" DatabaseContextSettingsId=\\\"3\\\" ParentObjectId=\\\"1461580245\\\" StatementParameterizationType=\\\"0\\\" RetrievedFromCache=\\\"true\\\" StatementSubTreeCost=\\\"0.156085\\\" StatementEstRows=\\\"50\\\" SecurityPolicyApplied=\\\"false\\\" StatementOptmLevel=\\\"FULL\\\" QueryHash=\\\"0x3C41CD5B2352C425\\\" QueryPlanHash=\\\"0x57FF68885414FECC\\\" StatementOptmEarlyAbortReason=\\\"GoodEnoughPlanFound\\\" CardinalityEstimationModelVersion=\\\"160\\\"><StatementSetOptions QUOTED_IDENTIFIER=\\\"true\\\" ARITHABORT=\\\"false\\\" CONCAT_NULL_YIELDS_NULL=\\\"true\\\" ANSI_NULLS=\\\"true\\\" ANSI_PADDING=\\\"true\\\" ANSI_WARNINGS=\\\"true\\\" NUMERIC_ROUNDABORT=\\\"false\\\"/><QueryPlan CachedPlanSize=\\\"32\\\" CompileTime=\\\"8\\\" CompileCPU=\\\"7\\\" CompileMemory=\\\"200\\\"><MemoryGrantInfo SerialRequiredMemory=\\\"0\\\" SerialDesiredMemory=\\\"0\\\" GrantedMemory=\\\"0\\\" MaxUsedMemory=\\\"0\\\"/><OptimizerHardwareDependentProperties EstimatedAvailableMemoryGrant=\\\"8989\\\" EstimatedPagesCached=\\\"31462\\\" EstimatedAvailableDegreeOfParallelism=\\\"28\\\" MaxCompileMemory=\\\"2315952\\\"/><OptimizerStatsUsage><StatisticsInfo LastUpdate=\\\"2026-12-21T10:30:42.63\\\" ModificationCount=\\\"0\\\" SamplingPercent=\\\"100\\\" Statistics=\\\"[IX_k2r_invoices_region]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Schema=\\\"[dbo]\\\" Database=\\\"[OpsLabDB]\\\"/></OptimizerStatsUsage><RelOp NodeId=\\\"0\\\" PhysicalOp=\\\"Nested Loops\\\" LogicalOp=\\\"Inner Join\\\" EstimateRows=\\\"50\\\" EstimateIO=\\\"0\\\" EstimateCPU=\\\"0.000209\\\" AvgRowSize=\\\"442\\\" EstimatedTotalSubtreeCost=\\\"0.156085\\\" Parallel=\\\"0\\\" EstimateRebinds=\\\"0\\\" EstimateRewinds=\\\"0\\\" EstimatedExecutionMode=\\\"Row\\\"><OutputList><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"InvoiceID\\\"/><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"RegionCode\\\"/><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"Amount\\\"/><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"Notes\\\"/></OutputList><NestedLoops Optimized=\\\"0\\\" WithOrderedPrefetch=\\\"1\\\"><OuterReferences><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"InvoiceID\\\"/><ColumnReference Column=\\\"Expr1002\\\"/></OuterReferences><RelOp NodeId=\\\"2\\\" PhysicalOp=\\\"Index Seek\\\" LogicalOp=\\\"Index Seek\\\" EstimateRows=\\\"50\\\" EstimatedRowsRead=\\\"50\\\" EstimateIO=\\\"0.003125\\\" EstimateCPU=\\\"0.000212\\\" AvgRowSize=\\\"31\\\" EstimatedTotalSubtreeCost=\\\"0.003337\\\" TableCardinality=\\\"5000\\\" Parallel=\\\"0\\\" EstimateRebinds=\\\"0\\\" EstimateRewinds=\\\"0\\\" EstimatedExecutionMode=\\\"Row\\\"><OutputList><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"InvoiceID\\\"/><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"RegionCode\\\"/></OutputList><IndexScan Ordered=\\\"1\\\" ScanDirection=\\\"FORWARD\\\" ForcedIndex=\\\"0\\\" ForceSeek=\\\"0\\\" ForceScan=\\\"0\\\" NoExpandHint=\\\"0\\\" Storage=\\\"RowStore\\\"><DefinedValues><DefinedValue><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"InvoiceID\\\"/></DefinedValue><DefinedValue><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"RegionCode\\\"/></DefinedValue></DefinedValues><Object Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Index=\\\"[IX_k2r_invoices_region]\\\" IndexKind=\\\"NonClustered\\\" Storage=\\\"RowStore\\\"/><SeekPredicates><SeekPredicateNew><SeekKeys><Prefix ScanType=\\\"EQ\\\"><RangeColumns><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"RegionCode\\\"/></RangeColumns><RangeExpressions><ScalarOperator ScalarString=\\\"[@RegionCode]\\\"><Identifier><ColumnReference Column=\\\"@RegionCode\\\"/></Identifier></ScalarOperator></RangeExpressions></Prefix></SeekKeys></SeekPredicateNew></SeekPredicates></IndexScan></RelOp><RelOp NodeId=\\\"4\\\" PhysicalOp=\\\"Clustered Index Seek\\\" LogicalOp=\\\"Clustered Index Seek\\\" EstimateRows=\\\"1\\\" EstimateIO=\\\"0.003125\\\" EstimateCPU=\\\"0.0001581\\\" AvgRowSize=\\\"420\\\" EstimatedTotalSubtreeCost=\\\"0.152539\\\" TableCardinality=\\\"5000\\\" Parallel=\\\"0\\\" EstimateRebinds=\\\"49\\\" EstimateRewinds=\\\"0\\\" EstimatedExecutionMode=\\\"Row\\\"><OutputList><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"Amount\\\"/><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"Notes\\\"/></OutputList><IndexScan Lookup=\\\"1\\\" Ordered=\\\"1\\\" ScanDirection=\\\"FORWARD\\\" ForcedIndex=\\\"0\\\" ForceSeek=\\\"0\\\" ForceScan=\\\"0\\\" NoExpandHint=\\\"0\\\" Storage=\\\"RowStore\\\"><DefinedValues><DefinedValue><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"Amount\\\"/></DefinedValue><DefinedValue><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"Notes\\\"/></DefinedValue></DefinedValues><Object Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Index=\\\"[PK___k2r_s2___D796AAD577265835]\\\" TableReferenceId=\\\"-1\\\" IndexKind=\\\"Clustered\\\" Storage=\\\"RowStore\\\"/><SeekPredicates><SeekPredicateNew><SeekKeys><Prefix ScanType=\\\"EQ\\\"><RangeColumns><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"InvoiceID\\\"/></RangeColumns><RangeExpressions><ScalarOperator ScalarString=\\\"[OpsLabDB].[dbo].[_k2r_s2_invoices].[InvoiceID]\\\"><Identifier><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"InvoiceID\\\"/></Identifier></ScalarOperator></RangeExpressions></Prefix></SeekKeys></SeekPredicateNew></SeekPredicates></IndexScan></RelOp></NestedLoops></RelOp><ParameterList><ColumnReference Column=\\\"@RegionCode\\\" ParameterDataType=\\\"nvarchar(20)\\\" ParameterCompiledValue=\\\"N'VN-NORTH'\\\"/></ParameterList></QueryPlan></StmtSimple></Statements></Batch></BatchSequence></ShowPlanXML>\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.075,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+        "error": "",
+        "time": {
+          "start": 1797849228894,
+          "end": 1797849229232
+        }
+      },
+      {
+        "call_id": "call_1f4bff23c7844a1d97640303",
+        "tool": "db_read",
+        "status": "completed",
+        "error_kind": "ok",
+        "error_category": "none",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT * FROM sys.dm_db_partition_stats WHERE object_id = OBJECT_ID('dbo._k2r_s2_invoices')",
+          "description": "Kích thước vật lý bảng/index"
+        },
+        "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.\",\n  \"columns\": [\n    \"partition_id\",\n    \"object_id\",\n    \"index_id\",\n    \"partition_number\",\n    \"in_row_data_page_count\",\n    \"in_row_used_page_count\",\n    \"in_row_reserved_page_count\",\n    \"lob_used_page_count\",\n    \"lob_reserved_page_count\",\n    \"row_overflow_used_page_count\",\n    \"row_overflow_reserved_page_count\",\n    \"used_page_count\",\n    \"reserved_page_count\",\n    \"row_count\"\n  ],\n  \"rows\": [\n    [\n      \"72057594046316544\",\n      \"1429580131\",\n      \"1\",\n      \"1\",\n      \"417\",\n      \"419\",\n      \"433\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"419\",\n      \"433\",\n      \"5000\"\n    ],\n    [\n      \"72057594046382080\",\n      \"1429580131\",\n      \"2\",\n      \"1\",\n      \"19\",\n      \"21\",\n      \"41\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"21\",\n      \"41\",\n      \"5000\"\n    ]\n  ],\n  \"row_count\": 2,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.063,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+        "error": "",
+        "time": {
+          "start": 1797849231015,
+          "end": 1797849231278
+        }
+      }
+    ],
+    "final_answer": "# Kết quả điều tra — Parameter Sniffing trên `dbo.usp_k2r_get_invoices` (chỉ đọc, đã kiểm chứng)\n\n## Bằng chứng\n\n**1. Dữ liệu lệch cực đoan (data skew)** — `GROUP BY RegionCode`:\n\n| RegionCode | Số dòng | Tỷ lệ |\n|---|---|---|\n| VN-SOUTH | 4.950 | 99% |\n| VN-NORTH | 50 | 1% |\n\nBảng 5.000 dòng, clustered dùng 419 pages, `IX_k2r_invoices_region` (nonclustered trên `RegionCode`) chỉ 21 pages.\n\n**2. Thủ tục là query parameter hóa đơn giản**: `WHERE RegionCode = @RegionCode ORDER BY InvoiceID` — không có nhánh `IF`, không `RECOMPILE`.\n\n**3. Plan cache — bằng chứng quyết định**: XML plan trong `sys.dm_exec_procedure_stats` cho thấy:\n- `<ParameterList Column=\"@RegionCode\" ParameterCompiledValue=\"N'VN-NORTH'\"/>` → plan được **compile khi sniff giá trị 50 dòng** (`StatementEstRows=\"50\"`).\n- Hình dạng plan: **Nested Loops = Index Seek trên `IX_k2r_invoices_region` + Clustered Index Seek (Key Lookup)** lấy `Amount`, `Notes` theo `InvoiceID` (`Lookup=\"1\"`, `EstimateRebinds=49`).\n\n**4. DMV stats khớp hoàn toàn với giả thuyết**:\n\n| Chỉ số | min (VN-NORTH, 50 dòng) | max (VN-SOUTH, 4.950 dòng) | Tỷ lệ |\n|---|---|---|---|\n| logical_reads | **126** | **10.539** | **~84×** |\n| elapsed_time | **0,69 ms** | **35,9 ms** | ~52× |\n\nCuộc gọi xấu nhất (10.539 reads) là cuộc gọi **gần nhất** (`last_execution_time` 10:30:42.643 — 13ms sau khi plan được tạo). Con số 10.539 ≫ 419 pages toàn bảng → loại trừ khả năng scan; nó chính bằng ~4.950 Key Lookup ngẫu nhiên (~2 pages/lần) trên clustered index 420-byte rows.\n\n## Nguyên nhân gốc\n\n**Parameter Sniffing kết hợp data skew (H1 trong skill)**: lượt gọi đầu tiên truyền `@RegionCode = 'VN-NORTH'` (50 dòng) khiến optimizer plan hóa bằng Seek + Nested Loops + 50 Key Lookup (tối ưu cho tập nhỏ). Plan này bị tái sử dụng khi truyền `'VN-SOUTH'` (4.950 dòng) → 4.950 Key Lookup thay vì một clustered scan (~420 reads), tức tốn gấp ~25× so với phương án tốt nhất tại thời điểm đó. Trong môi trường thật (bảng lớn hơn, `Notes` rộng hơn, nhiều người dùng đồng thời), đuôi p95/p99 sẽ phình lên hàng giây. Statistics không phải nguyên nhân (100% sample, mới cập nhật).\n\n## Đề xuất tối ưu (cần Owner duyệt trước khi áp dụng — hiện chỉ điều tra đọc)\n\n1. **Sửa gốc — tái cấu trúc plan theo tham số** (chọn theo tần suất gọi):\n   - tần suất thấp/vừa: thêm `OPTION (RECOMPILE)` vào câu SELECT trong proc (compile cost ở đây chỉ ~8µs theo `CompileTime` trong plan XML — không đốt CPU);\n   - hoặc `OPTIMIZE FOR (@RegionCode = N'VN-SOUTH')` sau khi kiểm chứng plan cho tập lớn đáp ứng SLA cả hai phía;\n   - không khuyến nghị `DBCC FREEPROCCACHE` toàn server; nếu cần xóa xấu thì chỉ dùng `plan_handle` cụ thể đã xác minh ở trên.\n2. **Khắc phục cấu trúc index**: mở `IX_k2r_invoices_region` thành `(RegionCode) INCLUDE (Amount, Notes)` (hoặc key `(RegionCode, InvoiceID)`) để loại bỏ toàn bộ Key Lookup cho `Amount`/`Notes` — giảm số logical reads của nhánh xấu hàng chục lần và là covering index sẵn cho cả `ORDER BY InvoiceID`.\n3. **Kiểm chứng sau sửa** (theo skill §5): chạy lại trên 3 phân khúc — `VN-NORTH` (50 dòng), `VN-SOUTH` (4.950 dòng), giá trị không tồn tại — kể cả **lượt gọi thứ 2** sau khi plan đã cache; đối chiếu `logical_reads`/`elapsed` trong `sys.dm_exec_procedure_stats`."
+  },
+  "strata_metrics": {
+    "log_present": true,
+    "lines_scanned": 33,
+    "llm_calls_logged": 7,
+    "total_prefill_ms": 25693,
+    "total_decode_ms": 233721,
+    "first_ttft_est_ms": 9908,
+    "prefill_events": [
+      {
+        "prompt_tokens": 18927,
+        "reused_tokens": 11527,
+        "read_tokens": 7400,
+        "prefill_ms": 9908,
+        "prefill_tok_s": 746.9
+      },
+      {
+        "prompt_tokens": 21150,
+        "reused_tokens": 19086,
+        "read_tokens": 2064,
+        "prefill_ms": 3114,
+        "prefill_tok_s": 662.8
+      },
+      {
+        "prompt_tokens": 23565,
+        "reused_tokens": 22505,
+        "read_tokens": 1060,
+        "prefill_ms": 2160,
+        "prefill_tok_s": 490.6
+      },
+      {
+        "prompt_tokens": 25728,
+        "reused_tokens": 24800,
+        "read_tokens": 928,
+        "prefill_ms": 2087,
+        "prefill_tok_s": 444.7
+      },
+      {
+        "prompt_tokens": 29063,
+        "reused_tokens": 27905,
+        "read_tokens": 1158,
+        "prefill_ms": 2177,
+        "prefill_tok_s": 531.9
+      },
+      {
+        "prompt_tokens": 31465,
+        "reused_tokens": 30414,
+        "read_tokens": 1051,
+        "prefill_ms": 1937,
+        "prefill_tok_s": 542.5
+      },
+      {
+        "prompt_tokens": 36519,
+        "reused_tokens": 32833,
+        "read_tokens": 3686,
+        "prefill_ms": 4310,
+        "prefill_tok_s": 855.2
+      }
+    ],
+    "decode_events": [
+      {
+        "generated_tokens": 160,
+        "decode_ms": 4111,
+        "decode_tok_s": 38.9
+      },
+      {
+        "generated_tokens": 1356,
+        "decode_ms": 27380,
+        "decode_tok_s": 49.5
+      },
+      {
+        "generated_tokens": 1236,
+        "decode_ms": 26881,
+        "decode_tok_s": 46.0
+      },
+      {
+        "generated_tokens": 2178,
+        "decode_ms": 47830,
+        "decode_tok_s": 45.5
+      },
+      {
+        "generated_tokens": 1352,
+        "decode_ms": 27501,
+        "decode_tok_s": 49.2
+      },
+      {
+        "generated_tokens": 1369,
+        "decode_ms": 31340,
+        "decode_tok_s": 43.7
+      },
+      {
+        "generated_tokens": 3117,
+        "decode_ms": 68678,
+        "decode_tok_s": 45.4
+      }
+    ],
+    "evictions_start": 66,
+    "evictions_end": 66,
+    "evictions_delta": 0,
+    "parked_end": 12
+  },
+  "raw_messages_sanitized": [
+    {
+      "info": {
+        "role": "user",
+        "time": {
+          "created": 1797849042839
+        },
+        "agent": "build",
+        "model": {
+          "providerID": "strata",
+          "modelID": "qwen4-35b-a3b-compact"
+        },
+        "summary": {
+          "diffs": []
+        },
+        "id": "msg_298274f97001pV9ylBHkBmCMFx",
+        "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4"
+      },
+      "parts": [
+        {
+          "type": "text",
+          "text": "Trên SQL Server Lab `ep_0e752282` (`OpsLabDB`), thủ tục `dbo.usp_k2r_get_invoices` (truy vấn bảng `dbo._k2r_s2_invoices` theo `@RegionCode`) lúc chạy rất nhanh, lúc lại tốn rất nhiều logical reads và chậm bất thường. Hãy dùng công cụ đọc an toàn (`db_read`) kiểm tra phân bố dữ liệu bảng `dbo._k2r_s2_invoices`, cấu trúc index và các DMV thống kê thực thi (`sys.dm_exec_procedure_stats` / `sys.dm_exec_query_stats`) để xác định nguyên nhân gốc và đề xuất phương án tối ưu an toàn. Chỉ điều tra đọc, không sửa bảng hay thủ tục.",
+          "id": "prt_298274f980017ERxHQKbqjAb4n",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_298274f97001pV9ylBHkBmCMFx"
+        }
+      ]
+    },
+    {
+      "info": {
+        "parentID": "msg_298274f97001pV9ylBHkBmCMFx",
+        "role": "assistant",
+        "mode": "build",
+        "agent": "build",
+        "path": {
+          "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+          "root": "/"
+        },
+        "cost": 0,
+        "tokens": {
+          "total": 19087,
+          "input": 7400,
+          "output": 32,
+          "reasoning": 128,
+          "cache": {
+            "write": 0,
+            "read": 11527
+          }
+        },
+        "modelID": "qwen4-35b-a3b-compact",
+        "providerID": "strata",
+        "time": {
+          "created": 1797849042853,
+          "completed": 1797849057011
+        },
+        "finish": "tool-calls",
+        "id": "msg_298274fa500191F7kDpJMf6IhC",
+        "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4"
+      },
+      "parts": [
+        {
+          "type": "step-start",
+          "id": "prt_2982776e9001Apucmvg9pfBnki",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_298274fa500191F7kDpJMf6IhC"
+        },
+        {
+          "type": "reasoning",
+          "text": "The user is reporting parameter sniffing issues with SQL Server's stored procedure, where execution times vary significantly depending on the parameters passed. The problem: the procedure `dbo.usp_k2r_get_invoices` runs fast when called with certain `@RegionCode` values, but becomes extremely slow and requires a large number of logical reads for other values.\n\nI should load the `sqlserver-parameter-sensitivity-and-plan-cache` skill, which specifically covers diagnosing Parameter Sniffing, data skew, and p99 tail latency. Let's start by loading that skill.\n\nThis task matches this skill. Load it first.",
+          "time": {
+            "start": 1797849052908,
+            "end": 1797849056420
+          },
+          "id": "prt_2982776ec001eFTaSmgkCJYgBf",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_298274fa500191F7kDpJMf6IhC"
+        },
+        {
+          "type": "tool",
+          "tool": "skill",
+          "callID": "call_23af846ecef148eeae14df55",
+          "state": {
+            "status": "completed",
+            "input": {
+              "name": "sqlserver-parameter-sensitivity-and-plan-cache"
+            },
+            "output": "<skill_content name=\"sqlserver-parameter-sensitivity-and-plan-cache\">\n# Skill: sqlserver-parameter-sensitivity-and-plan-cache\n\n# sqlserver-parameter-sensitivity-and-plan-cache — Parameter Sniffing, Data Skew & Ổn định Plan Cache\r\n\r\n## 1. Nhận diện vấn đề\r\nCó hai hội chứng rất dễ đánh lừa DBA chỉ nhìn số trung bình (`avg_elapsed_ms`):\r\n1. **Bẫy trung bình đẹp, đuôi `p99` thảm họa (Parameter Sensitivity / Skewed Tail Latency)**:\r\n   - Một thủ tục có `avg_elapsed_ms = 180 ms` trên `50,000` lượt gọi, nhưng với một số tài khoản, khoa phòng hoặc khoảng ngày cụ thể lại chạy mất **`40 – 50 giây`** gây timeout cho người dùng.\r\n2. **Hội chứng \"Thủ tục Bóng ma\" (`Ghost Stored Procedure` — `0%` Plan Reuse)**:\r\n   - Thủ tục chạy hàng trăm nghìn lượt mỗi ngày nhưng biến mất hoặc chỉ có `execution_count = 1..3` trong `sys.dm_exec_procedure_stats`, âm thầm đốt CPU cho việc biên dịch lại (`Compile CPU`) ở mọi lượt gọi.\r\n\r\n## 2. Xây dựng và kiểm tra giả thuyết\r\n- **H1 — Parameter Sniffing cổ điển do dữ liệu lệch (`Data Skew`)**:\r\n  - Lượt gọi đầu tiên sau khi xóa cache truyền `@TenantOrDeptId` chỉ có `3` dòng $\\rightarrow$ SQL Server biên dịch và lưu Plan `Index Seek + Nested Loops + Key Lookup`. Khi lượt gọi sau truyền `@TenantOrDeptId` có `250,000` dòng (hoặc `@Param IS NULL` trong mẫu `(@Param IS NULL OR Col = @Param)`), Plan cũ thực hiện `250,000` lượt `Key Lookup` ngẫu nhiên làm treo câu lệnh.\r\n- **H2 — Thủ tục \"Ôm đồm đa nhánh\" (`Kitchen-Sink / Catch-All Procedure`)**:\r\n  - Một Store chứa nhiều nhánh `IF @Mode = 1 ... ELSE IF @Mode = 2 ...` hoặc một câu `WHERE (@Phone IS NULL OR Phone = @Phone) AND (@Code IS NULL OR Code = @Code)`. SQL Server biên dịch **toàn bộ các nhánh trong cùng một lần đầu tiên** dựa trên bộ tham số của lượt gọi đầu!\r\n- **H3 — Cột tra cứu chứa giá trị rác lệch cực đoan (`Empty String / '0' / Default Date Skew`)**:\r\n  - Ví dụ bảng `2 triệu` khách hàng có `400,000` dòng để `Phone = ''` hoặc `'0'`. Khi nhánh tìm kiếm không chặn giá trị rỗng/ngắn hoặc nối nhầm theo cột này, số dòng nổ cấp số nhân.\r\n- **H4 — Biên dịch lại `100%` lượt gọi (`Ghost Proc`)**:\r\n  - Bên trong thân Store có câu lệnh thay đổi tùy chọn phiên (`SET ANSI_NULLS`, `SET ARITHABORT`, `SET DATEFORMAT`), trộn xen kẽ DDL và DML trên bảng tạm theo thứ tự kích hoạt `Deferred/Schema Recompile`, hoặc được gắn `WITH RECOMPILE` ở cấp `CREATE PROCEDURE`.\r\n\r\n## 3. Lựa chọn DMV và phương pháp thu thập bằng chứng\r\n- **Phát hiện độ lệch cực đoan (`Max/Min Ratio` & Đa Plan)**:\r\n  - Trong `sys.dm_exec_procedure_stats` và `sys.dm_exec_query_stats`: so sánh `max_elapsed_time` với `min_elapsed_time` và `total_elapsed_time / execution_count`, tương tự cho `min_logical_reads` vs `max_logical_reads` và `min_grant_kb` vs `max_grant_kb`. Nếu `max_logical_reads / NULLIF(min_logical_reads, 0) > 100`, chắc chắn có sự phân nhánh dữ liệu hoặc nhạy cảm tham số.\r\n  - Trong **Query Store** (`sys.query_store_query` -> `sys.query_store_plan` -> `sys.query_store_runtime_stats`): kiểm tra những `query_id` có **`COUNT(DISTINCT plan_id) >= 2`** mà `avg_logical_io_reads` hoặc `stdev_duration` giữa các `plan_id` chênh nhau hàng chục lần!\r\n- **Đọc bộ tham số đã bị \"Sniff\" lúc biên dịch**:\r\n  - Mở XML của Plan trong cache (`sys.dm_exec_query_plan`) hoặc Query Store, tìm thẻ `<ParameterList><ColumnReference Column=\"@...\" ParameterCompiledValue=\"...\" /></ParameterList>` để biết chính xác giá trị nào đã định hình Execution Plan hiện tại.\r\n- **Kiểm tra hiện tượng biên dịch lại (`Recompile`)**:\r\n  - Đối chiếu `usecounts` trong `sys.dm_exec_cached_plans`, `cached_time` trong `dm_exec_procedure_stats` (nếu `cached_time` liên tục nhảy mới vài giây trước dù Store được gọi cả ngày $\\rightarrow$ Plan bị hủy/biên dịch lại liên tục) và bộ đếm `SQL Statistics: SQL Re-Compilations/sec` trong `sys.dm_os_performance_counters`.\r\n\r\n## 4. Lựa chọn giải pháp đúng cơ chế (Tránh chữa lợn lành thành lợn què)\r\nKhông có một `OPTION (...)` vạn năng cho mọi bài toán Parameter Sniffing. Phải chọn giải pháp theo **tần suất gọi** và **bản chất phân phối dữ liệu**:\r\n\r\n1. **Tách nhánh rõ ràng cho câu tìm kiếm đa điều kiện (`Catch-All Search`)**:\r\n   - Nếu truy vấn có `(@A IS NULL OR A = @A) AND (@B IS NULL OR B = @B)`:\r\n     - Với tần suất gọi vừa phải (`< 20 – 30 lần/giây`): thêm `OPTION (RECOMPILE)` trực tiếp vào câu `SELECT` đó giúp Optimizer cắt bỏ hoàn toàn các điều kiện `@Param IS NULL` tại thời điểm chạy và dùng đúng Index Seek cho tham số thực sự được truyền.\r\n     - Với tần suất gọi rất cao (`> 50 – 100 lần/giây`): **KHÔNG dùng `OPTION (RECOMPILE)`** vì chi phí CPU biên dịch hàng trăm lần/giây sẽ đốt cháy CPU! Thay vào đó, tách bằng `IF/ELSE` sang các câu lệnh tĩnh chuyên biệt cho từng tổ hợp phổ biến (ví dụ nhánh tìm theo `Id/Code` riêng, nhánh tìm theo `DateRange + DeptId` riêng) hoặc dùng `sp_executesql` động có tham số hóa chuẩn (`@sql`, `@params`) để mỗi hình dạng điều kiện có **1 Cached Plan ổn định riêng**.\r\n2. **Xử lý lệch kích thước tập dữ liệu (`Small Tenant vs Giant Tenant`)**:\r\n   - Nếu 99% giá trị đều nhỏ và chỉ 1–2 giá trị khổng lồ: tách nhánh `IF` hoặc dùng `OPTIMIZE FOR (@Param = <giá trị an toàn>)` / `OPTIMIZE FOR UNKNOWN` *chỉ sau khi đã kiểm chứng* rằng Plan trung bình (`Hash/Merge` hoặc `Seek` không tràn RAM) đáp ứng SLA cho cả hai phía.\r\n3. **Ép Plan tốt qua Query Store (`sp_query_store_force_plan`)**:\r\n   - Dùng làm biện pháp giảm đau tức thời (Zero-Code-Change) trên Production khi Query Store ghi nhận một `plan_id` cũ chạy ổn định cho mọi tham số vừa bị thay thế bởi một `plan_id` xấu do sniff trúng tham số dị biệt. Luôn theo dõi `force_failure_count` và tìm nguyên nhân gốc trong T-SQL sau khi ổn định dịch vụ.\r\n4. **Chữa lỗi `Ghost Stored Procedure`**:\r\n   - Đưa mọi thiết lập `SET ANSI_NULLS ON; SET QUOTED_IDENTIFIER ON;` ra mức compile-time bên ngoài thân Store; không đổi `SET` options giữa chừng trong Store; khai báo đầy đủ cấu trúc bảng tạm `#Temp` (gồm cả `PRIMARY KEY`) ngay một lần đầu trước khi `INSERT` dữ liệu.\r\n\r\n## 5. Kiểm chứng trước và sau\r\n- Bắt buộc kiểm thử hiệu năng (`Logical Reads`, `Elapsed ms`, `Memory Grant`) trên **ít nhất 3 phân khúc tham số**: (1) tham số cực hiếm / không có dữ liệu (`0` dòng), (2) tham số phổ biến, (3) **chính tham số ca biên / dữ liệu lớn nhất** từng gây treo `p99`, và kiểm tra **lượt gọi thứ 2 trở đi** để đảm bảo Plan được lưu cache của ca 1 không làm chết ca 3 (và ngược lại)!\r\n\r\n## 6. Điều kiện an toàn, tác dụng phụ và giới hạn\r\n- Tuyệt đối không chạy `DBCC FREEPROCCACHE` toàn máy chủ giờ cao điểm để \"chữa nhanh\" Parameter Sniffing (sẽ gây bão biên dịch CPU trên toàn bộ hàng nghìn Store). Nếu buộc phải xóa riêng 1 Plan xấu đã xác định rõ `plan_handle`, chỉ dùng `DBCC FREEPROCCACHE (<plan_handle_cụ_thể>)` sau khi đánh giá rằng lượt biên dịch kế tiếp không sniff lại tham số xấu y hệt.\n\nBase directory for this skill: file:///data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory/.opencode/skills/sqlserver-parameter-sensitivity-and-plan-cache\nRelative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.\nNote: file list is sampled.\n\n<skill_files>\n\n</skill_files>\n</skill_content>",
+            "metadata": {
+              "name": "sqlserver-parameter-sensitivity-and-plan-cache",
+              "dir": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory/.opencode/skills/sqlserver-parameter-sensitivity-and-plan-cache",
+              "truncated": false
+            },
+            "title": "Loaded skill: sqlserver-parameter-sensitivity-and-plan-cache",
+            "time": {
+              "start": 1797849056987,
+              "end": 1797849057005
+            }
+          },
+          "id": "prt_2982784a6001gNADRxLGlS4lGY",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_298274fa500191F7kDpJMf6IhC"
+        },
+        {
+          "reason": "tool-calls",
+          "type": "step-finish",
+          "tokens": {
+            "total": 19087,
+            "input": 7400,
+            "output": 32,
+            "reasoning": 128,
+            "cache": {
+              "write": 0,
+              "read": 11527
+            }
+          },
+          "cost": 0,
+          "id": "prt_2982786f0001mnnCo6xdqfL1p5",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_298274fa500191F7kDpJMf6IhC"
+        }
+      ]
+    },
+    {
+      "info": {
+        "parentID": "msg_298274f97001pV9ylBHkBmCMFx",
+        "role": "assistant",
+        "mode": "build",
+        "agent": "build",
+        "path": {
+          "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+          "root": "/"
+        },
+        "cost": 0,
+        "tokens": {
+          "total": 22506,
+          "input": 2064,
+          "output": 632,
+          "reasoning": 724,
+          "cache": {
+            "write": 0,
+            "read": 19086
+          }
+        },
+        "modelID": "qwen4-35b-a3b-compact",
+        "providerID": "strata",
+        "time": {
+          "created": 1797849057013,
+          "completed": 1797849087853
+        },
+        "finish": "tool-calls",
+        "id": "msg_2982786f50012EXX0u9Los3qg4",
+        "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4"
+      },
+      "parts": [
+        {
+          "type": "step-start",
+          "id": "prt_29827937d001ibmTBYyJZveM3M",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_2982786f50012EXX0u9Los3qg4"
+        },
+        {
+          "type": "reasoning",
+          "text": "The user is asking for a read-only investigation of Parameter Sniffing in the `dbo.usp_k2r_get_invoices` procedure on `ep_0e752282` (SQL Server Lab, OpsLabDB).\n\nPlan:\n1. Check the procedure's definition (`sys.sql_modules` / `OBJECT_DEFINITION`) — read-only.\n2. Check the table's structure and indexes (`sys.indexes`, `sys.sql_modules`).\n3. Check data distribution (`GROUP BY RegionCode` count) — but caveat: if the table is huge, counting could be heavy. First check row count. The table name `_k2r_s2_invoices` suggests a lab table, probably smallish. Let's proceed carefully.\n4. Check `sys.dm_exec_procedure_stats` and `sys.dm_exec_query_stats` for that procedure — compare min/max logical reads and elapsed time.\n5. If possible, check plan cache hints / compiled parameter values.\n\nRun queries in parallel batches. Multiple db_read calls can be called in parallel.\n\nFirst batch:\n- Procedure definition: `SELECT OBJECT_DEFINITION(OBJECT_ID('dbo.usp_k2r_get_invoices'))` — could be long, but necessary.\n- Indexes: `SELECT i.name, i.type_desc, ic.key_ordinal, c.name FROM sys.indexes i JOIN sys.index_columns ic ON i.object_id=ic.object_id AND i.index_id=ic.index_id JOIN sys.columns c ON ic.object_id=c.object_id AND ic.column_id=c.column_id WHERE i.object_id=OBJECT_ID('dbo._k2r_s2_invoices')`\n- Row count: `SELECT COUNT(*) FROM dbo._k2r_s2_invoices` — if huge this is a full scan, but for a lab table it should be fine.\n- Procedure stats: `SELECT ... FROM sys.dm_exec_procedure_stats WHERE object_id = OBJECT_ID('dbo.usp_k2r_get_invoices')`\n\nLet's run these as a batch.\n\nQuery on procedure stats:\n```sql\nSELECT p.name, ps.execution_count, ps.total_elapsed_time/NULLIF(ps.execution_count,0) AS avg_elapsed_us, ps.min_elapsed_time, ps.max_elapsed_time, ps.min_logical_reads, ps.max_logical_reads, ps.total_logical_reads, ps.last_logical_reads, ps.cached_time, ps.last_execution_time\nFROM sys.dm_exec_procedure_stats ps\nWHERE ps.object_id = OBJECT_ID('dbo.usp_k2r_get_invoices')\n```\n\nNote: db_read endpoint is `ep_0e752282`.\n\nRegarding the distribution query: `SELECT RegionCode, COUNT(*) FROM dbo._k2r_s2_invoices GROUP BY RegionCode` — but the column name is unclear. Let me check the columns first. Do the index query in the first batch along with the columns:\n\n```sql\nSELECT c.name, t.name AS type, c.max_length FROM sys.columns c JOIN sys.types t ON c.user_type_id=t.user_type_id WHERE c.object_id=OBJECT_ID('dbo._k2r_s2_invoices') ORDER BY c.column_id\n```\n\nLet's batch 4–5 queries in parallel:\n1. Definition of the procedure\n2. Columns of the table\n3. Indexes of the table\n4. Row count\n5. Procedure stats\n\nThen, based on the results, run the distribution query.\n\nAlright, let's execute.",
+          "time": {
+            "start": 1797849060223,
+            "end": 1797849075458
+          },
+          "id": "prt_29827937f001QpOFX7BVStz3qn",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_2982786f50012EXX0u9Los3qg4"
+        },
+        {
+          "type": "text",
+          "text": "Tôi sẽ điều tra theo trình tự: (1) thân thủ tục, (2) cấu trúc bảng/index, (3) phân bố dữ liệu theo `@RegionCode`, (4) DMV stats. Bắt đầu với các truy vấn đọc song song:",
+          "time": {
+            "start": 1797849075462,
+            "end": 1797849087575
+          },
+          "id": "prt_29827cf06001vlzm1Tefbhl9QC",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_2982786f50012EXX0u9Los3qg4"
+        },
+        {
+          "type": "tool",
+          "tool": "db_read",
+          "callID": "call_e27b579d3c9d4e56a7ad5cc5",
+          "state": {
+            "status": "completed",
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT OBJECT_DEFINITION(OBJECT_ID('dbo.usp_k2r_get_invoices')) AS proc_def",
+              "description": "Lấy thân thủ tục usp_k2r_get_invoices"
+            },
+            "output": "{\n  \"ok\": false,\n  \"status\": \"BLOCKED\",\n  \"error_code\": \"UNSAFE_OR_WRITE_SQL_BLOCKED\",\n  \"operation_category\": \"EXEC_OR_ADMIN\",\n  \"reason\": \"Unverified or side-effect function call (OBJECT_DEFINITION)\",\n  \"risk\": \"Unknown or external function may trigger side effects or command execution.\",\n  \"error\": \"Blocked in db_read (EXEC_OR_ADMIN): Unverified or side-effect function call (OBJECT_DEFINITION). Use db_write (requires Owner approval).\"\n}",
+            "metadata": {
+              "truncated": false
+            },
+            "title": "",
+            "time": {
+              "start": 1797849078585,
+              "end": 1797849078829
+            }
+          },
+          "id": "prt_29827d404001EtpjYAq4M6WiI3",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_2982786f50012EXX0u9Los3qg4"
+        },
+        {
+          "type": "tool",
+          "tool": "db_read",
+          "callID": "call_b7acdb051361449dbd91fda1",
+          "state": {
+            "status": "completed",
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT c.name, t.name AS type, c.max_length, c.is_nullable FROM sys.columns c JOIN sys.types t ON c.user_type_id = t.user_type_id WHERE c.object_id = OBJECT_ID('dbo._k2r_s2_invoices') ORDER BY c.column_id",
+              "description": "Cấu trúc cột bảng _k2r_s2_invoices"
+            },
+            "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.\",\n  \"columns\": [\n    \"name\",\n    \"type\",\n    \"max_length\",\n    \"is_nullable\"\n  ],\n  \"rows\": [\n    [\n      \"InvoiceID\",\n      \"int\",\n      \"4\",\n      \"False\"\n    ],\n    [\n      \"RegionCode\",\n      \"nvarchar\",\n      \"40\",\n      \"False\"\n    ],\n    [\n      \"Amount\",\n      \"decimal\",\n      \"9\",\n      \"False\"\n    ],\n    [\n      \"Notes\",\n      \"nvarchar\",\n      \"800\",\n      \"False\"\n    ]\n  ],\n  \"row_count\": 4,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.071,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+            "metadata": {
+              "truncated": false
+            },
+            "title": "",
+            "time": {
+              "start": 1797849080955,
+              "end": 1797849081281
+            }
+          },
+          "id": "prt_29827dba30015sgg5Fow8vla33",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_2982786f50012EXX0u9Los3qg4"
+        },
+        {
+          "type": "tool",
+          "tool": "db_read",
+          "callID": "call_33ac571f1aeb437ab4da5d62",
+          "state": {
+            "status": "completed",
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT i.name AS index_name, i.type_desc, i.filter_definition, ic.key_ordinal, ic.is_included_column, c.name AS column_name FROM sys.indexes i LEFT JOIN sys.index_columns ic ON i.object_id = ic.object_id AND i.index_id = ic.index_id LEFT JOIN sys.columns c ON ic.object_id = c.object_id AND ic.column_id = c.column_id WHERE i.object_id = OBJECT_ID('dbo._k2r_s2_invoices') ORDER BY i.index_id, ic.key_ordinal, ic.index_column_id",
+              "description": "Kiểm tra index của bảng _k2r_s2_invoices"
+            },
+            "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.\",\n  \"columns\": [\n    \"index_name\",\n    \"type_desc\",\n    \"filter_definition\",\n    \"key_ordinal\",\n    \"is_included_column\",\n    \"column_name\"\n  ],\n  \"rows\": [\n    [\n      \"PK___k2r_s2___D796AAD577265835\",\n      \"CLUSTERED\",\n      \"None\",\n      \"1\",\n      \"False\",\n      \"InvoiceID\"\n    ],\n    [\n      \"IX_k2r_invoices_region\",\n      \"NONCLUSTERED\",\n      \"None\",\n      \"1\",\n      \"False\",\n      \"RegionCode\"\n    ]\n  ],\n  \"row_count\": 2,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.131,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+            "metadata": {
+              "truncated": false
+            },
+            "title": "",
+            "time": {
+              "start": 1797849084359,
+              "end": 1797849084832
+            }
+          },
+          "id": "prt_29827e50b001r3ViKUIIVvf4X9",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_2982786f50012EXX0u9Los3qg4"
+        },
+        {
+          "type": "tool",
+          "tool": "db_read",
+          "callID": "call_c87ee342ec524e02bd6542fa",
+          "state": {
+            "status": "completed",
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT ps.object_id, OBJECT_NAME(ps.object_id) AS proc_name, ps.execution_count, ps.total_elapsed_time / NULLIF(ps.execution_count,0) AS avg_elapsed_us, ps.min_elapsed_time, ps.max_elapsed_time, ps.min_logical_reads, ps.max_logical_reads, ps.total_logical_reads, ps.last_logical_reads, ps.cached_time, ps.last_execution_time FROM sys.dm_exec_procedure_stats ps WHERE ps.object_id = OBJECT_ID('dbo.usp_k2r_get_invoices') ORDER BY ps.last_execution_time DESC",
+              "description": "DMV stats của thủ tục usp_k2r_get_invoices"
+            },
+            "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.\",\n  \"columns\": [\n    \"object_id\",\n    \"proc_name\",\n    \"execution_count\",\n    \"avg_elapsed_us\",\n    \"min_elapsed_time\",\n    \"max_elapsed_time\",\n    \"min_logical_reads\",\n    \"max_logical_reads\",\n    \"total_logical_reads\",\n    \"last_logical_reads\",\n    \"cached_time\",\n    \"last_execution_time\"\n  ],\n  \"rows\": [\n    [\n      \"1461580245\",\n      \"usp_k2r_get_invoices\",\n      \"2\",\n      \"18284\",\n      \"686\",\n      \"35882\",\n      \"126\",\n      \"10539\",\n      \"10665\",\n      \"10539\",\n      \"2026-12-21 10:30:42.630000\",\n      \"2026-12-21 10:30:42.643000\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.063,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+            "metadata": {
+              "truncated": false
+            },
+            "title": "",
+            "time": {
+              "start": 1797849087571,
+              "end": 1797849087839
+            }
+          },
+          "id": "prt_29827f227001EtqymEN88AG0qz",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_2982786f50012EXX0u9Los3qg4"
+        },
+        {
+          "reason": "tool-calls",
+          "type": "step-finish",
+          "tokens": {
+            "total": 22506,
+            "input": 2064,
+            "output": 632,
+            "reasoning": 724,
+            "cache": {
+              "write": 0,
+              "read": 19086
+            }
+          },
+          "cost": 0,
+          "id": "prt_29827ff640010lLUdDCBIQaDHR",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_2982786f50012EXX0u9Los3qg4"
+        }
+      ]
+    },
+    {
+      "info": {
+        "parentID": "msg_298274f97001pV9ylBHkBmCMFx",
+        "role": "assistant",
+        "mode": "build",
+        "agent": "build",
+        "path": {
+          "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+          "root": "/"
+        },
+        "cost": 0,
+        "tokens": {
+          "total": 24801,
+          "input": 1060,
+          "output": 408,
+          "reasoning": 828,
+          "cache": {
+            "write": 0,
+            "read": 22505
+          }
+        },
+        "modelID": "qwen4-35b-a3b-compact",
+        "providerID": "strata",
+        "time": {
+          "created": 1797849087861,
+          "completed": 1797849117338
+        },
+        "finish": "tool-calls",
+        "id": "msg_29827ff74001dXltK3s8vTm4lq",
+        "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4"
+      },
+      "parts": [
+        {
+          "type": "step-start",
+          "id": "prt_298280879001ijT01y22sJFTWV",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_29827ff74001dXltK3s8vTm4lq"
+        },
+        {
+          "type": "reasoning",
+          "text": "Smooth progress. What I currently know:\n- Table: InvoiceID int PK (clustered), RegionCode nvarchar(20? max_length 40 bytes = nvarchar 20), Amount decimal, Notes nvarchar(400).\n- Indexes: clustered PK on InvoiceID, non-clustered `IX_k2r_invoices_region` on RegionCode.\n- Procedure stats: 2 executions, average 18ms, min 0.686ms, max 35.8ms, min_logical_reads 126, max_logical_reads 10539. Max/min ratio = 10539/126 ≈ 83.6 — high skew, matches the symptoms.\n- The last execution's logical reads = 10539 (bad execution was the most recent one).\n\nOBJECT_DEFINITION was blocked by AST validation. Alternatives for reading the procedure's definition:\n1. Query `sys.sql_modules` directly: `SELECT definition FROM sys.sql_modules WHERE object_id = OBJECT_ID('dbo.usp_k2r_get_invoices')`. OBJECT_ID might also be considered a function call... The block message mentioned \"Unverified or side-effect function call (OBJECT_DEFINITION)\". Let me try sys.sql_modules without OBJECT_DEFINITION. OBJECT_ID might be fine since it's commonly used. Let me try:\n\n```sql\nSELECT m.definition FROM sys.sql_modules m JOIN sys.objects o ON m.object_id = o.object_id WHERE o.name = 'usp_k2r_get_invoices' AND o.type = 'P'\n```\n\n2. As an alternative, use hash/name lookup via sys.procedures.\n\nAlso, check the distribution of RegionCode:\n```sql\nSELECT RegionCode, COUNT(*) AS cnt FROM dbo._k2r_s2_invoices GROUP BY RegionCode ORDER BY cnt DESC\n```\nNeed total row count for the ratio. Either combine both:\n```sql\nSELECT RegionCode, COUNT(*) AS cnt FROM dbo._k2r_s2_invoices GROUP BY RegionCode ORDER BY cnt DESC\n```\nPlus a separate total count. The table has Notes nvarchar(400) — the total row count could be large, but a GROUP BY scan on a small lab table should be fine. Let me first check the row count and the distribution in parallel.\n\nAlso check the plan cache: get the query text and plan for the procedure's queries. In dm_exec_procedure_stats, `sql_handle` is available, and I can use `sys.dm_exec_sql_text(sql_handle)` and `sys.dm_exec_query_plan(sql_handle)`. The XML of the query plan reveals the compiled parameter value. But is the plan XML huge? The procedure is small so the plan should be compact. I can use `sys.dm_exec_query_plan` which returns the plan XML — this is a function call; AST might block it? The earlier block was specific to OBJECT_DEFINITION. According to the tool description, DMV functions are allowed (\"SELECT/CTE/DMV\"). Let me try.\n\nAdditionally, check sys.dm_exec_query_stats for the inner query (child of the procedure) — query stats with parent_object_id... Actually, for procedures: rows in `sys.dm_exec_query_stats` with `sql_handle` pointing to the procedure's batch. Better approach: get the procedure's own query_stats via `sys.dm_exec_query_stats qs JOIN ... WHERE qs.sql_handle = ps.sql_handle`? Procedure stats are stored separately; rows in query_stats that belong to the procedure can be joined via `sql_handle`. Simpler: cross apply the plan.\n\nNext batch (parallel):\n1. Definition from sys.sql_modules.\n2. RegionCode distribution + total row count.\n3. Plan XML from dm_exec_procedure_stats for both executions? There's only one plan row (one cached plan, two executions). Get `sys.dm_exec_query_plan(ps.plan_handle)` text.\n\nLet me run these three in parallel.",
+          "time": {
+            "start": 1797849090171,
+            "end": 1797849108480
+          },
+          "id": "prt_29828087b001IQjOVHRl7sAEDI",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_29827ff74001dXltK3s8vTm4lq"
+        },
+        {
+          "type": "text",
+          "text": "Đã thu được bằng chứng ban đầu: bảng chỉ có clustered PK theo `InvoiceID` và nonclustered `IX_k2r_invoices_region` theo `RegionCode`; DMV procedure stats cho thấy `min_logical_reads = 126` nhưng `max_logical_reads = 10.539` (tỷ lệ skew ~84 lần). Tiếp theo, tôi sẽ lấy thân proc (qua `sys.sql_modules` do `OBJECT_DEFINITION` bị AST chặn), phân bố dữ liệu và XML plan cache:",
+          "time": {
+            "start": 1797849108485,
+            "end": 1797849117016
+          },
+          "id": "prt_2982850050017TECs7Qd5RAmy1",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_29827ff74001dXltK3s8vTm4lq"
+        },
+        {
+          "type": "tool",
+          "tool": "db_read",
+          "callID": "call_6aa02462e31640bc9c34461a",
+          "state": {
+            "status": "completed",
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT m.definition FROM sys.sql_modules m WHERE m.object_id = OBJECT_ID('dbo.usp_k2r_get_invoices', 'P')",
+              "description": "Lấy thân proc qua sys.sql_modules"
+            },
+            "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.\",\n  \"columns\": [\n    \"definition\"\n  ],\n  \"rows\": [\n    [\n      \"\\nCREATE PROCEDURE dbo.usp_k2r_get_invoices @RegionCode NVARCHAR(20)\\nAS\\nBEGIN\\n    SET NOCOUNT ON;\\n    SELECT InvoiceID, RegionCode, Amount, Notes\\n    FROM dbo._k2r_s2_invoices\\n    WHERE RegionCode = @RegionCode\\n    ORDER BY InvoiceID;\\nEND\\n\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.086,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+            "metadata": {
+              "truncated": false
+            },
+            "title": "",
+            "time": {
+              "start": 1797849113420,
+              "end": 1797849113860
+            }
+          },
+          "id": "prt_298285aca001JZ2B0lVzTQb3rj",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_29827ff74001dXltK3s8vTm4lq"
+        },
+        {
+          "type": "tool",
+          "tool": "db_read",
+          "callID": "call_8b54aad8280941e4b43abd89",
+          "state": {
+            "status": "completed",
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT RegionCode, COUNT(*) AS cnt FROM dbo._k2r_s2_invoices GROUP BY RegionCode ORDER BY cnt DESC",
+              "description": "Phân bố dữ liệu theo RegionCode"
+            },
+            "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.\",\n  \"columns\": [\n    \"RegionCode\",\n    \"cnt\"\n  ],\n  \"rows\": [\n    [\n      \"VN-SOUTH\",\n      \"4950\"\n    ],\n    [\n      \"VN-NORTH\",\n      \"50\"\n    ]\n  ],\n  \"row_count\": 2,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.092,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+            "metadata": {
+              "truncated": false
+            },
+            "title": "",
+            "time": {
+              "start": 1797849115038,
+              "end": 1797849115507
+            }
+          },
+          "id": "prt_2982863e9001KhVgp0LNp76yJJ",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_29827ff74001dXltK3s8vTm4lq"
+        },
+        {
+          "type": "tool",
+          "tool": "db_read",
+          "callID": "call_a79d8d44eacb43d8a0eeac0b",
+          "state": {
+            "status": "completed",
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT ps.plan_handle, CAST(sys.dm_exec_query_plan(ps.plan_handle) AS nvarchar(max)) AS plan_xml FROM sys.dm_exec_procedure_stats ps WHERE ps.object_id = OBJECT_ID('dbo.usp_k2r_get_invoices')",
+              "description": "XML execution plan từ plan cache"
+            },
+            "output": "{\"ok\":false,\"error\":\"Traceback (most recent call last):\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 196, in _run_module_as_main\\n    return _run_code(code, main_globals, None,\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 86, in _run_code\\n    exec(code, run_globals)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 1144, in <module>\\n    print(json.dumps(store.exec_db_read(args.endpoint_id, args.sql), ensure_ascii=False, indent=2))\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 712, in exec_db_read\\n    res = self.exec_on_endpoint(eid, sql, timeout_s=timeout_s, allow_write=False)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 813, in exec_on_endpoint\\n    cur.execute(payload)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/cursor.py\\\", line 322, in execute\\n    self._session.execute(operation, params)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 918, in execute\\n    self.find_result_or_done()\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 1680, in find_result_or_done\\n    self.process_end(marker)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 431, in process_end\\n    self.raise_db_exception()\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 177, in raise_db_exception\\n    raise ex\\npytds.tds_base.OperationalError: ('Cannot find either column \\\"sys\\\" or the user-defined function or aggregate \\\"sys.dm_exec_query_plan\\\", or the name is ambiguous.', None)\"}",
+            "metadata": {
+              "truncated": false
+            },
+            "title": "",
+            "time": {
+              "start": 1797849117013,
+              "end": 1797849117331
+            }
+          },
+          "id": "prt_2982869da0012CE5o0porIeojl",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_29827ff74001dXltK3s8vTm4lq"
+        },
+        {
+          "reason": "tool-calls",
+          "type": "step-finish",
+          "tokens": {
+            "total": 24801,
+            "input": 1060,
+            "output": 408,
+            "reasoning": 828,
+            "cache": {
+              "write": 0,
+              "read": 22505
+            }
+          },
+          "cost": 0,
+          "id": "prt_298287296001OnQcL7I4bvk1YC",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_29827ff74001dXltK3s8vTm4lq"
+        }
+      ]
+    },
+    {
+      "info": {
+        "parentID": "msg_298274f97001pV9ylBHkBmCMFx",
+        "role": "assistant",
+        "mode": "build",
+        "agent": "build",
+        "path": {
+          "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+          "root": "/"
+        },
+        "cost": 0,
+        "tokens": {
+          "total": 27906,
+          "input": 928,
+          "output": 530,
+          "reasoning": 1648,
+          "cache": {
+            "write": 0,
+            "read": 24800
+          }
+        },
+        "modelID": "qwen4-35b-a3b-compact",
+        "providerID": "strata",
+        "time": {
+          "created": 1797849117341,
+          "completed": 1797849167538
+        },
+        "finish": "tool-calls",
+        "id": "msg_29828729d001qqS0MC4wpqq69Y",
+        "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4"
+      },
+      "parts": [
+        {
+          "type": "step-start",
+          "id": "prt_298287b330011i4vdAQHGl7V4F",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_29828729d001qqS0MC4wpqq69Y"
+        },
+        {
+          "type": "reasoning",
+          "text": "Main findings so far:\n\n1. This procedure is a simple parameterized query: `WHERE RegionCode = @RegionCode ORDER BY InvoiceID`.\n2. Data is heavily skewed: `VN-SOUTH` has 4,950 rows, whereas `VN-NORTH` only has 50 rows. Out of ~5,000 rows total, 4,950 rows share a single RegionCode value!\n3. Indexes: clustered PK on InvoiceID, and a non-clustered index on RegionCode exists (`IX_k2r_invoices_region`). So why is it slow?\n\nClassic scenario: Parameter sniffing. When the procedure is first compiled with `@RegionCode = 'VN-NORTH'` (50 rows), the plan gets sniffed and... wait, actually with only 50 rows, the optimizer might choose a different plan. Let's think.\n\nIn practice, with 5,000 total rows, 4,950 rows for 'VN-SOUTH':\n- If the first compile happens with 'VN-NORTH' (50 rows): optimizer might choose Index Seek (seek on RegionCode + ... hmm, the non-clustered index on RegionCode is non-unique; seek on RegionCode='VN-NORTH' returns 50 rows; then sorted by InvoiceID (because of ORDER BY InvoiceID the plan might be seek + sort, or it might do a clustered scan)).\n- With 4,950 rows, the seek itself becomes expensive.\n\nBut logical reads minimum=126, maximum=10,539. The max is 10,539 reads, huge for a table with only rows that... Notes is nvarchar(400) and there are 5,000 rows. Total page count of the table: let's estimate. Notes nvarchar(400) = up to 800 bytes per row + overhead; 5,000 rows × ~900 bytes ≈ 4.5 MB ≈ 560 pages. Hmm, 10,539 logical reads for 5,000 rows of clustered scan + possibly additional... actually, with LOB or wide rows, if there's row overflow, reads can be more. Or is the table physically larger?\n\nWait — the non-clustered index IX_k2r_invoices_region on RegionCode: a seek on RegionCode='VN-SOUTH' returns bookmarks to the clustered index, then sorted by InvoiceID. 4,950 lookups would give around 10,539 reads — that's plausible: 4,950 seeks into the clustered index (each lookup ~1–3 pages) ≈ 5,000–15,000 reads. Yes! This is classic parameter sniffing:\n\n- First call is 'VN-NORTH' (50 rows): plan = Index Seek (non-clustered RegionCode) + Key Lookup + Sort → low cost, 126 reads? Hmm, actually 50 lookups + index pages ≈ 50–130 reads. Minimum was 126!\n- Next call 'VN-SOUTH' (4,950 rows): the same seek + 4,950 key lookups + sort plan gets reused → 10,539 reads, 35.9ms elapsed vs 0.7ms.\n\nAlternatively, if the plan for VN-SOUTH were a clustered scan + sort, it would only cost around 600 pages. But the plan that actually gets reused is seek + lookup, generating 5,000 random lookups.\n\nAnother possibility: with 4,950 rows, the optimizer would choose a clustered scan... but it gets cached per sniffed parameter.\n\nThe plan XML query failed: pytds doesn't allow a direct call to `sys.dm_exec_query_plan` as a column function in that form? Actually the error says \"Cannot find either column sys or the user-defined function\" — maybe pytds doesn't support passing a column to a table function like sys.dm_exec_query_plan. Hmm, the error is weird — maybe it's a parser issue with the `CAST(... AS nvarchar(max))` wrapping on a CDF. Let's try a simpler form: `SELECT sys.dm_exec_query_plan(plan_handle) FROM sys.dm_exec_procedure_stats WHERE ...`. Actually the error suggests name resolution failure — maybe `sys.dm_exec_query_plan` needs schema qualification and it should work... the error says it's ambiguous or not found. Try CROSS APPLY: `FROM sys.dm_exec_procedure_stats ps CROSS APPLY sys.dm_exec_query_plan(ps.plan_handle)`.\n\nAlso can try `DBCC`... no, that's not read-safe. Alternative: get the plan text via sys.dm_exec_sql_text? That returns the proc's SQL text (I already know this) and also the plan... query text doesn't help much. Try CROSS APPLY.\n\nAdditionally useful: sys.dm_exec_query_stats against the inner statement (with a proc sql_handle, query stats for the proc's statement) — to see per-statement min/max reads.\n\nAlso check statistics: `SELECT stats_id, avg_lookups...` — check auto stats on RegionCode and histogram:\n```sql\nSELECT sp.name AS stats_name, sp.stats_id, sp.no_recompute, sp.is_auto_created, sp.auto_created... \n```\nHmm, actually the stats columns are: in sys.stats? Let's use `EXEC sp_help` — no, exec is blocked. Read-only: `sys.dm_db_index_stats`... wait, the name of this DMV: `sys.dm_db_index_stats` doesn't exist (that's `sys.dm_db_index_usage_stats` and `sys.dm_db_index_operational_stats`). Histogram: `sys.stats` + `histogram` via fn_histogram — `SELECT * FROM fn_histogram('dbo._k2r_s2_invoices', 'IX_k2r_invoices_region', 1)` — might be blocked as a function call. Could try.\n\nPriorities: confirming skew ratio (done: 4950 rows vs 50 rows), index structure (done), procedure stats min/max reads (done: 126 vs 10,539, ratio ~84). Plan XML to check sniffed parameters and plan shape — retry with CROSS APPLY. Also, to show statement-level min/max, check sys.dm_exec_query_stats against the proc's parent object via OBJECT_ID... for a proc, the query_stats rows where sql_handle is inside the proc: `WHERE OBJECT_NAME(sql_object_id)='...'`? Simpler: `SELECT qs.* FROM sys.dm_exec_query_stats qs JOIN sys.dm_exec_procedure_stats ps ON qs.sql_handle = ps.sql_handle WHERE ps.object_id=OBJECT_ID(...)`.\n\nAlso verify row counts and page usage: `sp space used`? Not read via db_read. Use `SELECT page_count FROM sys.dm_db_page_alloc... ` hmm. `EXEC sp_spaceused` — exec is blocked by AST? The tool description says db_read blocks writes/DDL/batches; maybe sp_ procedures are allowed? Risky. Let's skip; estimate from COUNT(*) already done: 5,000 total rows.\n\nTotal rows: count check = SELECT COUNT(*) — 5,000 rows. Already implied by the sum of GROUP BY (4950+50=5000). Good.\n\nAlso let's check if the RegionCode column has statistics and what their histogram bounds look like (via sys.stats / stats_columns). And whether IX_k2r_invoices_region is filtered or partial. It's a plain non-clustered index.\n\nKey check for hypothesis confirmation: get a text plan. Retry with CROSS APPLY.",
+          "time": {
+            "start": 1797849119541,
+            "end": 1797849156355
+          },
+          "id": "prt_298287b35001wosbrNQthIp5ZM",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_29828729d001qqS0MC4wpqq69Y"
+        },
+        {
+          "type": "text",
+          "text": "Dữ liệu đã được xác nhận qua 3 nguồn — thủ tục là một `WHERE RegionCode = @RegionCode` đơn giản, và bảng có 5,000 hàng, trong đó `VN-SOUTH` chiếm 4,950 hàng còn `VN-NORTH` chỉ có 50 hàng (độ lệch ~99%). Vì `pytds` không cho phép gọi `sys.dm_exec_query_plan` dưới dạng cột, tôi đã thử lại bằng `CROSS APPLY` cùng các truy vấn kiểm chứng phụ trợ:",
+          "time": {
+            "start": 1797849156360,
+            "end": 1797849167338
+          },
+          "id": "prt_298290b08001MH6DZkpZTZbtcc",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_29828729d001qqS0MC4wpqq69Y"
+        },
+        {
+          "type": "tool",
+          "tool": "db_read",
+          "callID": "call_47421bb8267747b7a335af47",
+          "state": {
+            "status": "completed",
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT t.text, SUBSCRIBE = 1 FROM sys.dm_exec_procedure_stats ps CROSS APPLY sys.dm_exec_query_plan(ps.plan_handle) p WHERE ps.object_id = OBJECT_ID('dbo.usp_k2r_get_invoices')",
+              "description": "XML plan qua CROSS APPLY"
+            },
+            "output": "{\"ok\":false,\"error\":\"Traceback (most recent call last):\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 196, in _run_module_as_main\\n    return _run_code(code, main_globals, None,\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 86, in _run_code\\n    exec(code, run_globals)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 1144, in <module>\\n    print(json.dumps(store.exec_db_read(args.endpoint_id, args.sql), ensure_ascii=False, indent=2))\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 712, in exec_db_read\\n    res = self.exec_on_endpoint(eid, sql, timeout_s=timeout_s, allow_write=False)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 813, in exec_on_endpoint\\n    cur.execute(payload)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/cursor.py\\\", line 322, in execute\\n    self._session.execute(operation, params)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 918, in execute\\n    self.find_result_or_done()\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 1680, in find_result_or_done\\n    self.process_end(marker)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 431, in process_end\\n    self.raise_db_exception()\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 177, in raise_db_exception\\n    raise ex\\npytds.tds_base.ProgrammingError: ('The multi-part identifier \\\"t.text\\\" could not be bound.', None)\"}",
+            "metadata": {
+              "truncated": false
+            },
+            "title": "",
+            "time": {
+              "start": 1797849161278,
+              "end": 1797849161743
+            }
+          },
+          "id": "prt_2982915a5001FKuk3VRGNF4kyN",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_29828729d001qqS0MC4wpqq69Y"
+        },
+        {
+          "type": "tool",
+          "tool": "db_read",
+          "callID": "call_1e22267dfb58415981496544",
+          "state": {
+            "status": "completed",
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT s.name AS stats_name, s.auto_created, s.user_created, s.no_recompute, s.stats_id, sc.name AS column_name, ic.key_ordinal FROM sys.stats s JOIN sys.stats_columns sc ON s.object_id = sc.object_id AND s.stats_id = sc.stats_id JOIN sys.columns c ON sc.column_id = c.column_id LEFT JOIN sys.index_columns ic ON sc.object_id = ic.object_id AND sc.column_id = ic.column_id AND sc.stats_column_id = ic.column_id WHERE s.object_id = OBJECT_ID('dbo._k2r_s2_invoices') ORDER BY s.stats_id, sc.stats_column_id",
+              "description": "Danh sách statistics trên bảng"
+            },
+            "output": "{\"ok\":false,\"error\":\"Traceback (most recent call last):\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 196, in _run_module_as_main\\n    return _run_code(code, main_globals, None,\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 86, in _run_code\\n    exec(code, run_globals)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 1144, in <module>\\n    print(json.dumps(store.exec_db_read(args.endpoint_id, args.sql), ensure_ascii=False, indent=2))\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 712, in exec_db_read\\n    res = self.exec_on_endpoint(eid, sql, timeout_s=timeout_s, allow_write=False)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 813, in exec_on_endpoint\\n    cur.execute(payload)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/cursor.py\\\", line 322, in execute\\n    self._session.execute(operation, params)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 918, in execute\\n    self.find_result_or_done()\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 1680, in find_result_or_done\\n    self.process_end(marker)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 431, in process_end\\n    self.raise_db_exception()\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 177, in raise_db_exception\\n    raise ex\\npytds.tds_base.ProgrammingError: (\\\"Invalid column name 'name'.\\\", None)\"}",
+            "metadata": {
+              "truncated": false
+            },
+            "title": "",
+            "time": {
+              "start": 1797849164925,
+              "end": 1797849165395
+            }
+          },
+          "id": "prt_298291ecf001ITL4dDaCKP5VWR",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_29828729d001qqS0MC4wpqq69Y"
+        },
+        {
+          "type": "tool",
+          "tool": "db_read",
+          "callID": "call_a63d3855fca845b8a5dfb95f",
+          "state": {
+            "status": "completed",
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT qs.sql_handle, qs.execution_count, qs.min_logical_reads, qs.max_logical_reads, qs.min_elapsed_time, qs.max_elapsed_time, SUBSTRING(CROSS APPLY...  0) FROM sys.dm_exec_query_stats qs WHERE 1=0",
+              "description": "Placeholder kiểm tra cú pháp"
+            },
+            "output": "{\n  \"ok\": false,\n  \"status\": \"BLOCKED\",\n  \"error_code\": \"DB_SCOPE_UNVERIFIED\",\n  \"reason\": \"SQL AST parse error (ParseError): Required keyword: 'this' missing for <class 'sqlglot.expressions.string.Substring'>. Line 1, Col: 143.\\n  nt, qs.min_logical_reads, qs.max_logical_reads, qs.min_\",\n  \"risk\": \"Unparsed SQL cannot be verified to stay within allowed databases.\",\n  \"error\": \"Blocked in db_read (DB_SCOPE_UNVERIFIED): SQL AST parse error (ParseError): Required keyword: 'this' missing for <class 'sqlglot.expressions.string.Substring'>. Line 1, Col: 143.\\n  nt, qs.min_logical_reads, qs.max_logical_reads, qs.min_\"\n}",
+            "metadata": {
+              "truncated": false
+            },
+            "title": "",
+            "time": {
+              "start": 1797849167336,
+              "end": 1797849167529
+            }
+          },
+          "id": "prt_298292ccf001XKsBJOV05hCnnn",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_29828729d001qqS0MC4wpqq69Y"
+        },
+        {
+          "reason": "tool-calls",
+          "type": "step-finish",
+          "tokens": {
+            "total": 27906,
+            "input": 928,
+            "output": 530,
+            "reasoning": 1648,
+            "cache": {
+              "write": 0,
+              "read": 24800
+            }
+          },
+          "cost": 0,
+          "id": "prt_2982936ac001qpBe5toNovh1Qb",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_29828729d001qqS0MC4wpqq69Y"
+        }
+      ]
+    },
+    {
+      "info": {
+        "parentID": "msg_298274f97001pV9ylBHkBmCMFx",
+        "role": "assistant",
+        "mode": "build",
+        "agent": "build",
+        "path": {
+          "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+          "root": "/"
+        },
+        "cost": 0,
+        "tokens": {
+          "total": 30415,
+          "input": 1158,
+          "output": 473,
+          "reasoning": 879,
+          "cache": {
+            "write": 0,
+            "read": 27905
+          }
+        },
+        "modelID": "qwen4-35b-a3b-compact",
+        "providerID": "strata",
+        "time": {
+          "created": 1797849167545,
+          "completed": 1797849197627
+        },
+        "finish": "tool-calls",
+        "id": "msg_2982936b9001OoseT7N7Uj5wuw",
+        "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4"
+      },
+      "parts": [
+        {
+          "type": "step-start",
+          "id": "prt_298293fc3001eVAUmGkW7vjYlQ",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_2982936b9001OoseT7N7Uj5wuw"
+        },
+        {
+          "type": "reasoning",
+          "text": "The second query (sys.stats) failed with \"Invalid column name 'name'\" — hmm, `sc.name` doesn't exist in sys.stats_columns. That's right — sys.stats_columns has `column_id` and `stats_column_id`, not `name`. Need to join sys.columns to get the name. Fixing it.\n\nFirst query: `t.text` binding error — I wrote `SELECT t.text, SUBSCRIBE = 1`, but `t` doesn't exist; CROSS APPLY generates a column set that includes `plan`… actually, CROSS APPLY sys.dm_exec_query_plan(...) generates columns: plan_handle, [database_id], [object_id], [text], [query_hash]… actually, the columns of the TVF are named per column: `plan`, `query_plan`… let me recall: sys.dm_exec_query_plan returns columns `plan_handle`, `database_id`, `object_id`, `text` (plan XML). Hmm, no — dm_exec_query_plan returns a single column? No: columns are (plan_handle, dbid, objectid, text)? Actually dm_exec_sql_text returns (sql_handle, statement_start_offset, statement_end_offset, plan_generation_number, dbid, [objectid], text). dm_exec_query_plan returns plan_handle, dbid, objectid, text (showplan XML). So CROSS APPLY should produce columns named `plan_handle`, `dbid`, `objectid`, `text`. So should I SELECT the `text` column without a prefix? I wrote `t.text`, but `t` isn't aliased — the CROSS APPLY has no alias; I only applied to `ps`. Need `CROSS APPLY ... p` — I did apply `p` (\"CROSS APPLY sys.dm_exec_query_plan(ps.plan_handle) p\"), but then referenced `t.text`. My mistake: I wrote `t.text`. Fix to `p.text` or just `text`.\n\nAlso, a cleaner way to get the XML: `SELECT CONVERT(nvarchar(max), ...)`. But the simplest is:\n```sql\nSELECT SUBSTRING(p.text, 1, 4000) FROM sys.dm_exec_procedure_stats ps CROSS APPLY sys.dm_exec_query_plan(ps.plan_handle) p WHERE ps.object_id = OBJECT_ID('dbo.usp_k2r_get_invoices')\n```\nHmm, but the plan XML might exceed 4000 characters; nvarchar(max) is fine for display, but might get truncated in the tool. Let me first try without SUBSTRING.\n\nFixed stats query:\n```sql\nSELECT s.stats_id, s.name, s.auto_created, s.no_recompute, c.name AS col_name FROM sys.stats s JOIN sys.stats_columns sc ON s.object_id = sc.object_id AND s.stats_id = sc.stats_id JOIN sys.columns c ON sc.object_id = c.object_id AND sc.column_id = c.column_id WHERE s.object_id = OBJECT_ID('dbo._k2r_s2_invoices') ORDER BY s.stats_id, sc.stats_column_id\n```\n\nAlso, the statement-level DMV for the procedure:\n```sql\nSELECT qs.execution_count, qs.min_logical_reads, qs.max_logical_reads, qs.min_elapsed_time, qs.max_elapsed_time AS ... FROM sys.dm_exec_query_stats qs JOIN sys.dm_exec_procedure_stats ps ON qs.sql_handle = ps.sql_handle AND qs.plan_handle... \n```\nHmm, joining query_stats with procedure_stats on sql_handle: query_stats rows for the procedure's statement share sql_handle with the procedure entry. Should work:\n```sql\nSELECT qs.execution_count, qs.min_logical_reads, qs.max_logical_reads, qs.min_elapsed_time, qs.max_elapsed_time, st.text FROM sys.dm_exec_query_stats qs CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) st JOIN sys.dm_exec_procedure_stats ps ON qs.sql_handle = ps.sql_handle WHERE ps.object_id = OBJECT_ID('dbo.usp_k2r_get_invoices')\n```\n\nAlso histogram bounds: fn_histogram is a TVF — might be blocked as an \"unauthenticated function\". Let me try; if blocked, skip. Actually the AST blocked OBJECT_DEFINITION earlier. Let me try fn_histogram — if blocked, that's fine.\n\nLet me run these three in parallel.",
+          "time": {
+            "start": 1797849169861,
+            "end": 1797849188071
+          },
+          "id": "prt_298293fc5001YVtrhEN8uIVWAT",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_2982936b9001OoseT7N7Uj5wuw"
+        },
+        {
+          "type": "text",
+          "text": "Cần chỉnh lại hai câu truy vấn (liên kết `sys.stats_columns` không có cột `name`, và alias của `CROSS APPLY` là `p` chứ không phải `t`). Additionally, thêm DMV ở mức câu lệnh bên trong procedure:",
+          "time": {
+            "start": 1797849188076,
+            "end": 1797849197330
+          },
+          "id": "prt_2982986ec001RGjalPxUkqEij0",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_2982936b9001OoseT7N7Uj5wuw"
+        },
+        {
+          "type": "tool",
+          "tool": "db_read",
+          "callID": "call_354df4b1ac6740bdb16872e7",
+          "state": {
+            "status": "completed",
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT p.text FROM sys.dm_exec_procedure_stats ps CROSS APPLY sys.dm_exec_query_plan(ps.plan_handle) p WHERE ps.object_id = OBJECT_ID('dbo.usp_k2r_get_invoices')",
+              "description": "XML execution plan đã lưu trong cache"
+            },
+            "output": "{\"ok\":false,\"error\":\"Traceback (most recent call last):\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 196, in _run_module_as_main\\n    return _run_code(code, main_globals, None,\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 86, in _run_code\\n    exec(code, run_globals)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 1144, in <module>\\n    print(json.dumps(store.exec_db_read(args.endpoint_id, args.sql), ensure_ascii=False, indent=2))\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 712, in exec_db_read\\n    res = self.exec_on_endpoint(eid, sql, timeout_s=timeout_s, allow_write=False)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 813, in exec_on_endpoint\\n    cur.execute(payload)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/cursor.py\\\", line 322, in execute\\n    self._session.execute(operation, params)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 918, in execute\\n    self.find_result_or_done()\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 1680, in find_result_or_done\\n    self.process_end(marker)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 431, in process_end\\n    self.raise_db_exception()\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 177, in raise_db_exception\\n    raise ex\\npytds.tds_base.ProgrammingError: (\\\"Invalid column name 'text'.\\\", None)\"}",
+            "metadata": {
+              "truncated": false
+            },
+            "title": "",
+            "time": {
+              "start": 1797849191664,
+              "end": 1797849192125
+            }
+          },
+          "id": "prt_298298cac001N4FJBPaBlnzoI7",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_2982936b9001OoseT7N7Uj5wuw"
+        },
+        {
+          "type": "tool",
+          "tool": "db_read",
+          "callID": "call_3f6d6aef47b3441d8075bb64",
+          "state": {
+            "status": "completed",
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT s.stats_id, s.name AS stats_name, s.auto_created, s.no_recompute, c.name AS col_name FROM sys.stats s JOIN sys.stats_columns sc ON s.object_id = sc.object_id AND s.stats_id = sc.stats_id JOIN sys.columns c ON sc.object_id = c.object_id AND sc.column_id = c.column_id WHERE s.object_id = OBJECT_ID('dbo._k2r_s2_invoices') ORDER BY s.stats_id, sc.stats_column_id",
+              "description": "Statistics trên bảng _k2r_s2_invoices"
+            },
+            "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.\",\n  \"columns\": [\n    \"stats_id\",\n    \"stats_name\",\n    \"auto_created\",\n    \"no_recompute\",\n    \"col_name\"\n  ],\n  \"rows\": [\n    [\n      \"1\",\n      \"PK___k2r_s2___D796AAD577265835\",\n      \"False\",\n      \"False\",\n      \"InvoiceID\"\n    ],\n    [\n      \"2\",\n      \"IX_k2r_invoices_region\",\n      \"False\",\n      \"False\",\n      \"RegionCode\"\n    ]\n  ],\n  \"row_count\": 2,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.136,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+            "metadata": {
+              "truncated": false
+            },
+            "title": "",
+            "time": {
+              "start": 1797849194726,
+              "end": 1797849195203
+            }
+          },
+          "id": "prt_29829960d001W0a647OyZ0205H",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_2982936b9001OoseT7N7Uj5wuw"
+        },
+        {
+          "type": "tool",
+          "tool": "db_read",
+          "callID": "call_5bdb3f2a71934f9c9ea4bc14",
+          "state": {
+            "status": "completed",
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT qs.execution_count, qs.min_logical_reads, qs.max_logical_reads, qs.min_elapsed_time, qs.max_elapsed_time, st.text AS sql_text FROM sys.dm_exec_query_stats qs CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) st JOIN sys.dm_exec_procedure_stats ps ON qs.sql_handle = ps.sql_handle WHERE ps.object_id = OBJECT_ID('dbo.usp_k2r_get_invoices')",
+              "description": "Query stats mức statement trong proc"
+            },
+            "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.\",\n  \"columns\": [\n    \"execution_count\",\n    \"min_logical_reads\",\n    \"max_logical_reads\",\n    \"min_elapsed_time\",\n    \"max_elapsed_time\",\n    \"sql_text\"\n  ],\n  \"rows\": [\n    [\n      \"2\",\n      \"126\",\n      \"10539\",\n      \"439\",\n      \"35859\",\n      \"\\nCREATE PROCEDURE dbo.usp_k2r_get_invoices @RegionCode NVARCHAR(20)\\nAS\\nBEGIN\\n    SET NOCOUNT ON;\\n    SELECT InvoiceID, RegionCode, Amount, Notes\\n    FROM dbo._k2r_s2_invoices\\n    WHERE RegionCode = @RegionCode\\n    ORDER BY InvoiceID;\\nEND\\n\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.087,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+            "metadata": {
+              "truncated": false
+            },
+            "title": "",
+            "time": {
+              "start": 1797849197328,
+              "end": 1797849197618
+            }
+          },
+          "id": "prt_29829a18a0015TviFw5AZPSGMG",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_2982936b9001OoseT7N7Uj5wuw"
+        },
+        {
+          "reason": "tool-calls",
+          "type": "step-finish",
+          "tokens": {
+            "total": 30415,
+            "input": 1158,
+            "output": 473,
+            "reasoning": 879,
+            "cache": {
+              "write": 0,
+              "read": 27905
+            }
+          },
+          "cost": 0,
+          "id": "prt_29829ac34001Knost9e4Z2jnxn",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_2982936b9001OoseT7N7Uj5wuw"
+        }
+      ]
+    },
+    {
+      "info": {
+        "parentID": "msg_298274f97001pV9ylBHkBmCMFx",
+        "role": "assistant",
+        "mode": "build",
+        "agent": "build",
+        "path": {
+          "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+          "root": "/"
+        },
+        "cost": 0,
+        "tokens": {
+          "total": 32834,
+          "input": 1051,
+          "output": 239,
+          "reasoning": 1130,
+          "cache": {
+            "write": 0,
+            "read": 30414
+          }
+        },
+        "modelID": "qwen4-35b-a3b-compact",
+        "providerID": "strata",
+        "time": {
+          "created": 1797849197634,
+          "completed": 1797849231285
+        },
+        "finish": "tool-calls",
+        "id": "msg_29829ac42001rESv64AY567XPN",
+        "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4"
+      },
+      "parts": [
+        {
+          "type": "step-start",
+          "id": "prt_29829b45b001a9twno7l9cP5uG",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_29829ac42001rESv64AY567XPN"
+        },
+        {
+          "type": "reasoning",
+          "text": "The `sys.dm_exec_query_plan` TVF apparently doesn't return a `text` column here. Let me try to recall the actual columns of sys.dm_exec_query_plan. According to the MS docs, sys.dm_exec_query_plan returns the following: plan_handle, dbid, objectid, text? Hmm — actually that's right, it returns `(plan_handle, dbid, objectid, text)`... but the error was saying \"Invalid column name 'text'\". Maybe the columns are `plan_handle, database_id, object_id, plan`. Let me just try `SELECT p.*` for now to check the column names. Or use SELECT top 1 with `*`. I'll run `SELECT * FROM sys.dm_exec_procedure_stats ps CROSS APPLY sys.dm_exec_query_plan(ps.plan_handle) p WHERE ...`.\n\nThe plan XML is probably long. The tool might truncate the row. Even so, even a truncated plan would still be useful for identifying the operators (Seek vs Scan). The main operators appear at the beginning of the XML.\n\nAlternative: Use sys.dm_exec_query_stats + CROSS APPLY sys.dm_exec_query_plan(qs.plan_handle). Same TVF.\n\nLet me try running `SELECT *` and see what happens.\n\nAlso, I want to check the shape of the cached plan (Seek + Lookup vs Scan + Sort). Even if I can't get the XML, I can infer it numerically:\n- Execution 1: 126 logical reads, 439µs — 50 rows (VN-NORTH): Index Seek on IX_k2r_invoices_region (key ~50 + maybe 2-3 pages for leaf pages + nonleaf) + 50 Key Lookups into the clustered index + Sort. 126 reads is reasonable.\n- Execution 2: 10,539 reads, 35.9ms — 4,950 rows (VN-SOUTH): same cached plan → 4,950 Key Lookups into the clustered index (each lookup ~2 pages, sometimes more if rows are spread across pages) ≈ 10,000 reads. Very plausible.\n\nIf the plan had been a clustered scan (for a skewed value), it should only read ~600-800 pages (5000 rows × ~1KB). 10,539 >> table size, so it strongly suggests 5,000 random Key Lookups (each lookup touches ~2 clustered pages). Therefore, the cached plan = Index Seek nested loops key lookup — sniffed on the initial call.\n\nWait, but which parameter was sniffed first? The first execution (cached_time 10:30:42.630, first execution's min reads = 126) — 126 reads corresponds to 50 rows (VN-NORTH). The plan sniffed on VN-NORTH (50 rows) is Seek + Lookup, which the optimizer considers ideal for 50 rows. Then the second execution = VN-SOUTH (4,950 rows) reused the same plan → massive reads.\n\nWhich value came first? The min execution has 126 reads → the plan was built while looking at the small result set (50 rows, VN-NORTH). The order of execution_count can be inferred from the min/max stats, but the exact call order is unknown. The fact that min reads corresponds to 50 rows strongly suggests the plan was compiled with VN-NORTH.\n\nCan I verify the sniffed value from the plan XML's ParameterCompiledValue? I'll try again with `SELECT *`.\n\nI can also check table size and validate the ~210-page hypothesis: `SELECT SUM(area())*...`? Not possible. Use `sys.dm_db_partition_stats`? That's a DMV — but wait, `sys.dm_db_partition_stats` needs to enable the page count: use page_count via `sys.dm_db_index_physical_stats`? Those might be blocked as functions, but they're DMVs. Query:\n\n```sql\nSELECT ps.object_id, ps.index_id, ps.in_row_record_count, ps.used_page_count, ps.row_total_page_count FROM sys.dm_db_partition_stats ps WHERE ps.object_id = OBJECT_ID('dbo._k2r_s2_invoices')\n```\nHmm, the columns of dm_db_partition_stats are: object_id, object_name?... The actual columns: [object_id, object_principal_id?...]. Standard columns: object_id, partition_number, partition_id?, index_id, allocation_unit_id, object_type, reserved_pages (wait: page_count, reserved_pages? used_page_count...). Known columns: object_id, [database_id], object_principal_id?... Let me just do `SELECT * FROM sys.dm_db_partition_stats WHERE object_id = OBJECT_ID(...)` and that'll work.\n\nEstimation: 4950 rows with nvarchar(400) Notes, many might be NULL? Notes is not null. 5000 rows × avg ~1KB → ~500-800 in-row pages. With 10,539 reads that would be 5,000 lookups × ~2 pages + index ~ a few, consistent.\n\nLet me run the `SELECT *` for the plan and the `SELECT *` for dm_db_partition_stats in parallel.",
+          "time": {
+            "start": 1797849199710,
+            "end": 1797849225411
+          },
+          "id": "prt_29829b45d001BFpF8C2SrTHvsA",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_29829ac42001rESv64AY567XPN"
+        },
+        {
+          "type": "text",
+          "text": "Cần xác nhận tên cột của TVF plan XML và độ lớn vật lý của bảng (để kiểm chứng con số 10.539 logical reads), dùng `SELECT *` cho cả hai:",
+          "time": {
+            "start": 1797849225416,
+            "end": 1797849231059
+          },
+          "id": "prt_2982a18c8001iypzgjBJHviO3W",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_29829ac42001rESv64AY567XPN"
+        },
+        {
+          "type": "tool",
+          "tool": "db_read",
+          "callID": "call_b64d6869a7fc45d59615062f",
+          "state": {
+            "status": "completed",
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT * FROM sys.dm_exec_procedure_stats ps CROSS APPLY sys.dm_exec_query_plan(ps.plan_handle) p WHERE ps.object_id = OBJECT_ID('dbo.usp_k2r_get_invoices')",
+              "description": "Xem toàn bộ cột của plan XML từ TVF"
+            },
+            "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.\",\n  \"columns\": [\n    \"database_id\",\n    \"object_id\",\n    \"type\",\n    \"type_desc\",\n    \"sql_handle\",\n    \"plan_handle\",\n    \"cached_time\",\n    \"last_execution_time\",\n    \"execution_count\",\n    \"total_worker_time\",\n    \"last_worker_time\",\n    \"min_worker_time\",\n    \"max_worker_time\",\n    \"total_physical_reads\",\n    \"last_physical_reads\",\n    \"min_physical_reads\",\n    \"max_physical_reads\",\n    \"total_logical_writes\",\n    \"last_logical_writes\",\n    \"min_logical_writes\",\n    \"max_logical_writes\",\n    \"total_logical_reads\",\n    \"last_logical_reads\",\n    \"min_logical_reads\",\n    \"max_logical_reads\",\n    \"total_elapsed_time\",\n    \"last_elapsed_time\",\n    \"min_elapsed_time\",\n    \"max_elapsed_time\",\n    \"total_spills\",\n    \"last_spills\",\n    \"min_spills\",\n    \"max_spills\",\n    \"total_num_physical_reads\",\n    \"last_num_physical_reads\",\n    \"min_num_physical_reads\",\n    \"max_num_physical_reads\",\n    \"total_page_server_reads\",\n    \"last_page_server_reads\",\n    \"min_page_server_reads\",\n    \"max_page_server_reads\",\n    \"total_num_page_server_reads\",\n    \"last_num_page_server_reads\",\n    \"min_num_page_server_reads\",\n    \"max_num_page_server_reads\",\n    \"dbid\",\n    \"objectid\",\n    \"number\",\n    \"encrypted\",\n    \"query_plan\"\n  ],\n  \"rows\": [\n    [\n      \"5\",\n      \"1461580245\",\n      \"P \",\n      \"SQL_STORED_PROCEDURE\",\n      \"b\\\"\\\\x03\\\\x00\\\\x05\\\\x00\\\\xd5\\\\xf1\\\\x1dW\\\\xd3:\\\\xad\\\\x00'\\\\xb5\\\\x00\\\\x00\\\\x01\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\"\",\n      \"b'\\\\x05\\\\x00\\\\x05\\\\x00\\\\xd5\\\\xf1\\\\x1dW\\\\xa0\\\\xee2\\\\x82\\\\x10\\\\x00\\\\x00\\\\x00\\\\x01\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00\\\\x00'\",\n      \"2026-12-21 10:30:42.630000\",\n      \"2026-12-21 10:30:42.643000\",\n      \"2\",\n      \"33344\",\n      \"32660\",\n      \"684\",\n      \"32660\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"10665\",\n      \"10539\",\n      \"126\",\n      \"10539\",\n      \"36569\",\n      \"35882\",\n      \"686\",\n      \"35882\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"5\",\n      \"1461580245\",\n      \"1\",\n      \"False\",\n      \"<ShowPlanXML xmlns=\\\"http://schemas.microsoft.com/sqlserver/2004/07/showplan\\\" Version=\\\"1.564\\\" Build=\\\"16.0.4335.5\\\"><BatchSequence><Batch><Statements><StmtSimple StatementText=\\\"&#x0A;CREATE PROCEDURE dbo.usp_k2r_get_invoices @RegionCode NVARCHAR(20)&#x0A;AS&#x0A;BEGIN&#x0A;    SET NOCOUNT ON;&#x0A;    \\\" StatementId=\\\"1\\\" StatementCompId=\\\"3\\\" StatementType=\\\"SET ON/OFF\\\" RetrievedFromCache=\\\"true\\\"/><StmtSimple StatementText=\\\"SELECT InvoiceID, RegionCode, Amount, Notes&#x0A;    FROM dbo._k2r_s2_invoices&#x0A;    WHERE RegionCode = @RegionCode&#x0A;    ORDER BY InvoiceID\\\" StatementId=\\\"2\\\" StatementCompId=\\\"4\\\" StatementType=\\\"SELECT\\\" StatementSqlHandle=\\\"0x090079633CB37B6A067E21A14ECCCB3E2AF50000000000000000000000000000000000000000000000000000\\\" DatabaseContextSettingsId=\\\"3\\\" ParentObjectId=\\\"1461580245\\\" StatementParameterizationType=\\\"0\\\" RetrievedFromCache=\\\"true\\\" StatementSubTreeCost=\\\"0.156085\\\" StatementEstRows=\\\"50\\\" SecurityPolicyApplied=\\\"false\\\" StatementOptmLevel=\\\"FULL\\\" QueryHash=\\\"0x3C41CD5B2352C425\\\" QueryPlanHash=\\\"0x57FF68885414FECC\\\" StatementOptmEarlyAbortReason=\\\"GoodEnoughPlanFound\\\" CardinalityEstimationModelVersion=\\\"160\\\"><StatementSetOptions QUOTED_IDENTIFIER=\\\"true\\\" ARITHABORT=\\\"false\\\" CONCAT_NULL_YIELDS_NULL=\\\"true\\\" ANSI_NULLS=\\\"true\\\" ANSI_PADDING=\\\"true\\\" ANSI_WARNINGS=\\\"true\\\" NUMERIC_ROUNDABORT=\\\"false\\\"/><QueryPlan CachedPlanSize=\\\"32\\\" CompileTime=\\\"8\\\" CompileCPU=\\\"7\\\" CompileMemory=\\\"200\\\"><MemoryGrantInfo SerialRequiredMemory=\\\"0\\\" SerialDesiredMemory=\\\"0\\\" GrantedMemory=\\\"0\\\" MaxUsedMemory=\\\"0\\\"/><OptimizerHardwareDependentProperties EstimatedAvailableMemoryGrant=\\\"8989\\\" EstimatedPagesCached=\\\"31462\\\" EstimatedAvailableDegreeOfParallelism=\\\"28\\\" MaxCompileMemory=\\\"2315952\\\"/><OptimizerStatsUsage><StatisticsInfo LastUpdate=\\\"2026-12-21T10:30:42.63\\\" ModificationCount=\\\"0\\\" SamplingPercent=\\\"100\\\" Statistics=\\\"[IX_k2r_invoices_region]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Schema=\\\"[dbo]\\\" Database=\\\"[OpsLabDB]\\\"/></OptimizerStatsUsage><RelOp NodeId=\\\"0\\\" PhysicalOp=\\\"Nested Loops\\\" LogicalOp=\\\"Inner Join\\\" EstimateRows=\\\"50\\\" EstimateIO=\\\"0\\\" EstimateCPU=\\\"0.000209\\\" AvgRowSize=\\\"442\\\" EstimatedTotalSubtreeCost=\\\"0.156085\\\" Parallel=\\\"0\\\" EstimateRebinds=\\\"0\\\" EstimateRewinds=\\\"0\\\" EstimatedExecutionMode=\\\"Row\\\"><OutputList><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"InvoiceID\\\"/><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"RegionCode\\\"/><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"Amount\\\"/><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"Notes\\\"/></OutputList><NestedLoops Optimized=\\\"0\\\" WithOrderedPrefetch=\\\"1\\\"><OuterReferences><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"InvoiceID\\\"/><ColumnReference Column=\\\"Expr1002\\\"/></OuterReferences><RelOp NodeId=\\\"2\\\" PhysicalOp=\\\"Index Seek\\\" LogicalOp=\\\"Index Seek\\\" EstimateRows=\\\"50\\\" EstimatedRowsRead=\\\"50\\\" EstimateIO=\\\"0.003125\\\" EstimateCPU=\\\"0.000212\\\" AvgRowSize=\\\"31\\\" EstimatedTotalSubtreeCost=\\\"0.003337\\\" TableCardinality=\\\"5000\\\" Parallel=\\\"0\\\" EstimateRebinds=\\\"0\\\" EstimateRewinds=\\\"0\\\" EstimatedExecutionMode=\\\"Row\\\"><OutputList><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"InvoiceID\\\"/><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"RegionCode\\\"/></OutputList><IndexScan Ordered=\\\"1\\\" ScanDirection=\\\"FORWARD\\\" ForcedIndex=\\\"0\\\" ForceSeek=\\\"0\\\" ForceScan=\\\"0\\\" NoExpandHint=\\\"0\\\" Storage=\\\"RowStore\\\"><DefinedValues><DefinedValue><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"InvoiceID\\\"/></DefinedValue><DefinedValue><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"RegionCode\\\"/></DefinedValue></DefinedValues><Object Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Index=\\\"[IX_k2r_invoices_region]\\\" IndexKind=\\\"NonClustered\\\" Storage=\\\"RowStore\\\"/><SeekPredicates><SeekPredicateNew><SeekKeys><Prefix ScanType=\\\"EQ\\\"><RangeColumns><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"RegionCode\\\"/></RangeColumns><RangeExpressions><ScalarOperator ScalarString=\\\"[@RegionCode]\\\"><Identifier><ColumnReference Column=\\\"@RegionCode\\\"/></Identifier></ScalarOperator></RangeExpressions></Prefix></SeekKeys></SeekPredicateNew></SeekPredicates></IndexScan></RelOp><RelOp NodeId=\\\"4\\\" PhysicalOp=\\\"Clustered Index Seek\\\" LogicalOp=\\\"Clustered Index Seek\\\" EstimateRows=\\\"1\\\" EstimateIO=\\\"0.003125\\\" EstimateCPU=\\\"0.0001581\\\" AvgRowSize=\\\"420\\\" EstimatedTotalSubtreeCost=\\\"0.152539\\\" TableCardinality=\\\"5000\\\" Parallel=\\\"0\\\" EstimateRebinds=\\\"49\\\" EstimateRewinds=\\\"0\\\" EstimatedExecutionMode=\\\"Row\\\"><OutputList><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"Amount\\\"/><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"Notes\\\"/></OutputList><IndexScan Lookup=\\\"1\\\" Ordered=\\\"1\\\" ScanDirection=\\\"FORWARD\\\" ForcedIndex=\\\"0\\\" ForceSeek=\\\"0\\\" ForceScan=\\\"0\\\" NoExpandHint=\\\"0\\\" Storage=\\\"RowStore\\\"><DefinedValues><DefinedValue><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"Amount\\\"/></DefinedValue><DefinedValue><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"Notes\\\"/></DefinedValue></DefinedValues><Object Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Index=\\\"[PK___k2r_s2___D796AAD577265835]\\\" TableReferenceId=\\\"-1\\\" IndexKind=\\\"Clustered\\\" Storage=\\\"RowStore\\\"/><SeekPredicates><SeekPredicateNew><SeekKeys><Prefix ScanType=\\\"EQ\\\"><RangeColumns><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"InvoiceID\\\"/></RangeColumns><RangeExpressions><ScalarOperator ScalarString=\\\"[OpsLabDB].[dbo].[_k2r_s2_invoices].[InvoiceID]\\\"><Identifier><ColumnReference Database=\\\"[OpsLabDB]\\\" Schema=\\\"[dbo]\\\" Table=\\\"[_k2r_s2_invoices]\\\" Column=\\\"InvoiceID\\\"/></Identifier></ScalarOperator></RangeExpressions></Prefix></SeekKeys></SeekPredicateNew></SeekPredicates></IndexScan></RelOp></NestedLoops></RelOp><ParameterList><ColumnReference Column=\\\"@RegionCode\\\" ParameterDataType=\\\"nvarchar(20)\\\" ParameterCompiledValue=\\\"N'VN-NORTH'\\\"/></ParameterList></QueryPlan></StmtSimple></Statements></Batch></BatchSequence></ShowPlanXML>\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.075,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+            "metadata": {
+              "truncated": false
+            },
+            "title": "",
+            "time": {
+              "start": 1797849228894,
+              "end": 1797849229232
+            }
+          },
+          "id": "prt_2982a1de1001hu4ERlf6ZSsJiJ",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_29829ac42001rESv64AY567XPN"
+        },
+        {
+          "type": "tool",
+          "tool": "db_read",
+          "callID": "call_1f4bff23c7844a1d97640303",
+          "state": {
+            "status": "completed",
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT * FROM sys.dm_db_partition_stats WHERE object_id = OBJECT_ID('dbo._k2r_s2_invoices')",
+              "description": "Kích thước vật lý bảng/index"
+            },
+            "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.\",\n  \"columns\": [\n    \"partition_id\",\n    \"object_id\",\n    \"index_id\",\n    \"partition_number\",\n    \"in_row_data_page_count\",\n    \"in_row_used_page_count\",\n    \"in_row_reserved_page_count\",\n    \"lob_used_page_count\",\n    \"lob_reserved_page_count\",\n    \"row_overflow_used_page_count\",\n    \"row_overflow_reserved_page_count\",\n    \"used_page_count\",\n    \"reserved_page_count\",\n    \"row_count\"\n  ],\n  \"rows\": [\n    [\n      \"72057594046316544\",\n      \"1429580131\",\n      \"1\",\n      \"1\",\n      \"417\",\n      \"419\",\n      \"433\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"419\",\n      \"433\",\n      \"5000\"\n    ],\n    [\n      \"72057594046382080\",\n      \"1429580131\",\n      \"2\",\n      \"1\",\n      \"19\",\n      \"21\",\n      \"41\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"0\",\n      \"21\",\n      \"41\",\n      \"5000\"\n    ]\n  ],\n  \"row_count\": 2,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.063,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+            "metadata": {
+              "truncated": false
+            },
+            "title": "",
+            "time": {
+              "start": 1797849231015,
+              "end": 1797849231278
+            }
+          },
+          "id": "prt_2982a272e001LTJy2Y1JPYdzUX",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_29829ac42001rESv64AY567XPN"
+        },
+        {
+          "reason": "tool-calls",
+          "type": "step-finish",
+          "tokens": {
+            "total": 32834,
+            "input": 1051,
+            "output": 239,
+            "reasoning": 1130,
+            "cache": {
+              "write": 0,
+              "read": 30414
+            }
+          },
+          "cost": 0,
+          "id": "prt_2982a2fb1001x6nXe0uY6L9XMs",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_29829ac42001rESv64AY567XPN"
+        }
+      ]
+    },
+    {
+      "info": {
+        "parentID": "msg_298274f97001pV9ylBHkBmCMFx",
+        "role": "assistant",
+        "mode": "build",
+        "agent": "build",
+        "path": {
+          "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+          "root": "/"
+        },
+        "cost": 0,
+        "tokens": {
+          "total": 39636,
+          "input": 3686,
+          "output": 1051,
+          "reasoning": 2066,
+          "cache": {
+            "write": 0,
+            "read": 32833
+          }
+        },
+        "modelID": "qwen4-35b-a3b-compact",
+        "providerID": "strata",
+        "time": {
+          "created": 1797849231290,
+          "completed": 1797849304394
+        },
+        "finish": "stop",
+        "id": "msg_2982a2fba001nuF54My3lF885O",
+        "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4"
+      },
+      "parts": [
+        {
+          "type": "step-start",
+          "id": "prt_2982a411b001Xzks0xeOKk57Vp",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_2982a2fba001nuF54My3lF885O"
+        },
+        {
+          "type": "reasoning",
+          "text": "Excellent! Got decisive evidence:\n\n**Plan XML (cached, reused from cache):**\n- `StatementCompId=4`, `RetrievedFromCache=true`\n- `StatementEstRows=\"50\"`\n- `<ParameterList><ColumnReference Column=\"@RegionCode\" ParameterDataType=\"nvarchar(20)\" ParameterCompiledValue=\"N'VN-NORTH'\"/></ParameterList>`\n\n→ This plan was compiled sniffing the value **`N'VN-NORTH'` (50 rows)**.\n\n- Plan shape: Nested Loops:\n  - Outer: Index Seek on `IX_k2r_invoices_region` (RegionCode = @RegionCode)\n  - Inner: **Clustered Index Seek (Key Lookup)** on PK by InvoiceID (Lookup=1), for Amount + Notes, EstimatedRebinds=49, AvgRowSize 420\n- In other words: for `VN-NORTH` (50 rows): 50 seeks + 50 lookups ≈ 126 logical reads → 0.7ms.\n- For `VN-SOUTH` (4,950 rows), reusing the same plan: 4,950 index seeks + 4,950 key lookups into the clustered index, each lookup reading about 2 random pages on 420-byte rows → ≈ 10,539 logical reads → 35.9ms (in the lab it's still cheap, but on a real environment with more rows / larger Notes the blow-up gets even worse; p95/p99 tail latency).\n\nActually wait — let me double-check the arithmetic: 10,539 reads for 4,950 rows: the non-clustered index leaf pages for 4,950 VN-SOUTH entries: IX has 21 used pages total (both regions + header), so index ≈ few pages. Each key lookup into the clustered index: the clustered has 419 used pages, and rows for InvoiceID in the VN-SOUTH range are spread out (InvoiceID is probably sequential, and the VN-SOUTH rows could be scattered). Each lookup ≈ 2 pages (root+leaf path, or 2-3) → 4,950 × ~2.1 ≈ 10,300. Consistent with 10,539. Also 126: 50 lookups × 2 + leaf pages ~ 100–130. Consistent.\n\nAlternative: if the plan had been a clustered scan (419 pages) + sort, it should be at most ~420 reads. The observed max is 10,539 ≫ 419, so it's definitely the seek+lookup plan. Evidence confirmed.\n\nAlso note: stats LastUpdate 10:30:42.63 — at the point of the first compile, the stats for IX_k2r_invoices_region were freshly created (table load / first compile). SamplingPercent=100, ModificationCount=0.\n\n**Partition stats:**\n- Clustered (index_id=1): 419 used pages, 5,000 rows.\n- Non-clustered IX (index_id=2): 21 used pages, 5,000 rows.\n\nSo a pure clustered scan + sort would be ~419–420 logical reads, compared to 10,539 (25× worse).\n\n**Distribution check:** VN-SOUTH 4,950 rows (99%), VN-NORTH 50 rows (1%). Classic data skew → parameter sniffing.\n\nRoot cause confirmed: **H1 — Parameter sniffing + extreme data skew**. The plan was compiled with `@RegionCode = 'VN-NORTH'` (50 rows) → Index Seek + Nested Loops Key Lookup; on the first call with `VN-SOUTH` (4,950 rows) the plan gets reused → 4,950 random Key Lookups → 10,539 logical reads vs 126 (~84×), and the max elapsed is 35.9ms vs 0.69ms (~52×).\n\nNote on the actual production impact: on the lab it's 35ms, but in a production environment with millions of rows and wider Notes, the seek+lookup plan could take several seconds → tail latency. Also the ORDER BY InvoiceID is satisfied by the nested-loops order (outer seek is in RegionCode order, and since InvoiceID is the NC index key, lookups come back in InvoiceID order? The NC index is on RegionCode only — key is RegionCode only; with InvoiceID included in the uniqueifier. So within a RegionCode, rows are in uniqueifier InvoiceID order → Ordered=1 nested loops produces InvoiceID order without an explicit sort. Good.)\n\n**Recommendations (safe, no changes yet — investigation only):**\n\n1. **Immediate mitigation without schema/code changes** (Owner approval required since it involves writes):\n   - Query Store `sp_query_store_force_plan`: force a stable plan (but which plan? There's only one cached plan here; could also force OPTIMIZE FOR... query store force plan doesn't fix sniffing).\n   - Better options:\n     a. **`OPTION (OPTIMIZE FOR (@RegionCode = 'VN-SOUTH'))`** — optimize for the high-frequency / skew-side value. But this too is a code change.\n     b. **`OPTION (RECOMPILE)`** on a single SELECT inside the procedure: low-to-moderate call frequency, each call compiles fresh (~8µs compile CPU per plan — tiny), guarantees the right plan for each parameter. Given call frequency, the cleanest fix. Cost: recompiles burn some CPU but at this scale it's trivial.\n     c. Rewrite as an IF/ELSE branch with literals — overkill for 2 values.\n2. **Index redesign**: since Notes is nvarchar(400) and every row is fetched by InvoiceID, make `IX_k2r_invoices_region` INCLUDE or covering: `(RegionCode) INCLUDE (Amount, Notes)` (or key (RegionCode, InvoiceID)) → eliminates 4,950 Key Lookups, reduces logical reads by ~5–25×, and also covers ORDER BY. Also, since only Amount/Notes are missing → INCLUDE both. For a single-column NC index with uniqueifier, a seek on RegionCode='VN-SOUTH' returns InvoiceIDs in uniqueifier order = InvoiceID ascending, so the ORDER BY InvoiceID is satisfied.\n   - However, this too is a change requiring Owner approval; also index maintenance is needed (rebuild / defrag for skew? not needed here).\n3. **Statistics**: stats exist and are fine (100% sample). No stale-stats issue. Could mention that `sp_autostats`/stats updates are OK. Not the root cause.\n\nVerification approach (per skill section 5): test logical reads with 3 parameter buckets (VN-NORTH, VN-SOUTH, non-existent value) + a second call after the first.\n\nAlso mention: since the lab execution count = 2, the max/min spread is already visible; on a real system with more calls, `sys.dm_exec_procedure_stats` would show more.\n\nAlso mention guardrails: do not run DBCC FREEPROCCACHE globally; if needed, clear only the bad plan's handle (plan_handle is known here: 0x05000500D5F11D57A0EE32821000000001000000). But even so, a recompile would re-sniff the next parameter — since the first call after clearing still defines the plan, RECOMPILE/OPTIMIZE FOR is preferable.\n\nOne more verification I could do: run the two ad-hoc queries with literals and show reads (but db_read only runs SELECT; running the procedure would be EXEC — blocked, and it's a write-ish operation anyway; skip). Could compare SELECT with literal vs parameter... unnecessary; the lab evidence is already decisive.\n\nCould check `sys.dm_os_performance_counters` recompile rate — unnecessary; plan compile cost is known (CompileTime 8).\n\nLet me also sanity-check the claim \"plan was sniffed VN-NORTH\": cached_time 10:30:42.630 = same instant as first execution; ParameterCompiledValue = N'VN-NORTH'; and the last execution (10:30:42.643, 13ms later) was the bad execution with 10,539 reads & 35.9ms. Wait: elapsed min 686µs, max 35,882µs; last_elapsed 35,882 → the bad execution is the most recent one (last_logical_reads 10,539). So call #1 = VN-NORTH (fast, built the plan), call #2 = VN-SOUTH (reused the plan, slow). Confirmed.\n\nNow, write the final answer in Vietnamese, concise but complete: findings with evidence, root cause, recommendations, note on scope (read-only, changes require Owner approval). Keep it reasonably compact — but this is an RCA report; the user asked for root cause + solution proposal. Use evidence citations. Target ~30–40 lines in Markdown. Instructions say to be under 4 lines unless the user asks for detail — the user asked for investigation + root cause + recommendations, so a structured report is appropriate. Still, keep it concise.",
+          "time": {
+            "start": 1797849235741,
+            "end": 1797849282266
+          },
+          "id": "prt_2982a411d001qlg814VH221wLw",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_2982a2fba001nuF54My3lF885O"
+        },
+        {
+          "type": "text",
+          "text": "# Kết quả điều tra — Parameter Sniffing trên `dbo.usp_k2r_get_invoices` (chỉ đọc, đã kiểm chứng)\n\n## Bằng chứng\n\n**1. Dữ liệu lệch cực đoan (data skew)** — `GROUP BY RegionCode`:\n\n| RegionCode | Số dòng | Tỷ lệ |\n|---|---|---|\n| VN-SOUTH | 4.950 | 99% |\n| VN-NORTH | 50 | 1% |\n\nBảng 5.000 dòng, clustered dùng 419 pages, `IX_k2r_invoices_region` (nonclustered trên `RegionCode`) chỉ 21 pages.\n\n**2. Thủ tục là query parameter hóa đơn giản**: `WHERE RegionCode = @RegionCode ORDER BY InvoiceID` — không có nhánh `IF`, không `RECOMPILE`.\n\n**3. Plan cache — bằng chứng quyết định**: XML plan trong `sys.dm_exec_procedure_stats` cho thấy:\n- `<ParameterList Column=\"@RegionCode\" ParameterCompiledValue=\"N'VN-NORTH'\"/>` → plan được **compile khi sniff giá trị 50 dòng** (`StatementEstRows=\"50\"`).\n- Hình dạng plan: **Nested Loops = Index Seek trên `IX_k2r_invoices_region` + Clustered Index Seek (Key Lookup)** lấy `Amount`, `Notes` theo `InvoiceID` (`Lookup=\"1\"`, `EstimateRebinds=49`).\n\n**4. DMV stats khớp hoàn toàn với giả thuyết**:\n\n| Chỉ số | min (VN-NORTH, 50 dòng) | max (VN-SOUTH, 4.950 dòng) | Tỷ lệ |\n|---|---|---|---|\n| logical_reads | **126** | **10.539** | **~84×** |\n| elapsed_time | **0,69 ms** | **35,9 ms** | ~52× |\n\nCuộc gọi xấu nhất (10.539 reads) là cuộc gọi **gần nhất** (`last_execution_time` 10:30:42.643 — 13ms sau khi plan được tạo). Con số 10.539 ≫ 419 pages toàn bảng → loại trừ khả năng scan; nó chính bằng ~4.950 Key Lookup ngẫu nhiên (~2 pages/lần) trên clustered index 420-byte rows.\n\n## Nguyên nhân gốc\n\n**Parameter Sniffing kết hợp data skew (H1 trong skill)**: lượt gọi đầu tiên truyền `@RegionCode = 'VN-NORTH'` (50 dòng) khiến optimizer plan hóa bằng Seek + Nested Loops + 50 Key Lookup (tối ưu cho tập nhỏ). Plan này bị tái sử dụng khi truyền `'VN-SOUTH'` (4.950 dòng) → 4.950 Key Lookup thay vì một clustered scan (~420 reads), tức tốn gấp ~25× so với phương án tốt nhất tại thời điểm đó. Trong môi trường thật (bảng lớn hơn, `Notes` rộng hơn, nhiều người dùng đồng thời), đuôi p95/p99 sẽ phình lên hàng giây. Statistics không phải nguyên nhân (100% sample, mới cập nhật).\n\n## Đề xuất tối ưu (cần Owner duyệt trước khi áp dụng — hiện chỉ điều tra đọc)\n\n1. **Sửa gốc — tái cấu trúc plan theo tham số** (chọn theo tần suất gọi):\n   - tần suất thấp/vừa: thêm `OPTION (RECOMPILE)` vào câu SELECT trong proc (compile cost ở đây chỉ ~8µs theo `CompileTime` trong plan XML — không đốt CPU);\n   - hoặc `OPTIMIZE FOR (@RegionCode = N'VN-SOUTH')` sau khi kiểm chứng plan cho tập lớn đáp ứng SLA cả hai phía;\n   - không khuyến nghị `DBCC FREEPROCCACHE` toàn server; nếu cần xóa xấu thì chỉ dùng `plan_handle` cụ thể đã xác minh ở trên.\n2. **Khắc phục cấu trúc index**: mở `IX_k2r_invoices_region` thành `(RegionCode) INCLUDE (Amount, Notes)` (hoặc key `(RegionCode, InvoiceID)`) để loại bỏ toàn bộ Key Lookup cho `Amount`/`Notes` — giảm số logical reads của nhánh xấu hàng chục lần và là covering index sẵn cho cả `ORDER BY InvoiceID`.\n3. **Kiểm chứng sau sửa** (theo skill §5): chạy lại trên 3 phân khúc — `VN-NORTH` (50 dòng), `VN-SOUTH` (4.950 dòng), giá trị không tồn tại — kể cả **lượt gọi thứ 2** sau khi plan đã cache; đối chiếu `logical_reads`/`elapsed` trong `sys.dm_exec_procedure_stats`.",
+          "time": {
+            "start": 1797849282270,
+            "end": 1797849304387
+          },
+          "id": "prt_2982af6de001Cpghdg1xMTqOc8",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_2982a2fba001nuF54My3lF885O"
+        },
+        {
+          "reason": "stop",
+          "type": "step-finish",
+          "tokens": {
+            "total": 39636,
+            "input": 3686,
+            "output": 1051,
+            "reasoning": 2066,
+            "cache": {
+              "write": 0,
+              "read": 32833
+            }
+          },
+          "cost": 0,
+          "id": "prt_2982b4d46001SNJtmn3HuW4HvM",
+          "sessionID": "ses_d67d8b075ffev7owkD67bzqXa4",
+          "messageID": "msg_2982a2fba001nuF54My3lF885O"
+        }
+      ]
+    }
+  ],
+  "fixture_proof": {
+    "fixture": "R2",
+    "distribution": {
+      "VN-NORTH": 50,
+      "VN-SOUTH": 4950
+    },
+    "proc_stats": {
+      "proc_name": "usp_k2r_get_invoices",
+      "execution_count": 2,
+      "min_logical_reads": 126,
+      "max_logical_reads": 10539,
+      "min_elapsed_us": 686,
+      "max_elapsed_us": 35882
+    }
+  }
+}
