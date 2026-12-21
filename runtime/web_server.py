@@ -64,6 +64,12 @@ def _is_admin_mutation_allowed(headers: Any) -> tuple[bool, int, dict[str, Any]]
                 expected_tok = ""
     if not expected_tok:
         return False, 403, {"ok": False, "error": "admin_token_not_configured"}
+    origin = str(headers.get("Origin") or "").strip()
+    host = str(headers.get("Host") or "").strip()
+    if origin and host:
+        orig_host = urllib.parse.urlparse(origin).netloc
+        if orig_host and orig_host != host:
+            return False, 403, {"ok": False, "error": "cross_origin_forbidden"}
     supplied = str(headers.get("X-Admin-Token") or "").strip()
     if not supplied:
         auth = str(headers.get("Authorization") or "")
@@ -97,6 +103,7 @@ def collect_admin_status() -> dict[str, Any]:
         "opencode_serve_up": oc_up,
         "strata_up": strata_up,
         "ppc_running": PPC_STATE["running"],
+        "owner_ingress_verified": False,
         "status": "busy" if PPC_STATE["running"] else ("idle" if strata_up else "unknown"),
     }
 
@@ -156,14 +163,47 @@ _STRATA_REQ_FIELDS = (
 )
 
 
+_STRATA_HW_STATIC_FIELDS = (
+    "gpu_name", "gpu_vram_total_mib", "gpu_count", "gpu_note",
+    "cpu_name", "cores", "threads", "sockets", "numa_nodes", "psutil",
+)
+_STRATA_HISTORY_KEYS = (
+    "gpu_util", "gpu_mem_used", "gpu_temp", "gpu_power", "gpu_pcie_rx_mb",
+    "cpu", "ram_used", "disk_read_mb", "tok_s", "prefill_tok_s_mean",
+)
+
+
+def _is_scalar(val: Any) -> bool:
+    return val is None or isinstance(val, (bool, int, float, str))
+
+
 def _project_dict(obj: Any, fields: tuple[str, ...]) -> dict[str, Any] | None:
     if not isinstance(obj, dict):
         return None
-    return {k: obj.get(k) for k in fields if k in obj}
+    return {k: obj.get(k) for k in fields if k in obj and _is_scalar(obj.get(k))}
+
+
+def _read_strata_gpu_roles() -> dict[str, Any] | None:
+    cfg_path = Path(os.environ.get("STRATA_LAUNCH_CONFIG", "/home/anhlt/.local/state/strata/launch/compact-64k.json"))
+    if not cfg_path.is_file():
+        return None
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        roles = cfg.get("gpu_roles")
+        cards = cfg.get("gpu_cards")
+        if isinstance(roles, dict):
+            return {
+                "gpu": cfg.get("gpu") if _is_scalar(cfg.get("gpu")) else None,
+                "gpu_roles": {str(k): str(v) for k, v in roles.items() if _is_scalar(v)},
+                "gpu_cards": {str(k): str(v) for k, v in cards.items() if _is_scalar(v)} if isinstance(cards, dict) else None,
+            }
+    except Exception:
+        pass
+    return None
 
 
 def collect_strata_native_metrics(strata_url: str = DEFAULT_STRATA_URL, timeout: int = 3) -> dict[str, Any] | None:
-    """Fetch read-only telemetry from local Strata GET /metrics with strict field projection."""
+    """Fetch read-only telemetry from local Strata GET /metrics with strict scalar/shape projection."""
     import urllib.request
 
     base = strata_url.rstrip("/")
@@ -178,26 +218,41 @@ def collect_strata_native_metrics(strata_url: str = DEFAULT_STRATA_URL, timeout:
         return None
     reqs = [
         _project_dict(item, _STRATA_REQ_FIELDS)
-        for item in (raw.get("requests") or [])[-10:]
-        if isinstance(item, dict)
+        for item in sorted(
+            [x for x in (raw.get("requests") or []) if isinstance(x, dict)],
+            key=lambda x: float(x.get("time") or 0),
+        )[-10:]
     ]
     hist_raw = raw.get("history")
-    hist = []
-    if isinstance(hist_raw, list):
+    hist: dict[str, list[int | float | None]] | None = None
+    if isinstance(hist_raw, dict):
+        hist = {}
+        for k in _STRATA_HISTORY_KEYS:
+            arr = hist_raw.get(k)
+            if isinstance(arr, list):
+                hist[k] = [v for v in arr[-120:] if v is None or (isinstance(v, (int, float)) and not isinstance(v, bool))]
+    elif isinstance(hist_raw, list):
+        # Fallback if an older/custom fixture provides list of scalar dicts
+        hist_list = []
         for h in hist_raw[-30:]:
             if isinstance(h, dict):
                 proj = _project_dict(h, ("time", "tok_s", "gpu_temp", "gpu_util", "cpu", "ram_used", "queued"))
                 if proj:
-                    hist.append(proj)
+                    hist_list.append(proj)
+        hist = hist_list  # type: ignore[assignment]
+
+    gpu_cfg = _read_strata_gpu_roles()
     return {
         "source": "strata_native_metrics",
-        "time": raw.get("time") if isinstance(raw.get("time"), (int, float)) else None,
+        "time": raw.get("time") if isinstance(raw.get("time"), (int, float)) and not isinstance(raw.get("time"), bool) else None,
         "engine": _project_dict(raw.get("engine"), _STRATA_ENGINE_FIELDS),
         "live": _project_dict(raw.get("live"), _STRATA_LIVE_FIELDS),
         "conversation_cache": _project_dict(raw.get("conversation_cache"), _STRATA_CACHE_FIELDS),
         "totals": _project_dict(raw.get("totals"), _STRATA_TOTALS_FIELDS),
         "hardware": _project_dict(raw.get("hardware"), _STRATA_HW_FIELDS),
-        "requests": reqs,
+        "hardware_static": _project_dict(raw.get("hardware_static"), _STRATA_HW_STATIC_FIELDS),
+        "gpu_config": gpu_cfg,
+        "requests": [r for r in reqs if r is not None],
         "history": hist,
     }
 
@@ -244,9 +299,13 @@ def collect_telemetry() -> dict[str, Any]:
     except Exception:
         pass
 
-    strata_metrics = collect_strata_native_metrics(DEFAULT_STRATA_URL, timeout=3) if strata_ok else None
+    strata_metrics = collect_strata_native_metrics(DEFAULT_STRATA_URL, timeout=3)
+    metrics_available = strata_metrics is not None
+    metrics_status = "ok" if metrics_available else ("metrics_unavailable" if strata_ok else "strata_down")
     return {
         "strata_ok": strata_ok,
+        "metrics_available": metrics_available,
+        "metrics_status": metrics_status,
         "model": strata_model,
         "gpus": gpus,
         "ram": ram,
@@ -394,33 +453,36 @@ class Handler(BaseHTTPRequestHandler):
 
             if path == "/api/systems":
                 b = self._read_json()
+                sid = b.get("id") or None
                 s = INVENTORY.create_or_update_system(
-                    sid=b.get("id"),
+                    sid=sid,
                     group_id=str(b["group_id"]),
                     display_name=str(b["display_name"]),
                     hostname=str(b["hostname"]),
-                    aliases=list(b.get("aliases") or []),
-                    os_type=str(b.get("os_type") or ""),
-                    tags=list(b.get("tags") or []),
-                    notes=str(b.get("notes") or ""),
-                    enabled=bool(b.get("enabled", True)),
+                    aliases=list(b["aliases"]) if "aliases" in b and b["aliases"] is not None else (None if sid else []),
+                    os_type=str(b["os_type"]) if "os_type" in b and b["os_type"] is not None else (None if sid else ""),
+                    tags=list(b["tags"]) if "tags" in b and b["tags"] is not None else (None if sid else []),
+                    notes=str(b["notes"]) if "notes" in b and b["notes"] is not None else (None if sid else ""),
+                    enabled=bool(b["enabled"]) if "enabled" in b and b["enabled"] is not None else (None if sid else False),
                 )
                 self._send_json(200, s)
                 return
 
             if path == "/api/endpoints":
                 b = self._read_json()
+                eid = b.get("id") or None
                 ep = INVENTORY.create_or_update_endpoint(
-                    eid=b.get("id"),
+                    eid=eid,
                     system_id=str(b["system_id"]),
                     display_name=str(b["display_name"]),
                     protocol=str(b["protocol"]),
                     address=str(b["address"]),
                     port=int(b["port"]),
-                    database_name=str(b.get("database_name") or ""),
-                    default_path=str(b.get("default_path") or ""),
-                    credential_id=b.get("credential_id") or None,
-                    enabled=bool(b.get("enabled", True)),
+                    database_name=str(b["database_name"]) if "database_name" in b and b["database_name"] is not None else (None if eid else ""),
+                    default_path=str(b["default_path"]) if "default_path" in b and b["default_path"] is not None else (None if eid else ""),
+                    credential_id=b["credential_id"] if "credential_id" in b else (None if eid else None),
+                    preserve_credential=("credential_id" not in b),
+                    enabled=bool(b["enabled"]) if "enabled" in b and b["enabled"] is not None else (None if eid else False),
                 )
                 self._send_json(200, ep)
                 return

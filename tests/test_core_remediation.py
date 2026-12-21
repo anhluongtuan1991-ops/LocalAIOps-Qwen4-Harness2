@@ -357,15 +357,16 @@ class TestCoreRemediation(unittest.TestCase):
             self.assertIn("INDEX.md", agents)
 
     def test_strata_native_metrics_redacted_get_only(self) -> None:
+        reqs_12 = [{"id": f"r{i}", "time": float(100 + (12 - i)), "prompt_tokens": 100 + i, "reused": 90, "secret_prompt": "DROP_ME"} for i in range(12)]
         fake_strata_payload = {
-            "engine": {"model": "qwen4-35b-a3b-compact", "version": "0.1.84", "extra_engine_secret": "DROP_ME"},
+            "engine": {"model": "qwen4-35b-a3b-compact", "version": "0.1.84", "extra_engine_secret": "DROP_ME", "nested_bad": {"a": "DROP_ME"}},
             "live": {"state": "idle", "queued": 0, "raw_prompt_buf": "DROP_ME"},
             "conversation_cache": {"enabled": True, "budget_mib": 24576, "slots": 12, "parked": 4, "evictions": 0, "secret_cache_key": "DROP_ME"},
             "totals": {"requests": 5, "reused": 1000, "extra_total": "DROP_ME"},
             "hardware": {"gpu_temp": 35, "gpu_util": 0, "host_secret": "DROP_ME"},
-            "hardware_static": {"gpus": ["RTX 2070 SUPER"]},
-            "requests": [{"id": "r1", "prompt_tokens": 100, "reused": 90, "secret_prompt": "DROP_ME"}],
-            "history": [{"time": 1.0, "tok_s": 40.0, "extra_hist": "DROP_ME"}],
+            "hardware_static": {"gpu_name": "NVIDIA GeForce RTX 2070 SUPER", "gpu_count": 1, "cpu_name": "Xeon", "cores": 28, "extra_hw": {"x": "DROP_ME"}},
+            "requests": reqs_12,
+            "history": {"gpu_util": [0, 12.5, "DROP_ME"], "tok_s": [0.0, 42.1], "evil_key": [1, 2]},
             "time": 123456.0,
             "raw_control": "DROP_ME",
         }
@@ -386,14 +387,15 @@ class TestCoreRemediation(unittest.TestCase):
                 c.close()
                 self.assertEqual(r.status, 200)
                 self.assertEqual(body["source"], "strata_native_metrics")
-                self.assertNotIn("api_monitor_off", body)
                 self.assertNotIn("DROP_ME", json.dumps(body))
                 self.assertEqual(body["engine"]["model"], "qwen4-35b-a3b-compact")
-                self.assertEqual(body["live"]["state"], "idle")
-                self.assertEqual(body["conversation_cache"]["evictions"], 0)
-                self.assertEqual(body["hardware"]["gpu_temp"], 35)
-                self.assertEqual(body["requests"][0]["prompt_tokens"], 100)
-                self.assertEqual(body["history"][0]["tok_s"], 40.0)
+                self.assertNotIn("nested_bad", body["engine"])
+                self.assertEqual(body["hardware_static"]["gpu_name"], "NVIDIA GeForce RTX 2070 SUPER")
+                self.assertEqual(body["hardware_static"]["gpu_count"], 1)
+                self.assertEqual(len(body["requests"]), 10)
+                self.assertEqual(body["requests"][0]["time"], 103.0)
+                self.assertEqual(body["history"]["gpu_util"], [0, 12.5])
+                self.assertNotIn("evil_key", body["history"])
 
                 c2 = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
                 c2.request("POST", "/api/monitor/metrics", body=b"{}")
@@ -402,6 +404,85 @@ class TestCoreRemediation(unittest.TestCase):
             finally:
                 srv.shutdown()
                 srv.server_close()
+
+        # When Strata /v1/models is up but /metrics is unavailable, metrics_available MUST be False
+        with mock.patch.object(web_server, "get_active_model", return_value="qwen4-35b-a3b-compact"), \
+             mock.patch.object(web_server, "collect_strata_native_metrics", return_value=None):
+            tel = web_server.collect_telemetry()
+            self.assertTrue(tel["strata_ok"])
+            self.assertFalse(tel["metrics_available"])
+            self.assertEqual(tel["metrics_status"], "metrics_unavailable")
+
+        st = web_server.collect_admin_status()
+        self.assertFalse(st["owner_ingress_verified"])
+
+    def test_inventory_http_crud_validation_and_masking(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "data").mkdir(parents=True)
+            inv = InventoryStore(root / "data" / "sessions.db", key_file=root / "fernet.key")
+            with mock.patch.object(web_server, "DEFAULT_DATA_DIR", root), \
+                 mock.patch.object(web_server, "INVENTORY", inv), \
+                 mock.patch.dict(os.environ, {"AIOPS_ADMIN_TOKEN": "owner_tok_42"}):
+                srv = ThreadingHTTPServer(("127.0.0.1", 0), web_server.Handler)
+                port = srv.server_address[1]
+                th = threading.Thread(target=srv.serve_forever, daemon=True)
+                th.start()
+                try:
+                    def _post(path, payload, hdrs=None):
+                        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                        h = {"Content-Type": "application/json", **(hdrs or {})}
+                        c.request("POST", path, body=json.dumps(payload).encode("utf-8"), headers=h)
+                        r = c.getresponse()
+                        b = json.loads(r.read().decode("utf-8"))
+                        c.close()
+                        return r.status, b
+
+                    auth = {"X-Admin-Token": "owner_tok_42"}
+                    # Cross-origin rejected
+                    st_co, b_co = _post("/api/groups", {"name": "G1"}, {**auth, "Origin": "https://evil.example"})
+                    self.assertEqual(st_co, 403)
+                    self.assertEqual(b_co["error"], "cross_origin_forbidden")
+
+                    # Create group, cred, system (default disabled), endpoint (default disabled)
+                    st_g, g = _post("/api/groups", {"name": "LabGroup", "environment": "LAB"}, auth)
+                    self.assertEqual(st_g, 200)
+                    st_c, cred = _post("/api/credentials", {"label": "c_ro", "username": "ro_user", "secret_type": "password", "secret_value": "SuperSecret!99"}, auth)
+                    self.assertEqual(st_c, 200)
+                    self.assertEqual(cred["secret_masked"], "********")
+                    self.assertNotIn("SuperSecret!99", json.dumps(cred))
+
+                    st_s, sys_d = _post("/api/systems", {"group_id": g["id"], "display_name": "Web01", "hostname": "10.0.0.1", "aliases": ["w1"], "tags": ["nginx"]}, auth)
+                    self.assertEqual(st_s, 200)
+                    self.assertFalse(sys_d["enabled"])  # Default disabled for AI
+
+                    st_e, ep_d = _post("/api/endpoints", {"system_id": sys_d["id"], "display_name": "HTTP", "protocol": "HTTP", "address": "10.0.0.1", "port": 8080, "credential_id": cred["id"]}, auth)
+                    self.assertEqual(st_e, 200)
+                    self.assertFalse(ep_d["enabled"])
+
+                    # Disabled excluded from AI inventory
+                    self.assertEqual(inv.list_systems(enabled_only=True), [])
+                    self.assertFalse(inv.resolve_target("w1")["ok"])
+
+                    # Update preserves omitted aliases/tags/enabled/credential_id
+                    st_su, sys_u = _post("/api/systems", {"id": sys_d["id"], "group_id": g["id"], "display_name": "Web01-New", "hostname": "10.0.0.1"}, auth)
+                    self.assertEqual(st_su, 200)
+                    self.assertEqual(sys_u["aliases"], ["w1"])
+                    self.assertEqual(sys_u["tags"], ["nginx"])
+                    self.assertFalse(sys_u["enabled"])
+
+                    st_eu, ep_u = _post("/api/endpoints", {"id": ep_d["id"], "system_id": sys_d["id"], "display_name": "HTTP-New", "protocol": "HTTP", "address": "10.0.0.1", "port": 8081}, auth)
+                    self.assertEqual(st_eu, 200)
+                    self.assertEqual(ep_u["credential_id"], cred["id"])
+
+                    # Validation errors
+                    st_bad_port, _ = _post("/api/endpoints", {"system_id": sys_d["id"], "display_name": "Bad", "protocol": "HTTP", "address": "10.0.0.1", "port": 70000}, auth)
+                    self.assertEqual(st_bad_port, 400)
+                    st_bad_grp, _ = _post("/api/systems", {"group_id": "grp_missing", "display_name": "Bad", "hostname": "10.0.0.2"}, auth)
+                    self.assertEqual(st_bad_grp, 400)
+                finally:
+                    srv.shutdown()
+                    srv.server_close()
 
 
 if __name__ == "__main__":

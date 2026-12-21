@@ -116,22 +116,32 @@ class InventoryStore:
         return [dict(r) for r in rows]
 
     def upsert_group(self, name: str, *, gid: str | None = None, parent_id: str | None = None, description: str = "", environment: str = "") -> dict[str, Any]:
+        clean_name = name.strip()
+        if not clean_name:
+            raise ValueError("Group name is required")
         now = time.time()
         with contextlib.closing(self._conn()) as conn:
+            if parent_id:
+                p_row = conn.execute("SELECT id FROM groups WHERE id=?", (parent_id,)).fetchone()
+                if not p_row:
+                    raise ValueError(f"Parent group {parent_id} not found")
             if gid:
+                cur_row = conn.execute("SELECT id FROM groups WHERE id=?", (gid,)).fetchone()
+                if not cur_row:
+                    raise ValueError(f"Group {gid} not found")
                 conn.execute(
                     "UPDATE groups SET name=?, parent_id=?, description=?, environment=? WHERE id=?",
-                    (name, parent_id, description, environment, gid),
+                    (clean_name, parent_id, description, environment, gid),
                 )
             else:
-                existing = conn.execute("SELECT id FROM groups WHERE name=?", (name,)).fetchone()
+                existing = conn.execute("SELECT id FROM groups WHERE name=?", (clean_name,)).fetchone()
                 if existing:
                     gid = existing["id"]
                 else:
                     gid = _slug("grp")
                     conn.execute(
                         "INSERT INTO groups (id, name, parent_id, description, environment, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                        (gid, name, parent_id, description, environment, now),
+                        (gid, clean_name, parent_id, description, environment, now),
                     )
             conn.commit()
             row = conn.execute("SELECT * FROM groups WHERE id=?", (gid,)).fetchone()
@@ -322,23 +332,36 @@ class InventoryStore:
         display_name: str,
         hostname: str,
         aliases: list[str] | None = None,
-        os_type: str = "",
+        os_type: str | None = "",
         tags: list[str] | None = None,
-        notes: str = "",
-        enabled: bool = True,
+        notes: str | None = "",
+        enabled: bool | None = True,
     ) -> dict[str, Any]:
+        if not display_name.strip() or not hostname.strip():
+            raise ValueError("display_name and hostname are required")
         now = time.time()
         with contextlib.closing(self._conn()) as conn:
+            if not conn.execute("SELECT id FROM groups WHERE id=?", (group_id,)).fetchone():
+                raise ValueError(f"Group {group_id} not found")
             if sid:
+                existing = conn.execute("SELECT * FROM systems WHERE id=?", (sid,)).fetchone()
+                if not existing:
+                    raise ValueError(f"System {sid} not found")
+                eff_aliases = json.dumps(aliases) if aliases is not None else existing["aliases_json"]
+                eff_os = os_type if os_type is not None else existing["os_type"]
+                eff_tags = json.dumps(tags) if tags is not None else existing["tags_json"]
+                eff_notes = notes if notes is not None else existing["notes"]
+                eff_enabled = int(enabled) if enabled is not None else int(existing["enabled"])
                 conn.execute(
                     "UPDATE systems SET group_id=?, display_name=?, hostname=?, aliases_json=?, os_type=?, tags_json=?, notes=?, enabled=? WHERE id=?",
-                    (group_id, display_name, hostname, json.dumps(aliases or []), os_type, json.dumps(tags or []), notes, int(enabled), sid),
+                    (group_id, display_name.strip(), hostname.strip(), eff_aliases, eff_os, eff_tags, eff_notes, eff_enabled, sid),
                 )
             else:
                 sid = _slug("sys")
+                eff_enabled = 1 if enabled is None else int(enabled)
                 conn.execute(
                     "INSERT INTO systems (id, group_id, display_name, hostname, aliases_json, os_type, tags_json, notes, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (sid, group_id, display_name, hostname, json.dumps(aliases or []), os_type, json.dumps(tags or []), notes, int(enabled), now),
+                    (sid, group_id, display_name.strip(), hostname.strip(), json.dumps(aliases or []), os_type or "", json.dumps(tags or []), notes or "", eff_enabled, now),
                 )
             conn.commit()
         return [s for s in self.list_systems() if s["id"] == sid][0]
@@ -358,24 +381,44 @@ class InventoryStore:
         protocol: str,
         address: str,
         port: int,
-        database_name: str = "",
-        default_path: str = "",
+        database_name: str | None = "",
+        default_path: str | None = "",
         credential_id: str | None = None,
-        enabled: bool = True,
+        preserve_credential: bool = False,
+        enabled: bool | None = True,
     ) -> dict[str, Any]:
         if protocol not in SUPPORTED_PROTOCOLS:
             raise ValueError(f"Unsupported protocol {protocol!r}; supported: {SUPPORTED_PROTOCOLS}")
+        if not display_name.strip() or not address.strip():
+            raise ValueError("display_name and address are required")
+        port_i = int(port)
+        if not (1 <= port_i <= 65535):
+            raise ValueError(f"Invalid port {port_i}; expected 1..65535")
         with contextlib.closing(self._conn()) as conn:
+            if not conn.execute("SELECT id FROM systems WHERE id=?", (system_id,)).fetchone():
+                raise ValueError(f"System {system_id} not found")
+            if credential_id and not conn.execute("SELECT id FROM credentials WHERE id=?", (credential_id,)).fetchone():
+                raise ValueError(f"Credential {credential_id} not found")
             if eid:
+                existing = conn.execute("SELECT * FROM endpoints WHERE id=?", (eid,)).fetchone()
+                if not existing:
+                    raise ValueError(f"Endpoint {eid} not found")
+                if existing["system_id"] != system_id:
+                    raise ValueError("Cannot reassign endpoint to another system")
+                eff_db = database_name if database_name is not None else existing["database_name"]
+                eff_path = default_path if default_path is not None else existing["default_path"]
+                eff_cred = existing["credential_id"] if preserve_credential else (credential_id or None)
+                eff_enabled = int(enabled) if enabled is not None else int(existing["enabled"])
                 conn.execute(
                     "UPDATE endpoints SET system_id=?, display_name=?, protocol=?, address=?, port=?, database_name=?, default_path=?, credential_id=?, enabled=? WHERE id=?",
-                    (system_id, display_name, protocol, address, int(port), database_name, default_path, credential_id or None, int(enabled), eid),
+                    (system_id, display_name.strip(), protocol, address.strip(), port_i, eff_db, eff_path, eff_cred, eff_enabled, eid),
                 )
             else:
                 eid = _slug("ep")
+                eff_enabled = 1 if enabled is None else int(enabled)
                 conn.execute(
                     "INSERT INTO endpoints (id, system_id, display_name, protocol, address, port, database_name, default_path, credential_id, enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (eid, system_id, display_name, protocol, address, int(port), database_name, default_path, credential_id or None, int(enabled)),
+                    (eid, system_id, display_name.strip(), protocol, address.strip(), port_i, database_name or "", default_path or "", credential_id or None, eff_enabled),
                 )
             conn.commit()
             row = conn.execute("SELECT * FROM endpoints WHERE id=?", (eid,)).fetchone()
