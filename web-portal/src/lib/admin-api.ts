@@ -8,6 +8,7 @@ import {
   INITIAL_TRAJECTORIES,
   type AdminLockState,
   type AdminStatus,
+  type ExperienceEntry,
   type HarnessState,
   type InventoryCredential,
   type InventoryEndpoint,
@@ -1111,17 +1112,147 @@ export const adminApi = {
         files?: string[]
         library_index?: string
         workspace_files?: string[]
+        harness2_count?: number
+        harness2_total?: number
+        skills_count?: number
+        sync_items?: HarnessState['sync_items']
+        last_manifest?: HarnessState['last_manifest']
+        experiences?: Array<{
+          id?: string
+          session_id?: string
+          title?: string
+          cue?: string
+          summary?: string
+          content?: string
+          harness_path?: string
+          why_path?: string
+          always_on_chars?: string
+        }>
         ppc_state?: Record<string, unknown>
       }>('/harness')
       if (!data) return null
+
+      const libraryIndex = data.library_index ?? ''
+      const parsedFromIndex: ExperienceEntry[] = []
+      const sections = libraryIndex.split(/^##\s+/m).slice(1)
+      for (const sec of sections) {
+        const lines = sec.split('\n')
+        const header = lines[0]?.trim() ?? ''
+        const idMatch = header.match(/harnesses\/([^/`\s]+)/)
+        const id = idMatch?.[1] ?? header.replace(/`/g, '')
+        if (!id) continue
+        const harnessLine = lines.find((l) => l.trim().startsWith('- harness:'))
+        const whyLine = lines.find((l) => l.trim().startsWith('- why:'))
+        const cueLine = lines.find((l) => l.trim().startsWith('- cue:'))
+        const harnessPathMatch = harnessLine?.match(/`([^`]+)`/)
+        const charsMatch = harnessLine?.match(/—\s*(.+)$/)
+        const whyPathMatch = whyLine?.match(/`([^`]+)`/)
+        const cue = cueLine
+          ? cueLine.replace(/^\s*-\s*cue:\s*/, '').trim()
+          : ''
+        parsedFromIndex.push({
+          id,
+          title: id,
+          category: 'aiops',
+          source_session: id,
+          mode: 'Selector',
+          status: 'native_fixture',
+          updated_at: '',
+          summary: cue || 'Không có mô tả cue trong INDEX.md',
+          harness_path: harnessPathMatch?.[1],
+          why_path: whyPathMatch?.[1],
+          always_on_chars: charsMatch?.[1]?.trim(),
+        })
+      }
+
+      const apiExpMap = new Map<
+        string,
+        NonNullable<typeof data.experiences>[number]
+      >()
+      for (const item of data.experiences ?? []) {
+        const key = item.id ?? item.session_id
+        if (key) apiExpMap.set(key, item)
+      }
+
+      const experiences: ExperienceEntry[] =
+        parsedFromIndex.length > 0
+          ? parsedFromIndex.map((entry) => {
+              const extra = apiExpMap.get(entry.id)
+              return extra
+                ? {
+                    ...entry,
+                    title: extra.title || entry.title,
+                    summary: extra.cue || extra.summary || entry.summary,
+                    content: extra.content,
+                  }
+                : entry
+            })
+          : (data.experiences ?? []).map((item, idx) => ({
+              id: String(item.id ?? item.session_id ?? `exp_${idx}`),
+              title: String(item.title ?? item.id ?? `Experience ${idx + 1}`),
+              category: 'aiops',
+              source_session: String(item.session_id ?? item.id ?? ''),
+              mode: 'Selector',
+              status: 'native_fixture',
+              updated_at: '',
+              summary: String(item.cue ?? item.summary ?? ''),
+              harness_path: item.harness_path,
+              why_path: item.why_path,
+              always_on_chars: item.always_on_chars,
+              content: item.content,
+            }))
+
+      const running = data.ppc_state?.running === true
+      const rawMode = data.ppc_state?.mode
+      const mode: 'SEQ' | 'AGG' | 'IDLE' =
+        rawMode === 'SEQ' || rawMode === 'AGG' || rawMode === 'IDLE'
+          ? rawMode
+          : running
+            ? 'SEQ'
+            : 'IDLE'
+
+      const lastResult =
+        data.ppc_state?.last_result &&
+        typeof data.ppc_state.last_result === 'object'
+          ? (data.ppc_state.last_result as Record<string, unknown>)
+          : null
+
+      const lastManifest =
+        data.last_manifest ??
+        (lastResult
+          ? {
+              id:
+                typeof lastResult.id === 'string' ? lastResult.id : undefined,
+              timestamp:
+                typeof lastResult.timestamp === 'string'
+                  ? lastResult.timestamp
+                  : undefined,
+              summary:
+                typeof lastResult.summary === 'string'
+                  ? lastResult.summary
+                  : undefined,
+              status:
+                typeof lastResult.status === 'string'
+                  ? lastResult.status
+                  : undefined,
+            }
+          : null)
+
       return {
         harness_files_count: data.files?.length ?? 0,
+        harness2_count:
+          typeof data.harness2_count === 'number' ? data.harness2_count : null,
+        harness2_total:
+          typeof data.harness2_total === 'number' ? data.harness2_total : null,
         files: data.files ?? [],
         workspace_files: data.workspace_files ?? [],
-        library_index: data.library_index ?? '',
+        library_index: libraryIndex,
+        sync_items: Array.isArray(data.sync_items) ? data.sync_items : undefined,
+        skills_count:
+          typeof data.skills_count === 'number' ? data.skills_count : null,
+        last_manifest: lastManifest,
         ppc_state: {
-          mode:
-            (data.ppc_state?.mode as 'SEQ' | 'AGG' | 'IDLE') ?? 'IDLE',
+          mode,
           active_job:
             typeof data.ppc_state?.active_job === 'string'
               ? data.ppc_state.active_job
@@ -1130,9 +1261,9 @@ export const adminApi = {
             data.ppc_state?.selector_strategy ?? 'native-harness2'
           ),
           last_run_at: String(data.ppc_state?.last_run_at ?? ''),
-          note: 'Dữ liệu chỉ đọc từ /api/admin/harness (Vòng B1).',
+          note: 'Dữ liệu chỉ đọc từ /api/admin/harness.',
         },
-        experiences: [],
+        experiences,
         is_mock: false,
       }
     }

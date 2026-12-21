@@ -1,6 +1,14 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen, Cpu, FileCode2, FolderOpen, Layers } from 'lucide-react'
+import {
+  BookOpen,
+  ChevronDown,
+  ChevronRight,
+  Cpu,
+  FileCode2,
+  FolderOpen,
+  Layers,
+} from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Header } from '@/components/layout/header'
@@ -26,6 +34,7 @@ export function AiopsPpcPage() {
   const [modeFilter, setModeFilter] = useState<
     'ALL' | 'SEQ' | 'AGG' | 'Selector'
   >('ALL')
+  const [expandedExpId, setExpandedExpId] = useState<string | null>(null)
 
   const { data, isLoading } = useQuery({
     queryKey: ['admin-harness'],
@@ -37,6 +46,13 @@ export function AiopsPpcPage() {
   )
 
   const engineMode = data?.ppc_state.mode ?? 'IDLE'
+  const hasHarness2Count =
+    typeof data?.harness2_count === 'number' &&
+    typeof data?.harness2_total === 'number'
+  const headerBadgeText = hasHarness2Count
+    ? `Harness² ${data.harness2_count}/${data.harness2_total} tệp`
+    : `Harness Active: ${data?.files.length ?? 0} tệp`
+  const workspacePreview = (data?.workspace_files ?? []).slice(0, 50)
 
   return (
     <>
@@ -49,7 +65,7 @@ export function AiopsPpcPage() {
             variant='outline'
             className='border-slate-200 bg-slate-50 text-xs text-slate-700'
           >
-            Harness² {data?.harness_files_count ?? 39}/39 tệp
+            {headerBadgeText}
           </Badge>
         </div>
       </Header>
@@ -57,15 +73,21 @@ export function AiopsPpcPage() {
       <Main fluid className='space-y-4 bg-slate-50'>
         {/* 3 thẻ chỉ số gọn nhẹ */}
         <div className='grid grid-cols-1 gap-3 md:grid-cols-3'>
-          <div className='flex items-center justify-between rounded-lg border border-slate-200 bg-white px-4 py-3'>
-            <div className='flex items-center gap-3'>
-              <div className='flex size-8 items-center justify-center rounded-md bg-sky-50 text-sky-600'>
+          <div className='flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3'>
+            <div className='flex min-w-0 items-center gap-3'>
+              <div className='flex size-8 shrink-0 items-center justify-center rounded-md bg-sky-50 text-sky-600'>
                 <Cpu className='size-4' />
               </div>
-              <div>
+              <div className='min-w-0'>
                 <div className='text-xs text-slate-500'>Chế độ PPC</div>
                 <div className='text-sm font-semibold text-slate-900'>
                   SEQ / AGG Pipeline
+                </div>
+                <div className='truncate text-[11px] text-slate-500'>
+                  {data?.last_manifest?.summary ||
+                    data?.last_manifest?.timestamp ||
+                    data?.ppc_state.last_run_at ||
+                    'Chưa có MANIFEST đối chứng từ /api/harness'}
                 </div>
               </div>
             </div>
@@ -73,8 +95,8 @@ export function AiopsPpcPage() {
               variant='outline'
               className={
                 engineMode === 'IDLE'
-                  ? 'border-amber-200 bg-amber-50 font-mono text-[11px] text-amber-700'
-                  : 'border-emerald-200 bg-emerald-50 font-mono text-[11px] text-emerald-700'
+                  ? 'shrink-0 border-amber-200 bg-amber-50 font-mono text-[11px] text-amber-700'
+                  : 'shrink-0 border-emerald-200 bg-emerald-50 font-mono text-[11px] text-emerald-700'
               }
             >
               {engineMode}
@@ -90,6 +112,11 @@ export function AiopsPpcPage() {
               <div className='truncate text-xs font-medium text-slate-800'>
                 {data?.ppc_state.selector_strategy ?? '—'}
               </div>
+              {typeof data?.skills_count === 'number' && (
+                <div className='text-[11px] text-slate-500'>
+                  SKILL.md: <strong>{data.skills_count}</strong> tệp
+                </div>
+              )}
             </div>
           </div>
 
@@ -100,8 +127,15 @@ export function AiopsPpcPage() {
             <div>
               <div className='text-xs text-slate-500'>Kiểm kê tệp</div>
               <div className='text-xs font-medium text-slate-800'>
-                <strong>{data?.harness_files_count ?? 39}</strong> upstream ·{' '}
+                <strong>{data?.files.length ?? 0}</strong> harness_active ·{' '}
                 <strong>{data?.workspace_files.length ?? 0}</strong> workspace
+                {hasHarness2Count && (
+                  <>
+                    {' '}
+                    · <strong>{data.harness2_count}/{data.harness2_total}</strong>{' '}
+                    Harness²
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -137,43 +171,97 @@ export function AiopsPpcPage() {
               <div className='rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500'>
                 Đang tải dữ liệu Experience Library...
               </div>
+            ) : filteredExp.length === 0 ? (
+              <div className='rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500'>
+                Không có bài học nào khớp bộ lọc hiện tại.
+              </div>
             ) : (
               <div className='divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white'>
-                {filteredExp.map((exp) => (
-                  <div
-                    key={exp.id}
-                    className='flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between'
-                  >
-                    <div className='min-w-0 flex-1 space-y-1'>
-                      <div className='flex flex-wrap items-center gap-2'>
-                        <BookOpen className='size-4 shrink-0 text-slate-400' />
-                        <span className='text-sm font-medium text-slate-900'>
-                          {exp.title}
-                        </span>
+                {filteredExp.map((exp) => {
+                  const isOpen = expandedExpId === exp.id
+                  return (
+                    <div key={exp.id} className='px-4 py-3'>
+                      <div className='flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between'>
+                        <div className='min-w-0 flex-1 space-y-1'>
+                          <div className='flex flex-wrap items-center gap-2'>
+                            <BookOpen className='size-4 shrink-0 text-slate-400' />
+                            <span className='font-mono text-sm font-medium text-slate-900'>
+                              {exp.title}
+                            </span>
+                            {exp.always_on_chars && (
+                              <span className='text-[11px] text-slate-500'>
+                                · {exp.always_on_chars}
+                              </span>
+                            )}
+                          </div>
+                          <p className='text-xs leading-relaxed text-slate-700'>
+                            {exp.summary}
+                          </p>
+                          <div className='flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500'>
+                            <span>Nhóm: {exp.category}</span>
+                            {exp.harness_path && (
+                              <span>
+                                Harness:{' '}
+                                <code className='font-mono'>
+                                  {exp.harness_path}
+                                </code>
+                              </span>
+                            )}
+                            {exp.why_path && (
+                              <span>
+                                Chi tiết:{' '}
+                                <code className='font-mono'>
+                                  {exp.why_path}
+                                </code>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className='flex shrink-0 items-center gap-1.5'>
+                          <PpcModeBadge mode={exp.mode} />
+                          <Badge
+                            variant='outline'
+                            className='border-emerald-200 bg-emerald-50 text-[11px] text-emerald-700'
+                          >
+                            INDEX.md
+                          </Badge>
+                          <button
+                            type='button'
+                            onClick={() =>
+                              setExpandedExpId(isOpen ? null : exp.id)
+                            }
+                            className='inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-700 hover:bg-slate-100'
+                          >
+                            {isOpen ? (
+                              <ChevronDown className='size-3' />
+                            ) : (
+                              <ChevronRight className='size-3' />
+                            )}
+                            <span>EXPERIENCE.md</span>
+                          </button>
+                        </div>
                       </div>
-                      <p className='text-xs text-slate-600'>{exp.summary}</p>
-                      <div className='text-[11px] text-slate-500'>
-                        Nhóm: {exp.category} · Phiên nguồn:{' '}
-                        <span className='font-mono'>{exp.source_session}</span>
-                      </div>
+                      {isOpen && (
+                        <div className='mt-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700'>
+                          {exp.content ? (
+                            <pre className='font-mono whitespace-pre-wrap'>
+                              {exp.content}
+                            </pre>
+                          ) : (
+                            <span>
+                              Chưa có nội dung tệp{' '}
+                              <code className='font-mono'>
+                                {exp.why_path ?? 'EXPERIENCE.md'}
+                              </code>{' '}
+                              từ Core <code className='font-mono'>/api/harness</code>{' '}
+                              (hiện mới trả về <code className='font-mono'>library_index</code>).
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <div className='flex shrink-0 items-center gap-1.5'>
-                      <PpcModeBadge mode={exp.mode} />
-                      <Badge
-                        variant='outline'
-                        className={
-                          exp.status === 'native_fixture'
-                            ? 'border-emerald-200 bg-emerald-50 text-[11px] text-emerald-700'
-                            : 'border-slate-200 bg-slate-50 text-[11px] text-slate-600'
-                        }
-                      >
-                        {exp.status === 'native_fixture'
-                          ? 'Fixture Native'
-                          : 'Mock Preview'}
-                      </Badge>
-                    </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </TabsContent>
@@ -182,12 +270,66 @@ export function AiopsPpcPage() {
             value='harness'
             className='mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2'
           >
-            <div className='rounded-lg border border-slate-200 bg-white p-4'>
-              <div className='mb-2 flex items-center gap-2 text-sm font-semibold text-slate-900'>
+            <div className='space-y-3 rounded-lg border border-slate-200 bg-white p-4'>
+              <div className='flex items-center gap-2 text-sm font-semibold text-slate-900'>
                 <Layers className='size-4 text-slate-500' />
-                <span>Chỉ mục Experience Library (library_index)</span>
+                <span>
+                  Đối soát đồng bộ harness_active/ ↔ portal_live/
+                </span>
               </div>
-              <pre className='overflow-x-auto rounded-md border border-slate-200 bg-slate-50 p-3 font-mono text-xs whitespace-pre-wrap text-slate-800'>
+              {data?.sync_items && data.sync_items.length > 0 ? (
+                <div className='space-y-2 text-xs'>
+                  {data.sync_items.map((item) => (
+                    <div
+                      key={item.name}
+                      className='rounded border border-slate-200 bg-slate-50 p-2.5'
+                    >
+                      <div className='flex items-center justify-between gap-2'>
+                        <span className='font-mono font-medium text-slate-900'>
+                          {item.name}
+                        </span>
+                        <Badge
+                          variant='outline'
+                          className={
+                            item.status === 'synced'
+                              ? 'border-emerald-200 bg-emerald-50 text-[11px] text-emerald-700'
+                              : item.status === 'drifted'
+                                ? 'border-amber-200 bg-amber-50 text-[11px] text-amber-700'
+                                : 'border-rose-200 bg-rose-50 text-[11px] text-rose-700'
+                          }
+                        >
+                          {item.status === 'synced'
+                            ? 'Khớp SHA-256'
+                            : item.status === 'drifted'
+                              ? 'Lệch SHA-256'
+                              : item.status}
+                        </Badge>
+                      </div>
+                      {(item.active_sha256 || item.live_sha256) && (
+                        <div className='mt-1 space-y-0.5 font-mono text-[11px] text-slate-500'>
+                          <div>active: {item.active_sha256 ?? '—'}</div>
+                          <div>live: {item.live_sha256 ?? '—'}</div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className='rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900'>
+                  Core <code className='font-mono'>/api/harness</code> hiện chưa
+                  trả về mã SHA-256 giữa{' '}
+                  <code className='font-mono'>harness_active/</code> và{' '}
+                  <code className='font-mono'>portal_live/</code>, số lượng{' '}
+                  <code className='font-mono'>SKILL.md</code>, hoặc bộ đếm{' '}
+                  <code className='font-mono'>39/39</code> của{' '}
+                  <code className='font-mono'>harness2/</code>.
+                </div>
+              )}
+
+              <div className='pt-1 text-xs font-medium text-slate-700'>
+                Chỉ mục Experience Library (INDEX.md)
+              </div>
+              <pre className='max-h-72 overflow-auto rounded-md border border-slate-200 bg-slate-50 p-3 font-mono text-xs whitespace-pre-wrap text-slate-800'>
                 {data?.library_index || 'Không có dữ liệu'}
               </pre>
             </div>
@@ -199,7 +341,7 @@ export function AiopsPpcPage() {
               </div>
               <div>
                 <div className='mb-1 font-medium text-slate-500'>
-                  harness_active/
+                  harness_active/ ({data?.files.length ?? 0} tệp)
                 </div>
                 <ul className='space-y-1 font-mono text-slate-700'>
                   {(data?.files ?? []).map((f) => (
@@ -215,10 +357,16 @@ export function AiopsPpcPage() {
               <div>
                 <div className='mb-1 flex items-center gap-1 font-medium text-slate-500'>
                   <FolderOpen className='size-3.5' />
-                  <span>workspace/</span>
+                  <span>
+                    workspace/ ({data?.workspace_files.length ?? 0} mục
+                    {(data?.workspace_files.length ?? 0) > 50
+                      ? ', hiển thị 50 mục đầu'
+                      : ''}
+                    )
+                  </span>
                 </div>
-                <ul className='space-y-1 font-mono text-slate-700'>
-                  {(data?.workspace_files ?? []).map((f) => (
+                <ul className='max-h-64 space-y-1 overflow-y-auto font-mono text-slate-700'>
+                  {workspacePreview.map((f) => (
                     <li
                       key={f}
                       className='rounded border border-slate-100 bg-slate-50 px-2 py-1'

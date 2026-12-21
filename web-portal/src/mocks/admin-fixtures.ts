@@ -79,13 +79,35 @@ export interface ExperienceEntry {
   status: 'native_fixture' | 'mock_preview'
   updated_at: string
   summary: string
+  harness_path?: string
+  why_path?: string
+  always_on_chars?: string
+  content?: string
+}
+
+export interface HarnessSyncItem {
+  name: string
+  active_sha256: string | null
+  live_sha256: string | null
+  status: 'synced' | 'drifted' | 'missing' | 'unknown'
+  detail?: string
 }
 
 export interface HarnessState {
   harness_files_count: number
+  harness2_count?: number | null
+  harness2_total?: number | null
   files: string[]
   workspace_files: string[]
   library_index: string
+  sync_items?: HarnessSyncItem[]
+  skills_count?: number | null
+  last_manifest?: {
+    id?: string
+    timestamp?: string
+    summary?: string
+    status?: string
+  } | null
   ppc_state: {
     mode: 'SEQ' | 'AGG' | 'IDLE'
     active_job: string | null
