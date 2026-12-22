@@ -214,10 +214,20 @@ def switch_64k_parallel(parallel: int, workspace_dir: str) -> Dict[str, Any]:
     return info
 
 
-def restore_production_64k_p1(workspace_dir: str) -> Dict[str, Any]:
-    shutil.copy2(BACKUP_CFG_PATH, ACTIVE_CFG_PATH)
-    shutil.copy2(BACKUP_OPENCODE_PATH, OPENCODE_CFG_PATH)
-    info = start_strata_profile(ACTIVE_CFG_PATH, parallel=1, expected_ctx=65536, workspace_dir=workspace_dir)
+def restore_production_256k_p3(workspace_dir: str) -> Dict[str, Any]:
+    """Restore the permanent 256K / Parallel=3 / P5000 Helper AUTO Production baseline."""
+    prod_256k = STRATA_STATE_DIR / "compact-256k-p3.json"
+    cfg_to_use = prod_256k if prod_256k.exists() else BACKUP_CFG_PATH
+    shutil.copy2(cfg_to_use, ACTIVE_CFG_PATH)
+    oc = json.loads(OPENCODE_CFG_PATH.read_text(encoding="utf-8"))
+    oc["provider"]["strata"]["models"]["qwen4-35b-a3b-compact"]["limit"]["context"] = 262144
+    OPENCODE_CFG_PATH.write_text(json.dumps(oc, indent=2) + "\n", encoding="utf-8")
+    info = start_strata_profile(cfg_to_use, parallel=3, expected_ctx=262144, workspace_dir=workspace_dir)
     dispose_opencode("/data/aiops-qwen4/workspace/portal_live")
     info["restored"] = True
     return info
+
+
+def restore_production_64k_p1(workspace_dir: str) -> Dict[str, Any]:
+    """Alias preserved for compatibility; restores the new permanent 256K/P3/AUTO baseline."""
+    return restore_production_256k_p3(workspace_dir)

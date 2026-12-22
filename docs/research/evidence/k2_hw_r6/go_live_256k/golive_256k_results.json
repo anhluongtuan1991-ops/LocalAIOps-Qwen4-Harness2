@@ -1,0 +1,1948 @@
+{
+  "opencode_config": {
+    "$schema": "https://opencode.ai/config.json",
+    "provider": {
+      "strata": {
+        "npm": "@ai-sdk/openai-compatible",
+        "name": "Strata Local",
+        "options": {
+          "baseURL": "http://127.0.0.1:8080/v1",
+          "apiKey": "strata-local"
+        },
+        "models": {
+          "qwen4-35b-a3b-compact": {
+            "name": "Qwen4-35B-A3B-Compact (Strata)",
+            "limit": {
+              "context": 262144,
+              "output": 16384
+            }
+          }
+        }
+      }
+    }
+  },
+  "switch_info": {
+    "reused_running_engine": true,
+    "expected_ctx": 262144,
+    "parallel": 3
+  },
+  "child_pid": 762833,
+  "argv_actual": "/data/aiops-qwen4/k2hw_r3_build/Strata/engine/build_k2hw_r3/strata --serve --pack /data/strata/models/qwen4-35b-a3b/main/compact/pack --native /data/strata/models/qwen4-35b-a3b/main/compact/Compact.gguf --native-dense-gguf /data/strata/models/qwen4-35b-a3b/main/compact/Compact.gguf --ple-gguf /data/strata/models/qwen4-35b-a3b/Qwen4-35B-A3B-PLE-Q8_0.gguf --expert-profile /data/strata/models/qwen4-35b-a3b/main/compact/profile.bin --max-context 262144 --kv int8 --kv-resident 12288 --prefill 4096 --expert-cache auto --expert-cache-device1 auto --conversation-cache-mib 4096 --conversation-cache-slots 12 --conversation-cache-min-tokens 2000 --conversation-spill-dir /data/aiops-qwen4/data/strata_spill_prod --conversation-spill-mib 16384 --ple-io direct --batch 3 --mtp /data/strata/models/qwen4-35b-a3b/main/compact/mtp/rt --spec 3",
+  "health_18000": {
+    "status": "ok"
+  },
+  "health_4096": {
+    "healthy": true,
+    "version": "local"
+  },
+  "snap_ready": {
+    "t": 1797913023.87,
+    "mem": {
+      "MemTotal": 65827444,
+      "MemFree": 11167588,
+      "MemAvailable": 39402668,
+      "Cached": 37214168,
+      "Unevictable": 28044,
+      "Mlocked": 28044,
+      "SwapTotal": 8388604,
+      "SwapFree": 6763596,
+      "SReclaimable": 1983224,
+      "GlobalUsedKiB": 26424776,
+      "GlobalUsedGiB": 25.201,
+      "MemAvailGiB": 37.577
+    },
+    "gpus": [
+      {
+        "idx": 0,
+        "temp_c": 36,
+        "util_pct": 0,
+        "mem_mib": 7301,
+        "power_w": 21.22,
+        "pcie_gen": 1
+      },
+      {
+        "idx": 1,
+        "temp_c": 50,
+        "util_pct": 0,
+        "mem_mib": 10419,
+        "power_w": 7.0,
+        "pcie_gen": 1
+      }
+    ],
+    "smaps_kib": {
+      "Rss": 20338056,
+      "Pss": 20334670,
+      "Swap": 0,
+      "Locked": 0
+    },
+    "spill_bytes": 7328502868
+  },
+  "snap_post": {
+    "t": 1797913140.91,
+    "mem": {
+      "MemTotal": 65827444,
+      "MemFree": 9438552,
+      "MemAvailable": 37679668,
+      "Cached": 37219448,
+      "Unevictable": 28044,
+      "Mlocked": 28044,
+      "SwapTotal": 8388604,
+      "SwapFree": 6763852,
+      "SReclaimable": 1983708,
+      "GlobalUsedKiB": 28147776,
+      "GlobalUsedGiB": 26.844,
+      "MemAvailGiB": 35.934
+    },
+    "gpus": [
+      {
+        "idx": 0,
+        "temp_c": 75,
+        "util_pct": 98,
+        "mem_mib": 7301,
+        "power_w": 96.48,
+        "pcie_gen": 3
+      },
+      {
+        "idx": 1,
+        "temp_c": 65,
+        "util_pct": 0,
+        "mem_mib": 10419,
+        "power_w": 47.03,
+        "pcie_gen": 3
+      }
+    ],
+    "smaps_kib": {
+      "Rss": 22026856,
+      "Pss": 22023470,
+      "Swap": 0,
+      "Locked": 0
+    },
+    "spill_bytes": 7328502868
+  },
+  "oc_smoke": {
+    "timed_out": false,
+    "wall_clock_s": 77.2,
+    "sessions": [
+      {
+        "label": "GL256_P3_PG",
+        "session_id": "ses_d64086a7bffe0GQCz1iLSOv2TD",
+        "cancelled_by_test": false,
+        "t_submit": 0.013,
+        "t_done": 68.096,
+        "terminal_stop": true,
+        "last_finish": "stop",
+        "tokens": {
+          "input": 2700,
+          "output": 418,
+          "reasoning": 233,
+          "cache_read": 74776,
+          "cache_write": 0,
+          "total": 78127
+        },
+        "tool_calls_count": 4,
+        "native_tool_errors": 0,
+        "nested_ok_false_errors": 1,
+        "final_answer": "**lab-pg (PostgreSQL 14.25, ep_c9ae9c17):**\n- Role: **PRIMARY** — `pg_is_in_recovery()` = `false`\n- Kết nối: tổng `client backend` = **1**, và chính là query kiểm tra này (state `active`) → không có kết nối ứng dụng nào khác đang active.",
+        "raw_messages_sanitized": [
+          {
+            "info": {
+              "role": "user",
+              "time": {
+                "created": 1797913023887
+              },
+              "agent": "build",
+              "model": {
+                "providerID": "strata",
+                "modelID": "qwen4-35b-a3b-compact"
+              },
+              "summary": {
+                "diffs": []
+              },
+              "id": "msg_29bf7958f001utmlP0aE65stdt",
+              "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD"
+            },
+            "parts": [
+              {
+                "type": "text",
+                "text": "Dùng trực tiếp tool `bash` (`python3 -m runtime.inventory exec ...`), kiểm tra nhanh (read-only) trạng thái `lab-pg`: role primary/replica và số kết nối active.",
+                "id": "prt_29bf79590001n3gzVQZ8y8818g",
+                "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD",
+                "messageID": "msg_29bf7958f001utmlP0aE65stdt"
+              }
+            ]
+          },
+          {
+            "info": {
+              "parentID": "msg_29bf7958f001utmlP0aE65stdt",
+              "role": "assistant",
+              "mode": "build",
+              "agent": "build",
+              "path": {
+                "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+                "root": "/"
+              },
+              "cost": 0,
+              "tokens": {
+                "total": 19021,
+                "input": 2165,
+                "output": 93,
+                "reasoning": 116,
+                "cache": {
+                  "write": 0,
+                  "read": 16647
+                }
+              },
+              "modelID": "qwen4-35b-a3b-compact",
+              "providerID": "strata",
+              "time": {
+                "created": 1797913023900,
+                "completed": 1797913054424
+              },
+              "finish": "tool-calls",
+              "id": "msg_29bf7959c001HIJCzWS8kLYjDA",
+              "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD"
+            },
+            "parts": [
+              {
+                "type": "step-start",
+                "id": "prt_29bf7bb5b001QtHzH33WlIlf9g",
+                "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD",
+                "messageID": "msg_29bf7959c001HIJCzWS8kLYjDA"
+              },
+              {
+                "type": "reasoning",
+                "text": "The user is using the command \"python3 -m runtime.inventory exec ...\" to check the status of PG. Let me look up the endpoint ID from memory and execute a read-only query.\n\nFrom memory: \"PostgreSQL Lab (id=sys_5f114bdc ...): ep_c9ae9c17\".\n\nExecution command: python3 -m runtime.inventory exec ep_c9ae9c17 \"SELECT pg_is_in_recovery();\", plus the connection count. Maybe exec only accepts one SQL statement at a time. Execute the queries.",
+                "time": {
+                  "start": 1797913033565,
+                  "end": 1797913042737
+                },
+                "id": "prt_29bf7bb5d001Yz2tOBJyFGzW26",
+                "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD",
+                "messageID": "msg_29bf7959c001HIJCzWS8kLYjDA"
+              },
+              {
+                "type": "tool",
+                "tool": "bash",
+                "callID": "call_3f74043bdbee49fe8ab3ccb6",
+                "state": {
+                  "status": "completed",
+                  "input": {
+                    "command": "python3 -m runtime.inventory exec ep_c9ae9c17 \"SELECT pg_is_in_recovery(); SELECT count(*) FROM pg_stat_activity WHERE state IS NOT NULL AND state <> 'idle'; SELECT count(*) FROM pg_stat_activity;\"",
+                    "description": "Read-only: PG role và số kết nối"
+                  },
+                  "output": "{\n  \"ok\": false,\n  \"status\": \"BLOCKED\",\n  \"error_code\": \"UNSAFE_OR_WRITE_SQL_BLOCKED\",\n  \"operation_category\": \"MULTI_STATEMENT\",\n  \"reason\": \"Expected exactly 1 statement, got 3\",\n  \"risk\": \"Multi-statement SQL batch may combine reads with writes or DDL.\",\n  \"error\": \"Blocked in db_read (MULTI_STATEMENT): Expected exactly 1 statement, got 3. Use db_write (requires Owner approval).\"\n}\n",
+                  "metadata": {
+                    "output": "{\n  \"ok\": false,\n  \"status\": \"BLOCKED\",\n  \"error_code\": \"UNSAFE_OR_WRITE_SQL_BLOCKED\",\n  \"operation_category\": \"MULTI_STATEMENT\",\n  \"reason\": \"Expected exactly 1 statement, got 3\",\n  \"risk\": \"Multi-statement SQL batch may combine reads with writes or DDL.\",\n  \"error\": \"Blocked in db_read (MULTI_STATEMENT): Expected exactly 1 statement, got 3. Use db_write (requires Owner approval).\"\n}\n",
+                    "exit": 0,
+                    "description": "Read-only: PG role và số kết nối",
+                    "truncated": false
+                  },
+                  "title": "Read-only: PG role và số kết nối",
+                  "time": {
+                    "start": 1797913054394,
+                    "end": 1797913054415
+                  }
+                },
+                "id": "prt_29bf7df35001dfmi4sRPpXGwoJ",
+                "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD",
+                "messageID": "msg_29bf7959c001HIJCzWS8kLYjDA"
+              },
+              {
+                "reason": "tool-calls",
+                "type": "step-finish",
+                "tokens": {
+                  "total": 19021,
+                  "input": 2165,
+                  "output": 93,
+                  "reasoning": 116,
+                  "cache": {
+                    "write": 0,
+                    "read": 16647
+                  }
+                },
+                "cost": 0,
+                "id": "prt_29bf80cd2001NdxEEh2ftiLIiM",
+                "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD",
+                "messageID": "msg_29bf7959c001HIJCzWS8kLYjDA"
+              }
+            ]
+          },
+          {
+            "info": {
+              "parentID": "msg_29bf7958f001utmlP0aE65stdt",
+              "role": "assistant",
+              "mode": "build",
+              "agent": "build",
+              "path": {
+                "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+                "root": "/"
+              },
+              "cost": 0,
+              "tokens": {
+                "total": 19355,
+                "input": 128,
+                "output": 167,
+                "reasoning": 40,
+                "cache": {
+                  "write": 0,
+                  "read": 19020
+                }
+              },
+              "modelID": "qwen4-35b-a3b-compact",
+              "providerID": "strata",
+              "time": {
+                "created": 1797913054429,
+                "completed": 1797913075777
+              },
+              "finish": "tool-calls",
+              "id": "msg_29bf80cdd001gF6FEJTnnkyHs1",
+              "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD"
+            },
+            "parts": [
+              {
+                "type": "step-start",
+                "id": "prt_29bf82df90017qiwlrTWZssSdB",
+                "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD",
+                "messageID": "msg_29bf80cdd001gF6FEJTnnkyHs1"
+              },
+              {
+                "type": "reasoning",
+                "text": "Multiple statements are blocked. Run three separate queries. They can be run in parallel, but the same command can be run sequentially. Either use db_read, or make three exec calls in parallel.",
+                "time": {
+                  "start": 1797913062907,
+                  "end": 1797913064980
+                },
+                "id": "prt_29bf82dfb001r0VpgIerTnnGgl",
+                "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD",
+                "messageID": "msg_29bf80cdd001gF6FEJTnnkyHs1"
+              },
+              {
+                "type": "text",
+                "text": "Batch nhiều câu bị chặn — chạy từng câu một:",
+                "time": {
+                  "start": 1797913064982,
+                  "end": 1797913074129
+                },
+                "id": "prt_29bf83616001eFFiDiHhpcDTSn",
+                "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD",
+                "messageID": "msg_29bf80cdd001gF6FEJTnnkyHs1"
+              },
+              {
+                "type": "tool",
+                "tool": "bash",
+                "callID": "call_9ef65291acb74221870c673a",
+                "state": {
+                  "status": "completed",
+                  "input": {
+                    "command": "python3 -m runtime.inventory exec ep_c9ae9c17 \"SELECT pg_is_in_recovery() AS is_replica;\"",
+                    "description": "Kiểm tra role primary/replica"
+                  },
+                  "output": "{\n  \"ok\": true,\n  \"protocol\": \"PostgreSQL\",\n  \"read_only_enforced\": true,\n  \"columns\": [\n    \"is_replica\"\n  ],\n  \"rows\": [\n    [\n      \"False\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.098,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}\n",
+                  "metadata": {
+                    "output": "{\n  \"ok\": true,\n  \"protocol\": \"PostgreSQL\",\n  \"read_only_enforced\": true,\n  \"columns\": [\n    \"is_replica\"\n  ],\n  \"rows\": [\n    [\n      \"False\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.098,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}\n",
+                    "exit": 0,
+                    "description": "Kiểm tra role primary/replica",
+                    "truncated": false
+                  },
+                  "title": "Kiểm tra role primary/replica",
+                  "time": {
+                    "start": 1797913072693,
+                    "end": 1797913072761
+                  }
+                },
+                "id": "prt_29bf838f5001EwqMNXQcW0j30d",
+                "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD",
+                "messageID": "msg_29bf80cdd001gF6FEJTnnkyHs1"
+              },
+              {
+                "type": "tool",
+                "tool": "bash",
+                "callID": "call_d8679d7981894bf0a6f5652e",
+                "state": {
+                  "status": "completed",
+                  "input": {
+                    "command": "python3 -m runtime.inventory exec ep_c9ae9c17 \"SELECT state, count(*) AS cnt FROM pg_stat_activity WHERE backend_type = 'client backend' GROUP BY state ORDER BY cnt DESC;\"",
+                    "description": "Đếm kết nối theo trạng thái"
+                  },
+                  "output": "{\n  \"ok\": true,\n  \"protocol\": \"PostgreSQL\",\n  \"read_only_enforced\": true,\n  \"columns\": [\n    \"state\",\n    \"cnt\"\n  ],\n  \"rows\": [\n    [\n      \"active\",\n      \"1\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.087,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}\n",
+                  "metadata": {
+                    "output": "{\n  \"ok\": true,\n  \"protocol\": \"PostgreSQL\",\n  \"read_only_enforced\": true,\n  \"columns\": [\n    \"state\",\n    \"cnt\"\n  ],\n  \"rows\": [\n    [\n      \"active\",\n      \"1\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.087,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}\n",
+                    "exit": 0,
+                    "description": "Đếm kết nối theo trạng thái",
+                    "truncated": false
+                  },
+                  "title": "Đếm kết nối theo trạng thái",
+                  "time": {
+                    "start": 1797913075709,
+                    "end": 1797913075771
+                  }
+                },
+                "id": "prt_29bf84e48001vI3GD6IauiU640",
+                "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD",
+                "messageID": "msg_29bf80cdd001gF6FEJTnnkyHs1"
+              },
+              {
+                "reason": "tool-calls",
+                "type": "step-finish",
+                "tokens": {
+                  "total": 19355,
+                  "input": 128,
+                  "output": 167,
+                  "reasoning": 40,
+                  "cache": {
+                    "write": 0,
+                    "read": 19020
+                  }
+                },
+                "cost": 0,
+                "id": "prt_29bf8603d001hHIdSxeQlRMhyp",
+                "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD",
+                "messageID": "msg_29bf80cdd001gF6FEJTnnkyHs1"
+              }
+            ]
+          },
+          {
+            "info": {
+              "parentID": "msg_29bf7958f001utmlP0aE65stdt",
+              "role": "assistant",
+              "mode": "build",
+              "agent": "build",
+              "path": {
+                "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+                "root": "/"
+              },
+              "cost": 0,
+              "tokens": {
+                "total": 19756,
+                "input": 272,
+                "output": 78,
+                "reasoning": 52,
+                "cache": {
+                  "write": 0,
+                  "read": 19354
+                }
+              },
+              "modelID": "qwen4-35b-a3b-compact",
+              "providerID": "strata",
+              "time": {
+                "created": 1797913075780,
+                "completed": 1797913084712
+              },
+              "finish": "tool-calls",
+              "id": "msg_29bf86044001NdPxMQqFRJa1Ko",
+              "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD"
+            },
+            "parts": [
+              {
+                "type": "step-start",
+                "id": "prt_29bf86a41001vyYgyDELAk3Mx0",
+                "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD",
+                "messageID": "msg_29bf86044001NdPxMQqFRJa1Ko"
+              },
+              {
+                "type": "reasoning",
+                "text": "Active count 1 (it's the query itself). Should I also check the total number of backends? Since the query only returned 'active' 1, maybe there are no idle backends at all. Let me quickly check the total count.",
+                "time": {
+                  "start": 1797913078339,
+                  "end": 1797913080561
+                },
+                "id": "prt_29bf86a43001kz8YoXMRy87Fyo",
+                "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD",
+                "messageID": "msg_29bf86044001NdPxMQqFRJa1Ko"
+              },
+              {
+                "type": "tool",
+                "tool": "bash",
+                "callID": "call_92a83ed3e4db432bb95f7a14",
+                "state": {
+                  "status": "completed",
+                  "input": {
+                    "command": "python3 -m runtime.inventory exec ep_c9ae9c17 \"SELECT count(*) AS total_backends FROM pg_stat_activity WHERE backend_type = 'client backend';\"",
+                    "description": "Đếm tổng kết nối client"
+                  },
+                  "output": "{\n  \"ok\": true,\n  \"protocol\": \"PostgreSQL\",\n  \"read_only_enforced\": true,\n  \"columns\": [\n    \"total_backends\"\n  ],\n  \"rows\": [\n    [\n      \"1\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.066,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}\n",
+                  "metadata": {
+                    "output": "{\n  \"ok\": true,\n  \"protocol\": \"PostgreSQL\",\n  \"read_only_enforced\": true,\n  \"columns\": [\n    \"total_backends\"\n  ],\n  \"rows\": [\n    [\n      \"1\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.066,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}\n",
+                    "exit": 0,
+                    "description": "Đếm tổng kết nối client",
+                    "truncated": false
+                  },
+                  "title": "Đếm tổng kết nối client",
+                  "time": {
+                    "start": 1797913084670,
+                    "end": 1797913084705
+                  }
+                },
+                "id": "prt_29bf872f3001yTCi73p4Ob5J1e",
+                "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD",
+                "messageID": "msg_29bf86044001NdPxMQqFRJa1Ko"
+              },
+              {
+                "reason": "tool-calls",
+                "type": "step-finish",
+                "tokens": {
+                  "total": 19756,
+                  "input": 272,
+                  "output": 78,
+                  "reasoning": 52,
+                  "cache": {
+                    "write": 0,
+                    "read": 19354
+                  }
+                },
+                "cost": 0,
+                "id": "prt_29bf88324001b2u2PHQsDU3H1g",
+                "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD",
+                "messageID": "msg_29bf86044001NdPxMQqFRJa1Ko"
+              }
+            ]
+          },
+          {
+            "info": {
+              "parentID": "msg_29bf7958f001utmlP0aE65stdt",
+              "role": "assistant",
+              "mode": "build",
+              "agent": "build",
+              "path": {
+                "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+                "root": "/"
+              },
+              "cost": 0,
+              "tokens": {
+                "total": 19995,
+                "input": 135,
+                "output": 80,
+                "reasoning": 25,
+                "cache": {
+                  "write": 0,
+                  "read": 19755
+                }
+              },
+              "modelID": "qwen4-35b-a3b-compact",
+              "providerID": "strata",
+              "time": {
+                "created": 1797913084716,
+                "completed": 1797913090966
+              },
+              "finish": "stop",
+              "id": "msg_29bf8832c0015iXu2M0ABdt1yL",
+              "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD"
+            },
+            "parts": [
+              {
+                "type": "step-start",
+                "id": "prt_29bf88d160017qXeBO2clDwCcZ",
+                "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD",
+                "messageID": "msg_29bf8832c0015iXu2M0ABdt1yL"
+              },
+              {
+                "type": "reasoning",
+                "text": "Note: The count of 1 includes my own query. Therefore, the actual application's connection count is 0.",
+                "time": {
+                  "start": 1797913087256,
+                  "end": 1797913088323
+                },
+                "id": "prt_29bf88d18001181O2lWemcQEl7",
+                "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD",
+                "messageID": "msg_29bf8832c0015iXu2M0ABdt1yL"
+              },
+              {
+                "type": "text",
+                "text": "**lab-pg (PostgreSQL 14.25, ep_c9ae9c17):**\n- Role: **PRIMARY** — `pg_is_in_recovery()` = `false`\n- Kết nối: tổng `client backend` = **1**, và chính là query kiểm tra này (state `active`) → không có kết nối ứng dụng nào khác đang active.",
+                "time": {
+                  "start": 1797913088326,
+                  "end": 1797913090959
+                },
+                "id": "prt_29bf89145001ZrZFQH88EzmMQ7",
+                "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD",
+                "messageID": "msg_29bf8832c0015iXu2M0ABdt1yL"
+              },
+              {
+                "reason": "stop",
+                "type": "step-finish",
+                "tokens": {
+                  "total": 19995,
+                  "input": 135,
+                  "output": 80,
+                  "reasoning": 25,
+                  "cache": {
+                    "write": 0,
+                    "read": 19755
+                  }
+                },
+                "cost": 0,
+                "id": "prt_29bf89b91001FdOyByxrEzelFa",
+                "sessionID": "ses_d64086a7bffe0GQCz1iLSOv2TD",
+                "messageID": "msg_29bf8832c0015iXu2M0ABdt1yL"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "label": "GL256_P3_INFRA",
+        "session_id": "ses_d64086a38ffe7zVJfkqh0djNCY",
+        "cancelled_by_test": false,
+        "t_submit": 0.088,
+        "t_done": 77.163,
+        "terminal_stop": true,
+        "last_finish": "stop",
+        "tokens": {
+          "input": 2954,
+          "output": 384,
+          "reasoning": 529,
+          "cache_read": 55571,
+          "cache_write": 0,
+          "total": 59438
+        },
+        "tool_calls_count": 3,
+        "native_tool_errors": 0,
+        "nested_ok_false_errors": 0,
+        "final_answer": "Cả hai endpoint trên `lab-infra` đều healthy (read-only, HTTP GET):\n\n| Component | Endpoint | HTTP | Body | Latency |\n|---|---|---|---|---|\n| Nginx `:18080/health` | `ep_a83c711a` | **200** | `{\"status\":\"ok\",\"service\":\"lab-infra-api\",...}` | 0.004s |\n| HAProxy `:18081/health` | `ep_46130481` | **200** | `{\"status\":\"ok\",\"service\":\"lab-infra-api\",...}` | 0.004s |\n\nCả hai trả `status: ok`, không có lỗi — hệ thống biên đang hoạt động bình thường.",
+        "raw_messages_sanitized": [
+          {
+            "info": {
+              "role": "user",
+              "time": {
+                "created": 1797913023962
+              },
+              "agent": "build",
+              "model": {
+                "providerID": "strata",
+                "modelID": "qwen4-35b-a3b-compact"
+              },
+              "summary": {
+                "diffs": []
+              },
+              "id": "msg_29bf795da001CLE3mhc80TueuU",
+              "sessionID": "ses_d64086a38ffe7zVJfkqh0djNCY"
+            },
+            "parts": [
+              {
+                "type": "text",
+                "text": "Dùng trực tiếp tool `bash` (`python3 -m runtime.inventory exec ...`), kiểm tra nhanh (read-only) `lab-infra` Nginx `:18080/health` và HAProxy `:18081/health`.",
+                "id": "prt_29bf795db001jzUC45z2xHRpfA",
+                "sessionID": "ses_d64086a38ffe7zVJfkqh0djNCY",
+                "messageID": "msg_29bf795da001CLE3mhc80TueuU"
+              }
+            ]
+          },
+          {
+            "info": {
+              "parentID": "msg_29bf795da001CLE3mhc80TueuU",
+              "role": "assistant",
+              "mode": "build",
+              "agent": "build",
+              "path": {
+                "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+                "root": "/"
+              },
+              "cost": 0,
+              "tokens": {
+                "total": 19327,
+                "input": 2178,
+                "output": 59,
+                "reasoning": 443,
+                "cache": {
+                  "write": 0,
+                  "read": 16647
+                }
+              },
+              "modelID": "qwen4-35b-a3b-compact",
+              "providerID": "strata",
+              "time": {
+                "created": 1797913023971,
+                "completed": 1797913083157
+              },
+              "finish": "tool-calls",
+              "id": "msg_29bf795e3001iUVF2sop1bRFa1",
+              "sessionID": "ses_d64086a38ffe7zVJfkqh0djNCY"
+            },
+            "parts": [
+              {
+                "type": "step-start",
+                "id": "prt_29bf7f0e0001Ijruee2WMi3VfG",
+                "sessionID": "ses_d64086a38ffe7zVJfkqh0djNCY",
+                "messageID": "msg_29bf795e3001iUVF2sop1bRFa1"
+              },
+              {
+                "type": "reasoning",
+                "text": "The user is asking to use bash directly via `python3 -m runtime.inventory exec ...` to do a quick read-only check of lab-infra's Nginx `:18080/health` and HAProxy `:18081/health`.\n\nFrom the inventory info:\n- Nginx HTTP: ep_46130481 (HTTP 127.0.0.1:18080) — no wait, actually in AGENTS.md, the endpoints are: ep_46130481 (HAProxy HTTP: HTTP 127.0.0.1:18081), ep_04510ce2 (HAProxy Stats: HTTP 127.0.0.1:18404), ep_a83c711a (Nginx HTTP: HTTP 127.0.0.1:18080), ep_42d07b7a (SSH Root).\n\nIn other words, Nginx HTTP = ep_a83c711a, HAProxy HTTP = ep_46130481.\n\nThe command is probably something like `python3 -m runtime.inventory exec <endpoint_id> <path or method+path>`. According to the protocol: HTTP → method + path. So it might be `python3 -m runtime.inventory exec ep_a83c711a GET /health`, or perhaps just the path. Should I try it first? I should run it first to know the syntax. For now, let me try running it with a reasonable argument. It might be a good idea to check the help first: `python3 -m runtime.inventory exec --help`, or maybe quickly run `python3 -m runtime.inventory --help` would be good.\n\nBoth can be executed; but since I don't know the syntax, I should first quickly check the help, then run both in parallel.\n\nLet me run the help first, then run the two commands.",
+                "time": {
+                  "start": 1797913047266,
+                  "end": 1797913079743
+                },
+                "id": "prt_29bf7f0e2001vcwHBDp0ZU9A2Y",
+                "sessionID": "ses_d64086a38ffe7zVJfkqh0djNCY",
+                "messageID": "msg_29bf795e3001iUVF2sop1bRFa1"
+              },
+              {
+                "type": "tool",
+                "tool": "bash",
+                "callID": "call_5401df43284d4aaebd4c6b3b",
+                "state": {
+                  "status": "completed",
+                  "input": {
+                    "command": "python3 -m runtime.inventory exec --help 2>&1 | head -30",
+                    "description": "Check inventory exec command syntax"
+                  },
+                  "output": "usage: inventory.py exec [-h] [--method METHOD] [--path PATH]\n                         endpoint_id [payload]\n\npositional arguments:\n  endpoint_id\n  payload\n\noptions:\n  -h, --help       show this help message and exit\n  --method METHOD\n  --path PATH\n",
+                  "metadata": {
+                    "output": "usage: inventory.py exec [-h] [--method METHOD] [--path PATH]\n                         endpoint_id [payload]\n\npositional arguments:\n  endpoint_id\n  payload\n\noptions:\n  -h, --help       show this help message and exit\n  --method METHOD\n  --path PATH\n",
+                    "exit": 0,
+                    "description": "Check inventory exec command syntax",
+                    "truncated": false
+                  },
+                  "title": "Check inventory exec command syntax",
+                  "time": {
+                    "start": 1797913083145,
+                    "end": 1797913083150
+                  }
+                },
+                "id": "prt_29bf86fc0001yu1HjsmyeQOJB8",
+                "sessionID": "ses_d64086a38ffe7zVJfkqh0djNCY",
+                "messageID": "msg_29bf795e3001iUVF2sop1bRFa1"
+              },
+              {
+                "reason": "tool-calls",
+                "type": "step-finish",
+                "tokens": {
+                  "total": 19327,
+                  "input": 2178,
+                  "output": 59,
+                  "reasoning": 443,
+                  "cache": {
+                    "write": 0,
+                    "read": 16647
+                  }
+                },
+                "cost": 0,
+                "id": "prt_29bf87d100014cUBdSekfHTDTy",
+                "sessionID": "ses_d64086a38ffe7zVJfkqh0djNCY",
+                "messageID": "msg_29bf795e3001iUVF2sop1bRFa1"
+              }
+            ]
+          },
+          {
+            "info": {
+              "parentID": "msg_29bf795da001CLE3mhc80TueuU",
+              "role": "assistant",
+              "mode": "build",
+              "agent": "build",
+              "path": {
+                "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+                "root": "/"
+              },
+              "cost": 0,
+              "tokens": {
+                "total": 19599,
+                "input": 74,
+                "output": 141,
+                "reasoning": 58,
+                "cache": {
+                  "write": 0,
+                  "read": 19326
+                }
+              },
+              "modelID": "qwen4-35b-a3b-compact",
+              "providerID": "strata",
+              "time": {
+                "created": 1797913083161,
+                "completed": 1797913093705
+              },
+              "finish": "tool-calls",
+              "id": "msg_29bf87d19001zEwlwOqFJt9i4L",
+              "sessionID": "ses_d64086a38ffe7zVJfkqh0djNCY"
+            },
+            "parts": [
+              {
+                "type": "step-start",
+                "id": "prt_29bf884a7001fvQp2mMCwJnFKB",
+                "sessionID": "ses_d64086a38ffe7zVJfkqh0djNCY",
+                "messageID": "msg_29bf87d19001zEwlwOqFJt9i4L"
+              },
+              {
+                "type": "reasoning",
+                "text": "Now, I'll run both health checks in parallel:\n- Nginx: ep_a83c711a, --method GET --path /health\n- HAProxy: ep_46130481, --method GET --path /health",
+                "time": {
+                  "start": 1797913085097,
+                  "end": 1797913089550
+                },
+                "id": "prt_29bf884a9001DKYcMCNlf40Ans",
+                "sessionID": "ses_d64086a38ffe7zVJfkqh0djNCY",
+                "messageID": "msg_29bf87d19001zEwlwOqFJt9i4L"
+              },
+              {
+                "type": "tool",
+                "tool": "bash",
+                "callID": "call_edf0ba6eec724c4398be25e0",
+                "state": {
+                  "status": "completed",
+                  "input": {
+                    "command": "python3 -m runtime.inventory exec ep_a83c711a --method GET --path /health",
+                    "description": "Check Nginx health on :18080"
+                  },
+                  "output": "{\n  \"ok\": true,\n  \"partial\": false,\n  \"protocol\": \"HTTP\",\n  \"status\": 200,\n  \"url\": \"http://127.0.0.1:18080/health\",\n  \"body\": \"{\\n  \\\"status\\\": \\\"ok\\\",\\n  \\\"service\\\": \\\"lab-infra-api\\\",\\n  \\\"time\\\": 1797913093.6637228\\n}\",\n  \"preview\": \"{\\n  \\\"status\\\": \\\"ok\\\",\\n  \\\"service\\\": \\\"lab-infra-api\\\",\\n  \\\"time\\\": 1797913093.6637228\\n}\",\n  \"total_chars\": 80,\n  \"raw_bytes\": 80,\n  \"raw_sha256\": \"b03d2fa3c786f7f9d318fb8b3945b9792be98d52c553a2cbc301ac3364a7fa37\",\n  \"raw_limit_bytes\": 10485760,\n  \"expected_bytes\": 80,\n  \"premature_eof\": false,\n  \"raw_complete\": true,\n  \"raw_truncated\": false,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"error\": \"\",\n  \"elapsed_s\": 0.004\n}\n",
+                  "metadata": {
+                    "output": "{\n  \"ok\": true,\n  \"partial\": false,\n  \"protocol\": \"HTTP\",\n  \"status\": 200,\n  \"url\": \"http://127.0.0.1:18080/health\",\n  \"body\": \"{\\n  \\\"status\\\": \\\"ok\\\",\\n  \\\"service\\\": \\\"lab-infra-api\\\",\\n  \\\"time\\\": 1797913093.6637228\\n}\",\n  \"preview\": \"{\\n  \\\"status\\\": \\\"ok\\\",\\n  \\\"service\\\": \\\"lab-infra-api\\\",\\n  \\\"time\\\": 1797913093.6637228\\n}\",\n  \"total_chars\": 80,\n  \"raw_bytes\": 80,\n  \"raw_sha256\": \"b03d2fa3c786f7f9d318fb8b3945b9792be98d52c553a2cbc301ac3364a7fa37\",\n  \"raw_limit_bytes\": 10485760,\n  \"expected_bytes\": 80,\n  \"premature_eof\": false,\n  \"raw_complete\": true,\n  \"raw_truncated\": false,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"error\": \"\",\n  \"elapsed_s\": 0.004\n}\n",
+                    "exit": 0,
+                    "description": "Check Nginx health on :18080",
+                    "truncated": false
+                  },
+                  "title": "Check Nginx health on :18080",
+                  "time": {
+                    "start": 1797913093674,
+                    "end": 1797913093694
+                  }
+                },
+                "id": "prt_29bf896130019yc2DLUTGiXgPR",
+                "sessionID": "ses_d64086a38ffe7zVJfkqh0djNCY",
+                "messageID": "msg_29bf87d19001zEwlwOqFJt9i4L"
+              },
+              {
+                "type": "tool",
+                "tool": "bash",
+                "callID": "call_ed88485fe19e4e1fa3cf94fc",
+                "state": {
+                  "status": "completed",
+                  "input": {
+                    "command": "python3 -m runtime.inventory exec ep_46130481 --method GET --path /health",
+                    "description": "Check HAProxy health on :18081"
+                  },
+                  "output": "{\n  \"ok\": true,\n  \"partial\": false,\n  \"protocol\": \"HTTP\",\n  \"status\": 200,\n  \"url\": \"http://127.0.0.1:18081/health\",\n  \"body\": \"{\\n  \\\"status\\\": \\\"ok\\\",\\n  \\\"service\\\": \\\"lab-infra-api\\\",\\n  \\\"time\\\": 1797913093.6674123\\n}\",\n  \"preview\": \"{\\n  \\\"status\\\": \\\"ok\\\",\\n  \\\"service\\\": \\\"lab-infra-api\\\",\\n  \\\"time\\\": 1797913093.6674123\\n}\",\n  \"total_chars\": 80,\n  \"raw_bytes\": 80,\n  \"raw_sha256\": \"5274ef1b96a4b5dd84b7a78722cf90c0ca997015c997d49a5f92df175e47f053\",\n  \"raw_limit_bytes\": 10485760,\n  \"expected_bytes\": 80,\n  \"premature_eof\": false,\n  \"raw_complete\": true,\n  \"raw_truncated\": false,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"error\": \"\",\n  \"elapsed_s\": 0.004\n}\n",
+                  "metadata": {
+                    "output": "{\n  \"ok\": true,\n  \"partial\": false,\n  \"protocol\": \"HTTP\",\n  \"status\": 200,\n  \"url\": \"http://127.0.0.1:18081/health\",\n  \"body\": \"{\\n  \\\"status\\\": \\\"ok\\\",\\n  \\\"service\\\": \\\"lab-infra-api\\\",\\n  \\\"time\\\": 1797913093.6674123\\n}\",\n  \"preview\": \"{\\n  \\\"status\\\": \\\"ok\\\",\\n  \\\"service\\\": \\\"lab-infra-api\\\",\\n  \\\"time\\\": 1797913093.6674123\\n}\",\n  \"total_chars\": 80,\n  \"raw_bytes\": 80,\n  \"raw_sha256\": \"5274ef1b96a4b5dd84b7a78722cf90c0ca997015c997d49a5f92df175e47f053\",\n  \"raw_limit_bytes\": 10485760,\n  \"expected_bytes\": 80,\n  \"premature_eof\": false,\n  \"raw_complete\": true,\n  \"raw_truncated\": false,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"error\": \"\",\n  \"elapsed_s\": 0.004\n}\n",
+                    "exit": 0,
+                    "description": "Check HAProxy health on :18081",
+                    "truncated": false
+                  },
+                  "title": "Check HAProxy health on :18081",
+                  "time": {
+                    "start": 1797913093677,
+                    "end": 1797913093699
+                  }
+                },
+                "id": "prt_29bf8a05a0016roh5vybH64dYl",
+                "sessionID": "ses_d64086a38ffe7zVJfkqh0djNCY",
+                "messageID": "msg_29bf87d19001zEwlwOqFJt9i4L"
+              },
+              {
+                "reason": "tool-calls",
+                "type": "step-finish",
+                "tokens": {
+                  "total": 19599,
+                  "input": 74,
+                  "output": 141,
+                  "reasoning": 58,
+                  "cache": {
+                    "write": 0,
+                    "read": 19326
+                  }
+                },
+                "cost": 0,
+                "id": "prt_29bf8a645001LnUA6sDcybSpQs",
+                "sessionID": "ses_d64086a38ffe7zVJfkqh0djNCY",
+                "messageID": "msg_29bf87d19001zEwlwOqFJt9i4L"
+              }
+            ]
+          },
+          {
+            "info": {
+              "parentID": "msg_29bf795da001CLE3mhc80TueuU",
+              "role": "assistant",
+              "mode": "build",
+              "agent": "build",
+              "path": {
+                "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+                "root": "/"
+              },
+              "cost": 0,
+              "tokens": {
+                "total": 20512,
+                "input": 702,
+                "output": 184,
+                "reasoning": 28,
+                "cache": {
+                  "write": 0,
+                  "read": 19598
+                }
+              },
+              "modelID": "qwen4-35b-a3b-compact",
+              "providerID": "strata",
+              "time": {
+                "created": 1797913093709,
+                "completed": 1797913100601
+              },
+              "finish": "stop",
+              "id": "msg_29bf8a64d0010y3wJrpvJZF8rl",
+              "sessionID": "ses_d64086a38ffe7zVJfkqh0djNCY"
+            },
+            "parts": [
+              {
+                "type": "step-start",
+                "id": "prt_29bf8b400001q08RCoO6qmrIdJ",
+                "sessionID": "ses_d64086a38ffe7zVJfkqh0djNCY",
+                "messageID": "msg_29bf8a64d0010y3wJrpvJZF8rl"
+              },
+              {
+                "type": "reasoning",
+                "text": "both endpoints are healthy with HTTP 200 and `\"status\": \"ok\"`. I'll provide a concise report in Vietnamese.",
+                "time": {
+                  "start": 1797913097219,
+                  "end": 1797913097860
+                },
+                "id": "prt_29bf8b403001aLMzHFe3kNCKPe",
+                "sessionID": "ses_d64086a38ffe7zVJfkqh0djNCY",
+                "messageID": "msg_29bf8a64d0010y3wJrpvJZF8rl"
+              },
+              {
+                "type": "text",
+                "text": "Cả hai endpoint trên `lab-infra` đều healthy (read-only, HTTP GET):\n\n| Component | Endpoint | HTTP | Body | Latency |\n|---|---|---|---|---|\n| Nginx `:18080/health` | `ep_a83c711a` | **200** | `{\"status\":\"ok\",\"service\":\"lab-infra-api\",...}` | 0.004s |\n| HAProxy `:18081/health` | `ep_46130481` | **200** | `{\"status\":\"ok\",\"service\":\"lab-infra-api\",...}` | 0.004s |\n\nCả hai trả `status: ok`, không có lỗi — hệ thống biên đang hoạt động bình thường.",
+                "time": {
+                  "start": 1797913097862,
+                  "end": 1797913100594
+                },
+                "id": "prt_29bf8b686001nHsl8fT1o155Io",
+                "sessionID": "ses_d64086a38ffe7zVJfkqh0djNCY",
+                "messageID": "msg_29bf8a64d0010y3wJrpvJZF8rl"
+              },
+              {
+                "reason": "stop",
+                "type": "step-finish",
+                "tokens": {
+                  "total": 20512,
+                  "input": 702,
+                  "output": 184,
+                  "reasoning": 28,
+                  "cache": {
+                    "write": 0,
+                    "read": 19598
+                  }
+                },
+                "cost": 0,
+                "id": "prt_29bf8c1350017y6kKbKIOwOxOv",
+                "sessionID": "ses_d64086a38ffe7zVJfkqh0djNCY",
+                "messageID": "msg_29bf8a64d0010y3wJrpvJZF8rl"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "label": "GL256_P3_LOG",
+        "session_id": "ses_d64086a02ffes3vaKSsNdHeDcB",
+        "cancelled_by_test": false,
+        "t_submit": 0.151,
+        "t_done": 48.48,
+        "terminal_stop": true,
+        "last_finish": "stop",
+        "tokens": {
+          "input": 2355,
+          "output": 110,
+          "reasoning": 43,
+          "cache_read": 35529,
+          "cache_write": 0,
+          "total": 38037
+        },
+        "tool_calls_count": 1,
+        "native_tool_errors": 0,
+        "nested_ok_false_errors": 0,
+        "final_answer": "File có 3 dòng; dịch vụ có lỗi là **billing** với mã lỗi `ERR_PG_POOL_EXHAUSTED` (active=100, max=100 — hết connection pool). Dòng còn lại thuộc service `auth`, status 200 (không có lỗi).",
+        "raw_messages_sanitized": [
+          {
+            "info": {
+              "role": "user",
+              "time": {
+                "created": 1797913024025
+              },
+              "agent": "build",
+              "model": {
+                "providerID": "strata",
+                "modelID": "qwen4-35b-a3b-compact"
+              },
+              "summary": {
+                "diffs": []
+              },
+              "id": "msg_29bf79619001K4xBJZq9hpbGNK",
+              "sessionID": "ses_d64086a02ffes3vaKSsNdHeDcB"
+            },
+            "parts": [
+              {
+                "type": "text",
+                "text": "Dùng trực tiếp tool `read`, đọc `/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory/scratch/k2hw_p_log.txt` và nêu dịch vụ/mã lỗi.",
+                "id": "prt_29bf79619002hiG3bon7surYdk",
+                "sessionID": "ses_d64086a02ffes3vaKSsNdHeDcB",
+                "messageID": "msg_29bf79619001K4xBJZq9hpbGNK"
+              }
+            ]
+          },
+          {
+            "info": {
+              "parentID": "msg_29bf79619001K4xBJZq9hpbGNK",
+              "role": "assistant",
+              "mode": "build",
+              "agent": "build",
+              "path": {
+                "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+                "root": "/"
+              },
+              "cost": 0,
+              "tokens": {
+                "total": 18883,
+                "input": 2164,
+                "output": 48,
+                "reasoning": 24,
+                "cache": {
+                  "write": 0,
+                  "read": 16647
+                }
+              },
+              "modelID": "qwen4-35b-a3b-compact",
+              "providerID": "strata",
+              "time": {
+                "created": 1797913024034,
+                "completed": 1797913066325
+              },
+              "finish": "tool-calls",
+              "id": "msg_29bf79622001M7m0FehEaA1e8m",
+              "sessionID": "ses_d64086a02ffes3vaKSsNdHeDcB"
+            },
+            "parts": [
+              {
+                "type": "step-start",
+                "id": "prt_29bf825c3001j4U5g7nFKwDX4v",
+                "sessionID": "ses_d64086a02ffes3vaKSsNdHeDcB",
+                "messageID": "msg_29bf79622001M7m0FehEaA1e8m"
+              },
+              {
+                "type": "reasoning",
+                "text": "The user is asking to read a file and identify the service and error code. Let's try reading the file.",
+                "time": {
+                  "start": 1797913060805,
+                  "end": 1797913064457
+                },
+                "id": "prt_29bf825c50014qIWduOAODftvd",
+                "sessionID": "ses_d64086a02ffes3vaKSsNdHeDcB",
+                "messageID": "msg_29bf79622001M7m0FehEaA1e8m"
+              },
+              {
+                "type": "tool",
+                "tool": "read",
+                "callID": "call_43ffa8e7823b46ef97265b59",
+                "state": {
+                  "status": "completed",
+                  "input": {
+                    "filePath": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory/scratch/k2hw_p_log.txt"
+                  },
+                  "output": "<path>/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory/scratch/k2hw_p_log.txt</path>\n<type>file</type>\n<content>\n1: 2026-12-21T10:00:01Z INFO service=auth latency_ms=12 status=200\n2: 2026-12-21T10:00:02Z ERROR service=billing code=ERR_PG_POOL_EXHAUSTED active=100 max=100\n3: 2026-12-21T10:00:03Z INFO service=auth latency_ms=11 status=200\n\n(End of file - total 3 lines)\n</content>",
+                  "metadata": {
+                    "preview": "2026-12-21T10:00:01Z INFO service=auth latency_ms=12 status=200\n2026-12-21T10:00:02Z ERROR service=billing code=ERR_PG_POOL_EXHAUSTED active=100 max=100\n2026-12-21T10:00:03Z INFO service=auth latency_ms=11 status=200",
+                    "truncated": false,
+                    "loaded": []
+                  },
+                  "title": "data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory/scratch/k2hw_p_log.txt",
+                  "time": {
+                    "start": 1797913066300,
+                    "end": 1797913066320
+                  }
+                },
+                "id": "prt_29bf8340e001LjbS6a4FkM0Omd",
+                "sessionID": "ses_d64086a02ffes3vaKSsNdHeDcB",
+                "messageID": "msg_29bf79622001M7m0FehEaA1e8m"
+              },
+              {
+                "reason": "tool-calls",
+                "type": "step-finish",
+                "tokens": {
+                  "total": 18883,
+                  "input": 2164,
+                  "output": 48,
+                  "reasoning": 24,
+                  "cache": {
+                    "write": 0,
+                    "read": 16647
+                  }
+                },
+                "cost": 0,
+                "id": "prt_29bf83b52001jbim1lI7zTq6CY",
+                "sessionID": "ses_d64086a02ffes3vaKSsNdHeDcB",
+                "messageID": "msg_29bf79622001M7m0FehEaA1e8m"
+              }
+            ]
+          },
+          {
+            "info": {
+              "parentID": "msg_29bf79619001K4xBJZq9hpbGNK",
+              "role": "assistant",
+              "mode": "build",
+              "agent": "build",
+              "path": {
+                "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+                "root": "/"
+              },
+              "cost": 0,
+              "tokens": {
+                "total": 19154,
+                "input": 191,
+                "output": 62,
+                "reasoning": 19,
+                "cache": {
+                  "write": 0,
+                  "read": 18882
+                }
+              },
+              "modelID": "qwen4-35b-a3b-compact",
+              "providerID": "strata",
+              "time": {
+                "created": 1797913066328,
+                "completed": 1797913072294
+              },
+              "finish": "stop",
+              "id": "msg_29bf83b58001cwjkQ7PWozeXpR",
+              "sessionID": "ses_d64086a02ffes3vaKSsNdHeDcB"
+            },
+            "parts": [
+              {
+                "type": "step-start",
+                "id": "prt_29bf84403001XNBGZAlFgkOiE6",
+                "sessionID": "ses_d64086a02ffes3vaKSsNdHeDcB",
+                "messageID": "msg_29bf83b58001cwjkQ7PWozeXpR"
+              },
+              {
+                "type": "reasoning",
+                "text": "The file has 3 lines. The question asks to list the services and error codes.",
+                "time": {
+                  "start": 1797913068549,
+                  "end": 1797913069638
+                },
+                "id": "prt_29bf844050011EZ8tsoVmxvvLL",
+                "sessionID": "ses_d64086a02ffes3vaKSsNdHeDcB",
+                "messageID": "msg_29bf83b58001cwjkQ7PWozeXpR"
+              },
+              {
+                "type": "text",
+                "text": "File có 3 dòng; dịch vụ có lỗi là **billing** với mã lỗi `ERR_PG_POOL_EXHAUSTED` (active=100, max=100 — hết connection pool). Dòng còn lại thuộc service `auth`, status 200 (không có lỗi).",
+                "time": {
+                  "start": 1797913069640,
+                  "end": 1797913072285
+                },
+                "id": "prt_29bf84848001X6g87zfizuX467",
+                "sessionID": "ses_d64086a02ffes3vaKSsNdHeDcB",
+                "messageID": "msg_29bf83b58001cwjkQ7PWozeXpR"
+              },
+              {
+                "reason": "stop",
+                "type": "step-finish",
+                "tokens": {
+                  "total": 19154,
+                  "input": 191,
+                  "output": 62,
+                  "reasoning": 19,
+                  "cache": {
+                    "write": 0,
+                    "read": 18882
+                  }
+                },
+                "cost": 0,
+                "id": "prt_29bf852a0001ezPlIZCNVS5JYM",
+                "sessionID": "ses_d64086a02ffes3vaKSsNdHeDcB",
+                "messageID": "msg_29bf83b58001cwjkQ7PWozeXpR"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "oc_cancel": {
+    "timed_out": false,
+    "wall_clock_s": 39.53,
+    "sessions": [
+      {
+        "label": "GL256_P3_PG",
+        "session_id": "ses_d64073ceaffe5Z9qu24rI7Tv4Y",
+        "cancelled_by_test": true,
+        "t_submit": 0.021,
+        "t_done": 4.71,
+        "terminal_stop": false,
+        "last_finish": null,
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "reasoning": 0,
+          "cache_read": 0,
+          "cache_write": 0,
+          "total": 0
+        },
+        "tool_calls_count": 0,
+        "native_tool_errors": 0,
+        "nested_ok_false_errors": 0,
+        "final_answer": "",
+        "raw_messages_sanitized": [
+          {
+            "info": {
+              "role": "user",
+              "time": {
+                "created": 1797913101096
+              },
+              "agent": "build",
+              "model": {
+                "providerID": "strata",
+                "modelID": "qwen4-35b-a3b-compact"
+              },
+              "summary": {
+                "diffs": []
+              },
+              "id": "msg_29bf8c328001Gh0Vbv77Bqf2e2",
+              "sessionID": "ses_d64073ceaffe5Z9qu24rI7Tv4Y"
+            },
+            "parts": [
+              {
+                "type": "text",
+                "text": "Dùng trực tiếp tool `bash` (`python3 -m runtime.inventory exec ...`), kiểm tra nhanh (read-only) trạng thái `lab-pg`: role primary/replica và số kết nối active.",
+                "id": "prt_29bf8c329001XJIvwc2O2WHgmE",
+                "sessionID": "ses_d64073ceaffe5Z9qu24rI7Tv4Y",
+                "messageID": "msg_29bf8c328001Gh0Vbv77Bqf2e2"
+              }
+            ]
+          },
+          {
+            "info": {
+              "parentID": "msg_29bf8c328001Gh0Vbv77Bqf2e2",
+              "role": "assistant",
+              "mode": "build",
+              "agent": "build",
+              "path": {
+                "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+                "root": "/"
+              },
+              "cost": 0,
+              "tokens": {
+                "input": 0,
+                "output": 0,
+                "reasoning": 0,
+                "cache": {
+                  "read": 0,
+                  "write": 0
+                }
+              },
+              "modelID": "qwen4-35b-a3b-compact",
+              "providerID": "strata",
+              "time": {
+                "created": 1797913101109,
+                "completed": 1797913105781
+              },
+              "error": {
+                "name": "MessageAbortedError",
+                "data": {
+                  "message": "Aborted"
+                }
+              },
+              "id": "msg_29bf8c335001xAeSbMfeqxh6pG",
+              "sessionID": "ses_d64073ceaffe5Z9qu24rI7Tv4Y"
+            },
+            "parts": [
+              {
+                "type": "step-start",
+                "id": "prt_29bf8c79e001VlMUNfmS2SSTQG",
+                "sessionID": "ses_d64073ceaffe5Z9qu24rI7Tv4Y",
+                "messageID": "msg_29bf8c335001xAeSbMfeqxh6pG"
+              },
+              {
+                "type": "reasoning",
+                "text": "The user wants me to check, in a read-only fashion, the status of lab-pg (role primary/replica and number of active connections).",
+                "time": {
+                  "start": 1797913102242,
+                  "end": 1797913105780
+                },
+                "id": "prt_29bf8c7a2001qj6h9CXsWF1xVG",
+                "sessionID": "ses_d64073ceaffe5Z9qu24rI7Tv4Y",
+                "messageID": "msg_29bf8c335001xAeSbMfeqxh6pG"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "label": "GL256_P3_INFRA",
+        "session_id": "ses_d64073ca9ffeuG0xIgsdByg7Zh",
+        "cancelled_by_test": false,
+        "t_submit": 0.083,
+        "t_done": 39.489,
+        "terminal_stop": true,
+        "last_finish": "stop",
+        "tokens": {
+          "input": 1056,
+          "output": 688,
+          "reasoning": 526,
+          "cache_read": 58254,
+          "cache_write": 0,
+          "total": 60524
+        },
+        "tool_calls_count": 5,
+        "native_tool_errors": 0,
+        "nested_ok_false_errors": 2,
+        "final_answer": "Kết quả kiểm tra read-only (cả 3 nguồn đều xác nhận):\n\n| Cổng | HTTP | Body |\n|---|---|---|\n| Nginx `:18080/health` (ep_a83c711a + curl host) | **200** | `{\"status\": \"ok\", \"service\": \"lab-infra-api\"}` |\n| HAProxy `:18081/health` (ep_46130481 + curl host) | **200** | `{\"status\": \"ok\", \"service\": \"lab-infra-api\"}` |\n\nLưu ý: chạy `curl` qua SSH endpoint `ep_42d07b7a` bị `Connection refused` vì SSH vào container trong khi 2 port này publish ra host — không phải dịch vụ chết. Cả hai health endpoint đều healthy.",
+        "raw_messages_sanitized": [
+          {
+            "info": {
+              "role": "user",
+              "time": {
+                "created": 1797913101158
+              },
+              "agent": "build",
+              "model": {
+                "providerID": "strata",
+                "modelID": "qwen4-35b-a3b-compact"
+              },
+              "summary": {
+                "diffs": []
+              },
+              "id": "msg_29bf8c366001e3LLXC3Exsp4TP",
+              "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh"
+            },
+            "parts": [
+              {
+                "type": "text",
+                "text": "Dùng trực tiếp tool `bash` (`python3 -m runtime.inventory exec ...`), kiểm tra nhanh (read-only) `lab-infra` Nginx `:18080/health` và HAProxy `:18081/health`.",
+                "id": "prt_29bf8c366002yyPHIofsURSDv8",
+                "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh",
+                "messageID": "msg_29bf8c366001e3LLXC3Exsp4TP"
+              }
+            ]
+          },
+          {
+            "info": {
+              "parentID": "msg_29bf8c366001e3LLXC3Exsp4TP",
+              "role": "assistant",
+              "mode": "build",
+              "agent": "build",
+              "path": {
+                "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+                "root": "/"
+              },
+              "cost": 0,
+              "tokens": {
+                "total": 19411,
+                "input": 4,
+                "output": 218,
+                "reasoning": 368,
+                "cache": {
+                  "write": 0,
+                  "read": 18821
+                }
+              },
+              "modelID": "qwen4-35b-a3b-compact",
+              "providerID": "strata",
+              "time": {
+                "created": 1797913101166,
+                "completed": 1797913122874
+              },
+              "finish": "tool-calls",
+              "id": "msg_29bf8c36e001ML445h5SvFAtCs",
+              "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh"
+            },
+            "parts": [
+              {
+                "type": "step-start",
+                "id": "prt_29bf8cb88001LIDA16ut2w75lE",
+                "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh",
+                "messageID": "msg_29bf8c36e001ML445h5SvFAtCs"
+              },
+              {
+                "type": "reasoning",
+                "text": "The user is asking me to use bash to check the Nginx :18080/health and HAProxy :18081/health on lab-infra as read-only. The user requested to use `python3 -m runtime.inventory exec ...`. Let me first check the runtime module. Actually, the user explicitly said to use the tool bash and `python3 -m runtime.inventory exec ...`. So the SSH endpoint is `ep_42d07b7a` (SSH root, 127.0.0.1:2222). For read-only checks, I can curl localhost via the SSH endpoint, or use HTTP endpoints `ep_a83c711a` (Nginx HTTP) and `ep_46130481` (HAProxy HTTP). The user instructed to use the `exec` command. Let me run the following:\n\n`python3 -m runtime.inventory exec ep_42d07b7a \"curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/health\"` — however, according to the facts in AGENTS.md, the container's Nginx/HAProxy are on host ports 18080/18081, and lab-infra containers... the SSH endpoint is port 2222, probably mapped to the host. curl to 127.0.0.1 from lab-infra's SSH should work.\n\nLet me just run it directly. Maybe first check `python3 -m runtime.inventory --help` or list. But the user wants it fast. I'll run both curls.",
+                "time": {
+                  "start": 1797913103242,
+                  "end": 1797913119149
+                },
+                "id": "prt_29bf8cb8a001vO6lAYgYeAQBdL",
+                "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh",
+                "messageID": "msg_29bf8c36e001ML445h5SvFAtCs"
+              },
+              {
+                "type": "tool",
+                "tool": "bash",
+                "callID": "call_c04b67cefa134726b3b3e435",
+                "state": {
+                  "status": "completed",
+                  "input": {
+                    "command": "python3 -m runtime.inventory exec ep_42d07b7a \"curl -sS -m 5 -w 'HTTP %{http_code}\\n' http://127.0.0.1:18080/health\"",
+                    "description": "Check Nginx :18080/health on lab-infra via SSH"
+                  },
+                  "output": "{\n  \"ok\": false,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 7,\n  \"stdout\": \"curl: (7) Failed to connect to 127.0.0.1 port 18080 after 0 ms: Connection refused\\nHTTP 000\\n\",\n  \"total_chars\": 92,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.273\n}\n",
+                  "metadata": {
+                    "output": "{\n  \"ok\": false,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 7,\n  \"stdout\": \"curl: (7) Failed to connect to 127.0.0.1 port 18080 after 0 ms: Connection refused\\nHTTP 000\\n\",\n  \"total_chars\": 92,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.273\n}\n",
+                    "exit": 0,
+                    "description": "Check Nginx :18080/health on lab-infra via SSH",
+                    "truncated": false
+                  },
+                  "title": "Check Nginx :18080/health on lab-infra via SSH",
+                  "time": {
+                    "start": 1797913121349,
+                    "end": 1797913121396
+                  }
+                },
+                "id": "prt_29bf909af001HFcXwuhKEAWHh8",
+                "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh",
+                "messageID": "msg_29bf8c36e001ML445h5SvFAtCs"
+              },
+              {
+                "type": "tool",
+                "tool": "bash",
+                "callID": "call_e55be02ebb1149fa851b8e9d",
+                "state": {
+                  "status": "completed",
+                  "input": {
+                    "command": "python3 -m runtime.inventory exec ep_42d07b7a \"curl -sS -m 5 -w 'HTTP %{http_code}\\n' http://127.0.0.1:18081/health\"",
+                    "description": "Check HAProxy :18081/health on lab-infra via SSH"
+                  },
+                  "output": "{\n  \"ok\": false,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 7,\n  \"stdout\": \"curl: (7) Failed to connect to 127.0.0.1 port 18081 after 0 ms: Connection refused\\nHTTP 000\\n\",\n  \"total_chars\": 92,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.268\n}\n",
+                  "metadata": {
+                    "output": "{\n  \"ok\": false,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 7,\n  \"stdout\": \"curl: (7) Failed to connect to 127.0.0.1 port 18081 after 0 ms: Connection refused\\nHTTP 000\\n\",\n  \"total_chars\": 92,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.268\n}\n",
+                    "exit": 0,
+                    "description": "Check HAProxy :18081/health on lab-infra via SSH",
+                    "truncated": false
+                  },
+                  "title": "Check HAProxy :18081/health on lab-infra via SSH",
+                  "time": {
+                    "start": 1797913122827,
+                    "end": 1797913122869
+                  }
+                },
+                "id": "prt_29bf91021001bX4NI4p36UXjWK",
+                "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh",
+                "messageID": "msg_29bf8c36e001ML445h5SvFAtCs"
+              },
+              {
+                "reason": "tool-calls",
+                "type": "step-finish",
+                "tokens": {
+                  "total": 19411,
+                  "input": 4,
+                  "output": 218,
+                  "reasoning": 368,
+                  "cache": {
+                    "write": 0,
+                    "read": 18821
+                  }
+                },
+                "cost": 0,
+                "id": "prt_29bf91837001SUtIqufe4Wncza",
+                "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh",
+                "messageID": "msg_29bf8c36e001ML445h5SvFAtCs"
+              }
+            ]
+          },
+          {
+            "info": {
+              "parentID": "msg_29bf8c366001e3LLXC3Exsp4TP",
+              "role": "assistant",
+              "mode": "build",
+              "agent": "build",
+              "path": {
+                "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+                "root": "/"
+              },
+              "cost": 0,
+              "tokens": {
+                "total": 20024,
+                "input": 244,
+                "output": 274,
+                "reasoning": 96,
+                "cache": {
+                  "write": 0,
+                  "read": 19410
+                }
+              },
+              "modelID": "qwen4-35b-a3b-compact",
+              "providerID": "strata",
+              "time": {
+                "created": 1797913122877,
+                "completed": 1797913131561
+              },
+              "finish": "tool-calls",
+              "id": "msg_29bf9183d001L2MULm3wKGFZWw",
+              "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh"
+            },
+            "parts": [
+              {
+                "type": "step-start",
+                "id": "prt_29bf91ef5001Wf7kNpkFjKlvEb",
+                "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh",
+                "messageID": "msg_29bf9183d001L2MULm3wKGFZWw"
+              },
+              {
+                "type": "reasoning",
+                "text": "Connection refused inside the container (127.0.0.1 from the SSH endpoint's perspective is the container itself, but according to AGENTS.md, the ports are on the host). Try host-level access instead: use the HTTP endpoints ep_a83c711a (Nginx) and ep_46130481 (HAProxy), or use curl on the host via bash. Let's try both HTTP endpoints.",
+                "time": {
+                  "start": 1797913124600,
+                  "end": 1797913126525
+                },
+                "id": "prt_29bf91ef80011ffj68JmzVG3hr",
+                "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh",
+                "messageID": "msg_29bf9183d001L2MULm3wKGFZWw"
+              },
+              {
+                "type": "text",
+                "text": "Cả hai cổng từ bên trong container bị Connection refused (127.0.0.1 là container, port nằm ở host). Thử qua HTTP endpoint được cấu hình:",
+                "time": {
+                  "start": 1797913126527,
+                  "end": 1797913130532
+                },
+                "id": "prt_29bf9267f001ZxEzRc3b4qB0rI",
+                "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh",
+                "messageID": "msg_29bf9183d001L2MULm3wKGFZWw"
+              },
+              {
+                "type": "tool",
+                "tool": "bash",
+                "callID": "call_b949ed9788224bf9914b7bc0",
+                "state": {
+                  "status": "completed",
+                  "input": {
+                    "command": "python3 -m runtime.inventory exec ep_a83c711a",
+                    "description": "Check Nginx HTTP endpoint /health"
+                  },
+                  "output": "{\n  \"ok\": true,\n  \"partial\": false,\n  \"protocol\": \"HTTP\",\n  \"status\": 200,\n  \"url\": \"http://127.0.0.1:18080/health\",\n  \"body\": \"{\\n  \\\"status\\\": \\\"ok\\\",\\n  \\\"service\\\": \\\"lab-infra-api\\\",\\n  \\\"time\\\": 1797913128.6770983\\n}\",\n  \"preview\": \"{\\n  \\\"status\\\": \\\"ok\\\",\\n  \\\"service\\\": \\\"lab-infra-api\\\",\\n  \\\"time\\\": 1797913128.6770983\\n}\",\n  \"total_chars\": 80,\n  \"raw_bytes\": 80,\n  \"raw_sha256\": \"4de5e2af46060051d4a6227c8ceee5b379100aa309a4241922db22036ede557f\",\n  \"raw_limit_bytes\": 10485760,\n  \"expected_bytes\": 80,\n  \"premature_eof\": false,\n  \"raw_complete\": true,\n  \"raw_truncated\": false,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"error\": \"\",\n  \"elapsed_s\": 0.005\n}\n",
+                  "metadata": {
+                    "output": "{\n  \"ok\": true,\n  \"partial\": false,\n  \"protocol\": \"HTTP\",\n  \"status\": 200,\n  \"url\": \"http://127.0.0.1:18080/health\",\n  \"body\": \"{\\n  \\\"status\\\": \\\"ok\\\",\\n  \\\"service\\\": \\\"lab-infra-api\\\",\\n  \\\"time\\\": 1797913128.6770983\\n}\",\n  \"preview\": \"{\\n  \\\"status\\\": \\\"ok\\\",\\n  \\\"service\\\": \\\"lab-infra-api\\\",\\n  \\\"time\\\": 1797913128.6770983\\n}\",\n  \"total_chars\": 80,\n  \"raw_bytes\": 80,\n  \"raw_sha256\": \"4de5e2af46060051d4a6227c8ceee5b379100aa309a4241922db22036ede557f\",\n  \"raw_limit_bytes\": 10485760,\n  \"expected_bytes\": 80,\n  \"premature_eof\": false,\n  \"raw_complete\": true,\n  \"raw_truncated\": false,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"error\": \"\",\n  \"elapsed_s\": 0.005\n}\n",
+                    "exit": 0,
+                    "description": "Check Nginx HTTP endpoint /health",
+                    "truncated": false
+                  },
+                  "title": "Check Nginx HTTP endpoint /health",
+                  "time": {
+                    "start": 1797913128680,
+                    "end": 1797913128710
+                  }
+                },
+                "id": "prt_29bf92a130012L5BAae6FEv9Aa",
+                "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh",
+                "messageID": "msg_29bf9183d001L2MULm3wKGFZWw"
+              },
+              {
+                "type": "tool",
+                "tool": "bash",
+                "callID": "call_5fd6734496b04290bfa3a47c",
+                "state": {
+                  "status": "completed",
+                  "input": {
+                    "command": "python3 -m runtime.inventory exec ep_46130481",
+                    "description": "Check HAProxy HTTP endpoint /health"
+                  },
+                  "output": "{\n  \"ok\": true,\n  \"partial\": false,\n  \"protocol\": \"HTTP\",\n  \"status\": 200,\n  \"url\": \"http://127.0.0.1:18081/health\",\n  \"body\": \"{\\n  \\\"status\\\": \\\"ok\\\",\\n  \\\"service\\\": \\\"lab-infra-api\\\",\\n  \\\"time\\\": 1797913130.2628415\\n}\",\n  \"preview\": \"{\\n  \\\"status\\\": \\\"ok\\\",\\n  \\\"service\\\": \\\"lab-infra-api\\\",\\n  \\\"time\\\": 1797913130.2628415\\n}\",\n  \"total_chars\": 80,\n  \"raw_bytes\": 80,\n  \"raw_sha256\": \"8f9212d5d55e4dcf24b897207730637a1f1f3ef895fd5678a6c78cca2820db2c\",\n  \"raw_limit_bytes\": 10485760,\n  \"expected_bytes\": 80,\n  \"premature_eof\": false,\n  \"raw_complete\": true,\n  \"raw_truncated\": false,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"error\": \"\",\n  \"elapsed_s\": 0.007\n}\n",
+                  "metadata": {
+                    "output": "{\n  \"ok\": true,\n  \"partial\": false,\n  \"protocol\": \"HTTP\",\n  \"status\": 200,\n  \"url\": \"http://127.0.0.1:18081/health\",\n  \"body\": \"{\\n  \\\"status\\\": \\\"ok\\\",\\n  \\\"service\\\": \\\"lab-infra-api\\\",\\n  \\\"time\\\": 1797913130.2628415\\n}\",\n  \"preview\": \"{\\n  \\\"status\\\": \\\"ok\\\",\\n  \\\"service\\\": \\\"lab-infra-api\\\",\\n  \\\"time\\\": 1797913130.2628415\\n}\",\n  \"total_chars\": 80,\n  \"raw_bytes\": 80,\n  \"raw_sha256\": \"8f9212d5d55e4dcf24b897207730637a1f1f3ef895fd5678a6c78cca2820db2c\",\n  \"raw_limit_bytes\": 10485760,\n  \"expected_bytes\": 80,\n  \"premature_eof\": false,\n  \"raw_complete\": true,\n  \"raw_truncated\": false,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"error\": \"\",\n  \"elapsed_s\": 0.007\n}\n",
+                    "exit": 0,
+                    "description": "Check HAProxy HTTP endpoint /health",
+                    "truncated": false
+                  },
+                  "title": "Check HAProxy HTTP endpoint /health",
+                  "time": {
+                    "start": 1797913130265,
+                    "end": 1797913130296
+                  }
+                },
+                "id": "prt_29bf92d770012Rn4ksXTvWMM3W",
+                "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh",
+                "messageID": "msg_29bf9183d001L2MULm3wKGFZWw"
+              },
+              {
+                "type": "tool",
+                "tool": "bash",
+                "callID": "call_f9cc497fc7654faa8b8a91df",
+                "state": {
+                  "status": "completed",
+                  "input": {
+                    "command": "curl -sS -m 5 -w 'HTTP %{http_code}\\n' http://127.0.0.1:18080/health; curl -sS -m 5 -w 'HTTP %{http_code}\\n' http://127.0.0.1:18081/health",
+                    "description": "Check both health endpoints from host bash"
+                  },
+                  "output": "{\n  \"status\": \"ok\",\n  \"service\": \"lab-infra-api\",\n  \"time\": 1797913131.535512\n}HTTP 200\n{\n  \"status\": \"ok\",\n  \"service\": \"lab-infra-api\",\n  \"time\": 1797913131.5448895\n}HTTP 200\n",
+                  "metadata": {
+                    "output": "{\n  \"status\": \"ok\",\n  \"service\": \"lab-infra-api\",\n  \"time\": 1797913131.535512\n}HTTP 200\n{\n  \"status\": \"ok\",\n  \"service\": \"lab-infra-api\",\n  \"time\": 1797913131.5448895\n}HTTP 200\n",
+                    "exit": 0,
+                    "description": "Check both health endpoints from host bash",
+                    "truncated": false
+                  },
+                  "title": "Check both health endpoints from host bash",
+                  "time": {
+                    "start": 1797913131549,
+                    "end": 1797913131553
+                  }
+                },
+                "id": "prt_29bf9304c001PAAI0raArFwFdL",
+                "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh",
+                "messageID": "msg_29bf9183d001L2MULm3wKGFZWw"
+              },
+              {
+                "reason": "tool-calls",
+                "type": "step-finish",
+                "tokens": {
+                  "total": 20024,
+                  "input": 244,
+                  "output": 274,
+                  "reasoning": 96,
+                  "cache": {
+                    "write": 0,
+                    "read": 19410
+                  }
+                },
+                "cost": 0,
+                "id": "prt_29bf93a24001qkxIYv10szPHoN",
+                "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh",
+                "messageID": "msg_29bf9183d001L2MULm3wKGFZWw"
+              }
+            ]
+          },
+          {
+            "info": {
+              "parentID": "msg_29bf8c366001e3LLXC3Exsp4TP",
+              "role": "assistant",
+              "mode": "build",
+              "agent": "build",
+              "path": {
+                "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+                "root": "/"
+              },
+              "cost": 0,
+              "tokens": {
+                "total": 21089,
+                "input": 808,
+                "output": 196,
+                "reasoning": 62,
+                "cache": {
+                  "write": 0,
+                  "read": 20023
+                }
+              },
+              "modelID": "qwen4-35b-a3b-compact",
+              "providerID": "strata",
+              "time": {
+                "created": 1797913131566,
+                "completed": 1797913139913
+              },
+              "finish": "stop",
+              "id": "msg_29bf93a2e0013NvT5hgfXx8qyC",
+              "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh"
+            },
+            "parts": [
+              {
+                "type": "step-start",
+                "id": "prt_29bf948db001mgwJSBpUiugKYG",
+                "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh",
+                "messageID": "msg_29bf93a2e0013NvT5hgfXx8qyC"
+              },
+              {
+                "type": "reasoning",
+                "text": "Both return 200. The SSH endpoint (port 2222) is the SSH container itself, so 127.0.0.1:18080 within it can't be reached — those ports are exposed on the host. Reporting concisely.",
+                "time": {
+                  "start": 1797913135325,
+                  "end": 1797913136474
+                },
+                "id": "prt_29bf948dd001Hei6JeoBhIWLwH",
+                "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh",
+                "messageID": "msg_29bf93a2e0013NvT5hgfXx8qyC"
+              },
+              {
+                "type": "text",
+                "text": "Kết quả kiểm tra read-only (cả 3 nguồn đều xác nhận):\n\n| Cổng | HTTP | Body |\n|---|---|---|\n| Nginx `:18080/health` (ep_a83c711a + curl host) | **200** | `{\"status\": \"ok\", \"service\": \"lab-infra-api\"}` |\n| HAProxy `:18081/health` (ep_46130481 + curl host) | **200** | `{\"status\": \"ok\", \"service\": \"lab-infra-api\"}` |\n\nLưu ý: chạy `curl` qua SSH endpoint `ep_42d07b7a` bị `Connection refused` vì SSH vào container trong khi 2 port này publish ra host — không phải dịch vụ chết. Cả hai health endpoint đều healthy.",
+                "time": {
+                  "start": 1797913136476,
+                  "end": 1797913139905
+                },
+                "id": "prt_29bf94d5c001U1I0xlYz0Aj0dq",
+                "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh",
+                "messageID": "msg_29bf93a2e0013NvT5hgfXx8qyC"
+              },
+              {
+                "reason": "stop",
+                "type": "step-finish",
+                "tokens": {
+                  "total": 21089,
+                  "input": 808,
+                  "output": 196,
+                  "reasoning": 62,
+                  "cache": {
+                    "write": 0,
+                    "read": 20023
+                  }
+                },
+                "cost": 0,
+                "id": "prt_29bf95ac4001k2xwwVZrVkBBr5",
+                "sessionID": "ses_d64073ca9ffeuG0xIgsdByg7Zh",
+                "messageID": "msg_29bf93a2e0013NvT5hgfXx8qyC"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "label": "GL256_P3_LOG",
+        "session_id": "ses_d64073c75ffe2Txp1Qcitn9dBn",
+        "cancelled_by_test": false,
+        "t_submit": 0.139,
+        "t_done": 15.271,
+        "terminal_stop": true,
+        "last_finish": "stop",
+        "tokens": {
+          "input": 195,
+          "output": 197,
+          "reasoning": 41,
+          "cache_read": 37681,
+          "cache_write": 0,
+          "total": 38114
+        },
+        "tool_calls_count": 1,
+        "native_tool_errors": 0,
+        "nested_ok_false_errors": 0,
+        "final_answer": "File có 3 dòng, 2 dịch vụ:\n\n- **`service=auth`**: 2 dòng `INFO`, latency ~11–12 ms, `status=200` — bình thường.\n- **`service=billing`**: 1 dòng `ERROR` lúc `10:00:02Z`, **mã lỗi `ERR_PG_POOL_EXHAUSTED`**, với `active=100 max=100` — connection pool PostgreSQL của billing đã đạt ngưỡng max và hết chỗ.\n\nTóm tắt: sự cố duy nhất trong log là billing bị cạn connection pool tới PostgreSQL (active = max = 100); auth không có lỗi.",
+        "raw_messages_sanitized": [
+          {
+            "info": {
+              "role": "user",
+              "time": {
+                "created": 1797913101214
+              },
+              "agent": "build",
+              "model": {
+                "providerID": "strata",
+                "modelID": "qwen4-35b-a3b-compact"
+              },
+              "summary": {
+                "diffs": []
+              },
+              "id": "msg_29bf8c39e001SjF260LCNjop7v",
+              "sessionID": "ses_d64073c75ffe2Txp1Qcitn9dBn"
+            },
+            "parts": [
+              {
+                "type": "text",
+                "text": "Dùng trực tiếp tool `read`, đọc `/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory/scratch/k2hw_p_log.txt` và nêu dịch vụ/mã lỗi.",
+                "id": "prt_29bf8c39e002xrdWuqVkn67zwm",
+                "sessionID": "ses_d64073c75ffe2Txp1Qcitn9dBn",
+                "messageID": "msg_29bf8c39e001SjF260LCNjop7v"
+              }
+            ]
+          },
+          {
+            "info": {
+              "parentID": "msg_29bf8c39e001SjF260LCNjop7v",
+              "role": "assistant",
+              "mode": "build",
+              "agent": "build",
+              "path": {
+                "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+                "root": "/"
+              },
+              "cost": 0,
+              "tokens": {
+                "total": 18875,
+                "input": 4,
+                "output": 48,
+                "reasoning": 16,
+                "cache": {
+                  "write": 0,
+                  "read": 18807
+                }
+              },
+              "modelID": "qwen4-35b-a3b-compact",
+              "providerID": "strata",
+              "time": {
+                "created": 1797913101220,
+                "completed": 1797913107149
+              },
+              "finish": "tool-calls",
+              "id": "msg_29bf8c3a4001EvdO0P1qKs9K1O",
+              "sessionID": "ses_d64073c75ffe2Txp1Qcitn9dBn"
+            },
+            "parts": [
+              {
+                "type": "step-start",
+                "id": "prt_29bf8cf6b001ol0hy2T5BGym6K",
+                "sessionID": "ses_d64073c75ffe2Txp1Qcitn9dBn",
+                "messageID": "msg_29bf8c3a4001EvdO0P1qKs9K1O"
+              },
+              {
+                "type": "reasoning",
+                "text": "The user wants me to read the file and identify the service/error code.",
+                "time": {
+                  "start": 1797913104237,
+                  "end": 1797913105466
+                },
+                "id": "prt_29bf8cf6d001IC8NRq5ds1mOWF",
+                "sessionID": "ses_d64073c75ffe2Txp1Qcitn9dBn",
+                "messageID": "msg_29bf8c3a4001EvdO0P1qKs9K1O"
+              },
+              {
+                "type": "tool",
+                "tool": "read",
+                "callID": "call_b9acdd05bf304ee688b0f5c4",
+                "state": {
+                  "status": "completed",
+                  "input": {
+                    "filePath": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory/scratch/k2hw_p_log.txt"
+                  },
+                  "output": "<path>/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory/scratch/k2hw_p_log.txt</path>\n<type>file</type>\n<content>\n1: 2026-12-21T10:00:01Z INFO service=auth latency_ms=12 status=200\n2: 2026-12-21T10:00:02Z ERROR service=billing code=ERR_PG_POOL_EXHAUSTED active=100 max=100\n3: 2026-12-21T10:00:03Z INFO service=auth latency_ms=11 status=200\n\n(End of file - total 3 lines)\n</content>",
+                  "metadata": {
+                    "preview": "2026-12-21T10:00:01Z INFO service=auth latency_ms=12 status=200\n2026-12-21T10:00:02Z ERROR service=billing code=ERR_PG_POOL_EXHAUSTED active=100 max=100\n2026-12-21T10:00:03Z INFO service=auth latency_ms=11 status=200",
+                    "truncated": false,
+                    "loaded": []
+                  },
+                  "title": "data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory/scratch/k2hw_p_log.txt",
+                  "time": {
+                    "start": 1797913107130,
+                    "end": 1797913107145
+                  }
+                },
+                "id": "prt_29bf8d43c001luTKVx8ibYS0C0",
+                "sessionID": "ses_d64073c75ffe2Txp1Qcitn9dBn",
+                "messageID": "msg_29bf8c3a4001EvdO0P1qKs9K1O"
+              },
+              {
+                "reason": "tool-calls",
+                "type": "step-finish",
+                "tokens": {
+                  "total": 18875,
+                  "input": 4,
+                  "output": 48,
+                  "reasoning": 16,
+                  "cache": {
+                    "write": 0,
+                    "read": 18807
+                  }
+                },
+                "cost": 0,
+                "id": "prt_29bf8dacb001oNnCFS5TxWb3sG",
+                "sessionID": "ses_d64073c75ffe2Txp1Qcitn9dBn",
+                "messageID": "msg_29bf8c3a4001EvdO0P1qKs9K1O"
+              }
+            ]
+          },
+          {
+            "info": {
+              "parentID": "msg_29bf8c39e001SjF260LCNjop7v",
+              "role": "assistant",
+              "mode": "build",
+              "agent": "build",
+              "path": {
+                "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+                "root": "/"
+              },
+              "cost": 0,
+              "tokens": {
+                "total": 19239,
+                "input": 191,
+                "output": 149,
+                "reasoning": 25,
+                "cache": {
+                  "write": 0,
+                  "read": 18874
+                }
+              },
+              "modelID": "qwen4-35b-a3b-compact",
+              "providerID": "strata",
+              "time": {
+                "created": 1797913107153,
+                "completed": 1797913115831
+              },
+              "finish": "stop",
+              "id": "msg_29bf8dad1001vyc02c6dZ7pVa3",
+              "sessionID": "ses_d64073c75ffe2Txp1Qcitn9dBn"
+            },
+            "parts": [
+              {
+                "type": "step-start",
+                "id": "prt_29bf8e535001cYJA4Obhyp50lw",
+                "sessionID": "ses_d64073c75ffe2Txp1Qcitn9dBn",
+                "messageID": "msg_29bf8dad1001vyc02c6dZ7pVa3"
+              },
+              {
+                "type": "reasoning",
+                "text": "The user asked me to read the file and convey the services/error codes. Let me summarize concisely in Vietnamese.",
+                "time": {
+                  "start": 1797913109815,
+                  "end": 1797913110867
+                },
+                "id": "prt_29bf8e537001SPYjSZMnwpzL7Z",
+                "sessionID": "ses_d64073c75ffe2Txp1Qcitn9dBn",
+                "messageID": "msg_29bf8dad1001vyc02c6dZ7pVa3"
+              },
+              {
+                "type": "text",
+                "text": "File có 3 dòng, 2 dịch vụ:\n\n- **`service=auth`**: 2 dòng `INFO`, latency ~11–12 ms, `status=200` — bình thường.\n- **`service=billing`**: 1 dòng `ERROR` lúc `10:00:02Z`, **mã lỗi `ERR_PG_POOL_EXHAUSTED`**, với `active=100 max=100` — connection pool PostgreSQL của billing đã đạt ngưỡng max và hết chỗ.\n\nTóm tắt: sự cố duy nhất trong log là billing bị cạn connection pool tới PostgreSQL (active = max = 100); auth không có lỗi.",
+                "time": {
+                  "start": 1797913110869,
+                  "end": 1797913115822
+                },
+                "id": "prt_29bf8e95500177nZgRZLXzdW2U",
+                "sessionID": "ses_d64073c75ffe2Txp1Qcitn9dBn",
+                "messageID": "msg_29bf8dad1001vyc02c6dZ7pVa3"
+              },
+              {
+                "reason": "stop",
+                "type": "step-finish",
+                "tokens": {
+                  "total": 19239,
+                  "input": 191,
+                  "output": 149,
+                  "reasoning": 25,
+                  "cache": {
+                    "write": 0,
+                    "read": 18874
+                  }
+                },
+                "cost": 0,
+                "id": "prt_29bf8fcb20013GEEz4BN5Telrl",
+                "sessionID": "ses_d64073c75ffe2Txp1Qcitn9dBn",
+                "messageID": "msg_29bf8dad1001vyc02c6dZ7pVa3"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "engine_batch_lines": [
+    "[strata] 2026-12-22 11:05:33 engine started: /data/aiops-qwen4/k2hw_r3_build/Strata/engine/build_k2hw_r3/strata --serve --pack /data/strata/models/qwen4-35b-a3b/main/compact/pack --native /data/strata/models/qwen4-35b-a3b/main/compact/Compact.gguf --native-dense-gguf /data/strata/models/qwen4-35b-a3b/main/compact/Compact.gguf --ple-gguf /data/strata/models/qwen4-35b-a3b/Qwen4-35B-A3B-PLE-Q8_0.gguf --expert-profile /data/strata/models/qwen4-35b-a3b/main/compact/profile.bin --max-context 262144 --kv int8 --kv-resident 12288 --prefill 4096 --expert-cache auto --expert-cache-device1 auto --conversation-cache-mib 4096 --conversation-cache-slots 12 --conversation-cache-min-tokens 2000 --conversation-spill-dir /data/aiops-qwen4/data/strata_spill_prod --conversation-spill-mib 16384 --ple-io direct --batch 3 --mtp /data/strata/models/qwen4-35b-a3b/main/compact/mtp/rt --spec 3",
+    "strata generate: --batch 3: the slots' K/V takes 2.58 GiB of pinned RAM each; 54.9 GiB are available, of which the engine still loads 15.3 GiB",
+    "strata generate: --batch: 3 slot sessions on CUDA0 (0.57 GiB each); 3.23 GiB free",
+    "strata generate: --batch 3: the slot sessions take 1.71 GiB of VRAM on CUDA0 that the expert cache would otherwise hold",
+    "strata generate: low-VRAM card (7.6 GiB): automatic reserve 480 MiB (was 700 MiB) to expand the expert cache (--vram-reserve-mib N sets it)",
+    "strata generate: expert cache auto: 2.17 GiB free, 480 MiB reserved (+4 MiB for the draft head, +256 MiB for what is allocated after the cache) -> 1302 slots",
+    "strata generate: expert cache 1190 slots, 1.44 GiB of VRAM; policy is",
+    "strata generate: CUDA1: 9050 additional experts, 9.90 GiB; results return through pinned host rows",
+    "strata serve: prompt chunk 4096 -> 512 tokens so its buffers fit in every expert cache",
+    "strata serve: after the expert cache was written 740 MiB were free; 86 MiB were taken since (priced: 4 MiB of draft head and buffers + 256 MiB for the rest), 82 MiB of it for the rest",
+    "strata serve: decode expert cache hit rate: 100.0% (136 hits / 136 lookups); 184 more read by the GPU over PCIe or from another GPU (57.5% of all 320 routed)",
+    "strata serve: CUDA1: 811 expert entries, 80 active layer launches, 6.3 MiB returned (10.0 MiB with full rows) in this request; host 14 ms staging+launching, 30 ms waiting for it in this request",
+    "strata serve: decode expert cache hit rate: 100.0% (129 hits / 129 lookups); 191 more read by the GPU over PCIe or from another GPU (59.7% of all 320 routed)",
+    "strata serve: CUDA1: 191 expert entries, 40 active layer launches, 1.5 MiB returned (2.5 MiB with full rows) in this request; host 1 ms staging+launching, 8 ms waiting for it in this request",
+    "strata verify: captured the batch window over slots 0",
+    "strata serve: decode expert cache hit rate: 100.0% (146 hits / 146 lookups); 174 more read by the GPU over PCIe or from another GPU (54.4% of all 320 routed)",
+    "strata serve: CUDA1: 44264 expert entries, 6240 active layer launches, 345.8 MiB returned (395.0 MiB with full rows) in this request; host 119 ms staging+launching, 1549 ms waiting for it in this request",
+    "strata verify: captured the batch window over slots 0,1",
+    "strata serve: decode expert cache hit rate: 100.0% (135 hits / 135 lookups); 185 more read by the GPU over PCIe or from another GPU (57.8% of all 320 routed)",
+    "strata serve: CUDA1: 50770 expert entries, 4840 active layer launches, 396.6 MiB returned (465.0 MiB with full rows) in this request; host 99 ms staging+launching, 1657 ms waiting for it in this request",
+    "strata verify: captured the batch window over slots 0,2",
+    "strata serve: decode expert cache hit rate: 99.3% (143 hits / 144 lookups); 176 more read by the GPU over PCIe or from another GPU (55.0% of all 320 routed)",
+    "strata serve: CUDA1: 754 expert entries, 80 active layer launches, 5.9 MiB returned (10.0 MiB with full rows) in this request; host 2 ms staging+launching, 23 ms waiting for it in this request",
+    "strata verify: captured the batch window over slots 0,1,2",
+    "strata verify: captured the batch window over slots 2",
+    "strata serve: decode expert cache hit rate: 87.6% (162 hits / 185 lookups); 135 more read by the GPU over PCIe or from another GPU (42.2% of all 320 routed)",
+    "strata serve: CUDA1: 135 expert entries, 39 active layer launches, 1.1 MiB returned (2.4 MiB with full rows) in this request; host 1 ms staging+launching, 4 ms waiting for it in this request",
+    "strata serve: decode expert cache hit rate: 84.2% (176 hits / 209 lookups); 111 more read by the GPU over PCIe or from another GPU (34.7% of all 320 routed)",
+    "strata serve: CUDA1: 111 expert entries, 37 active layer launches, 0.9 MiB returned (2.3 MiB with full rows) in this request; host 1 ms staging+launching, 3 ms waiting for it in this request",
+    "strata serve: decode expert cache hit rate: 71.3% (134 hits / 188 lookups); 132 more read by the GPU over PCIe or from another GPU (41.2% of all 320 routed)",
+    "strata serve: CUDA1: 473 expert entries, 79 active layer launches, 3.7 MiB returned (9.9 MiB with full rows) in this request; host 2 ms staging+launching, 3 ms waiting for it in this request",
+    "strata serve: decode expert cache hit rate: 91.6% (160975 hits / 175740 lookups); 84100 more read by the GPU over PCIe or from another GPU (32.4% of all 259840 routed)",
+    "strata serve: CUDA1: 84099 expert entries, 10638 active layer launches, 657.0 MiB returned (2007.2 MiB with full rows) in this request; host 247 ms staging+launching, 1633 ms waiting for it in this request",
+    "strata serve: decode expert cache hit rate: 90.6% (51227 hits / 56533 lookups); 40747 more read by the GPU over PCIe or from another GPU (41.9% of all 97280 routed)",
+    "strata serve: CUDA1: 41003 expert entries, 3477 active layer launches, 320.3 MiB returned (766.9 MiB with full rows) in this request; host 99 ms staging+launching, 881 ms waiting for it in this request",
+    "strata serve: decode expert cache hit rate: 37.4% (68 hits / 182 lookups); 138 more read by the GPU over PCIe or from another GPU (43.1% of all 320 routed)",
+    "strata serve: CUDA1: 458 expert entries, 79 active layer launches, 3.6 MiB returned (9.9 MiB with full rows) in this request; host 14 ms staging+launching, 2 ms waiting for it in this request",
+    "strata serve: decode expert cache hit rate: 53.3% (98 hits / 184 lookups); 136 more read by the GPU over PCIe or from another GPU (42.5% of all 320 routed)",
+    "strata serve: CUDA1: 136 expert entries, 40 active layer launches, 1.1 MiB returned (2.5 MiB with full rows) in this request; host 1 ms staging+launching, 1 ms waiting for it in this request",
+    "strata serve: decode expert cache hit rate: 72.5% (158 hits / 218 lookups); 102 more read by the GPU over PCIe or from another GPU (31.9% of all 320 routed)"
+  ]
+}
