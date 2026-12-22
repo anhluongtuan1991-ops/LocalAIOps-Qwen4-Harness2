@@ -1,0 +1,42 @@
+{
+  "wrapper_pid": 753699,
+  "parallel": 1,
+  "expected_ctx": 65536,
+  "config_path": "/home/anhlt/.local/state/strata/launch/compact-64k.json",
+  "model_info": {
+    "id": "qwen4-35b-a3b-compact",
+    "object": "model",
+    "created": 1797909950,
+    "owned_by": "strata",
+    "status": {
+      "value": "loaded"
+    },
+    "max_model_len": 65536,
+    "context_length": 65536,
+    "max_context_length": 65536,
+    "limit": {
+      "context": 65536,
+      "output": 65528
+    },
+    "meta": {
+      "n_ctx": 65536,
+      "llamaswap": {
+        "max_output_tokens": 65528
+      }
+    },
+    "architecture": {
+      "input_modalities": [
+        "text"
+      ],
+      "output_modalities": [
+        "text"
+      ]
+    }
+  },
+  "serve_log_tail": "[strata] card roles: Main GPU 0, Off GPU 1 (numbers as nvidia-smi gives them)\nloading the model (the first start takes a minute or two) ...\n[strata] starting the engine: reading the model's weights ...\n[strata] loading the experts into RAM (about 4 GB) and locking part of them for the GPU.\n         YOUR PC CAN BE SLOW OR STOP RESPONDING FOR 1-3 MINUTES NOW - this is normal.\n         Please wait and don't close this window; the server says when it is ready.\n[strata] filling the GPU's expert cache (2831 experts, 3.36 GiB of VRAM) ...\n[strata] almost ready ...\n[strata] thinking level: high (effort \"high\" in the config; a request, or the Chat settings shared with other apps, can set its own)\nready: http://127.0.0.1:8080/v1  (OpenAI: /v1/chat/completions, Anthropic: /v1/messages, context 65536 tokens)\n       open http://127.0.0.1:8080/ in a browser to chat; close this window to stop the model\n",
+  "effective_ps": [
+    "anhlt     753699  745630 24 10:25 ?        00:00:05 /home/anhlt/.local/share/strata/terminal/0.1.85/python/bin/python3.12 -m serve.server --engine strata --config /home/anhlt/.local/state/strata/launch/compact-64k.json --host 127.0.0.1 --port 8080 --parallel 1 --shutdown-timeout 30.0",
+    "anhlt     754207  753699 99 10:25 ?        00:00:28 /home/anhlt/.local/share/strata/components/shapes/q4_lite/engine/0.1.84-linux-x86_64-cuda-cuda12/strata --serve --pack /data/strata/models/qwen4-35b-a3b/main/compact/pack --native /data/strata/models/qwen4-35b-a3b/main/compact/Compact.gguf --native-dense-gguf /data/strata/models/qwen4-35b-a3b/main/compact/Compact.gguf --ple-gguf /data/strata/models/qwen4-35b-a3b/Qwen4-35B-A3B-PLE-Q8_0.gguf --expert-profile /data/strata/models/qwen4-35b-a3b/main/compact/profile.bin --ple-io direct --expert-cache auto --kv-grow --prefill 4096 --kv int8 --max-context 65536 --conversation-cache-mib 24576 --conversation-cache-slots 12 --conversation-cache-min-tokens 2000 --mtp /data/strata/models/qwen4-35b-a3b/main/compact/mtp/rt --spec 3 --spec-long-ctx 3072"
+  ],
+  "restored": true
+}

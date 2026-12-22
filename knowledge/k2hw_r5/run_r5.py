@@ -136,6 +136,8 @@ def switch_r5_candidate(
     kv_resident: int = 20480,
     conv_cache_mib: int = 4096,
     spill_mib: int = 16384,
+    vram_reserve_mib: int = 0,
+    prefill: int = 4096,
     lazy: bool = True,
     shrink: bool = True,
     yarn: bool = True,
@@ -149,6 +151,9 @@ def switch_r5_candidate(
     args = set_flag(args, "--spec-long-ctx", "3072")
     args = set_flag(args, "--max-context", str(ctx))
     args = set_flag(args, "--kv", kv_fmt)
+    args = set_flag(args, "--prefill", str(prefill))
+    if vram_reserve_mib > 0:
+        args = set_flag(args, "--vram-reserve-mib", str(vram_reserve_mib))
     if kv_resident >= 0:
         args = [a for a in args if a != "--kv-grow"]
         args = set_flag(args, "--kv-resident", str(kv_resident))
@@ -326,6 +331,7 @@ def post_chat_monitored(
         "max_temp_1": max((g["temp_c"] for s in series for g in s["gpus"] if g["idx"] == 1), default=0),
         "max_spill_mib": round(max((s.get("spill_bytes", 0) for s in series), default=0) / (1024 * 1024), 2),
         "samples_count": len(series),
+        "time_series": series,
     }
 
 
@@ -501,12 +507,15 @@ def post_concurrent_chats_monitored(
                 body = json.loads(resp_p.read_text(encoding="utf-8", errors="replace"))
             except Exception:
                 pass
-        msg = ((body.get("choices") or [{}])[0].get("message") or {})
+        choice0 = (body.get("choices") or [{}])[0]
+        msg = choice0.get("message") or {}
         slot_results.append({
             "label": label,
             "http_status": http_code,
+            "finish_reason": choice0.get("finish_reason"),
             "usage": body.get("usage") or {},
-            "content_head": (msg.get("content") or "")[:400],
+            "content": msg.get("content") or "",
+            "reasoning_content": msg.get("reasoning_content") or "",
             "stderr": err_s.strip(),
             "returncode": pr.returncode,
         })
@@ -537,6 +546,7 @@ def post_concurrent_chats_monitored(
         "max_temp_1": max((g["temp_c"] for s in series for g in s["gpus"] if g["idx"] == 1), default=0),
         "max_spill_mib": round(max((s.get("spill_bytes", 0) for s in series), default=0) / (1024 * 1024), 2),
         "samples_count": len(series),
+        "time_series": series,
     }
 
 
@@ -764,6 +774,89 @@ def run_cp2_p3_envelope() -> None:
     (OUT_DIR / "cp2_p3_envelope_results.json").write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+def run_final_512k_p3() -> None:
+    """Owner-selected K2-HW-R5 FINAL TARGET: 512K / Parallel=3 / INT8 / P5000 Helper AUTO."""
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    pre_baseline = sample_system_snapshot(find_strata_child_pid())
+    print(f"[FINAL_512K_PRE] ram_used={pre_baseline['mem'].get('GlobalUsedGiB')}GiB avail={pre_baseline['mem'].get('MemAvailGiB')}GiB", flush=True)
+
+    sw = None
+    attempts = []
+    for cand_tag, vram_res in (("final_512k_r640", 640), ("final_512k_r704", 704)):
+        print(f"=== [{cand_tag}] Starting 512K / Parallel=3 (int8, kv_res=8192, vram_reserve={vram_res}MiB, prefill=512, Helper AUTO) ===", flush=True)
+        try:
+            sw = switch_r5_candidate(
+                cand_tag,
+                parallel=3,
+                ctx=524288,
+                kv_fmt="int8",
+                kv_resident=8192,
+                conv_cache_mib=4096,
+                spill_mib=16384,
+                vram_reserve_mib=vram_res,
+                prefill=512,
+                lazy=True,
+                shrink=True,
+                yarn=True,
+                helper_arg="auto",
+            )
+            attempts.append({"tag": cand_tag, "vram_reserve_mib": vram_res, "status": "READY", "switch": sw})
+            print(f"[{cand_tag}_READY] pid={sw['child_pid']} startup_ram={sw['startup_snapshot']['mem'].get('GlobalUsedGiB')}GiB", flush=True)
+            break
+        except Exception as e:
+            attempts.append({"tag": cand_tag, "vram_reserve_mib": vram_res, "status": "STARTUP_FAILED", "error": str(e)})
+            print(f"[{cand_tag}_FAIL] {e}", flush=True)
+            sw = None
+
+    if not sw:
+        (OUT_DIR / "final_512k_results.json").write_text(
+            json.dumps({"pre_baseline": pre_baseline, "attempts": attempts, "outcome": "FAILED_STARTUP"}, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        return
+
+    eng_log = Path(sw["engine_log"])
+    pid = sw["child_pid"]
+
+    # 1. Brief 3-session concurrent OpenCode Lab smoke (3/3 completion + tools + overlapping slots)
+    lab_prompts = [
+        ("F512_P3_PG", "Kiểm tra nhanh (read-only) trạng thái `lab-pg`: role primary/replica và số kết nối active."),
+        ("F512_P3_INFRA", "Kiểm tra nhanh (read-only) `lab-infra` Nginx `:18080/health` và HAProxy `:18081/health`."),
+        ("F512_P3_LOG", "Đọc `/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory/scratch/k2hw_p_log.txt` và nêu dịch vụ/mã lỗi."),
+    ]
+    oc_res = run_concurrent_lab_sessions(WORKSPACE_DIR, lab_prompts, cancel_index=None, wall_budget_s=900)
+    oc_stops = [s.get("terminal_stop") for s in oc_res.get("sessions") or []]
+    print(f"[FINAL_512K_OC] oc_stops={oc_stops} wall={oc_res.get('wall_clock_s')}s", flush=True)
+
+    # 2. One mixed representative capacity workload: 1 long (~485K actual input tokens) + 2 short independent requests
+    p_long, f_long = build_reasoning_1m_prompt(485000, seed=901)
+    p_s1 = "Phân tích ngắn gọn bằng tiếng Việt: khi PostgreSQL báo `ERR_PG_POOL_EXHAUSTED active=100 max=100`, cần kiểm tra 2 thông số/trạng thái nào trước tiên?"
+    p_s2 = "Phân tích ngắn gọn bằng tiếng Việt: vì sao Nginx trả HTTP 502 trong khi HAProxy backend vẫn UP?"
+    res_mixed = post_concurrent_chats_monitored(
+        [("long_485k", p_long), ("short_pg", p_s1), ("short_nginx", p_s2)],
+        engine_log_path=eng_log,
+        child_pid=pid,
+        timeout_s=2400,
+        max_tokens=2048,
+    )
+    long_slot = res_mixed["slots"][0] if res_mixed.get("slots") else {}
+    long_hits = {k: (v in (long_slot.get("content") or "")) for k, v in f_long.items() if k != "false_positive"}
+    print(
+        f"[FINAL_512K_MIXED] wall={res_mixed['wall_s']}s peak_ram={res_mixed['peak_global_ram_gib']}GiB "
+        f"abort={res_mixed['safety_abort']} http={[s['http_status'] for s in res_mixed['slots']]} "
+        f"tok={[s['usage'].get('prompt_tokens') for s in res_mixed['slots']]} long_hits={long_hits}",
+        flush=True,
+    )
+
+    out = {
+        "pre_baseline": pre_baseline,
+        "attempts": attempts,
+        "oc_lab_3": oc_res,
+        "mixed_workload": {"long_facts": f_long, "long_hits": long_hits, **res_mixed},
+    }
+    (OUT_DIR / "final_512k_results.json").write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "cp1"
     try:
@@ -775,6 +868,8 @@ if __name__ == "__main__":
             run_cp2_p2(kv_fmt="k8v4", kv_resident=4096, conv_cache_mib=2048, tag_prefix="cp2b_p2_k8v4")
         elif mode == "cp2_p3_envelope":
             run_cp2_p3_envelope()
+        elif mode == "final_512k_p3":
+            run_final_512k_p3()
         elif mode == "cp2_p3_int8":
             run_cp2_p3(kv_fmt="int8", kv_resident=12288, conv_cache_mib=4096, tag_prefix="cp2_p3_int8_kvres12k")
         elif mode == "cp2b_p3_k8v4":
