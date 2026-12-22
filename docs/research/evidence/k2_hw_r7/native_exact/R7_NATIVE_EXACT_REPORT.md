@@ -23,3 +23,9 @@
 ## 3. Production Baseline Verified Restored (`256K / Parallel = 3 / P5000 Helper AUTO`)
 - Verified in `restore_256k_verify.log`: `:18000/health` OK, `:4096/global/health` OK, `:8080/v1/models` `loaded` (`262144`), `--batch 3`, `GPU0 = 7,133 MiB`, `GPU1 = 10,417 MiB` (`P5000 Helper AUTO` active).
 - Unit tests: `18/18` PASS (`EXIT_CODE=0`), `39/39` `harness2/` unchanged.
+
+## 4. Follow-Up Test: `512K / Parallel = 2 / P5000 AUTO` (`r7_512k_p2_results.json`)
+- **Startup & Allocation:** Dropping 1 batch slot (`3 -> 2`) freed `0.87 GiB` on `CUDA0`, giving `1.85 GiB` free before cache/prefill → **`331` primary slots (`0.41 GiB`) + `CUDA1: 9,909` experts (`10.92 GiB`) + `owned prefill 256` (`920 MiB` actual drop, `512 MiB` still free after prefill init)**.
+- **2x OpenCode Lab (`--batch 2`):** **PASS** — `oc_stops = [True, True]` (`wall = 201.89s`).
+- **Mixed `485K + short_pg`:** `short_pg` finished `200 OK` (`67` prompt tokens), **`peak Global RAM = 38.303 GiB`** (`<= 50 GiB`, `abort = None`), while `long_485k` hit the **`3000s` (50 min) `curl --max-time` timeout** (`http=0`) due to `--prefill 256` (`16×` smaller chunk than `--prefill 4096`).
+- **Post-test Restore:** Verified `256K / Parallel = 3 / P5000 AUTO` restored cleanly (`restore_256k_after_p2_verify.log`).
