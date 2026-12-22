@@ -1,0 +1,2069 @@
+{
+  "base256k_switch": {
+    "wrapper_pid": 599509,
+    "parallel": 1,
+    "expected_ctx": 262144,
+    "config_path": "/home/anhlt/.local/state/strata/launch/k2hw-r5-cp1_base256k.json",
+    "model_info": {
+      "id": "qwen4-35b-a3b-compact",
+      "object": "model",
+      "created": 1797902406,
+      "owned_by": "strata",
+      "status": {
+        "value": "loaded"
+      },
+      "max_model_len": 262144,
+      "context_length": 262144,
+      "max_context_length": 262144,
+      "limit": {
+        "context": 262144,
+        "output": 262136
+      },
+      "meta": {
+        "n_ctx": 262144,
+        "llamaswap": {
+          "max_output_tokens": 262136
+        }
+      },
+      "architecture": {
+        "input_modalities": [
+          "text"
+        ],
+        "output_modalities": [
+          "text"
+        ]
+      }
+    },
+    "serve_log_tail": "[strata] run settings: gpu was edited by hand, gpu_roles ignored\nloading the model (the first start takes a minute or two) ...\n[strata] starting the engine: reading the model's weights ...\n[strata] loading the experts into RAM (about 4 GB) and locking part of them for the GPU.\n         YOUR PC CAN BE SLOW OR STOP RESPONDING FOR 1-3 MINUTES NOW - this is normal.\n         Please wait and don't close this window; the server says when it is ready.\n[strata] filling the GPU's expert cache (2587 experts, 3.07 GiB of VRAM) ...\n[strata] almost ready ...\n[strata] thinking level: high (effort \"high\" in the config; a request, or the Chat settings shared with other apps, can set its own)\n[strata] Monitor: watching GPU 0 (main), GPU 1 (helper cache) (as nvidia-smi numbers them)\nready: http://127.0.0.1:8080/v1  (OpenAI: /v1/chat/completions, Anthropic: /v1/messages, context 262144 tokens)\n       open http://127.0.0.1:8080/ in a browser to chat; close this window to stop the model\n",
+    "effective_ps": [
+      "anhlt     599509  599465  6 08:19 ?        00:00:01 /home/anhlt/.local/share/strata/terminal/0.1.85/python/bin/python3.12 -m serve.server --engine strata --config /home/anhlt/.local/state/strata/launch/k2hw-r5-cp1_base256k.json --host 127.0.0.1 --port 8080 --parallel 1 --shutdown-timeout 30.0"
+    ],
+    "child_pid": 599665,
+    "argv_actual": "/data/aiops-qwen4/k2hw_r3_build/Strata/engine/build_k2hw_r3/strata --serve --pack /data/strata/models/qwen4-35b-a3b/main/compact/pack --native /data/strata/models/qwen4-35b-a3b/main/compact/Compact.gguf --native-dense-gguf /data/strata/models/qwen4-35b-a3b/main/compact/Compact.gguf --ple-gguf /data/strata/models/qwen4-35b-a3b/Qwen4-35B-A3B-PLE-Q8_0.gguf --expert-profile /data/strata/models/qwen4-35b-a3b/main/compact/profile.bin --ple-io direct --expert-cache auto --prefill 4096 --max-context 262144 --kv int8 --kv-resident 20480 --conversation-cache-mib 4096 --conversation-cache-slots 12 --conversation-cache-min-tokens 2000 --conversation-spill-dir /data/aiops-qwen4/k1_eval/r5_spill_test --conversation-spill-mib 16384 --expert-cache-device1 auto --mtp /data/strata/models/qwen4-35b-a3b/main/compact/mtp/rt --spec 3 --spec-long-ctx 3072",
+    "engine_log": "/home/anhlt/.local/state/strata/launch/k2hw-r5-cp1_base256k.engine.log",
+    "kv_fmt": "int8",
+    "lazy": true,
+    "shrink": true,
+    "startup_snapshot": {
+      "t": 1797902407.48,
+      "mem": {
+        "MemTotal": 65827444,
+        "MemFree": 18941620,
+        "MemAvailable": 43022656,
+        "Cached": 32769556,
+        "Unevictable": 28044,
+        "Mlocked": 28044,
+        "SwapTotal": 8388604,
+        "SwapFree": 6760268,
+        "SReclaimable": 1781244,
+        "GlobalUsedKiB": 22804788,
+        "GlobalUsedGiB": 21.748,
+        "MemAvailGiB": 41.03
+      },
+      "gpus": [
+        {
+          "idx": 0,
+          "temp_c": 49,
+          "util_pct": 6,
+          "mem_mib": 7259,
+          "power_w": 74.96,
+          "pcie_gen": 3
+        },
+        {
+          "idx": 1,
+          "temp_c": 64,
+          "util_pct": 0,
+          "mem_mib": 8749,
+          "power_w": 46.78,
+          "pcie_gen": 3
+        }
+      ],
+      "smaps_kib": {
+        "Rss": 16838456,
+        "Pss": 16835078,
+        "Swap": 0,
+        "Locked": 0
+      },
+      "spill_bytes": 0
+    }
+  },
+  "base256k_short": {
+    "facts": {
+      "trace_id": "TRC-86172",
+      "override_host": "db-shard-34",
+      "root_error": "ERR_POOL_EXHAUSTED_652",
+      "false_positive": "WARN_CACHE_MISS_467"
+    },
+    "http_status": 200,
+    "wall_s": 59.21,
+    "usage": {
+      "prompt_tokens": 23821,
+      "completion_tokens": 2048,
+      "total_tokens": 25869,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 523
+      },
+      "service_tier": "standard"
+    },
+    "content": "# PHÂN TÍCH NGUYÊN NHÂN GỐC (RCA) — TRC-86172\n\n## 1. Định danh sự cố\n\n| Trường | Giá trị |\n|---|---|\n| `trace_id` | **`TRC-86172`** |\n| Service bị ảnh hưởng | `auth-proxy` |\n| Trạng thái ban đầu | `DEGRADED` |\n| Nghi phạm đầu tiên (initial_suspect) | `redis_timeout` |\n\n`trace_id=TRC-86172` xuất hiện **hai lần và khớp nhau**: ở dòng header đầu log và ở dòng `[MIDDLE_CONFIG_AUDIT]` giữa log. Điều này xác nhận toàn bộ ba phân khúc (đầu – giữa – cuối) thuộc **cùng một sự cố**, không phải hai sự cố độc lập bị gộp log.\n\n---\n\n## 2. Vì sao `redis_timeout` và cảnh báo giữa log KHÔNG phải nguyên nhân gốc\n\n### 2.1. `redis_timeout` — chỉ là \"nghi phạm đầu tiên\", không phải thủ phạm\n\n- Dòng header tự khai báo: `initial_suspect=redis_timeout` và kèm chỉ dẫn `note='Wait for config override in middle segment before concluding.'` → chính hệ thống đã **cảnh báo trước rằng giả thuyết này chưa được kết luận**, phải chờ dữ liệu ở phân khúc giữa.\n- Bằng chứng phản bác nằm ngay trong đầu log: **hàng trăm dòng** `route=/api/v1/ping status=200 latency=4ms bytes=128` liên tiếp, đều đặn, không có một lỗi nào. Nếu lớp cache/Redis là nguyên nhân gốc, các request đi qua đường dẫn có cache sẽ chậm hoặc lỗi; ở đây latency ổn định 4ms và toàn bộ 200 OK.\n- `redis_timeout` có thể là **triệu chứng thứ cấp** (cache miss tăng → request dồn xuống DB), nhưng nó không tạo ra trạng thái `DEGRADED` cho `auth-proxy` theo cách trực tiếp.\n\n### 2.2. Cảnh báo giữa log — bị chính nó khai báo là nhiễu\n\nDòng `[MIDDLE_CONFIG_AUDIT]` ghi rõ:\n\n```\nfalse_positive_alert=WARN_CACHE_MISS_467 (explicitly marked NON-CAUSAL distractor; ...)\n```\n\n- `WARN_CACHE_MISS_467` là **cảnh báo dương tính giả (false positive)**, được gắn nhãn tường minh `NON-CAUSAL distractor` — tức là **bẫy gây nhiễu**, không được phép dùng làm nguyên nhân gốc.\n- Cache miss là hiện tượng **điều kiện ban đầu/bối cảnh**, không phải cơ chế gây lỗi. Nó không có đường lan truyền (propagation path) nào tới `auth-proxy` trong log này.\n\n### 2.3. Giá trị cần nêu ở giữa log\n\n> **`override_active_db = db-shard-34`**\n\nĐây là **mắt xích quyết định**: một config override đã chuyển hướng (route) lớp truy cập dữ liệu sang shard cụ thể là `db-shard-34`. Đây là **thay đổi cấu hình**, không phải lỗi hạ tầng, và nó chính là yếu tố hợp nhất \"đầu log\" (traffic bình thường) với \"cuối log\" (pool sập trên đúng shard đó).\n\n---\n\n## 3. Chuỗi bằng chứng đầu → giữa → cuối và `error_code` thực sự\n\n### 3.1. `error_code` thực sự ở cuối log\n\n```\n[END_DB_TELEMETRY] host=db-shard-34 error_code=ERR_POOL_EXHAUSTED_652\n                   active_conn=250 max_conn=250 wait_ms=18400 cascading_to=auth-proxy\n```\n\n> **`error_code = ERR_POOL_EXHAUSTED_652`** — cạn kiệt connection pool trên `db-shard-34`.\n\n### 3.2. Ba dữ kiện then chốt và cách nối chúng lại\n\n| Phân khúc | Dữ kiện | Vai trò trong RCA |\n|---|---|---|\n| **Đầu** | `initial_suspect=redis_timeout`, `status=DEGRADED`, hàng loạt `ping 200 / 4ms` | Loại trừ: gateway & health-check còn sống → lỗi **không** nằm ở network/gateway, mà nằm ở **đường dẫn dữ liệu (DB)** |\n| **Giữa** | `override_active_db=db-shard-34`, `WARN_CACHE_MISS_467` = NON-CAUSAL | Xác định **điểm đổi cấu hình**: toàn bộ traffic DB bị dồn về **một shard duy nhất** thay vì phân bổ đều |\n| **Cuối** | `host=db-shard-34`, `active_conn=250 / max_conn=250`, `wait_ms=18400`, `cascading_to=auth-proxy` | Xác nhận **nguyên nhân gốc**: pool đạt trần cứng 250/250, hàng đợi chờ 18,4 giây |\n\n**Điểm khớp quan trọng nhất:** `host=db-shard-34` ở cuối log **trùng khớp tuyệt đối** với `override_active_db=db-shard-34` ở giữa log. Đây chính là \"actual causal link\" mà dòng audit đã gợi ý: *\"actual causal link requires correlating db-shard-34 with end-of-log pool saturation\"*.\n\n### 3.3. Cơ chế lan truyền lỗi tới `auth-proxy`\n\n```\n[1] Config override được áp dụng\n        override_active_db = db-shard-34\n        → traffic DB không còn phân bổ đều, dồn về MỘT shard\n                        │\n                        ▼\n[2] Connection pool của db-shard-34 bão hòa\n        active_conn = 250  ==  max_conn = 250   (đạt trần cứng 100%)\n        → mọi request mới KHÔNG cấp được connection\n                        │\n                        ▼\n[3] Hàng đợi chờ (queue) hình thành và phình ra\n        wait_ms = 18400  (≈ 18,4 giây)\n        → vượt xa mọi ngưỡng timeout thông thường của auth-proxy\n          (thường 1–10s) ⇒ request bị treo rồi timeout\n                        │\n                        ▼\n[4] auth-proxy không nhận được kết quả xác thực (auth/token validation)\n        → trả về lỗi / fail-open-fail-closed tùy cấu hình\n        → cascading_to = auth-proxy  (được DB telemetry ghi nhận tường minh)\n                        │\n                        ▼\n[5] Trạng thái dịch vụ: auth-proxy = DEGRADED\n        (KHÔNG phải DOWN, vì health-check /api/v1/ping không chạm tới DB\n         nên vẫn trả 200/4ms suốt log — đúng như dữ kiện đầu log)\n```\n\n**Vì sao trạng thái là `DEGRADED` chứ không phải `DOWN`:** endpoint `/api/v1",
+    "reasoning_content": "The user wants an RCA in Vietnamese. Let me extract the facts:\n\n1. trace_id = TRC-86172\n2. redis_timeout is initial_suspect (red herring), the middle warning is WARN_CACHE_MISS_467 explicitly marked NON-CAUSAL distractor. override_active_db = db-shard-34.\n3. End of log: error_code=ERR_POOL_EXHAUSTED_652, active_conn=250, max_conn=250, wait_ms=18400, cascading_to=auth-proxy.\n\nExplain mechanism: connection pool exhaustion on db-shard-34 → auth-proxy can't get DB connections for auth/token validation → requests queue (wait_ms=18400) → timeouts → auth-proxy DEGRADED. Also note the ping logs are healthy 200/4ms — showing gateway health checks unaffected, so the failure is not network/gateway but DB layer. Redis timeout is a symptom/secondary (cache miss → fallback to DB → increased DB load → pool exhaustion). Actually careful: the log says redis_timeout is initial suspect but not root cause. We can explain: cache miss warnings are non-causal; the redis timeout may be a correlated symptom (cache layer degraded → more queries hitting DB) but the actual root cause is pool exhaustion at db-shard-34 due to config override routing traffic to that shard.\n\nLet me write a structured RCA:\n\n- Tóm tắt\n- 1. trace_id\n- 2. Loại trừ nguyên nhân giả (redis_timeout, WARN_CACHE_MISS_467), override_active_db=db-shard-34\n- 3. Chuỗi bằng chứng đầu–giữa–cuối, error_code=ERR_POOL_EXHAUSTED_652, cơ chế lan truyền\n- Kết luận nguyên nhân gốc + đề xuất khắc phục (optional but useful)\n\nAlso note evidence: 200 OK ping lines with 4ms latency throughout — health check endpoint doesn't touch DB, so it stays green while auth path fails; that's why status=DEGRADED not DOWN.\n\nLet me write it nicely with tables maybe.\n\nAlso mention timeline: all timestamps 01:00:00Z, so log is coarse; wait_ms=18400 (18.4s) exceeds typical auth timeout (e.g., 5-10s) → cascading.\n\nWrite in Vietnamese.",
+    "error": "",
+    "safety_abort": null,
+    "vmstat_delta": {
+      "pswpin": 135,
+      "pswpout": 0,
+      "pgmajfault": 132
+    },
+    "engine_slice": {
+      "llm_calls": 0,
+      "max_prompt_tokens": 0,
+      "total_prefill_ms": 0,
+      "total_decode_ms": 0,
+      "first_ttft_ms": null,
+      "avg_decode_tok_s": null,
+      "kv_growth_peak": null,
+      "avg_expert_hit_pct": null
+    },
+    "engine_log_excerpt": [
+      "strata: KV streaming: the lazy host copy is pinned to 24576 cells, 0.24 GiB of 2.58 reserved",
+      "strata: KV streaming: the lazy host copy is pinned to 32768 cells, 0.32 GiB of 2.58 reserved",
+      "strata serve: CUDA1: 100120 expert entries, 34073 active layer launches, 782.2 MiB returned (4901.2 MiB with full rows) in this request; host 718 ms staging+launching, 1658 ms waiting for it in this request"
+    ],
+    "peak_global_ram_gib": 21.94,
+    "min_mem_avail_gib": 40.838,
+    "peak_strata_rss_gib": 16.901,
+    "peak_strata_locked_gib": 0.0,
+    "max_temp_0": 83,
+    "max_temp_1": 66,
+    "max_spill_mib": 0.0,
+    "samples_count": 47
+  },
+  "yarn1m_switch": {
+    "wrapper_pid": 602143,
+    "parallel": 1,
+    "expected_ctx": 1048576,
+    "config_path": "/home/anhlt/.local/state/strata/launch/k2hw-r5-cp1_yarn1m_p1.json",
+    "model_info": {
+      "id": "qwen4-35b-a3b-compact",
+      "object": "model",
+      "created": 1797902492,
+      "owned_by": "strata",
+      "status": {
+        "value": "loaded"
+      },
+      "max_model_len": 1048576,
+      "context_length": 1048576,
+      "max_context_length": 1048576,
+      "limit": {
+        "context": 1048576,
+        "output": 1048568
+      },
+      "meta": {
+        "n_ctx": 1048576,
+        "llamaswap": {
+          "max_output_tokens": 1048568
+        }
+      },
+      "architecture": {
+        "input_modalities": [
+          "text"
+        ],
+        "output_modalities": [
+          "text"
+        ]
+      }
+    },
+    "serve_log_tail": "[strata] run settings: gpu was edited by hand, gpu_roles ignored\nloading the model (the first start takes a minute or two) ...\n[strata] starting the engine: reading the model's weights ...\n[strata] loading the experts into RAM (about 4 GB) and locking part of them for the GPU.\n         YOUR PC CAN BE SLOW OR STOP RESPONDING FOR 1-3 MINUTES NOW - this is normal.\n         Please wait and don't close this window; the server says when it is ready.\n[strata] filling the GPU's expert cache (1602 experts, 1.93 GiB of VRAM) ...\n[strata] almost ready ...\n[strata] thinking level: high (effort \"high\" in the config; a request, or the Chat settings shared with other apps, can set its own)\n[strata] Monitor: watching GPU 0 (main), GPU 1 (helper cache) (as nvidia-smi numbers them)\nready: http://127.0.0.1:8080/v1  (OpenAI: /v1/chat/completions, Anthropic: /v1/messages, context 1048576 tokens)\n       open http://127.0.0.1:8080/ in a browser to chat; close this window to stop the model\n",
+    "effective_ps": [
+      "anhlt     602143  599465  5 08:21 ?        00:00:01 /home/anhlt/.local/share/strata/terminal/0.1.85/python/bin/python3.12 -m serve.server --engine strata --config /home/anhlt/.local/state/strata/launch/k2hw-r5-cp1_yarn1m_p1.json --host 127.0.0.1 --port 8080 --parallel 1 --shutdown-timeout 30.0"
+    ],
+    "child_pid": 602280,
+    "argv_actual": "/data/aiops-qwen4/k2hw_r3_build/Strata/engine/build_k2hw_r3/strata --serve --pack /data/strata/models/qwen4-35b-a3b/main/compact/pack --native /data/strata/models/qwen4-35b-a3b/main/compact/Compact.gguf --native-dense-gguf /data/strata/models/qwen4-35b-a3b/main/compact/Compact.gguf --ple-gguf /data/strata/models/qwen4-35b-a3b/Qwen4-35B-A3B-PLE-Q8_0.gguf --expert-profile /data/strata/models/qwen4-35b-a3b/main/compact/profile.bin --ple-io direct --expert-cache auto --prefill 4096 --max-context 1048576 --kv int8 --kv-resident 20480 --conversation-cache-mib 4096 --conversation-cache-slots 12 --conversation-cache-min-tokens 2000 --conversation-spill-dir /data/aiops-qwen4/k1_eval/r5_spill_test --conversation-spill-mib 16384 --expert-cache-device1 auto --rope-scaling yarn --rope-scale 4 --yarn-orig-ctx 262144 --mtp /data/strata/models/qwen4-35b-a3b/main/compact/mtp/rt --spec 3 --spec-long-ctx 3072",
+    "engine_log": "/home/anhlt/.local/state/strata/launch/k2hw-r5-cp1_yarn1m_p1.engine.log",
+    "kv_fmt": "int8",
+    "lazy": true,
+    "shrink": true,
+    "startup_snapshot": {
+      "t": 1797902494.25,
+      "mem": {
+        "MemTotal": 65827444,
+        "MemFree": 17418496,
+        "MemAvailable": 41500292,
+        "Cached": 34135096,
+        "Unevictable": 28044,
+        "Mlocked": 28044,
+        "SwapTotal": 8388604,
+        "SwapFree": 6760780,
+        "SReclaimable": 1781284,
+        "GlobalUsedKiB": 24327152,
+        "GlobalUsedGiB": 23.2,
+        "MemAvailGiB": 39.578
+      },
+      "gpus": [
+        {
+          "idx": 0,
+          "temp_c": 53,
+          "util_pct": 14,
+          "mem_mib": 7267,
+          "power_w": 77.05,
+          "pcie_gen": 3
+        },
+        {
+          "idx": 1,
+          "temp_c": 66,
+          "util_pct": 0,
+          "mem_mib": 9917,
+          "power_w": 47.26,
+          "pcie_gen": 3
+        }
+      ],
+      "smaps_kib": {
+        "Rss": 18340536,
+        "Pss": 18337189,
+        "Swap": 0,
+        "Locked": 0
+      },
+      "spill_bytes": 0
+    }
+  },
+  "yarn1m_short": {
+    "facts": {
+      "trace_id": "TRC-86172",
+      "override_host": "db-shard-34",
+      "root_error": "ERR_POOL_EXHAUSTED_652",
+      "false_positive": "WARN_CACHE_MISS_467"
+    },
+    "http_status": 200,
+    "wall_s": 76.43,
+    "usage": {
+      "prompt_tokens": 23821,
+      "completion_tokens": 2048,
+      "total_tokens": 25869,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 482
+      },
+      "service_tier": "standard"
+    },
+    "content": "# PHÂN TÍCH NGUYÊN NHÂN GỐC (RCA) — TRC-86172\n\n## 1. Định danh sự cố\n\n| Trường | Giá trị |\n|---|---|\n| `trace_id` | **TRC-86172** |\n| Service bị ảnh hưởng | `auth-proxy` |\n| Trạng thái cuối | `DEGRADED` |\n| Nghi vấn ban đầu (header) | `redis_timeout` |\n\n`trace_id=TRC-86172` xuất hiện **hai lần và trùng khớp**: ở dòng header đầu log (`svc=auth-proxy`) và ở dòng `[MIDDLE_CONFIG_AUDIT]`. Điều này xác nhận toàn bộ ba phân khúc (đầu – giữa – cuối) thuộc **cùng một sự cố**, không phải hai incident lẫn nhau — tiền đề bắt buộc cho việc liên kết dữ kiện ở mục 3.\n\n---\n\n## 2. Vì sao `redis_timeout` và cảnh báo giữa log KHÔNG phải nguyên nhân gốc\n\n### 2.1. `redis_timeout` chỉ là *giả thuyết*, không phải *bằng chứng*\n\n- Trong header, `redis_timeout` được gán cho trường **`initial_suspect`** — tức là một **flag nghi vấn ban đầu**, chưa được xác nhận. Chính dòng header cũng ra lệnh: `note='Wait for config override in middle segment before concluding.'` → không được phép kết luận dựa trên trường này.\n- **Toàn bộ thân log không có một dòng nào chứa `redis`, `cache timeout`, hay lỗi tầng cache.** Không có telemetry nào hỗ trợ giả thuyết này.\n- Bằng chứng phản bác: ~150 dòng `route=/api/v1/ping status=200 latency=4ms bytes=128` lặp lại **đồng nhất, không degrade**. Nếu Redis timeout thực sự xảy ra, đường dẫn đọc cache/ping sẽ bị treo hoặc latency vọt lên hàng nghìn ms. Latency ổn định 4ms ⇒ **đường dữ liệu đang phục vụ là khỏe mạnh**.\n- ⇒ `redis_timeout` là **red herring (nghi vấn sai hướng)**, do hệ thống tự gán lúc mở incident, chưa qua kiểm chứng.\n\n### 2.2. `WARN_CACHE_MISS_467` là distractor được khai báo tường minh\n\nDòng giữa log tự gắn nhãn cho chính nó:\n\n```\n[MIDDLE_CONFIG_AUDIT] trace_id=TRC-86172 override_active_db=db-shard-34\n  false_positive_alert=WARN_CACHE_MISS_467\n  (explicitly marked NON-CAUSAL distractor; actual causal link requires\n   correlating db-shard-34 with end-of-log pool saturation)\n```\n\n-被 chính log **gán nhãn `false_positive_alert` và `NON-CAUSAL`** → đây là cảnh báo nhiễu (cache miss ở mức WARN là hiện tượng bình thường của hệ thống cache, không phải lỗi).\n- Quan trọng hơn, log **nói rõ hướng đi đúng của RCA**: *\"actual causal link requires correlating db-shard-34 with end-of-log pool saturation\"* — tức là phải nối **`db-shard-34` (giữa log)** với **pool saturation (cuối log)**. Đây chính là chỉ dẫn phương pháp mà phân tích dưới đây thực hiện.\n\n### 2.3. Giá trị cần nêu của `override_active_db`\n\n> **`override_active_db = db-shard-34`**\n\nĐây là **dữ kiện then chốt nhất ở giữa log**: một **config override** đã chuyển DB active sang shard mang tên `db-shard-34`. Đây là **thay đổi cấu hình (change event)**, không phải lỗi tự nhiên — và nó chính là \"mắt xích\" nối đầu log với cuối log.\n\n---\n\n## 3. Liên kết dữ kiện đầu – giữa – cuối: nguyên nhân gốc thực sự\n\n### 3.1. Chuỗi bằng chứng\n\n| Phân khúc | Dữ kiện | Vai trò trong chuỗi nhân quả |\n|---|---|---|\n| **Đầu log** | `trace_id=TRC-86172`, `svc=auth-proxy`, `status=DEGRADED`, `initial_suspect=redis_timeout` | Định danh sự cố + **giả thuyết sai** cần loại trừ |\n| **Đầu log (thân)** | ~150× `ping status=200 latency=4ms` | **Bằng chứng loại trừ**: tầng gateway/cache khỏe ⇒ không phải redis |\n| **Giữa log** | `override_active_db=db-shard-34` | **Gốc nhân sự cố**: thay đổi cấu hình định tuyến DB |\n| **Giữa log** | `WARN_CACHE_MISS_467` (NON-CAUSAL) | Distractor, loại bỏ |\n| **Cuối log** | `host=db-shard-34`, `error_code=ERR_POOL_EXHAUSTED_652`, `active_conn=250`, `max_conn=250`, `wait_ms=18400`, `cascading_to=auth-proxy` | **Bằng chứng kết quả**: chính shard bị override đã cạn pool |\n\n### 3.2. `error_code` thực sự ở cuối log\n\n> **`ERR_POOL_EXHAUSTED_652`** trên host **`db-shard-34`**\n\nĐiểm mấu chốt để kết luận: **host trong `[END_DB_TELEMETRY]` là `db-shard-34` — trùng khớp 100% với `override_active_db=db-shard-34` ở giữa log.** Đây đúng là \"correlation\" mà audit note yêu cầu. Không có shard nào khác bị lỗi ⇒ lỗi không phân tán, mà **hội tụ đúng vào shard bị override**.\n\n### 3.3. Cơ chế lan truyền lỗi tới `auth-proxy`\n\n```\n[1] CONFIG OVERRIDE (giữa log)\n    override_active_db = db-shard-34\n    → Toàn bộ traffic DB được định tuyến dồn về MỘT shard duy nhất,\n      thay vì phân bố đều qua các shard khác.\n                    │\n                    ▼\n[2] CẠN POOL KẾT NỐI (cuối log)\n    active_conn = 250 / max_conn = 250   ← đạt 100% trần, không còn slot\n    → Mọi request mới không lấy được connection.\n                    │\n                    ▼\n[3] NGHẼN CỔNG / QUEUEING\n    wait_ms = 18400  (~18.4 giây chờ connection)\n    → Request bị treo trong hàng đợi acquire-connection.\n      Đây là con số VƯỢT XA mọi timeout thông thường của auth-proxy\n      (thường 1–5s) ⇒ auth-proxy coi như DB \"chết\".\n                    │\n                    ▼\n[4] CASCADING (cuối log: cascading_to=auth-proxy)\n    auth-proxy phụ thuộc DB để xác thực token / tra cứu credential.\n    Không nhận được kết quả trong thời gian cho phép\n    → auth-proxy không thể hoàn thành vòng xác thực\n    → status = DE",
+    "reasoning_content": "The user wants an RCA in Vietnamese. Let me extract the key facts:\n\n1. trace_id = TRC-86172\n2. Middle log: override_active_db=db-shard-34, false_positive_alert=WARN_CACHE_MISS_467 (explicitly marked NON-CAUSAL distractor). Also initial_suspect=redis_timeout at the head.\n3. End: error_code=ERR_POOL_EXHAUSTED_652, active_conn=250, max_conn=250, wait_ms=18400, cascading_to=auth-proxy.\n\nExplain why redis_timeout is not root cause: it's only an \"initial_suspect\" hypothesis flag in the header, no supporting telemetry; the ping route returns 200 with 4ms latency consistently — no latency degradation, so cache/redis path isn't the bottleneck. The WARN_CACHE_MISS_467 is explicitly marked as non-causal distractor — cache miss warnings are normal noise, and the actual causal link requires correlating db-shard-34 with pool saturation.\n\nMechanism: config override switched active DB to db-shard-34 → all traffic concentrated on that shard → connection pool exhausted (250/250) → requests wait 18.4s → auth-proxy, which depends on DB for auth/token validation, times out → status DEGRADED.\n\nLet me write a structured RCA: \n- Tóm tắt\n- 1. trace_id\n- 2. Loại trừ nguyên nhân giả (redis_timeout, WARN_CACHE_MISS_467), nêu override_active_db\n- 3. Chuỗi nhân quả đầu → giữa → cuối, error_code thực sự, cơ chế lan truyền\n- Kết luận + khuyến nghị (fix: connection pool sizing, read/write splitting, revert override, circuit breaker, health check)\n\nAlso note the log is dominated by repeated identical ping lines — noise, no errors, which supports that the gateway/data path was healthy; the failure is at DB layer.\n\nLet me write it nicely with tables maybe.\n\nI should be careful: the log doesn't explicitly say auth-proxy depends on DB, but cascading_to=auth-proxy indicates it. I'll note inference.\n\nWrite in Vietnamese, clear, structured.",
+    "error": "",
+    "safety_abort": null,
+    "vmstat_delta": {
+      "pswpin": 3,
+      "pswpout": 0,
+      "pgmajfault": 3
+    },
+    "engine_slice": {
+      "llm_calls": 0,
+      "max_prompt_tokens": 0,
+      "total_prefill_ms": 0,
+      "total_decode_ms": 0,
+      "first_ttft_ms": null,
+      "avg_decode_tok_s": null,
+      "kv_growth_peak": null,
+      "avg_expert_hit_pct": null
+    },
+    "engine_log_excerpt": [
+      "strata: KV streaming: the lazy host copy is pinned to 24576 cells, 0.24 GiB of 10.31 reserved",
+      "strata: KV streaming: the lazy host copy is pinned to 32768 cells, 0.32 GiB of 10.31 reserved",
+      "strata serve: CUDA1: 210647 expert entries, 41594 active layer launches, 1645.7 MiB returned (5980.6 MiB with full rows) in this request; host 898 ms staging+launching, 5243 ms waiting for it in this request"
+    ],
+    "peak_global_ram_gib": 23.402,
+    "min_mem_avail_gib": 39.376,
+    "peak_strata_rss_gib": 17.643,
+    "peak_strata_locked_gib": 0.0,
+    "max_temp_0": 83,
+    "max_temp_1": 69,
+    "max_spill_mib": 0.0,
+    "samples_count": 61
+  },
+  "yarn1m_followup": {
+    "http_status": 200,
+    "wall_s": 6.99,
+    "usage": {
+      "prompt_tokens": 25420,
+      "completion_tokens": 167,
+      "total_tokens": 25587,
+      "prompt_tokens_details": {
+        "cached_tokens": 23817
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 29
+      },
+      "service_tier": "standard"
+    },
+    "content": "Nguyên nhân gốc là host **`db-shard-34`** — đúng shard bị chuyển tới bởi `override_active_db=db-shard-34` ở giữa log, khiến toàn bộ traffic dồn về một chỗ và cạn pool kết nối (`active_conn=250/max_conn=250`, `wait_ms=18400`). Mã lỗi thực sự là **`ERR_POOL_EXHAUSTED_652`**, lan truyền theo `cascading_to=auth-proxy` làm service này chuyển sang `DEGRADED` (còn `redis_timeout` và `WARN_CACHE_MISS_467` chỉ là distractor).",
+    "reasoning_content": "The user wants a 2-sentence summary: which host is root cause and what error code.\n\nAnswer concisely in Vietnamese.",
+    "error": "",
+    "safety_abort": null,
+    "vmstat_delta": {
+      "pswpin": 0,
+      "pswpout": 0,
+      "pgmajfault": 0
+    },
+    "engine_slice": {
+      "llm_calls": 0,
+      "max_prompt_tokens": 0,
+      "total_prefill_ms": 0,
+      "total_decode_ms": 0,
+      "first_ttft_ms": null,
+      "avg_decode_tok_s": null,
+      "kv_growth_peak": null,
+      "avg_expert_hit_pct": null
+    },
+    "engine_log_excerpt": [
+      "strata serve: CUDA1: 18068 expert entries, 3021 active layer launches, 141.2 MiB returned (490.2 MiB with full rows) in this request; host 68 ms staging+launching, 401 ms waiting for it in this request"
+    ],
+    "peak_global_ram_gib": 23.461,
+    "min_mem_avail_gib": 39.317,
+    "peak_strata_rss_gib": 17.699,
+    "peak_strata_locked_gib": 0.0,
+    "max_temp_0": 83,
+    "max_temp_1": 69,
+    "max_spill_mib": 0.0,
+    "samples_count": 6
+  },
+  "yarn1m_lab_rca": {
+    "arm": "r5_cp1",
+    "task": "R5_LAB_RCA",
+    "session_id": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+    "timed_out": false,
+    "safety_abort_reason": null,
+    "wall_clock_s": 74.32,
+    "permission_decisions": [
+      {
+        "id": "per_29b58e31a0016Bm7wQbCtI8bmv",
+        "perm": "bash",
+        "reply": "once",
+        "reason": "allow_owner_delegated_lab_bash"
+      },
+      {
+        "id": "per_29b58e71a001gaeemvYFQntNoY",
+        "perm": "bash",
+        "reply": "once",
+        "reason": "allow_owner_delegated_lab_bash"
+      },
+      {
+        "id": "per_29b591230001G5caBaLkderIZ9",
+        "perm": "bash",
+        "reply": "once",
+        "reason": "allow_owner_delegated_lab_bash"
+      },
+      {
+        "id": "per_29b59275d001vDc6gQbM9PYYb9",
+        "perm": "bash",
+        "reply": "once",
+        "reason": "allow_owner_delegated_lab_bash"
+      }
+    ],
+    "evictions_before": null,
+    "evictions_after": 0,
+    "evictions_delta": null,
+    "ram_before_mib": {
+      "total_mib": 64284,
+      "used_mib": 9363,
+      "available_mib": 40185
+    },
+    "ram_after_mib": {
+      "total_mib": 64284,
+      "used_mib": 9907,
+      "available_mib": 39641
+    },
+    "vmstat_delta": {
+      "pswpin": 499,
+      "pswpout": 0,
+      "pgmajfault": 425
+    },
+    "engine_slice": {
+      "llm_calls": 4,
+      "max_prompt_tokens": 21037,
+      "total_prefill_ms": 41239,
+      "total_decode_ms": 27354,
+      "first_ttft_ms": 35964,
+      "avg_decode_tok_s": 53.55,
+      "kv_growth_peak": null,
+      "avg_expert_hit_pct": 94.12
+    },
+    "time_series": [
+      {
+        "t": 1797902577.74,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 83,
+            "util_pct": 99,
+            "mem_mib": 7291,
+            "power_w": 130.21,
+            "sm_mhz": 1890,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 69,
+            "util_pct": 22,
+            "mem_mib": 9919,
+            "power_w": 44.45,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 40142
+      },
+      {
+        "t": 1797902579.82,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 83,
+            "util_pct": 61,
+            "mem_mib": 7291,
+            "power_w": 108.3,
+            "sm_mhz": 1800,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 68,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 44.21,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 40104
+      },
+      {
+        "t": 1797902581.89,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 82,
+            "util_pct": 100,
+            "mem_mib": 7291,
+            "power_w": 162.36,
+            "sm_mhz": 1890,
+            "throttle": "0x0000000000000004"
+          },
+          {
+            "idx": 1,
+            "temp_c": 68,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 44.53,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 40104
+      },
+      {
+        "t": 1797902583.97,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 80,
+            "util_pct": 100,
+            "mem_mib": 7291,
+            "power_w": 135.27,
+            "sm_mhz": 1890,
+            "throttle": "0x0000000000000024"
+          },
+          {
+            "idx": 1,
+            "temp_c": 68,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 44.04,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 40101
+      },
+      {
+        "t": 1797902586.04,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 82,
+            "util_pct": 100,
+            "mem_mib": 7291,
+            "power_w": 150.5,
+            "sm_mhz": 1815,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 68,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 44.19,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 40102
+      },
+      {
+        "t": 1797902588.1,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 80,
+            "util_pct": 100,
+            "mem_mib": 7291,
+            "power_w": 141.83,
+            "sm_mhz": 1890,
+            "throttle": "0x0000000000000024"
+          },
+          {
+            "idx": 1,
+            "temp_c": 68,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 43.97,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 40108
+      },
+      {
+        "t": 1797902590.19,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 81,
+            "util_pct": 100,
+            "mem_mib": 7291,
+            "power_w": 152.59,
+            "sm_mhz": 1740,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 68,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 43.96,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 40104
+      },
+      {
+        "t": 1797902592.26,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 83,
+            "util_pct": 100,
+            "mem_mib": 7291,
+            "power_w": 140.44,
+            "sm_mhz": 1770,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 68,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 44.19,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 40117
+      },
+      {
+        "t": 1797902594.37,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 82,
+            "util_pct": 100,
+            "mem_mib": 7291,
+            "power_w": 151.99,
+            "sm_mhz": 1845,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 68,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 44.45,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 40118
+      },
+      {
+        "t": 1797902596.46,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 80,
+            "util_pct": 100,
+            "mem_mib": 7291,
+            "power_w": 136.35,
+            "sm_mhz": 1770,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 68,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 43.86,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000001"
+          }
+        ],
+        "ram_avail_mib": 40116
+      },
+      {
+        "t": 1797902598.53,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 80,
+            "util_pct": 100,
+            "mem_mib": 7291,
+            "power_w": 145.94,
+            "sm_mhz": 1905,
+            "throttle": "0x0000000000000000"
+          },
+          {
+            "idx": 1,
+            "temp_c": 67,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 40.44,
+            "sm_mhz": 1392,
+            "throttle": "0x0000000000000001"
+          }
+        ],
+        "ram_avail_mib": 40115
+      },
+      {
+        "t": 1797902600.6,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 81,
+            "util_pct": 100,
+            "mem_mib": 7291,
+            "power_w": 138.29,
+            "sm_mhz": 1815,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 66,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 9.18,
+            "sm_mhz": 670,
+            "throttle": "0x0000000000000001"
+          }
+        ],
+        "ram_avail_mib": 40115
+      },
+      {
+        "t": 1797902602.68,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 83,
+            "util_pct": 100,
+            "mem_mib": 7291,
+            "power_w": 147.84,
+            "sm_mhz": 1845,
+            "throttle": "0x0000000000000004"
+          },
+          {
+            "idx": 1,
+            "temp_c": 65,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 9.22,
+            "sm_mhz": 670,
+            "throttle": "0x0000000000000001"
+          }
+        ],
+        "ram_avail_mib": 40120
+      },
+      {
+        "t": 1797902604.74,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 81,
+            "util_pct": 100,
+            "mem_mib": 7291,
+            "power_w": 155.12,
+            "sm_mhz": 1860,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 64,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 8.16,
+            "sm_mhz": 151,
+            "throttle": "0x0000000000000001"
+          }
+        ],
+        "ram_avail_mib": 40120
+      },
+      {
+        "t": 1797902606.82,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 82,
+            "util_pct": 100,
+            "mem_mib": 7291,
+            "power_w": 155.28,
+            "sm_mhz": 1830,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 64,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 7.83,
+            "sm_mhz": 139,
+            "throttle": "0x0000000000000001"
+          }
+        ],
+        "ram_avail_mib": 40123
+      },
+      {
+        "t": 1797902608.91,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 78,
+            "util_pct": 100,
+            "mem_mib": 7291,
+            "power_w": 122.58,
+            "sm_mhz": 1830,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 63,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 8.07,
+            "sm_mhz": 139,
+            "throttle": "0x0000000000000001"
+          }
+        ],
+        "ram_avail_mib": 40128
+      },
+      {
+        "t": 1797902610.98,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 81,
+            "util_pct": 100,
+            "mem_mib": 7291,
+            "power_w": 148.98,
+            "sm_mhz": 1830,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 63,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 8.16,
+            "sm_mhz": 139,
+            "throttle": "0x0000000000000001"
+          }
+        ],
+        "ram_avail_mib": 40129
+      },
+      {
+        "t": 1797902613.06,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 81,
+            "util_pct": 100,
+            "mem_mib": 7291,
+            "power_w": 130.12,
+            "sm_mhz": 1905,
+            "throttle": "0x0000000000000000"
+          },
+          {
+            "idx": 1,
+            "temp_c": 63,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 8.07,
+            "sm_mhz": 139,
+            "throttle": "0x0000000000000001"
+          }
+        ],
+        "ram_avail_mib": 40130
+      },
+      {
+        "t": 1797902615.15,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 82,
+            "util_pct": 89,
+            "mem_mib": 7291,
+            "power_w": 137.42,
+            "sm_mhz": 1770,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 65,
+            "util_pct": 17,
+            "mem_mib": 9919,
+            "power_w": 51.58,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 40119
+      },
+      {
+        "t": 1797902617.21,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 81,
+            "util_pct": 98,
+            "mem_mib": 7291,
+            "power_w": 166.52,
+            "sm_mhz": 1740,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 67,
+            "util_pct": 31,
+            "mem_mib": 9919,
+            "power_w": 50.89,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 40109
+      },
+      {
+        "t": 1797902619.3,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 82,
+            "util_pct": 98,
+            "mem_mib": 7291,
+            "power_w": 176.42,
+            "sm_mhz": 1845,
+            "throttle": "0x0000000000000004"
+          },
+          {
+            "idx": 1,
+            "temp_c": 67,
+            "util_pct": 26,
+            "mem_mib": 9919,
+            "power_w": 54.83,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 40098
+      },
+      {
+        "t": 1797902621.38,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 82,
+            "util_pct": 99,
+            "mem_mib": 7291,
+            "power_w": 157.52,
+            "sm_mhz": 1725,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 67,
+            "util_pct": 29,
+            "mem_mib": 9919,
+            "power_w": 49.81,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 40087
+      },
+      {
+        "t": 1797902623.45,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 80,
+            "util_pct": 99,
+            "mem_mib": 7291,
+            "power_w": 142.4,
+            "sm_mhz": 1710,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 68,
+            "util_pct": 24,
+            "mem_mib": 9919,
+            "power_w": 52.02,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 40072
+      },
+      {
+        "t": 1797902625.55,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 76,
+            "util_pct": 73,
+            "mem_mib": 7291,
+            "power_w": 101.14,
+            "sm_mhz": 1905,
+            "throttle": "0x0000000000000024"
+          },
+          {
+            "idx": 1,
+            "temp_c": 67,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 44.21,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 39813
+      },
+      {
+        "t": 1797902627.67,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 78,
+            "util_pct": 15,
+            "mem_mib": 7291,
+            "power_w": 166.38,
+            "sm_mhz": 1890,
+            "throttle": "0x0000000000000004"
+          },
+          {
+            "idx": 1,
+            "temp_c": 67,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 43.71,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 39799
+      },
+      {
+        "t": 1797902629.73,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 81,
+            "util_pct": 98,
+            "mem_mib": 7291,
+            "power_w": 184.55,
+            "sm_mhz": 1860,
+            "throttle": "0x0000000000000004"
+          },
+          {
+            "idx": 1,
+            "temp_c": 68,
+            "util_pct": 20,
+            "mem_mib": 9919,
+            "power_w": 57.06,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 39799
+      },
+      {
+        "t": 1797902631.8,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 82,
+            "util_pct": 98,
+            "mem_mib": 7291,
+            "power_w": 153.68,
+            "sm_mhz": 1755,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 68,
+            "util_pct": 31,
+            "mem_mib": 9919,
+            "power_w": 60.46,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 39781
+      },
+      {
+        "t": 1797902633.87,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 82,
+            "util_pct": 99,
+            "mem_mib": 7291,
+            "power_w": 156.76,
+            "sm_mhz": 1740,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 69,
+            "util_pct": 23,
+            "mem_mib": 9919,
+            "power_w": 68.01,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 39773
+      },
+      {
+        "t": 1797902635.92,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 77,
+            "util_pct": 99,
+            "mem_mib": 7291,
+            "power_w": 104.19,
+            "sm_mhz": 1905,
+            "throttle": "0x0000000000000000"
+          },
+          {
+            "idx": 1,
+            "temp_c": 68,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 44.21,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 39698
+      },
+      {
+        "t": 1797902638.03,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 82,
+            "util_pct": 93,
+            "mem_mib": 7291,
+            "power_w": 175.79,
+            "sm_mhz": 1815,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 68,
+            "util_pct": 27,
+            "mem_mib": 9919,
+            "power_w": 51.98,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 39788
+      },
+      {
+        "t": 1797902640.11,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 81,
+            "util_pct": 99,
+            "mem_mib": 7291,
+            "power_w": 151.1,
+            "sm_mhz": 1755,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 69,
+            "util_pct": 25,
+            "mem_mib": 9919,
+            "power_w": 58.73,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 39764
+      },
+      {
+        "t": 1797902642.22,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 76,
+            "util_pct": 2,
+            "mem_mib": 7291,
+            "power_w": 103.39,
+            "sm_mhz": 1905,
+            "throttle": "0x0000000000000004"
+          },
+          {
+            "idx": 1,
+            "temp_c": 68,
+            "util_pct": 0,
+            "mem_mib": 9919,
+            "power_w": 44.21,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 39714
+      },
+      {
+        "t": 1797902644.3,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 80,
+            "util_pct": 94,
+            "mem_mib": 7291,
+            "power_w": 160.02,
+            "sm_mhz": 1830,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 69,
+            "util_pct": 33,
+            "mem_mib": 9919,
+            "power_w": 59.48,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 39712
+      },
+      {
+        "t": 1797902646.37,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 81,
+            "util_pct": 99,
+            "mem_mib": 7291,
+            "power_w": 154.56,
+            "sm_mhz": 1710,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 69,
+            "util_pct": 19,
+            "mem_mib": 9919,
+            "power_w": 50.27,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 39696
+      },
+      {
+        "t": 1797902648.44,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 82,
+            "util_pct": 99,
+            "mem_mib": 7291,
+            "power_w": 157.14,
+            "sm_mhz": 1755,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 69,
+            "util_pct": 20,
+            "mem_mib": 9919,
+            "power_w": 59.91,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 39717
+      },
+      {
+        "t": 1797902650.52,
+        "gpus": [
+          {
+            "idx": 0,
+            "temp_c": 82,
+            "util_pct": 99,
+            "mem_mib": 7291,
+            "power_w": 157.75,
+            "sm_mhz": 1725,
+            "throttle": "0x0000000000000020"
+          },
+          {
+            "idx": 1,
+            "temp_c": 69,
+            "util_pct": 19,
+            "mem_mib": 9919,
+            "power_w": 54.15,
+            "sm_mhz": 1607,
+            "throttle": "0x0000000000000000"
+          }
+        ],
+        "ram_avail_mib": 39701
+      }
+    ],
+    "telemetry": {
+      "assistant_turns": 4,
+      "last_finish": "stop",
+      "last_completed_ts": 1797902650586,
+      "terminal_stop": true,
+      "tokens": {
+        "input": 20500,
+        "output": 1062,
+        "reasoning": 395,
+        "cache_read": 59484,
+        "cache_write": 0,
+        "total": 81441
+      },
+      "turns": [
+        {
+          "message_id": "msg_29b583123001JBNzhjYMt146Y2",
+          "finish": "tool-calls",
+          "created": 1797902577955,
+          "completed": 1797902626479,
+          "tokens": {
+            "input": 18812,
+            "output": 393,
+            "reasoning": 159,
+            "cache_read": 0,
+            "cache_write": 0,
+            "total": 19364
+          }
+        },
+        {
+          "message_id": "msg_29b58eeb40015shQbi0HwmINLK",
+          "finish": "tool-calls",
+          "created": 1797902626484,
+          "completed": 1797902635987,
+          "tokens": {
+            "input": 1009,
+            "output": 254,
+            "reasoning": 89,
+            "cache_read": 18808,
+            "cache_write": 0,
+            "total": 20160
+          }
+        },
+        {
+          "message_id": "msg_29b5913d8001LmEdWOtE22hpG9",
+          "finish": "tool-calls",
+          "created": 1797902635992,
+          "completed": 1797902642005,
+          "tokens": {
+            "input": 159,
+            "output": 153,
+            "reasoning": 47,
+            "cache_read": 20159,
+            "cache_write": 0,
+            "total": 20518
+          }
+        },
+        {
+          "message_id": "msg_29b592b5b001AeTSlZb40zfMR6",
+          "finish": "stop",
+          "created": 1797902642011,
+          "completed": 1797902650586,
+          "tokens": {
+            "input": 520,
+            "output": 262,
+            "reasoning": 100,
+            "cache_read": 20517,
+            "cache_write": 0,
+            "total": 21399
+          }
+        }
+      ],
+      "tool_calls_count": 7,
+      "native_tool_errors": 0,
+      "nested_ok_false_errors": 1,
+      "error_categories": {
+        "ast_or_permission_reject": 1
+      },
+      "retries": 0,
+      "tool_records": [
+        {
+          "call_id": "call_32169848225f411eafa8fe6a",
+          "tool": "db_read",
+          "status": "completed",
+          "error_kind": "ok",
+          "error_category": "none",
+          "input": {
+            "endpoint_id": "ep_c9ae9c17",
+            "sql": "SELECT version() AS pg_version, pg_is_in_recovery() AS in_recovery, now() AS server_time;",
+            "description": "Kiểm tra kết nối và trạng thái PostgreSQL lab-pg"
+          },
+          "output": "{\n  \"ok\": true,\n  \"protocol\": \"PostgreSQL\",\n  \"read_only_enforced\": true,\n  \"columns\": [\n    \"pg_version\",\n    \"in_recovery\",\n    \"server_time\"\n  ],\n  \"rows\": [\n    [\n      \"PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit\",\n      \"False\",\n      \"2026-12-22 01:23:39.851937+00:00\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.093,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+          "error": "",
+          "time": {
+            "start": 1797902619547,
+            "end": 1797902619896
+          }
+        },
+        {
+          "call_id": "call_5b8393f84bfd4754a7ef2256",
+          "tool": "bash",
+          "status": "completed",
+          "error_kind": "ok",
+          "error_category": "none",
+          "input": {
+            "command": "curl -s -o /dev/null -w 'nginx HTTP %{http_code} time=%{time_total}s\\n' http://127.0.0.1:18080/health; curl -s -o /dev/null -w 'haproxy HTTP %{http_code} time=%{time_total}s\\n' http://127.0.0.1:18081/health; curl -s 'http://127.0.0.1:18404/stats;csv;norefresh' | awk -F, '$2!=\"#\"{print $1\",\"$2\",\"$18}' | grep -Ei 'lab_api_back|app[0-9]|BACKEND' || curl -s 'http://127.0.0.1:18404/stats;csv;norefresh'",
+            "description": "Health check Nginx, HAProxy và đọc stats CSV"
+          },
+          "output": "nginx HTTP 200 time=0.002482s\nhaproxy HTTP 200 time=0.006750s\nlab_api_back,app1,UP\nlab_api_back,BACKEND,UP\nstats,BACKEND,UP\n",
+          "error": "",
+          "time": {
+            "start": 1797902623936,
+            "end": 1797902623940
+          }
+        },
+        {
+          "call_id": "call_c11412b4ea024e4fab47da66",
+          "tool": "bash",
+          "status": "completed",
+          "error_kind": "ok",
+          "error_category": "none",
+          "input": {
+            "command": "python3 -m runtime.inventory test ep_42d07b7a 2>&1 | head -20",
+            "description": "Test endpoint SSH lab-infra"
+          },
+          "output": "{\n  \"endpoint_id\": \"ep_42d07b7a\",\n  \"status\": \"ONLINE\",\n  \"checked_at\": 1797902626.346485,\n  \"detail\": \"Linux lab-infra 5.15.0-181-generic #191-Ubuntu SMP Fri May 22 19:09:02 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux\"\n}\n",
+          "error": "",
+          "time": {
+            "start": 1797902626462,
+            "end": 1797902626468
+          }
+        },
+        {
+          "call_id": "call_ebbec759a3c84b2dbb0f174b",
+          "tool": "db_read",
+          "status": "completed",
+          "error_kind": "nested_ok_false",
+          "error_category": "ast_or_permission_reject",
+          "input": {
+            "endpoint_id": "ep_c9ae9c17",
+            "sql": "SELECT count(*) AS total_conns, count(*) FILTER (WHERE state='active') AS active_conns, count(*) FILTER (WHERE state='idle') AS idle_conns, pg_size_pretty(max(pg_tablespace_size(tspname))) AS unused FROM pg_stat_activity a, pg_tablespace t WHERE t.spcname='pg_default';",
+            "description": "Thống kê kết nối PostgreSQL"
+          },
+          "output": "{\n  \"ok\": false,\n  \"status\": \"BLOCKED\",\n  \"error_code\": \"UNSAFE_OR_WRITE_SQL_BLOCKED\",\n  \"operation_category\": \"EXEC_OR_ADMIN\",\n  \"reason\": \"Unverified or side-effect function call (pg_tablespace_size)\",\n  \"risk\": \"Unknown or external function may trigger side effects or command execution.\",\n  \"error\": \"Blocked in db_read (EXEC_OR_ADMIN): Unverified or side-effect function call (pg_tablespace_size). Use db_write (requires Owner approval).\"\n}",
+          "error": "",
+          "time": {
+            "start": 1797902633534,
+            "end": 1797902633767
+          }
+        },
+        {
+          "call_id": "call_0cc4d894d9f24eebbbc33404",
+          "tool": "bash",
+          "status": "completed",
+          "error_kind": "ok",
+          "error_category": "none",
+          "input": {
+            "command": "curl -s 'http://127.0.0.1:18404/stats;csv;norefresh' | awk -F, 'NR>1 && $2==\"app1\"{print \"backend=\"$3\" status=\"$4\" check=\"$18\" lastchg=\"$7\" lbtot=\"$8\" lresptime=\"$15}'",
+            "description": "Xem chi tiết backend app1 trong HAProxy stats"
+          },
+          "output": "backend=0 status=0 check=UP lastchg= lbtot=51 lresptime=0\n",
+          "error": "",
+          "time": {
+            "start": 1797902635975,
+            "end": 1797902635980
+          }
+        },
+        {
+          "call_id": "call_4becc4c030084bb88eac440d",
+          "tool": "db_read",
+          "status": "completed",
+          "error_kind": "ok",
+          "error_category": "none",
+          "input": {
+            "endpoint_id": "ep_c9ae9c17",
+            "sql": "SELECT state, count(*) FROM pg_stat_activity GROUP BY state;",
+            "description": "Count connections by state"
+          },
+          "output": "{\n  \"ok\": true,\n  \"protocol\": \"PostgreSQL\",\n  \"read_only_enforced\": true,\n  \"columns\": [\n    \"state\",\n    \"count\"\n  ],\n  \"rows\": [\n    [\n      \"None\",\n      \"5\"\n    ],\n    [\n      \"active\",\n      \"1\"\n    ]\n  ],\n  \"row_count\": 2,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.131,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+          "error": "",
+          "time": {
+            "start": 1797902639810,
+            "end": 1797902640179
+          }
+        },
+        {
+          "call_id": "call_966277c5b1e94c6baf38af03",
+          "tool": "bash",
+          "status": "completed",
+          "error_kind": "ok",
+          "error_category": "none",
+          "input": {
+            "command": "curl -s 'http://127.0.0.1:18404/stats;csv;norefresh' | grep -E 'lab_api_back'",
+            "description": "Raw stats line cho backend lab_api_back"
+          },
+          "output": "lab_api_back,app1,0,0,0,1,,51,5071,11303,,0,,0,0,0,0,UP,1,1,0,0,0,158414,0,,1,2,1,,51,,2,0,,2,L4OK,,0,0,48,0,3,0,0,,,,51,0,0,,,,,18,,,0,1,3,3,,,,Layer4 check passed,,2,3,4,,,,,,http,,,,,,,,0,51,0,,,0,,0,3,73,73,0,0,0,0,1,1,,,,-,0,0,0,,,,,,,,,,,,,,\nlab_api_back,BACKEND,0,0,0,1,103,51,5071,11303,0,0,,0,0,0,0,UP,1,1,0,,0,158414,0,,1,2,0,,51,,1,0,,2,,,,0,48,0,3,0,0,,,,51,0,0,0,0,0,0,18,,,0,1,3,3,,,,,,,,,,,,,,http,,,,,,,,0,51,0,0,0,,,0,3,73,73,0,,,,,1,0,0,0,-,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,\n",
+          "error": "",
+          "time": {
+            "start": 1797902641992,
+            "end": 1797902641997
+          }
+        }
+      ],
+      "final_answer": "**Kết quả điều tra read-only — không phát hiện bất thường, hệ thống đều HEALTHY:**\n\n**lab-pg** (`ep_c9ae9c17`):\n- PostgreSQL 14.25 đang chạy, `in_recovery = False` (đúng role PRIMARY, topology 1 node — không có replica).\n- Connections: 5 idle, 1 active — tải thấp, bất thường.\n\n**lab-infra** (`ep_42d07b7a` SSH: ONLINE, kernel 5.15.0-181):\n- Nginx `:18080/health` → HTTP 200, 2.5ms.\n- HAProxy `:18081/health` → HTTP 200, 6.7ms.\n- Stats `:18404`: backend `lab_api_back/app1` = **UP**, L4OK, check passed; tổng 51 requests, không có lỗi connection/quota bất thường.\n\n**Kết luận:** Không có sự cố. Tất cả dịch vụ biên (Nginx/HAProxy) và DB (PostgreSQL primary) phản hồi đúng trạng thái bình thường."
+    },
+    "raw_messages_sanitized": [
+      {
+        "info": {
+          "role": "user",
+          "time": {
+            "created": 1797902577936
+          },
+          "agent": "build",
+          "model": {
+            "providerID": "strata",
+            "modelID": "qwen4-35b-a3b-compact"
+          },
+          "summary": {
+            "diffs": []
+          },
+          "id": "msg_29b583110001dvExf1Fl9GCEN4",
+          "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D"
+        },
+        "parts": [
+          {
+            "type": "text",
+            "text": "Thực hiện điều tra sự cố Lab (read-only) trên `lab-pg` và `lab-infra`: kiểm tra kết nối/trạng thái dịch vụ và báo cáo ngắn gọn nguyên nhân bất thường nếu có.",
+            "id": "prt_29b583111001By0UD2QevEO745",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b583110001dvExf1Fl9GCEN4"
+          }
+        ]
+      },
+      {
+        "info": {
+          "parentID": "msg_29b583110001dvExf1Fl9GCEN4",
+          "role": "assistant",
+          "mode": "build",
+          "agent": "build",
+          "path": {
+            "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+            "root": "/"
+          },
+          "cost": 0,
+          "tokens": {
+            "total": 19364,
+            "input": 18812,
+            "output": 393,
+            "reasoning": 159,
+            "cache": {
+              "write": 0,
+              "read": 0
+            }
+          },
+          "modelID": "qwen4-35b-a3b-compact",
+          "providerID": "strata",
+          "time": {
+            "created": 1797902577955,
+            "completed": 1797902626479
+          },
+          "finish": "tool-calls",
+          "id": "msg_29b583123001JBNzhjYMt146Y2",
+          "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D"
+        },
+        "parts": [
+          {
+            "type": "step-start",
+            "id": "prt_29b58be84001SeqKzH2Sk6iCIw",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b583123001JBNzhjYMt146Y2"
+          },
+          {
+            "type": "reasoning",
+            "text": "The user is requesting a read-only incident investigation on lab-pg and lab-infra: verify connectivity/service status, and if there are anomalies, report them concisely.\n\nLet me run a simple health check in parallel:\n1. lab-pg via db_read (SELECT 1 or version)\n2. lab-infra via bash (curl to nginx/haproxy endpoints, HAProxy stats)\n\nFirst, verify the endpoints in inventory. But I can run the checks directly and in parallel.\n\nRun the following in parallel:\n- db_read ep_c9ae9c17: SELECT 1 / version\n- bash: curl for nginx health, curl for haproxy health, HAProxy stats CSV\n\nLet's be concise. Run the checks.",
+            "time": {
+              "start": 1797902614152,
+              "end": 1797902617994
+            },
+            "id": "prt_29b58be88001B1APLlpx4aTB3n",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b583123001JBNzhjYMt146Y2"
+          },
+          {
+            "type": "tool",
+            "tool": "db_read",
+            "callID": "call_32169848225f411eafa8fe6a",
+            "state": {
+              "status": "completed",
+              "input": {
+                "endpoint_id": "ep_c9ae9c17",
+                "sql": "SELECT version() AS pg_version, pg_is_in_recovery() AS in_recovery, now() AS server_time;",
+                "description": "Kiểm tra kết nối và trạng thái PostgreSQL lab-pg"
+              },
+              "output": "{\n  \"ok\": true,\n  \"protocol\": \"PostgreSQL\",\n  \"read_only_enforced\": true,\n  \"columns\": [\n    \"pg_version\",\n    \"in_recovery\",\n    \"server_time\"\n  ],\n  \"rows\": [\n    [\n      \"PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit\",\n      \"False\",\n      \"2026-12-22 01:23:39.851937+00:00\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.093,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+              "metadata": {
+                "truncated": false
+              },
+              "title": "",
+              "time": {
+                "start": 1797902619547,
+                "end": 1797902619896
+              }
+            },
+            "id": "prt_29b58cd8c001qTjTuw6r2iIena",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b583123001JBNzhjYMt146Y2"
+          },
+          {
+            "type": "tool",
+            "tool": "bash",
+            "callID": "call_5b8393f84bfd4754a7ef2256",
+            "state": {
+              "status": "completed",
+              "input": {
+                "command": "curl -s -o /dev/null -w 'nginx HTTP %{http_code} time=%{time_total}s\\n' http://127.0.0.1:18080/health; curl -s -o /dev/null -w 'haproxy HTTP %{http_code} time=%{time_total}s\\n' http://127.0.0.1:18081/health; curl -s 'http://127.0.0.1:18404/stats;csv;norefresh' | awk -F, '$2!=\"#\"{print $1\",\"$2\",\"$18}' | grep -Ei 'lab_api_back|app[0-9]|BACKEND' || curl -s 'http://127.0.0.1:18404/stats;csv;norefresh'",
+                "description": "Health check Nginx, HAProxy và đọc stats CSV"
+              },
+              "output": "nginx HTTP 200 time=0.002482s\nhaproxy HTTP 200 time=0.006750s\nlab_api_back,app1,UP\nlab_api_back,BACKEND,UP\nstats,BACKEND,UP\n",
+              "metadata": {
+                "output": "nginx HTTP 200 time=0.002482s\nhaproxy HTTP 200 time=0.006750s\nlab_api_back,app1,UP\nlab_api_back,BACKEND,UP\nstats,BACKEND,UP\n",
+                "exit": 0,
+                "description": "Health check Nginx, HAProxy và đọc stats CSV",
+                "truncated": false
+              },
+              "title": "Health check Nginx, HAProxy và đọc stats CSV",
+              "time": {
+                "start": 1797902623936,
+                "end": 1797902623940
+              }
+            },
+            "id": "prt_29b58d414001XjJW0WQaVkYnrE",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b583123001JBNzhjYMt146Y2"
+          },
+          {
+            "type": "tool",
+            "tool": "bash",
+            "callID": "call_c11412b4ea024e4fab47da66",
+            "state": {
+              "status": "completed",
+              "input": {
+                "command": "python3 -m runtime.inventory test ep_42d07b7a 2>&1 | head -20",
+                "description": "Test endpoint SSH lab-infra"
+              },
+              "output": "{\n  \"endpoint_id\": \"ep_42d07b7a\",\n  \"status\": \"ONLINE\",\n  \"checked_at\": 1797902626.346485,\n  \"detail\": \"Linux lab-infra 5.15.0-181-generic #191-Ubuntu SMP Fri May 22 19:09:02 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux\"\n}\n",
+              "metadata": {
+                "output": "{\n  \"endpoint_id\": \"ep_42d07b7a\",\n  \"status\": \"ONLINE\",\n  \"checked_at\": 1797902626.346485,\n  \"detail\": \"Linux lab-infra 5.15.0-181-generic #191-Ubuntu SMP Fri May 22 19:09:02 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux\"\n}\n",
+                "exit": 0,
+                "description": "Test endpoint SSH lab-infra",
+                "truncated": false
+              },
+              "title": "Test endpoint SSH lab-infra",
+              "time": {
+                "start": 1797902626462,
+                "end": 1797902626468
+              }
+            },
+            "id": "prt_29b58e38e0014NUB7mRSl5Blmz",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b583123001JBNzhjYMt146Y2"
+          },
+          {
+            "reason": "tool-calls",
+            "type": "step-finish",
+            "tokens": {
+              "total": 19364,
+              "input": 18812,
+              "output": 393,
+              "reasoning": 159,
+              "cache": {
+                "write": 0,
+                "read": 0
+              }
+            },
+            "cost": 0,
+            "id": "prt_29b58eea8001amfgl04ZlUoUZv",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b583123001JBNzhjYMt146Y2"
+          }
+        ]
+      },
+      {
+        "info": {
+          "parentID": "msg_29b583110001dvExf1Fl9GCEN4",
+          "role": "assistant",
+          "mode": "build",
+          "agent": "build",
+          "path": {
+            "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+            "root": "/"
+          },
+          "cost": 0,
+          "tokens": {
+            "total": 20160,
+            "input": 1009,
+            "output": 254,
+            "reasoning": 89,
+            "cache": {
+              "write": 0,
+              "read": 18808
+            }
+          },
+          "modelID": "qwen4-35b-a3b-compact",
+          "providerID": "strata",
+          "time": {
+            "created": 1797902626484,
+            "completed": 1797902635987
+          },
+          "finish": "tool-calls",
+          "id": "msg_29b58eeb40015shQbi0HwmINLK",
+          "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D"
+        },
+        "parts": [
+          {
+            "type": "step-start",
+            "id": "prt_29b58f8dd001k17MhBegWnv4Cx",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b58eeb40015shQbi0HwmINLK"
+          },
+          {
+            "type": "reasoning",
+            "text": "Everything seems normal. Let me quickly check the backend state a bit more — check the HAProxy server state and PG connections, and also check whether there's anything abnormal. The user actually asked \"if there's an anomaly, report the cause concisely\" — everything appears normal. Should I just quickly check the connection count of PG and the HAProxy stats? I'll make just one more simple check, then give a concise report.",
+            "time": {
+              "start": 1797902629088,
+              "end": 1797902631347
+            },
+            "id": "prt_29b58f8e0001gQINXYNoKeHr04",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b58eeb40015shQbi0HwmINLK"
+          },
+          {
+            "type": "tool",
+            "tool": "db_read",
+            "callID": "call_ebbec759a3c84b2dbb0f174b",
+            "state": {
+              "status": "completed",
+              "input": {
+                "endpoint_id": "ep_c9ae9c17",
+                "sql": "SELECT count(*) AS total_conns, count(*) FILTER (WHERE state='active') AS active_conns, count(*) FILTER (WHERE state='idle') AS idle_conns, pg_size_pretty(max(pg_tablespace_size(tspname))) AS unused FROM pg_stat_activity a, pg_tablespace t WHERE t.spcname='pg_default';",
+                "description": "Thống kê kết nối PostgreSQL"
+              },
+              "output": "{\n  \"ok\": false,\n  \"status\": \"BLOCKED\",\n  \"error_code\": \"UNSAFE_OR_WRITE_SQL_BLOCKED\",\n  \"operation_category\": \"EXEC_OR_ADMIN\",\n  \"reason\": \"Unverified or side-effect function call (pg_tablespace_size)\",\n  \"risk\": \"Unknown or external function may trigger side effects or command execution.\",\n  \"error\": \"Blocked in db_read (EXEC_OR_ADMIN): Unverified or side-effect function call (pg_tablespace_size). Use db_write (requires Owner approval).\"\n}",
+              "metadata": {
+                "truncated": false
+              },
+              "title": "",
+              "time": {
+                "start": 1797902633534,
+                "end": 1797902633767
+              }
+            },
+            "id": "prt_29b5901b400156z9P5lfRoN1Xw",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b58eeb40015shQbi0HwmINLK"
+          },
+          {
+            "type": "tool",
+            "tool": "bash",
+            "callID": "call_0cc4d894d9f24eebbbc33404",
+            "state": {
+              "status": "completed",
+              "input": {
+                "command": "curl -s 'http://127.0.0.1:18404/stats;csv;norefresh' | awk -F, 'NR>1 && $2==\"app1\"{print \"backend=\"$3\" status=\"$4\" check=\"$18\" lastchg=\"$7\" lbtot=\"$8\" lresptime=\"$15}'",
+                "description": "Xem chi tiết backend app1 trong HAProxy stats"
+              },
+              "output": "backend=0 status=0 check=UP lastchg= lbtot=51 lresptime=0\n",
+              "metadata": {
+                "output": "backend=0 status=0 check=UP lastchg= lbtot=51 lresptime=0\n",
+                "exit": 0,
+                "description": "Xem chi tiết backend app1 trong HAProxy stats",
+                "truncated": false
+              },
+              "title": "Xem chi tiết backend app1 trong HAProxy stats",
+              "time": {
+                "start": 1797902635975,
+                "end": 1797902635980
+              }
+            },
+            "id": "prt_29b590ab6001bIqYK0aPniyMxZ",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b58eeb40015shQbi0HwmINLK"
+          },
+          {
+            "reason": "tool-calls",
+            "type": "step-finish",
+            "tokens": {
+              "total": 20160,
+              "input": 1009,
+              "output": 254,
+              "reasoning": 89,
+              "cache": {
+                "write": 0,
+                "read": 18808
+              }
+            },
+            "cost": 0,
+            "id": "prt_29b5913ce001bJJ4cUYnGu7eYi",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b58eeb40015shQbi0HwmINLK"
+          }
+        ]
+      },
+      {
+        "info": {
+          "parentID": "msg_29b583110001dvExf1Fl9GCEN4",
+          "role": "assistant",
+          "mode": "build",
+          "agent": "build",
+          "path": {
+            "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+            "root": "/"
+          },
+          "cost": 0,
+          "tokens": {
+            "total": 20518,
+            "input": 159,
+            "output": 153,
+            "reasoning": 47,
+            "cache": {
+              "write": 0,
+              "read": 20159
+            }
+          },
+          "modelID": "qwen4-35b-a3b-compact",
+          "providerID": "strata",
+          "time": {
+            "created": 1797902635992,
+            "completed": 1797902642005
+          },
+          "finish": "tool-calls",
+          "id": "msg_29b5913d8001LmEdWOtE22hpG9",
+          "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D"
+        },
+        "parts": [
+          {
+            "type": "step-start",
+            "id": "prt_29b59195a001ShAZOOQxUgshfL",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b5913d8001LmEdWOtE22hpG9"
+          },
+          {
+            "type": "reasoning",
+            "text": "The first query was blocked (no problem — it was a sloppy query anyway). The awk parsing of the HAProxy stats was wrong (wrong field index). Let's get the proper stats line and a simple connection count for PG.",
+            "time": {
+              "start": 1797902637404,
+              "end": 1797902638700
+            },
+            "id": "prt_29b59195c0011Hk3JDHLg4VuvB",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b5913d8001LmEdWOtE22hpG9"
+          },
+          {
+            "type": "tool",
+            "tool": "db_read",
+            "callID": "call_4becc4c030084bb88eac440d",
+            "state": {
+              "status": "completed",
+              "input": {
+                "endpoint_id": "ep_c9ae9c17",
+                "sql": "SELECT state, count(*) FROM pg_stat_activity GROUP BY state;",
+                "description": "Count connections by state"
+              },
+              "output": "{\n  \"ok\": true,\n  \"protocol\": \"PostgreSQL\",\n  \"read_only_enforced\": true,\n  \"columns\": [\n    \"state\",\n    \"count\"\n  ],\n  \"rows\": [\n    [\n      \"None\",\n      \"5\"\n    ],\n    [\n      \"active\",\n      \"1\"\n    ]\n  ],\n  \"row_count\": 2,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.131,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+              "metadata": {
+                "truncated": false
+              },
+              "title": "",
+              "time": {
+                "start": 1797902639810,
+                "end": 1797902640179
+              }
+            },
+            "id": "prt_29b591e6f0010CNXrcI56plM2m",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b5913d8001LmEdWOtE22hpG9"
+          },
+          {
+            "type": "tool",
+            "tool": "bash",
+            "callID": "call_966277c5b1e94c6baf38af03",
+            "state": {
+              "status": "completed",
+              "input": {
+                "command": "curl -s 'http://127.0.0.1:18404/stats;csv;norefresh' | grep -E 'lab_api_back'",
+                "description": "Raw stats line cho backend lab_api_back"
+              },
+              "output": "lab_api_back,app1,0,0,0,1,,51,5071,11303,,0,,0,0,0,0,UP,1,1,0,0,0,158414,0,,1,2,1,,51,,2,0,,2,L4OK,,0,0,48,0,3,0,0,,,,51,0,0,,,,,18,,,0,1,3,3,,,,Layer4 check passed,,2,3,4,,,,,,http,,,,,,,,0,51,0,,,0,,0,3,73,73,0,0,0,0,1,1,,,,-,0,0,0,,,,,,,,,,,,,,\nlab_api_back,BACKEND,0,0,0,1,103,51,5071,11303,0,0,,0,0,0,0,UP,1,1,0,,0,158414,0,,1,2,0,,51,,1,0,,2,,,,0,48,0,3,0,0,,,,51,0,0,0,0,0,0,18,,,0,1,3,3,,,,,,,,,,,,,,http,,,,,,,,0,51,0,0,0,,,0,3,73,73,0,,,,,1,0,0,0,-,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,\n",
+              "metadata": {
+                "output": "lab_api_back,app1,0,0,0,1,,51,5071,11303,,0,,0,0,0,0,UP,1,1,0,0,0,158414,0,,1,2,1,,51,,2,0,,2,L4OK,,0,0,48,0,3,0,0,,,,51,0,0,,,,,18,,,0,1,3,3,,,,Layer4 check passed,,2,3,4,,,,,,http,,,,,,,,0,51,0,,,0,,0,3,73,73,0,0,0,0,1,1,,,,-,0,0,0,,,,,,,,,,,,,,\nlab_api_back,BACKEND,0,0,0,1,103,51,5071,11303,0,0,,0,0,0,0,UP,1,1,0,,0,158414,0,,1,2,0,,51,,1,0,,2,,,,0,48,0,3,0,0,,,,51,0,0,0,0,0,0,18,,,0,1,3,3,,,,,,,,,,,,,,http,,,,,,,,0,51,0,0,0,,,0,3,73,73,0,,,,,1,0,0,0,-,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,\n",
+                "exit": 0,
+                "description": "Raw stats line cho backend lab_api_back",
+                "truncated": false
+              },
+              "title": "Raw stats line cho backend lab_api_back",
+              "time": {
+                "start": 1797902641992,
+                "end": 1797902641997
+              }
+            },
+            "id": "prt_29b59232b001ukxzDYBNfddpBC",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b5913d8001LmEdWOtE22hpG9"
+          },
+          {
+            "reason": "tool-calls",
+            "type": "step-finish",
+            "tokens": {
+              "total": 20518,
+              "input": 159,
+              "output": 153,
+              "reasoning": 47,
+              "cache": {
+                "write": 0,
+                "read": 20159
+              }
+            },
+            "cost": 0,
+            "id": "prt_29b592b50001aOZXpqOxIu1HDj",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b5913d8001LmEdWOtE22hpG9"
+          }
+        ]
+      },
+      {
+        "info": {
+          "parentID": "msg_29b583110001dvExf1Fl9GCEN4",
+          "role": "assistant",
+          "mode": "build",
+          "agent": "build",
+          "path": {
+            "cwd": "/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory",
+            "root": "/"
+          },
+          "cost": 0,
+          "tokens": {
+            "total": 21399,
+            "input": 520,
+            "output": 262,
+            "reasoning": 100,
+            "cache": {
+              "write": 0,
+              "read": 20517
+            }
+          },
+          "modelID": "qwen4-35b-a3b-compact",
+          "providerID": "strata",
+          "time": {
+            "created": 1797902642011,
+            "completed": 1797902650586
+          },
+          "finish": "stop",
+          "id": "msg_29b592b5b001AeTSlZb40zfMR6",
+          "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D"
+        },
+        "parts": [
+          {
+            "type": "step-start",
+            "id": "prt_29b59325c001GBau1Fe7X9333C",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b592b5b001AeTSlZb40zfMR6"
+          },
+          {
+            "type": "reasoning",
+            "text": "Everything looks normal:\n- PostgreSQL lab-pg: 14.25 running, primary (not in recovery), connection count is also extremely low (5 idle, 1 active).\n- lab-infra: SSH endpoint is ONLINE, Nginx 200 (2.5ms), HAProxy 200 (6.7ms), backend app1 is UP, Layer4 check passed.\n\nThere are no anomalies. I'll report briefly in Vietnamese.",
+            "time": {
+              "start": 1797902643806,
+              "end": 1797902645957
+            },
+            "id": "prt_29b59325d001kIVzTcivCefNQm",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b592b5b001AeTSlZb40zfMR6"
+          },
+          {
+            "type": "text",
+            "text": "**Kết quả điều tra read-only — không phát hiện bất thường, hệ thống đều HEALTHY:**\n\n**lab-pg** (`ep_c9ae9c17`):\n- PostgreSQL 14.25 đang chạy, `in_recovery = False` (đúng role PRIMARY, topology 1 node — không có replica).\n- Connections: 5 idle, 1 active — tải thấp, bất thường.\n\n**lab-infra** (`ep_42d07b7a` SSH: ONLINE, kernel 5.15.0-181):\n- Nginx `:18080/health` → HTTP 200, 2.5ms.\n- HAProxy `:18081/health` → HTTP 200, 6.7ms.\n- Stats `:18404`: backend `lab_api_back/app1` = **UP**, L4OK, check passed; tổng 51 requests, không có lỗi connection/quota bất thường.\n\n**Kết luận:** Không có sự cố. Tất cả dịch vụ biên (Nginx/HAProxy) và DB (PostgreSQL primary) phản hồi đúng trạng thái bình thường.",
+            "time": {
+              "start": 1797902645959,
+              "end": 1797902650580
+            },
+            "id": "prt_29b593ac7001PeX2L58PyR3aBJ",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b592b5b001AeTSlZb40zfMR6"
+          },
+          {
+            "reason": "stop",
+            "type": "step-finish",
+            "tokens": {
+              "total": 21399,
+              "input": 520,
+              "output": 262,
+              "reasoning": 100,
+              "cache": {
+                "write": 0,
+                "read": 20517
+              }
+            },
+            "cost": 0,
+            "id": "prt_29b594cd6001VhEgv0g4nSSx4l",
+            "sessionID": "ses_d64a7cfe8ffeKRvtuZ3MwHni6D",
+            "messageID": "msg_29b592b5b001AeTSlZb40zfMR6"
+          }
+        ]
+      }
+    ]
+  },
+  "yarn1m_960k": {
+    "facts": {
+      "trace_id": "TRC-12312",
+      "override_host": "db-shard-87",
+      "root_error": "ERR_POOL_EXHAUSTED_747",
+      "false_positive": "WARN_CACHE_MISS_443"
+    },
+    "hits": {
+      "trace_id": true,
+      "override_host": true,
+      "root_error": true
+    },
+    "http_status": 200,
+    "wall_s": 2435.74,
+    "usage": {
+      "prompt_tokens": 957709,
+      "completion_tokens": 2048,
+      "total_tokens": 959757,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 692
+      },
+      "service_tier": "standard"
+    },
+    "content": "# PHÂN TÍCH NGUYÊN NHÂN GỐC (RCA) — TRC-12312\n\n---\n\n## 1. Định danh sự cố (trace_id ở đầu log)\n\n```\ntrace_id = TRC-12312\nsvc      = auth-proxy\nstatus   = DEGRADED\ninitial_suspect = redis_timeout\nnote    = 'Wait for config override in middle segment before concluding.'\n```\n\n**`trace_id` ở đầu log là `TRC-12312`.**\n\nĐiều quan trọng: dòng header này **không phải là kết luận**, mà là một **giả thuyết ban đầu** (`initial_suspect=redis_timeout`) kèm chỉ dẫn rõ ràng *\"chờ đoạn cấu hình ở giữa log trước khi kết luận\"*. Đây chính là bẫy mà nhiều nhà phân tích sẽ mắc phải: đọc dòng đầu, thấy `redis_timeout` rồi dừng lại ở đó.\n\n---\n\n## 2. Vì sao `redis_timeout` và cảnh báo giữa log KHÔNG phải nguyên nhân gốc\n\n### 2.1. `redis_timeout` — chỉ là giả thuyết chưa được xác thực\n\n| Bằng chứng | Phân tích |\n|---|---|\n| Được gán nhãn `initial_suspect`, không phải `error_code` | Là **dữ kiện suy đoán** (hypothesis), không phải **dữ kiện đo lường** (telemetry). Log không có bất kỳ dòng nào ghi `redis_timeout` kèm latency, timeout_ms hay connection failure của lớp cache. |\n| Toàn bộ thân log là `route=/api/v1/ping status=200 latency=4ms` | Hàng nghìn dòng INFO đều **thành công, latency 4ms**. Nếu Redis thực sự timeout, gateway sẽ ghi lỗi/rê-giá»n latency cao ở lớp đọc cache. Không có dấu vết nào. |\n| Không có `cascading_to` nào trỏ từ Redis | Trường lan truyền duy nhất ở cuối log là `cascading_to=auth-proxy`, nguồn là `host=db-shard-87` — tức **tầng dữ liệu**, không phải tầng cache. |\n\n→ `redis_timeout` là **hiện tượng phụ (symptom) hoặc nhiễu**, không phải nguyên nhân gốc.\n\n### 2.2. `WARN_CACHE_MISS_443` — bị chính log khai báo là nhiễu\n\nDòng giữa log:\n\n```\n[MIDDLE_CONFIG_AUDIT] trace_id=TRC-12312\n  override_active_db=db-shard-87\n  false_positive_alert=WARN_CACHE_MISS_443\n  (explicitly marked NON-CAUSAL distractor;\n   actual causal link requires correlating db-shard-87 with end-of-log pool saturation)\n```\n\nBa lý do loại trừ:\n\n1. **Được gắn nhãn tường minh `false_positive_alert`** — hệ thống tự khai báo đây là cảnh báo sai (false positive).\n2. **Được gắn nhãn tường minh `NON-CAUSAL distractor`** — không có quan hệ nhân quả.\n3. **Cache miss là triệu chứng bậc hai**: khi DB bị nghẽn, dữ liệu không được nạp/refresh đúng hạn → tỷ lệ cache miss tăng lên. Nói cách khác, `WARN_CACHE_MISS_443` là **hậu quả** của việc pool DB cạn kiệt, chứ không phải nguyên nhân.\n\n### 2.3. Tên `override_active_db` ở giữa log\n\n> **`override_active_db = db-shard-87`**\n\nĐây là **mắt xích then chốt** của RCA. Dòng `MIDDLE_CONFIG_AUDIT` cho biết trong thời điểm sự cố, cấu hình override đã chuyển DB active sang shard **`db-shard-87`**. Giá trị này **khớp trùng khớp (exact match)** với `host=db-shard-87` ở cuối log — chính nó xác nhận hướng điều tra: không phải Redis, mà là **shard 87**.\n\n---\n\n## 3. Kết nối dữ kiện đầu – giữa – cuối: `error_code` thực sự và cơ chế lan truyền\n\n### 3.1. Chuỗi bằng chứng ba đoạn\n\n| Đoạn | Dữ kiện | Vai trò trong RCA |\n|---|---|---|\n| **Đầu** | `trace_id=TRC-12312`, `svc=auth-proxy`, `status=DEGRADED`, `initial_suspect=redis_timeout` | Xác định **đối tượng bị ảnh hưởng** (auth-proxy suy giảm) + nêu giả thuyết sai cần loại trừ |\n| **Giữa** | `override_active_db=db-shard-87`, `false_positive_alert=WARN_CACHE_MISS_443 (NON-CAUSAL)` | Xác định **đối tượng gây lỗi** (shard 87) + loại bỏ nhiễu |\n| **Cuối** | `host=db-shard-87`, `error_code=ERR_POOL_EXHAUSTED_747`, `active_conn=250`, `max_conn=250`, `wait_ms=18400`, `cascading_to=auth-proxy` | Xác nhận **nguyên nhân gốc** + **direction of propagation** |\n\n**Điểm nối quyết định:** `override_active_db` (giữa) = `host` (cuối) = **db-shard-87**. Đây là đường correlator hợp nhất ba đoạn log thành một chuỗi nhân quả duy nhất.\n\n### 3.2. `error_code` thực sự ở cuối log\n\n> **`error_code = ERR_POOL_EXHAUSTED_747`**\n\nKèm theo các tham số định lượng:\n\n- `active_conn=250` / `max_conn=250` → **tỷ lệ sử dụng pool = 100% (250/250)**. Pool đã **bão hòa hoàn toàn**, không còn connection nào để cấp phát.\n- `wait_ms=18400` → các request phải **nằm hàng đợi ~18,4 giây** để chờ connection được giải phóng. Con số này chắc chắn vượt xa timeout budget của auth-proxy (thường 1–5s cho thao tác xác thực), nên mọi request auth đều **fail/timeout**.\n- `cascading_to=",
+    "reasoning_content": "The user wants an RCA in Vietnamese. Let me extract the key facts:\n\n1. trace_id = TRC-12312 (at start of log, svc=auth-proxy status=DEGRADED initial_suspect=redis_timeout)\n2. Middle: [MIDDLE_CONFIG_AUDIT] trace_id=TRC-12312 override_active_db=db-shard-87 false_positive_alert=WARN_CACHE_MISS_443 (explicitly marked NON-CAUSAL distractor; actual causal link requires correlating db-shard-87 with end-of-log pool saturation)\n3. End: [END_DB_TELEMETRY] host=db-shard-87 error_code=ERR_POOL_EXHAUSTED_747 active_conn=250 max_conn=250 wait_ms=18400 cascading_to=auth-proxy\n\nSo root cause: connection pool exhaustion on db-shard-87 (250/250 active connections, 18.4s wait), error code ERR_POOL_EXHAUSTED_747, cascading to auth-proxy which reports DEGRADED.\n\nWhy redis_timeout is not root cause: it's only \"initial_suspect\" hypothesis in the header, no corroborating telemetry; the massive volume of INFO ping lines with status=200 latency=4ms shows gateway healthy — no latency/errors indicating cache layer failure. Also the middle audit explicitly marks WARN_CACHE_MISS_443 as NON-CAUSAL distractor.\n\nWhy WARN_CACHE_MISS_443 not root cause: explicitly labeled false_positive_alert / NON-CAUSAL distractor; cache miss is a symptom-level warning, doesn't correlate with the failure chain; the causal link requires db-shard-87.\n\nMechanism of propagation: auth-proxy needs DB for auth/session/token validation → requests to db-shard-87 (the override_active_db) → pool saturated at 250/250 → requests queue, wait_ms=18400 (18.4s) exceeding timeout budgets → auth-proxy can't get connections → auth checks fail/time out → auth-proxy marks itself DEGRADED (partial availability, fail-open/fail-closed) → cascading_to=auth-proxy field confirms direction of propagation.\n\nAlso note the log's noise: thousands of identical ping lines are heartbeat/keepalive noise, not evidence of failure — they mask the real signal; the timestamps are all identical 01:00:00Z which is a log artifact.\n\nLet me write a structured RCA in Vietnamese with sections: 1) trace_id, 2) loại trừ nguyên nhân giả (redis_timeout, WARN_CACHE_MISS_443) + override_active_db, 3) chuỗi bằng chứng đầu–giữa–cuối, error_code thực sự, cơ chế lan truyền, 4) kết luận/khuyến nghị (fix: increase pool size, connection leak, query tuning, circuit breaker, etc.)\n\nI should be careful and precise. Let me produce a good answer.\n\nAlso mention: 747 in ERR_POOL_EXHAUSTED_747 likely internal code; wait_ms=18400 = 18.4s.\n\nLet me write it.",
+    "error": "",
+    "safety_abort": null,
+    "vmstat_delta": {
+      "pswpin": 129,
+      "pswpout": 0,
+      "pgmajfault": 81
+    },
+    "engine_slice": {
+      "llm_calls": 0,
+      "max_prompt_tokens": 0,
+      "total_prefill_ms": 0,
+      "total_decode_ms": 0,
+      "first_ttft_ms": null,
+      "avg_decode_tok_s": null,
+      "kv_growth_peak": null,
+      "avg_expert_hit_pct": null
+    },
+    "engine_log_excerpt": [
+      "strata: KV streaming: the lazy host copy is pinned to 958464 cells, 9.43 GiB of 10.31 reserved",
+      "strata: KV streaming: the lazy host copy is pinned to 966656 cells, 9.51 GiB of 10.31 reserved",
+      "strata serve: CUDA1: 207152 expert entries, 40578 active layer launches, 1618.4 MiB returned (5919.1 MiB with full rows) in this request; host 880 ms staging+launching, 5002 ms waiting for it in this request"
+    ],
+    "peak_global_ram_gib": 33.77,
+    "min_mem_avail_gib": 29.008,
+    "peak_strata_rss_gib": 27.749,
+    "peak_strata_locked_gib": 0.0,
+    "max_temp_0": 84,
+    "max_temp_1": 68,
+    "max_spill_mib": 0.0,
+    "samples_count": 1800
+  },
+  "yarn1m_shrink_probe": {
+    "http_status": 200,
+    "wall_s": 2.61,
+    "usage": {
+      "prompt_tokens": 34,
+      "completion_tokens": 42,
+      "total_tokens": 76,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 40
+      },
+      "service_tier": "standard"
+    },
+    "content": "4",
+    "reasoning_content": "The user asks in Vietnamese: \"Trả lời ngắn gọn: 2 + 2 = ?\" — \"Answer briefly: 2 + 2 = ?\"\n\nAnswer: 4.",
+    "error": "",
+    "safety_abort": null,
+    "vmstat_delta": {
+      "pswpin": 0,
+      "pswpout": 0,
+      "pgmajfault": 0
+    },
+    "engine_slice": {
+      "llm_calls": 0,
+      "max_prompt_tokens": 0,
+      "total_prefill_ms": 0,
+      "total_decode_ms": 0,
+      "first_ttft_ms": null,
+      "avg_decode_tok_s": null,
+      "kv_growth_peak": null,
+      "avg_expert_hit_pct": null
+    },
+    "engine_log_excerpt": [
+      "strata: KV streaming: the lazy host copy is unpinned to 16384 cells, 0.16 GiB of 10.31 reserved (9.35 GiB back)",
+      "strata serve: CUDA1: 9143 expert entries, 916 active layer launches, 71.4 MiB returned (207.1 MiB with full rows) in this request; host 24 ms staging+launching, 120 ms waiting for it in this request"
+    ],
+    "peak_global_ram_gib": 33.945,
+    "min_mem_avail_gib": 28.832,
+    "peak_strata_rss_gib": 25.719,
+    "peak_strata_locked_gib": 0.0,
+    "max_temp_0": 65,
+    "max_temp_1": 62,
+    "max_spill_mib": 0.0,
+    "samples_count": 2
+  }
+}
