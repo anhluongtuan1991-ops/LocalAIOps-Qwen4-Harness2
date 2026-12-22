@@ -55,6 +55,8 @@ def main() -> None:
                 "terminal_stop": tel.get("terminal_stop"),
                 "tool_calls": tel.get("tool_calls_count"),
                 "native_tool_errors": tel.get("native_tool_errors"),
+                "nested_ok_false_errors": tel.get("nested_ok_false_errors"),
+                "error_categories": tel.get("error_categories"),
                 "tokens": tok,
                 "avg_decode_tok_s": es.get("avg_decode_tok_s"),
                 "avg_expert_hit_pct": es.get("avg_expert_hit_pct"),
@@ -108,6 +110,8 @@ def main() -> None:
                 "terminal_stop": r.get("terminal_stop"),
                 "tokens": r.get("tokens"),
                 "tool_calls": r.get("tool_calls_count"),
+                "native_tool_errors": r.get("native_tool_errors"),
+                "nested_ok_false_errors": r.get("nested_ok_false_errors"),
             })
         par_summary[f"p{p_n}"] = {
             "direct_wall_s": dr.get("suite_wall_s"),
@@ -148,17 +152,18 @@ def main() -> None:
         "```text",
         gate_a_raw.strip(),
         "```",
-        "- Both `NVIDIA GeForce RTX 2070 SUPER` (`sm_75`) and `Quadro P5000` (`sm_61`) produce identical `max_abs_diff = 1.253549e-04`, `nan_inf = 0`, `exit code 0` against the CPU reference (fp16 intermediate rounding across `sm_75` and `sm_61`).",
+        "- **Actual binary exit code:** `gate_a_q4s_parity.cu:149` enforces `nan_inf == 0 && max_abs < 1e-6` (`:176` returns `(ok0 && ok1) ? 0 : 2`). Because `max_abs_diff = 1.253549e-04 > 1e-6`, the binary itself returns **`exit code 2` (FAIL against `< 1e-6` strict criterion)**; the earlier reported `exit code 0` came from `gate_a_q4s_parity 2>&1 | tee ...` without `set -o pipefail` (exit code of `tee`).",
+        "- **Why `max_ulp = 1314586624`:** `gate_a_q4s_parity.cu:140` computes `std::abs((int32_t)a - (int32_t)b)` across IEEE-754 sign-magnitude bit patterns near `0.0f` (`+0.0f` vs `-0.0f` / tiny sign-flipped values). Both `sm_75` and `sm_61` produced the exact same `max_abs_diff = 1.253549e-04` (`nan_inf = 0`) vs CPU fp32 reference (fp16 intermediate rounding); direct GPU0-vs-GPU1 diff and per-stage tensors were **NOT_CAPTURED** by `gate_a_q4s_parity.cu`.",
         "",
         "## 3. P5000 Native Q4S Helper Optimization (`helper_off` vs `helper_auto`, `64K / P1`)",
-        "| Config | Workload | Wall (s) | Stop | Decode (tok/s) | Expert Hit (%) | Max T0 / T1 (°C) | Max VRAM1 (MiB) |",
-        "|---|---|---:|:---:|---:|---:|:---:|---:|",
+        "| Config | Workload | Wall (s) | Stop | Nested `ok=false` Errors | Decode (tok/s) | Expert Hit (%) | Max T0 / T1 (°C) | Max VRAM1 (MiB) |",
+        "|---|---|---:|:---:|---:|---:|---:|:---:|---:|",
     ]
     for cfg_name in ("helper_off", "helper_auto"):
         for r in helper_summary[cfg_name]["runs"]:
             lines.append(
                 f"| `{cfg_name}` | `{r['workload']}` | {r['wall_clock_s']} | `{r['terminal_stop']}` | "
-                f"{r['avg_decode_tok_s']} | {r['avg_expert_hit_pct']} | "
+                f"{r['nested_ok_false_errors']} | {r['avg_decode_tok_s']} | {r['avg_expert_hit_pct']} | "
                 f"{r['max_temp_0']} / {r['max_temp_1']} | {r['max_vram_1_mib']} |"
             )
 
@@ -185,15 +190,16 @@ def main() -> None:
     lines.extend([
         "",
         "## 5. Parallel = 2 & Parallel = 3 (`64K`, `Helper AUTO + --kv-resident 20480`)",
-        "| Parallel | Direct Wall (s) | Simultaneous Overlaps | Markers Clean | Aggregate Decode (tok/s) | OpenCode Slots Stop | OC Wall (s) | Cancel Isolation |",
-        "|---:|---:|---:|:---:|---:|:---:|---:|:---:|",
+        "| Parallel | Direct Wall (s) | Simultaneous Overlaps | Markers Clean | Aggregate Decode (tok/s) | OpenCode Slots Stop | OC Wall (s) | OC Nested `ok=false` | Cancel Isolation | OC GPU TimeSeries |",
+        "|---:|---:|---:|:---:|---:|:---:|---:|---:|:---:|:---:|",
     ])
     for p_k in ("p2", "p3"):
         p = par_summary[p_k]
+        oc_err = sum((s.get("nested_ok_false_errors") or 0) for s in p["slots"])
         lines.append(
             f"| `{p_k.upper()}` | {p['direct_wall_s']} | {p['pairwise_overlaps']} | `{p['all_markers_clean']}` | "
             f"**{p['aggregate_decode_tok_s']}** | `{sum(1 for x in p['oc_stops'] if x)}/{len(p['oc_stops'])}` | "
-            f"{p['oc_wall_s']} | `{p['cancel_stops']}` |"
+            f"{p['oc_wall_s']} | {oc_err} | `{p['cancel_stops']}` | `MISSING/NOT_INSTRUMENTED` |"
         )
 
     lines.extend([

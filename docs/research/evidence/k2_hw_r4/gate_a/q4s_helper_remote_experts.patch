@@ -1,0 +1,82 @@
+diff --git a/engine/src/core/remote_experts.cpp b/engine/src/core/remote_experts.cpp
+index 7d49b26..1e79088 100644
+--- a/engine/src/core/remote_experts.cpp
++++ b/engine/src/core/remote_experts.cpp
+@@ -1,6 +1,10 @@
+ #include "strata/core/remote_experts.hpp"
+ #include "strata/core/device.hpp"   // primary_device() (STRATA_PRIMARY_DEVICE)
+ #include "strata/core/remote_expert_opt.hpp"
++#if defined(STRATA_HAVE_Q4S)
++#include "strata/core/q4s_header.hpp"
++#include "strata/kernels/q4s_expert.hpp"
++#endif
+ 
+ #include "strata/kernels/cpu/expert_layout.hpp"
+ #include "strata/kernels/cpu/hadamard.hpp"
+@@ -220,9 +224,12 @@ bool RemoteExperts::open(int device, int slots, int64_t layers, int64_t experts,
+         close(); return false;
+     }
+ 
+-    const size_t scratch = std::max<size_t>(
++    size_t scratch = std::max<size_t>(
+         (size_t) strata::kernels::moe_hit_grouped_scratch_bytes(CAP, H, FF),
+         strata::kernels::native_expert_scratch_bytes(CAP, FF));
++#if defined(STRATA_HAVE_Q4S)
++    scratch = std::max<size_t>(scratch, strata::kernels::q4s_expert_scratch_bytes(CAP, FF));
++#endif
+     const size_t meta_bytes = sizeof(RemoteMeta) + (remote_opt_ ? remote_opt_->metadata_bytes() : 0);
+     const bool allocated =
+         check(cudaStreamCreateWithFlags(&stream_, cudaStreamNonBlocking), "stream", err, device) &&
+@@ -235,9 +242,15 @@ bool RemoteExperts::open(int device, int slots, int64_t layers, int64_t experts,
+         check(cudaMalloc((void**) &d_scales_, (size_t) CAP * (H / 32) * sizeof(float)), "activation scales", err, device) &&
+         check(cudaMalloc(&d_scratch_, scratch), "scratch", err, device) &&
+         check(cudaMalloc(&d_meta_, meta_bytes), "group metadata", err, device) &&
+-        (!strata::kernels::cpu::hadamard_spec().any() ||
++        ((!strata::kernels::cpu::hadamard_spec().any() && !lay.native) ||
+          check(cudaMalloc((void**) &d_xr_, (size_t) CAP * H * sizeof(float)), "rotated input", err, device));
+     if (!allocated) { close(); return false; }
++#if defined(STRATA_HAVE_Q4S)
++    if (lay.native && !strata::kernels::q4s_init(device)) {
++        err = "CUDA" + std::to_string(device) + " experts: q4s_init failed";
++        close(); return false;
++    }
++#endif
+     if (!check(cudaStreamCreateWithFlags(&read_stream_, cudaStreamNonBlocking), "cache read stream", err, device)) {
+         close();
+         return false;
+@@ -348,15 +361,27 @@ bool RemoteExperts::begin(int64_t layer, const float* x, const int32_t* ids, int
+     if (lay.native) {
+         const auto& fmt = lay.fmt[(size_t) layer];
+         const float* xe = zero_copy_ ? z_x_ : d_x_;
+-        if (fmt.had_gu) {   // APR: Hadamard-folded gate/up take H (s * x)
+-            strata::kernels::hadamard_rows(xe, d_xr_, n_tok, H, fmt.had_block, d_sx_, s);
+-            xe = d_xr_;
++#if defined(STRATA_HAVE_Q4S)
++        if (fmt.gu_type == strata::core::kNativeTypeQ4s && fmt.d_type == strata::core::kNativeTypeQ4s) {
++            strata::kernels::q4s_fwht128(xe, d_xr_, (int) n_tok, (int) H, s);
++            strata::kernels::q4s_expert_grouped(
++                d_ptr_, d_start_, d_count_, d_dst_, d_tok_,
++                groups_, (int64_t) dst_.size(), d_xr_, d_scratch_,
++                zero_copy_ && !reduce ? z_out_ : d_out_,
++                (int) fmt.n_embd, (int) fmt.n_ff, s);
++        } else
++#endif
++        {
++            if (fmt.had_gu) {   // APR: Hadamard-folded gate/up take H (s * x)
++                strata::kernels::hadamard_rows(xe, d_xr_, n_tok, H, fmt.had_block, d_sx_, s);
++                xe = d_xr_;
++            }
++            strata::kernels::quantize_q8_1_rows(xe, n_tok, H, d_q8_, s);
++            auto L = strata::kernels::native_expert_layout(fmt.gu_type, fmt.d_type, fmt.n_embd, fmt.n_ff);
++            if (fmt.had_d) { L.had_block = fmt.had_block; L.d_signs = d_sh_; }
++            strata::kernels::native_expert_grouped(L, d_ptr_, d_start_, d_count_, d_dst_, d_tok_,
++                                                   groups_, (int64_t) dst_.size(), d_q8_, d_scratch_, zero_copy_ && !reduce ? z_out_ : d_out_, s);
+         }
+-        strata::kernels::quantize_q8_1_rows(xe, n_tok, H, d_q8_, s);
+-        auto L = strata::kernels::native_expert_layout(fmt.gu_type, fmt.d_type, fmt.n_embd, fmt.n_ff);
+-        if (fmt.had_d) { L.had_block = fmt.had_block; L.d_signs = d_sh_; }
+-        strata::kernels::native_expert_grouped(L, d_ptr_, d_start_, d_count_, d_dst_, d_tok_,
+-                                               groups_, (int64_t) dst_.size(), d_q8_, d_scratch_, zero_copy_ && !reduce ? z_out_ : d_out_, s);
+     } else {
+         strata::kernels::quantize_q8_0_scaled(zero_copy_ ? z_x_ : d_x_, d_q8_, d_scales_, n_tok * H, s);
+         strata::kernels::moe_grouped_s2_window(d_ptr_, d_start_, d_count_, d_dst_, d_tok_,

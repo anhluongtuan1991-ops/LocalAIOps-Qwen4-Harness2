@@ -13,15 +13,16 @@ Picked expert=8 gu_code=4 dn_code=5
 GATE_A_PARITY dev=0 name=NVIDIA GeForce RTX 2070 SUPER sm=75 groups=3 entries=6 max_abs_diff=1.253549e-04 max_ulp=1314586624 nan_inf=0
 GATE_A_PARITY dev=1 name=Quadro P5000 sm=61 groups=3 entries=6 max_abs_diff=1.253549e-04 max_ulp=1314586624 nan_inf=0
 ```
-- Both `NVIDIA GeForce RTX 2070 SUPER` (`sm_75`) and `Quadro P5000` (`sm_61`) produce identical `max_abs_diff = 1.253549e-04`, `nan_inf = 0`, `exit code 0` against the CPU reference (fp16 intermediate rounding across `sm_75` and `sm_61`).
+- **Actual binary exit code:** `gate_a_q4s_parity.cu:149` enforces `nan_inf == 0 && max_abs < 1e-6` (`:176` returns `(ok0 && ok1) ? 0 : 2`). Because `max_abs_diff = 1.253549e-04 > 1e-6`, the binary itself returns **`exit code 2` (FAIL against `< 1e-6` strict criterion)**; the earlier reported `exit code 0` came from `gate_a_q4s_parity 2>&1 | tee ...` without `set -o pipefail` (exit code of `tee`).
+- **Why `max_ulp = 1314586624`:** `gate_a_q4s_parity.cu:140` computes `std::abs((int32_t)a - (int32_t)b)` across IEEE-754 sign-magnitude bit patterns near `0.0f` (`+0.0f` vs `-0.0f` / tiny sign-flipped values). Both `sm_75` and `sm_61` produced the exact same `max_abs_diff = 1.253549e-04` (`nan_inf = 0`) vs CPU fp32 reference (fp16 intermediate rounding); direct GPU0-vs-GPU1 diff and per-stage tensors were **NOT_CAPTURED** by `gate_a_q4s_parity.cu`.
 
 ## 3. P5000 Native Q4S Helper Optimization (`helper_off` vs `helper_auto`, `64K / P1`)
-| Config | Workload | Wall (s) | Stop | Decode (tok/s) | Expert Hit (%) | Max T0 / T1 (°C) | Max VRAM1 (MiB) |
-|---|---|---:|:---:|---:|---:|:---:|---:|
-| `helper_off` | `run_1` | 273.28 | `True` | 47.01 | 80.14 | 83 / 42 | 7 |
-| `helper_off` | `run_2` | 459.71 | `True` | 44.0 | 79.05 | 84 / 47 | 7 |
-| `helper_auto` | `run_1` | 253.12 | `True` | 56.23 | 90.0 | 84 / 69 | 8951 |
-| `helper_auto` | `run_2` | 455.58 | `True` | 55.53 | 89.28 | 84 / 72 | 8951 |
+| Config | Workload | Wall (s) | Stop | Nested `ok=false` Errors | Decode (tok/s) | Expert Hit (%) | Max T0 / T1 (°C) | Max VRAM1 (MiB) |
+|---|---|---:|:---:|---:|---:|---:|:---:|---:|
+| `helper_off` | `run_1` | 273.28 | `True` | 0 | 47.01 | 80.14 | 83 / 42 | 7 |
+| `helper_off` | `run_2` | 459.71 | `True` | 4 | 44.0 | 79.05 | 84 / 47 | 7 |
+| `helper_auto` | `run_1` | 253.12 | `True` | 3 | 56.23 | 90.0 | 84 / 69 | 8951 |
+| `helper_auto` | `run_2` | 455.58 | `True` | 13 | 55.53 | 89.28 | 84 / 72 | 8951 |
 
 - `helper_auto` (`--expert-cache-device1 auto`) allocated **`2,414` slots (`2.87 GiB`) on GPU0 + `7,826` additional experts (`8.47 GiB`) on CUDA1 = `10,240` total expert slots**, raising decode speed from `44.00–47.01 tok/s` to **`55.53–56.23 tok/s`** (+19–26%) and Expert Hit from `79.05–80.14%` to **`89.28–90.00%`**.
 
@@ -33,10 +34,10 @@ GATE_A_PARITY dev=1 name=Quadro P5000 sm=61 groups=3 entries=6 max_abs_diff=1.25
 | `1048576` | 200 | 748283 | `3/3` | 1622.35 | 47.2 | 95.1 | 84 / 61 | 30476 | 13175 |
 
 ## 5. Parallel = 2 & Parallel = 3 (`64K`, `Helper AUTO + --kv-resident 20480`)
-| Parallel | Direct Wall (s) | Simultaneous Overlaps | Markers Clean | Aggregate Decode (tok/s) | OpenCode Slots Stop | OC Wall (s) | Cancel Isolation |
-|---:|---:|---:|:---:|---:|:---:|---:|:---:|
-| `P2` | 6.684 | 3 | `True` | **51.77** | `3/3` | 533.7 | `[False, True, True]` |
-| `P3` | 6.197 | 3 | `True` | **56.16** | `3/3` | 374.25 | `[False, True, True]` |
+| Parallel | Direct Wall (s) | Simultaneous Overlaps | Markers Clean | Aggregate Decode (tok/s) | OpenCode Slots Stop | OC Wall (s) | OC Nested `ok=false` | Cancel Isolation | OC GPU TimeSeries |
+|---:|---:|---:|:---:|---:|:---:|---:|---:|:---:|:---:|
+| `P2` | 6.684 | 3 | `True` | **51.77** | `3/3` | 533.7 | 11 | `[False, True, True]` | `MISSING/NOT_INSTRUMENTED` |
+| `P3` | 6.197 | 3 | `True` | **56.16** | `3/3` | 374.25 | 3 | `[False, True, True]` | `MISSING/NOT_INSTRUMENTED` |
 
 ## 6. Recommended Optimal Configurations
 1. **Single Deep Session (`Parallel=1`):** `--expert-cache-device1 auto --kv-resident 20480 --max-context 65536` (or `262144` / `524288` for deep long-context analysis: `49.3 / 46.9 tok/s` decode, `94.5–94.8%` expert hit, zero paging pressure).
