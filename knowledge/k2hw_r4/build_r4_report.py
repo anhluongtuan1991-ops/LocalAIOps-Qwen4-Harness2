@@ -35,6 +35,9 @@ def _ts_stats(ts: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 def main() -> None:
     gate_a_raw = (EVIDENCE_DIR / "gate_a_exact_parity.log").read_text(encoding="utf-8")
+    gate_a_v2_raw = (EVIDENCE_DIR / "gate_a" / "gate_a_v2_real_blobs.log").read_text(encoding="utf-8")
+    q4s_off_0 = (EVIDENCE_DIR / "gate_a" / "q4s_parity_official_gpu0.log").read_text(encoding="utf-8")
+    q4s_off_1 = (EVIDENCE_DIR / "gate_a" / "q4s_parity_official_gpu1.log").read_text(encoding="utf-8")
     gate_a_rows = []
     for ln in gate_a_raw.splitlines():
         if ln.startswith("GATE_A_PARITY "):
@@ -148,12 +151,27 @@ def main() -> None:
         "- **Owner-delegated Lab permissions:** `is_owner_delegated_lab_permission` auto-approved Lab read/SSH/SQL/Docker commands without touching `portal_live`.",
         "- **Invariants preserved:** `Qwen4-35B-A3B-Compact` (`Q4S`), `effort: high`, `thinking: on`, `--spec 3 --spec-long-ctx 3072`, `39/39` `harness2/` upstream files unchanged, no Layer Split.",
         "",
-        "## 2. Gate A — Q4S Numerical Parity (CPU vs `sm_75` vs `sm_61`)",
+        "## 2. Gate A — Q4S Numerical Parity (Official `q4s_parity` + Fixed Real-Blob Oracle)",
+        "### 2.1. Official Strata Upstream `q4s_parity` (SHA-256 `d092fc53...`)",
+        "**GPU 0 (`NVIDIA GeForce RTX 2070 SUPER`, `UUID: GPU-7f2cdd9d-5fb7-22a8-ddb4-cb0366caf53c`, `sm_75`):**",
+        "```text",
+        q4s_off_0.strip(),
+        "```",
+        "**GPU 1 (`Quadro P5000`, `UUID: GPU-4837ff47-29c0-9d1b-ecb1-3b9b816a5504`, `sm_61`):**",
+        "```text",
+        q4s_off_1.strip(),
+        "```",
+        "### 2.2. Fixed Real-Blob + `RemoteExperts` Parity (`gate_a_q4s_parity_v2.cu`, SHA-256 `3d7c55d6...`)",
+        "```text",
+        gate_a_v2_raw.strip(),
+        "```",
+        "- Removing the double `q4_silu` / `S_xd` bug from the CPU oracle and matching `q4_lite` geometry yields **bit-exact `0.000000e+00` (`max_ulp = 0`, `nan_inf = 0`, `EXIT_CODE = 0`)** across CPU vs `GPU0 (sm_75)`, CPU vs `GPU1 (sm_61)`, `GPU1 vs GPU0`, and `RemoteExperts::begin()/finish()` (`24/24` owned, `0 ULP`).",
+        "",
+        "### 2.3. Historical Defective Oracle Log (Preserved for Audit)",
         "```text",
         gate_a_raw.strip(),
         "```",
-        "- **Actual binary exit code:** `gate_a_q4s_parity.cu:149` enforces `nan_inf == 0 && max_abs < 1e-6` (`:176` returns `(ok0 && ok1) ? 0 : 2`). Because `max_abs_diff = 1.253549e-04 > 1e-6`, the binary itself returns **`exit code 2` (FAIL against `< 1e-6` strict criterion)**; the earlier reported `exit code 0` came from `gate_a_q4s_parity 2>&1 | tee ...` without `set -o pipefail` (exit code of `tee`).",
-        "- **Why `max_ulp = 1314586624`:** `gate_a_q4s_parity.cu:140` computes `std::abs((int32_t)a - (int32_t)b)` across IEEE-754 sign-magnitude bit patterns near `0.0f` (`+0.0f` vs `-0.0f` / tiny sign-flipped values). Both `sm_75` and `sm_61` produced the exact same `max_abs_diff = 1.253549e-04` (`nan_inf = 0`) vs CPU fp32 reference (fp16 intermediate rounding); direct GPU0-vs-GPU1 diff and per-stage tensors were **NOT_CAPTURED** by `gate_a_q4s_parity.cu`.",
+        "- `gate_a_q4s_parity.cu` (historical) had a defective double-activation CPU oracle and asserted `< 1e-6` (`exit code 2`, masked as `0` by `| tee`).",
         "",
         "## 3. P5000 Native Q4S Helper Optimization (`helper_off` vs `helper_auto`, `64K / P1`)",
         "| Config | Workload | Wall (s) | Stop | Nested `ok=false` Errors | Decode (tok/s) | Expert Hit (%) | Max T0 / T1 (°C) | Max VRAM1 (MiB) |",
@@ -190,7 +208,7 @@ def main() -> None:
     lines.extend([
         "",
         "## 5. Parallel = 2 & Parallel = 3 (`64K`, `Helper AUTO + --kv-resident 20480`)",
-        "| Parallel | Direct Wall (s) | Simultaneous Overlaps | Markers Clean | Aggregate Decode (tok/s) | OpenCode Slots Stop | OC Wall (s) | OC Nested `ok=false` | Cancel Isolation | OC GPU TimeSeries |",
+        "| Parallel | Direct Wall (s) | Simultaneous Overlaps | Markers Clean | Aggregate Completion (tok/s) | OpenCode Slots Stop | OC Wall (s) | OC Nested `ok=false` | Cancel Isolation | OC GPU TimeSeries |",
         "|---:|---:|---:|:---:|---:|:---:|---:|---:|:---:|:---:|",
     ])
     for p_k in ("p2", "p3"):
@@ -205,10 +223,10 @@ def main() -> None:
     lines.extend([
         "",
         "## 6. Recommended Optimal Configurations",
-        "1. **Single Deep Session (`Parallel=1`):** `--expert-cache-device1 auto --kv-resident 20480 --max-context 65536` (or `262144` / `524288` for deep long-context analysis: `49.3 / 46.9 tok/s` decode, `94.5–94.8%` expert hit, zero paging pressure).",
-        "2. **Parallel = 2 (`64K`):** `--parallel 2 --expert-cache-device1 auto --kv-resident 20480` (`51.77 tok/s` aggregate decode, `3/3` unblocked Lab tasks, clean `[False, True, True]` cancel isolation).",
-        "3. **Parallel = 3 (`64K`):** `--parallel 3 --expert-cache-device1 auto --kv-resident 20480` (`56.16 tok/s` aggregate decode, `3/3` unblocked Lab tasks, clean `[False, True, True]` cancel isolation).",
-        "4. **Maximum Practical Context Window:** **`524,288` tokens (`512K`)** for zero-paging responsiveness (`379,115` actual tokens, `445.5s` TTFT, `46.9 tok/s` decode, `3/3` accuracy); **`1,048,576` tokens (`1M`)** is functionally verified (`748,283` actual tokens, `3/3` accuracy, `47.2 tok/s` decode) at higher prefill latency (`1,622.4s`) with minor OS paging (`pgmajfault=13,175`).",
+        "1. **Single Deep Session (`Parallel=1`):** `--expert-cache-device1 auto --kv-resident 20480 --max-context 65536` (or `262144` / `524288` for deep long-context analysis: `49.3 / 46.9 tok/s` decode, `94.5–94.8%` expert hit, `pgmajfault = 31 / 128`).",
+        "2. **Parallel = 2 (`64K`):** `--parallel 2 --expert-cache-device1 auto --kv-resident 20480` (`51.77 tok/s` aggregate completion rate, `3/3` unblocked Lab tasks, clean `[False, True, True]` cancel isolation).",
+        "3. **Parallel = 3 (`64K`):** `--parallel 3 --expert-cache-device1 auto --kv-resident 20480` (`56.16 tok/s` aggregate completion rate, `3/3` unblocked Lab tasks, clean `[False, True, True]` cancel isolation).",
+        "4. **Maximum Practical Context Window:** **`524,288` tokens (`512K`)** (`379,115` actual prompt tokens tested, `445.5s` TTFT, `46.9 tok/s` decode, `3/3` accuracy, `pgmajfault = 128`); **`1,048,576` tokens (`1M`)** is partially verified at **`748,283` actual prompt tokens** (`3/3` accuracy, `47.2 tok/s` decode, `1,622.4s` prefill, `pgmajfault = 13,175`).",
         "5. **Hardware Utilization:** `RTX 2070 SUPER` (`GPU0`) as main compute + `Quadro P5000` (`GPU1`) as Native Q4S Expert Helper (`7,826` cached experts) + `64 GiB RAM` (`--kv-resident 20480` + conversation cache `24,576 MiB`).",
         "",
         "## 7. Production Baseline Restored",
