@@ -149,7 +149,7 @@ def switch_r5_candidate(
     args = set_flag(args, "--spec-long-ctx", "3072")
     args = set_flag(args, "--max-context", str(ctx))
     args = set_flag(args, "--kv", kv_fmt)
-    if kv_resident > 0:
+    if kv_resident >= 0:
         args = [a for a in args if a != "--kv-grow"]
         args = set_flag(args, "--kv-resident", str(kv_resident))
     args = set_flag(args, "--conversation-cache-mib", str(conv_cache_mib))
@@ -427,11 +427,358 @@ def run_cp1() -> None:
     (OUT_DIR / "cp1_results.json").write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+def post_concurrent_chats_monitored(
+    prompts: List[Tuple[str, str]],
+    *,
+    engine_log_path: Path,
+    child_pid: Optional[int],
+    timeout_s: int = 3600,
+    max_tokens: int = 1024,
+) -> Dict[str, Any]:
+    """Run N concurrent /v1/chat/completions via curl with 1s safety abort (kills curl on >=55GiB or thermal)."""
+    vm_before = read_vmstat()
+    log_off = engine_log_path.stat().st_size if engine_log_path.exists() else 0
+    stop_evt = threading.Event()
+    series: List[Dict[str, Any]] = []
+    abort_reason: Optional[str] = None
+    procs: List[subprocess.Popen] = []
+    tmp_files: List[Tuple[str, Path, Path]] = []
+
+    for label, text in prompts:
+        req_p = OUT_DIR / f"_tmp_req_{label}.json"
+        resp_p = OUT_DIR / f"_tmp_resp_{label}.json"
+        req_p.write_text(json.dumps({
+            "model": "qwen4-35b-a3b-compact",
+            "messages": [{"role": "user", "content": text}],
+            "max_tokens": max_tokens,
+            "temperature": 0.0,
+        }), encoding="utf-8")
+        tmp_files.append((label, req_p, resp_p))
+
+    def sampler():
+        nonlocal abort_reason
+        while not stop_evt.is_set():
+            snap = sample_system_snapshot(child_pid)
+            series.append(snap)
+            ab = check_r5_safety(snap)
+            if ab and not abort_reason:
+                abort_reason = ab
+                for pr in procs:
+                    try:
+                        pr.kill()
+                    except Exception:
+                        pass
+                stop_evt.set()
+                break
+            stop_evt.wait(1.0)
+
+    th = threading.Thread(target=sampler, daemon=True)
+    th.start()
+    t0 = time.time()
+    for _, req_p, resp_p in tmp_files:
+        pr = subprocess.Popen(
+            [
+                "curl", "-sS", "--max-time", str(timeout_s),
+                "-H", "Content-Type: application/json",
+                "-d", f"@{req_p}",
+                "-o", str(resp_p),
+                "-w", "%{http_code}",
+                "http://127.0.0.1:8080/v1/chat/completions",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        procs.append(pr)
+
+    slot_results = []
+    for (label, req_p, resp_p), pr in zip(tmp_files, procs):
+        out_s, err_s = pr.communicate()
+        http_code = int(out_s.strip()) if out_s.strip().isdigit() else 0
+        body = {}
+        if resp_p.exists() and resp_p.stat().st_size > 0:
+            try:
+                body = json.loads(resp_p.read_text(encoding="utf-8", errors="replace"))
+            except Exception:
+                pass
+        msg = ((body.get("choices") or [{}])[0].get("message") or {})
+        slot_results.append({
+            "label": label,
+            "http_status": http_code,
+            "usage": body.get("usage") or {},
+            "content_head": (msg.get("content") or "")[:400],
+            "stderr": err_s.strip(),
+            "returncode": pr.returncode,
+        })
+        req_p.unlink(missing_ok=True)
+        resp_p.unlink(missing_ok=True)
+
+    stop_evt.set()
+    th.join(timeout=5)
+    wall_s = round(time.time() - t0, 2)
+    vm_after = read_vmstat()
+    new_log = ""
+    if engine_log_path.exists():
+        with open(engine_log_path, "r", encoding="utf-8", errors="replace") as fh:
+            fh.seek(log_off)
+            new_log = fh.read()
+    return {
+        "wall_s": wall_s,
+        "safety_abort": abort_reason,
+        "slots": slot_results,
+        "vmstat_delta": {k: vm_after.get(k, 0) - vm_before.get(k, 0) for k in vm_before},
+        "engine_slice": parse_engine_slice(engine_log_path, log_off),
+        "engine_log_excerpt": [ln for ln in new_log.splitlines() if any(k in ln for k in ("lazy", "unpinned", "spill", "CUDA1", "slot", "batch"))][:40],
+        "peak_global_ram_gib": max((s["mem"].get("GlobalUsedGiB", 0) for s in series), default=0),
+        "min_mem_avail_gib": min((s["mem"].get("MemAvailGiB", 999) for s in series), default=0),
+        "peak_strata_rss_gib": round(max(((s.get("smaps_kib") or {}).get("Rss", 0) for s in series), default=0) / (1024 * 1024), 3),
+        "peak_strata_locked_gib": round(max(((s.get("smaps_kib") or {}).get("Locked", 0) for s in series), default=0) / (1024 * 1024), 3),
+        "max_temp_0": max((g["temp_c"] for s in series for g in s["gpus"] if g["idx"] == 0), default=0),
+        "max_temp_1": max((g["temp_c"] for s in series for g in s["gpus"] if g["idx"] == 1), default=0),
+        "max_spill_mib": round(max((s.get("spill_bytes", 0) for s in series), default=0) / (1024 * 1024), 2),
+        "samples_count": len(series),
+    }
+
+
+def run_cp2_p3(*, kv_fmt: str = "int8", kv_resident: int = 12288, conv_cache_mib: int = 4096, tag_prefix: str = "cp2_p3_int8") -> None:
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    print(f"=== [{tag_prefix}] Starting 1M / Parallel=3 ({kv_fmt}, kv_res={kv_resident}, conv={conv_cache_mib}MiB) ===", flush=True)
+    sw = switch_r5_candidate(
+        tag_prefix,
+        parallel=3,
+        ctx=1048576,
+        kv_fmt=kv_fmt,
+        kv_resident=kv_resident,
+        conv_cache_mib=conv_cache_mib,
+        lazy=True,
+        shrink=True,
+        yarn=True,
+    )
+    eng_log = Path(sw["engine_log"])
+    pid = sw["child_pid"]
+    print(f"[{tag_prefix}_READY] pid={pid} startup_ram={sw['startup_snapshot']['mem'].get('GlobalUsedGiB')}GiB", flush=True)
+
+    # Outcome B1: 3 concurrent OpenCode Lab AIOps tasks + cancel isolation
+    lab_prompts = [
+        ("R5_P3_PG", "Kiểm tra nhanh (read-only) trạng thái `lab-pg`: role primary/replica và số kết nối active."),
+        ("R5_P3_INFRA", "Kiểm tra nhanh (read-only) `lab-infra` Nginx `:18080/health` và HAProxy `:18081/health`."),
+        ("R5_P3_LOG", "Đọc `/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory/scratch/k2hw_p_log.txt` và nêu dịch vụ/mã lỗi."),
+    ]
+    oc_res = run_concurrent_lab_sessions(WORKSPACE_DIR, lab_prompts, cancel_index=None, wall_budget_s=900)
+    oc_stops = [s.get("terminal_stop") for s in oc_res.get("sessions") or []]
+    oc_cancel = run_concurrent_lab_sessions(WORKSPACE_DIR, lab_prompts, cancel_index=0, cancel_after_s=4.0, wall_budget_s=900)
+    cancel_stops = [s.get("terminal_stop") for s in oc_cancel.get("sessions") or []]
+    print(f"[{tag_prefix}_LAB] oc_stops={oc_stops} wall={oc_res.get('wall_clock_s')}s cancel_stops={cancel_stops}", flush=True)
+
+    # Outcome B2: Mixed lengths (1x ~260K + 2x ~4K) simultaneously
+    p_med, f_med = build_reasoning_1m_prompt(260000, seed=311)
+    p_s1, _ = build_reasoning_1m_prompt(4000, seed=312)
+    p_s2, _ = build_reasoning_1m_prompt(4000, seed=313)
+    res_b_mixed = post_concurrent_chats_monitored(
+        [("mixed_long", p_med), ("mixed_s1", p_s1), ("mixed_s2", p_s2)],
+        engine_log_path=eng_log,
+        child_pid=pid,
+        timeout_s=1800,
+    )
+    print(
+        f"[{tag_prefix}_MIXED] wall={res_b_mixed['wall_s']}s peak_ram={res_b_mixed['peak_global_ram_gib']}GiB "
+        f"abort={res_b_mixed['safety_abort']} http={[s['http_status'] for s in res_b_mixed['slots']]}",
+        flush=True,
+    )
+
+    # Outcome C: 3 simultaneous near-full (~950K each) with 55 GiB hard safety abort
+    res_c_near_full = None
+    if not res_b_mixed["safety_abort"]:
+        p_c1, f_c1 = build_reasoning_1m_prompt(950000, seed=401)
+        p_c2, f_c2 = build_reasoning_1m_prompt(950000, seed=402)
+        p_c3, f_c3 = build_reasoning_1m_prompt(950000, seed=403)
+        res_c_near_full = post_concurrent_chats_monitored(
+            [("c1_950k", p_c1), ("c2_950k", p_c2), ("c3_950k", p_c3)],
+            engine_log_path=eng_log,
+            child_pid=pid,
+            timeout_s=3600,
+        )
+        res_c_near_full["facts"] = [f_c1, f_c2, f_c3]
+        print(
+            f"[{tag_prefix}_C_NEAR_FULL] wall={res_c_near_full['wall_s']}s peak_ram={res_c_near_full['peak_global_ram_gib']}GiB "
+            f"abort={res_c_near_full['safety_abort']} http={[s['http_status'] for s in res_c_near_full['slots']]}",
+            flush=True,
+        )
+
+    out = {
+        "switch": sw,
+        "oc_lab": oc_res,
+        "oc_cancel": oc_cancel,
+        "mixed_b": {"facts_long": f_med, **res_b_mixed},
+        "near_full_c": res_c_near_full,
+    }
+    (OUT_DIR / f"{tag_prefix}_results.json").write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def run_cp2_p2(*, kv_fmt: str = "int8", kv_resident: int = 12288, conv_cache_mib: int = 4096, tag_prefix: str = "cp2_p2_int8") -> None:
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    print(f"=== [{tag_prefix}] Starting 1M / Parallel=2 ({kv_fmt}, kv_res={kv_resident}, conv={conv_cache_mib}MiB) ===", flush=True)
+    sw = switch_r5_candidate(
+        tag_prefix,
+        parallel=2,
+        ctx=1048576,
+        kv_fmt=kv_fmt,
+        kv_resident=kv_resident,
+        conv_cache_mib=conv_cache_mib,
+        lazy=True,
+        shrink=True,
+        yarn=True,
+    )
+    eng_log = Path(sw["engine_log"])
+    pid = sw["child_pid"]
+    print(f"[{tag_prefix}_READY] pid={pid} startup_ram={sw['startup_snapshot']['mem'].get('GlobalUsedGiB')}GiB", flush=True)
+
+    lab_prompts = [
+        ("R5_P2_PG", "Kiểm tra nhanh (read-only) trạng thái `lab-pg`: role primary/replica và số kết nối active."),
+        ("R5_P2_INFRA", "Kiểm tra nhanh (read-only) `lab-infra` Nginx `:18080/health` và HAProxy `:18081/health`."),
+    ]
+    oc_res = run_concurrent_lab_sessions(WORKSPACE_DIR, lab_prompts, cancel_index=None, wall_budget_s=900)
+    oc_stops = [s.get("terminal_stop") for s in oc_res.get("sessions") or []]
+    oc_cancel = run_concurrent_lab_sessions(WORKSPACE_DIR, lab_prompts, cancel_index=0, cancel_after_s=4.0, wall_budget_s=900)
+    cancel_stops = [s.get("terminal_stop") for s in oc_cancel.get("sessions") or []]
+    print(f"[{tag_prefix}_LAB] oc_stops={oc_stops} wall={oc_res.get('wall_clock_s')}s cancel_stops={cancel_stops}", flush=True)
+
+    p_med, f_med = build_reasoning_1m_prompt(260000, seed=321)
+    p_s1, _ = build_reasoning_1m_prompt(4000, seed=322)
+    res_b_mixed = post_concurrent_chats_monitored(
+        [("mixed_long", p_med), ("mixed_s1", p_s1)],
+        engine_log_path=eng_log,
+        child_pid=pid,
+        timeout_s=1800,
+    )
+    print(
+        f"[{tag_prefix}_MIXED] wall={res_b_mixed['wall_s']}s peak_ram={res_b_mixed['peak_global_ram_gib']}GiB "
+        f"abort={res_b_mixed['safety_abort']} http={[s['http_status'] for s in res_b_mixed['slots']]}",
+        flush=True,
+    )
+
+    res_c_near_full = None
+    if not res_b_mixed["safety_abort"]:
+        p_c1, f_c1 = build_reasoning_1m_prompt(950000, seed=411)
+        p_c2, f_c2 = build_reasoning_1m_prompt(950000, seed=412)
+        res_c_near_full = post_concurrent_chats_monitored(
+            [("c1_950k", p_c1), ("c2_950k", p_c2)],
+            engine_log_path=eng_log,
+            child_pid=pid,
+            timeout_s=3600,
+        )
+        res_c_near_full["facts"] = [f_c1, f_c2]
+        print(
+            f"[{tag_prefix}_C_NEAR_FULL] wall={res_c_near_full['wall_s']}s peak_ram={res_c_near_full['peak_global_ram_gib']}GiB "
+            f"abort={res_c_near_full['safety_abort']} http={[s['http_status'] for s in res_c_near_full['slots']]}",
+            flush=True,
+        )
+
+    out = {
+        "switch": sw,
+        "oc_lab": oc_res,
+        "oc_cancel": oc_cancel,
+        "mixed_b": {"facts_long": f_med, **res_b_mixed},
+        "near_full_c": res_c_near_full,
+    }
+    (OUT_DIR / f"{tag_prefix}_results.json").write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def run_cp2_p3_envelope() -> None:
+    """Measure the exact max-context ceiling where Parallel=3 + P5000 Helper AUTO fits on 8 GiB CUDA0."""
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    # 1. Check 512K (ctx=524288) Parallel=3 INT8 kvres=8192
+    p3_512k_info = None
+    try:
+        sw512 = switch_r5_candidate(
+            "cp2_p3_512k_int8",
+            parallel=3,
+            ctx=524288,
+            kv_fmt="int8",
+            kv_resident=8192,
+            conv_cache_mib=4096,
+            lazy=True,
+            shrink=True,
+            yarn=True,
+        )
+        eng_512 = Path(sw512["engine_log"]).read_text(encoding="utf-8", errors="replace") if Path(sw512["engine_log"]).exists() else ""
+        p3_512k_info = {
+            "switch": sw512,
+            "vram_lines": [ln for ln in eng_512.splitlines() if any(k in ln for k in ("--batch", "expert cache", "CUDA1", "remote experts"))][:15],
+        }
+        print(f"[CP2_512K_P3] lines={p3_512k_info['vram_lines'][:5]}", flush=True)
+    except Exception as e:
+        p3_512k_info = {"error": str(e)}
+        print(f"[CP2_512K_P3_FAIL] {e}", flush=True)
+
+    # 2. Run 256K (ctx=262144) Parallel=3 INT8 kvres=12288 Helper AUTO
+    print("=== [cp2_p3_256k_int8] Starting 256K / Parallel=3 (int8, kv_res=12288, Helper AUTO) ===", flush=True)
+    sw = switch_r5_candidate(
+        "cp2_p3_256k_int8",
+        parallel=3,
+        ctx=262144,
+        kv_fmt="int8",
+        kv_resident=12288,
+        conv_cache_mib=4096,
+        lazy=True,
+        shrink=True,
+        yarn=False,
+    )
+    eng_log = Path(sw["engine_log"])
+    pid = sw["child_pid"]
+    print(f"[cp2_p3_256k_READY] pid={pid} startup_ram={sw['startup_snapshot']['mem'].get('GlobalUsedGiB')}GiB", flush=True)
+
+    lab_prompts = [
+        ("R5_256K_P3_PG", "Kiểm tra nhanh (read-only) trạng thái `lab-pg`: role primary/replica và số kết nối active."),
+        ("R5_256K_P3_INFRA", "Kiểm tra nhanh (read-only) `lab-infra` Nginx `:18080/health` và HAProxy `:18081/health`."),
+        ("R5_256K_P3_LOG", "Đọc `/data/aiops-qwen4/k1_eval/arms/arm_b_skills_memory/scratch/k2hw_p_log.txt` và nêu dịch vụ/mã lỗi."),
+    ]
+    oc_res = run_concurrent_lab_sessions(WORKSPACE_DIR, lab_prompts, cancel_index=None, wall_budget_s=900)
+    oc_stops = [s.get("terminal_stop") for s in oc_res.get("sessions") or []]
+    oc_cancel = run_concurrent_lab_sessions(WORKSPACE_DIR, lab_prompts, cancel_index=0, cancel_after_s=4.0, wall_budget_s=900)
+    cancel_stops = [s.get("terminal_stop") for s in oc_cancel.get("sessions") or []]
+    print(f"[cp2_p3_256k_LAB] oc_stops={oc_stops} wall={oc_res.get('wall_clock_s')}s cancel_stops={cancel_stops}", flush=True)
+
+    p_c1, f_c1 = build_reasoning_1m_prompt(160000, seed=501)
+    p_c2, f_c2 = build_reasoning_1m_prompt(160000, seed=502)
+    p_c3, f_c3 = build_reasoning_1m_prompt(160000, seed=503)
+    res_3x160k = post_concurrent_chats_monitored(
+        [("p3_160k_1", p_c1), ("p3_160k_2", p_c2), ("p3_160k_3", p_c3)],
+        engine_log_path=eng_log,
+        child_pid=pid,
+        timeout_s=1800,
+    )
+    print(
+        f"[cp2_p3_256k_3x160K] wall={res_3x160k['wall_s']}s peak_ram={res_3x160k['peak_global_ram_gib']}GiB "
+        f"abort={res_3x160k['safety_abort']} http={[s['http_status'] for s in res_3x160k['slots']]}",
+        flush=True,
+    )
+
+    out = {
+        "probe_512k_p3": p3_512k_info,
+        "switch_256k_p3": sw,
+        "oc_lab": oc_res,
+        "oc_cancel": oc_cancel,
+        "concurrent_3x160k": {"facts": [f_c1, f_c2, f_c3], **res_3x160k},
+    }
+    (OUT_DIR / "cp2_p3_envelope_results.json").write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "cp1"
     try:
         if mode == "cp1":
             run_cp1()
+        elif mode == "cp2_p2_int8":
+            run_cp2_p2(kv_fmt="int8", kv_resident=12288, conv_cache_mib=4096, tag_prefix="cp2_p2_int8")
+        elif mode == "cp2b_p2_k8v4":
+            run_cp2_p2(kv_fmt="k8v4", kv_resident=4096, conv_cache_mib=2048, tag_prefix="cp2b_p2_k8v4")
+        elif mode == "cp2_p3_envelope":
+            run_cp2_p3_envelope()
+        elif mode == "cp2_p3_int8":
+            run_cp2_p3(kv_fmt="int8", kv_resident=12288, conv_cache_mib=4096, tag_prefix="cp2_p3_int8_kvres12k")
+        elif mode == "cp2b_p3_k8v4":
+            run_cp2_p3(kv_fmt="k8v4", kv_resident=4096, conv_cache_mib=2048, tag_prefix="cp2b_p3_k8v4")
     finally:
         print("=== RESTORING PRODUCTION 64K / P1 / P5000 OFF ===", flush=True)
         rp = restore_production_baseline()

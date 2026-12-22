@@ -1,0 +1,124 @@
+{
+  "overall_status": "PARTIAL",
+  "outcome_a_1m_p1": {
+    "status": "PASS",
+    "actual_prompt_tokens": 957709,
+    "completion_tokens": 2048,
+    "reasoning_tokens": 692,
+    "hits": {
+      "trace_id": true,
+      "override_host": true,
+      "root_error": true
+    },
+    "wall_s": 2435.74,
+    "peak_global_ram_gib": 33.77,
+    "min_mem_avail_gib": 29.008,
+    "max_temp_0": 84,
+    "max_temp_1": 68,
+    "vmstat_delta": {
+      "pswpin": 129,
+      "pswpout": 0,
+      "pgmajfault": 81
+    },
+    "followup_cached_tokens": 23817,
+    "lab_rca_stop": true,
+    "lab_rca_tools": 7,
+    "lab_rca_nested_err": 1,
+    "shrink_excerpt": [
+      "strata: KV streaming: the lazy host copy is unpinned to 16384 cells, 0.16 GiB of 10.31 reserved (9.35 GiB back)",
+      "strata serve: CUDA1: 9143 expert entries, 916 active layer launches, 71.4 MiB returned (207.1 MiB with full rows) in this request; host 24 ms staging+launching, 120 ms waiting for it in this request"
+    ]
+  },
+  "outcome_b_1m_p3_mixed": {
+    "status": "NOT_MET",
+    "reason": "8 GiB CUDA0 VRAM wall at max_context=1048576 (slot 2 rejected under INT8; 0 CUDA0 expert slots -> P5000 Helper disabled under K8V4)",
+    "proof_lines": {
+      "1m_p3_int8_kvres20480": [
+        "strata generate: --batch 3: the slots' K/V takes 10.31 GiB of pinned RAM each; 54.9 GiB are available, of which the engine still loads 15.3 GiB",
+        "strata generate: WARNING: --batch 3: slot 2's session does not fit on CUDA0 (1.78 GiB each, 0.15 GiB free); 2 slots",
+        "strata generate: --batch: 2 slot sessions on CUDA0 (1.78 GiB each); 0.15 GiB free",
+        "strata generate: mtp: Q4S MTP experts (308 MiB) do not fit in VRAM (92 MiB of 7786 MiB VRAM free on this GPU)"
+      ],
+      "1m_p3_int8_kvres12288": [
+        "strata generate: --batch 3: the slots' K/V takes 10.31 GiB of pinned RAM each; 54.9 GiB are available, of which the engine still loads 15.3 GiB",
+        "strata generate: WARNING: --batch 3: slot 2's session does not fit on CUDA0 (1.70 GiB each, 0.39 GiB free); 2 slots",
+        "strata generate: --batch: 2 slot sessions on CUDA0 (1.70 GiB each); 0.39 GiB free",
+        "strata generate: mtp: the K/V state does not fit (28 MiB of 7786 MiB VRAM free on this GPU)"
+      ],
+      "1m_p3_k8v4_kvres4096": [
+        "strata generate: expert cache auto: 0.10 GiB free, 480 MiB reserved (+4 MiB for the draft head) -> 0 slots",
+        "strata generate: no VRAM is left for the expert cache: it needs at least 1285 slots (1457 MiB), about 1658 MiB more than this card has free. To make room: a smaller --max-context (the session, mostly its KV cache, takes 1652 MiB at 1048576 tokens), --kv q4_0, the English draft subset (setup --draft-vocab en; the draft head takes 4 MiB now), use fewer chats (--batch), images on the CPU, or close other programs that use the GPU",
+        "strata generate: remote experts need --expert-profile, a CUDA0 expert cache and the expert pool"
+      ],
+      "1m_p3_k8v4_kvres0": [
+        "strata generate: session state allocation failed"
+      ],
+      "1m_p2_k8v4_kvres4096": [
+        "strata generate: expert cache auto: 0.10 GiB free, 480 MiB reserved (+4 MiB for the draft head) -> 0 slots",
+        "strata generate: no VRAM is left for the expert cache: it needs at least 1285 slots (1457 MiB), about 1658 MiB more than this card has free. To make room: a smaller --max-context (the session, mostly its KV cache, takes 1652 MiB at 1048576 tokens), --kv q4_0, the English draft subset (setup --draft-vocab en; the draft head takes 4 MiB now), use fewer chats (--batch), images on the CPU, or close other programs that use the GPU",
+        "strata generate: remote experts need --expert-profile, a CUDA0 expert cache and the expert pool"
+      ],
+      "512k_p3_int8_kvres8192": [
+        "strata generate: token graph hit path: 270 resident experts, decided on the device",
+        "strata serve: prefill: device buffers for a chunk of 4096 tokens do not fit (40 of 7786 MiB free at the failure; 390 MiB taken, the failing buffer wanted 536 MiB): trying a 3072-token chunk",
+        "strata serve: prefill: device buffers for a chunk of 3072 tokens do not fit (20 of 7786 MiB free at the failure; 412 MiB taken, the failing buffer wanted 404 MiB): trying a 2048-token chunk",
+        "strata serve: prefill: device buffers for a chunk of 2048 tokens do not fit (124 of 7786 MiB free at the failure; 307 MiB taken, the failing buffer wanted 317 MiB): trying a 1536-token chunk",
+        "strata serve: prefill: device buffers for a chunk of 1536 tokens do not fit (178 of 7786 MiB free at the failure; 254 MiB taken, the failing buffer wanted 274 MiB): trying a 1024-token chunk",
+        "strata serve: prefill: device buffers for a chunk of 1024 tokens do not fit (232 of 7786 MiB free at the failure; 201 MiB taken, the failing buffer wanted 231 MiB): trying a 512-token chunk",
+        "strata serve: prefill: device buffers for a chunk of 512 tokens do not fit (4 of 7786 MiB free at the failure; 415 MiB taken, the failing buffer wanted 8 MiB)",
+        "strata serve: the GPU has too little free VRAM for the prompt path: turn images off (setup: --vision no), close other programs using the GPU, use a shorter context, or read prompts in smaller chunks (--prefill 512); or use fewer chats (--batch)"
+      ]
+    }
+  },
+  "outcome_c_1m_p3_near_full": {
+    "status": "NOT_MET",
+    "reason": "Blocked by both 8 GiB CUDA0 VRAM wall (cannot run --batch 3 + P5000 Helper at 1M) and 62.8 GiB host RAM ceiling (layer.cpp:1033 pins all 4 KV states to max_pos+64 -> ~62.6 GiB under INT8)"
+  },
+  "verified_p3_helper_auto_envelope_256k": {
+    "status": "PASS",
+    "max_context": 262144,
+    "parallel": 3,
+    "kv_fmt": "int8",
+    "kv_resident": 12288,
+    "oc_lab_wall_s": 114.93,
+    "oc_lab_stops": [
+      true,
+      true,
+      true
+    ],
+    "oc_lab_nested_err": [
+      0,
+      0,
+      0
+    ],
+    "oc_cancel_stops": [
+      false,
+      true,
+      true
+    ],
+    "concurrent_3x160k": {
+      "wall_s": 1551.08,
+      "peak_global_ram_gib": 36.025,
+      "min_mem_avail_gib": 26.753,
+      "max_temp_0": 84,
+      "max_temp_1": 65,
+      "max_spill_mib": 6989.0,
+      "vmstat_delta": {
+        "pswpin": 14,
+        "pswpout": 0,
+        "pgmajfault": 12
+      },
+      "slots_http": [
+        200,
+        200,
+        200
+      ],
+      "slots_prompt_tokens": [
+        159517,
+        159517,
+        159517
+      ]
+    }
+  },
+  "restored": true
+}

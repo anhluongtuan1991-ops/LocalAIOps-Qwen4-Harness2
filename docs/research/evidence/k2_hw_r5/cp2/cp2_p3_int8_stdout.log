@@ -1,0 +1,19 @@
+=== [cp2_p3_int8] Starting 1M / Parallel=3 (int8, conv=4096MiB) ===
+=== RESTORING PRODUCTION 64K / P1 / P5000 OFF ===
+RESTORE_COMPLETE
+Traceback (most recent call last):
+  File "/usr/lib/python3.10/runpy.py", line 196, in _run_module_as_main
+    return _run_code(code, main_globals, None,
+  File "/usr/lib/python3.10/runpy.py", line 86, in _run_code
+    exec(code, run_globals)
+  File "/data/aiops-qwen4/k1_eval/code/knowledge/k2hw_r5/run_r5.py", line 623, in <module>
+    run_cp2_p3(kv_fmt="int8", conv_cache_mib=4096, tag_prefix="cp2_p3_int8")
+  File "/data/aiops-qwen4/k1_eval/code/knowledge/k2hw_r5/run_r5.py", line 546, in run_cp2_p3
+    sw = switch_r5_candidate(
+  File "/data/aiops-qwen4/k1_eval/code/knowledge/k2hw_r5/run_r5.py", line 185, in switch_r5_candidate
+    info = start_strata_profile(cfg_path, parallel=parallel, expected_ctx=ctx, workspace_dir=WORKSPACE_DIR)
+  File "/data/aiops-qwen4/k1_eval/code/knowledge/k2hw_followup/safe_switcher.py", line 153, in start_strata_profile
+    model_info = wait_strata_ready(expected_ctx, timeout_s=150)
+  File "/data/aiops-qwen4/k1_eval/code/knowledge/k2hw_followup/safe_switcher.py", line 113, in wait_strata_ready
+    raise RuntimeError(f"Strata failed to reach READY with max_model_len={expected_ctx} within {timeout_s}s")
+RuntimeError: Strata failed to reach READY with max_model_len=1048576 within 150s
