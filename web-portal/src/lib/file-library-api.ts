@@ -153,6 +153,100 @@ function normalizeServerAsset(raw: Record<string, unknown>): FileAssetRecord {
   }
 }
 
+export function decodeBytesSmart(bytes: Uint8Array): string {
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return new TextDecoder('utf-16le').decode(bytes.subarray(2))
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return new TextDecoder('utf-16be').decode(bytes.subarray(2))
+  }
+  if (
+    bytes.length >= 3 &&
+    bytes[0] === 0xef &&
+    bytes[1] === 0xbb &&
+    bytes[2] === 0xbf
+  ) {
+    return new TextDecoder('utf-8').decode(bytes.subarray(3))
+  }
+  return new TextDecoder('utf-8', { fatal: false }).decode(bytes)
+}
+
+export const MAX_UI_PLAN_BYTES = 2 * 1024 * 1024 // 2 MiB safe browser quota
+
+export async function fetchFullPlanTextWithQuota(
+  file: Pick<FileAssetRecord, 'id' | 'size_bytes' | 'download_url' | 'raw_bytes_text' | 'raw_bytes_base64'>
+): Promise<{
+  content: string
+  truncatedByQuota: boolean
+  totalBytes: number
+  error?: string
+}> {
+  if (file.raw_bytes_text) {
+    return {
+      content: file.raw_bytes_text,
+      truncatedByQuota: false,
+      totalBytes: file.size_bytes,
+    }
+  }
+  if (file.raw_bytes_base64) {
+    const bytes = decodeBase64ToBytes(file.raw_bytes_base64)
+    return {
+      content: decodeBytesSmart(bytes),
+      truncatedByQuota: false,
+      totalBytes: bytes.byteLength,
+    }
+  }
+  if (file.size_bytes > MAX_UI_PLAN_BYTES) {
+    return {
+      content: '',
+      truncatedByQuota: true,
+      totalBytes: file.size_bytes,
+      error: `Tệp vượt quá giới hạn xem trực tiếp trên trình duyệt (${(file.size_bytes / (1024 * 1024)).toFixed(1)} MB > 2 MB). Vui lòng tải tệp gốc.`,
+    }
+  }
+  if (file.download_url) {
+    const res = await fetch(file.download_url)
+    if (!res.ok) {
+      throw new Error(`Không thể tải tệp Plan gốc (HTTP ${res.status})`)
+    }
+    const buf = new Uint8Array(await res.arrayBuffer())
+    if (buf.byteLength > MAX_UI_PLAN_BYTES) {
+      return {
+        content: '',
+        truncatedByQuota: true,
+        totalBytes: buf.byteLength,
+        error: 'Tệp vượt quá giới hạn 2 MB để dựng sơ đồ trực tiếp.',
+      }
+    }
+    return {
+      content: decodeBytesSmart(buf),
+      truncatedByQuota: false,
+      totalBytes: buf.byteLength,
+    }
+  }
+
+  let offset = 0
+  const chunks: string[] = []
+  let totalBytes = file.size_bytes
+  let hasMore = true
+  while (hasMore && offset < MAX_UI_PLAN_BYTES) {
+    const page = await fileLibraryApi.fetchPreview(file.id, offset, 65536)
+    if (page.content) chunks.push(page.content)
+    totalBytes = page.total_bytes || totalBytes
+    hasMore = Boolean(page.has_more)
+    if (!hasMore || page.limit <= 0) break
+    offset += page.limit
+  }
+  return {
+    content: chunks.join(''),
+    truncatedByQuota: hasMore,
+    totalBytes,
+    error: hasMore
+      ? 'Tệp vượt quá giới hạn 2 MB để dựng sơ đồ trực tiếp.'
+      : undefined,
+  }
+}
+
 /**
  * Truy xuất danh sách tệp dùng chung cho cả Panel Tệp hội thoại (FE-A03)
  * và Thư viện tệp tổng (FE-A04) theo Core C0 Contract v1.0.0.

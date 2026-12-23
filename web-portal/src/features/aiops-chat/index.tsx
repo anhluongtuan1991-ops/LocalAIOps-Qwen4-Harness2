@@ -294,7 +294,7 @@ export function AiopsChatPage() {
     clearAttachments,
     clearRejectedFiles,
     retryAttachment,
-    preparePayloadContext,
+    prepareSubmissionPayload,
   } = useChatAttachments()
 
   useEffect(() => {
@@ -503,6 +503,19 @@ export function AiopsChatPage() {
     setMentionIndex(0)
   }, [activeSessionId])
 
+  const wasStreamingRef = useRef(false)
+  useEffect(() => {
+    if (wasStreamingRef.current && !isStreaming && activeSessionId) {
+      void queryClient.invalidateQueries({
+        queryKey: ['session-files', activeSessionId],
+      })
+      void queryClient.invalidateQueries({
+        queryKey: ['file-library'],
+      })
+    }
+    wasStreamingRef.current = isStreaming
+  }, [activeSessionId, isStreaming, queryClient])
+
   const syncTargetsWithText = useCallback((nextText: string) => {
     setSelectedTargets((prev) => {
       const next = prev.filter((t) => nextText.includes(`@${t.displayName}`))
@@ -591,8 +604,17 @@ export function AiopsChatPage() {
         ? `[Target được chọn từ danh mục: ${activeTargets.map((t) => `${t.label} (${t.kind}:${t.id})`).join(', ')}] `
         : ''
     let filePrefix = ''
+    let fileParts: Array<{
+      type: 'file'
+      sourceType: 'id'
+      data: string
+      mimeType: string
+      filename: string
+    }> = []
     try {
-      filePrefix = await preparePayloadContext(activeSessionId)
+      const sub = await prepareSubmissionPayload(activeSessionId)
+      filePrefix = sub.contextPrefix
+      fileParts = sub.fileParts
     } catch (err) {
       toast.error(
         err instanceof Error
@@ -605,11 +627,12 @@ export function AiopsChatPage() {
     aui.thread().append({
       role: 'user',
       content: [
+        ...fileParts,
         {
           type: 'text',
           text: `${targetPrefix}${filePrefix}${trimmed || 'Đã đính kèm tập tin để phân tích.'}`,
         },
-      ],
+      ] as unknown as Array<{ type: 'text'; text: string }>,
     })
     setDraftText('')
     setSelectedTargets([])
@@ -624,7 +647,7 @@ export function AiopsChatPage() {
     draftText,
     isBusyLock,
     isStreaming,
-    preparePayloadContext,
+    prepareSubmissionPayload,
     selectedTargets,
   ])
 

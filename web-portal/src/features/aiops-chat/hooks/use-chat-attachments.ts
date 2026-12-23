@@ -35,6 +35,19 @@ export type AttachmentUploadStatus =
   | 'uploaded'
   | 'error'
 
+export interface NativeFilePartInput {
+  type: 'file'
+  sourceType: 'id'
+  data: string
+  mimeType: string
+  filename: string
+}
+
+export interface PrepareSubmissionResult {
+  contextPrefix: string
+  fileParts: NativeFilePartInput[]
+}
+
 export interface ChatAttachmentItem {
   id: string
   file: File | null
@@ -49,6 +62,12 @@ export interface ChatAttachmentItem {
   sha256?: string | null
   workspaceRef?: string | null
   downloadUrl?: string | null
+  opencodeFilePart?: {
+    type: 'file'
+    mime: string
+    filename: string
+    url: string
+  } | null
 }
 
 export function formatFileSize(bytes: number): string {
@@ -210,9 +229,20 @@ export function useChatAttachments() {
     [setAttachmentStatus]
   )
 
-  const preparePayloadContext = useCallback(
-    async (sessionId?: string, sessionTitle?: string) => {
-      if (attachments.length === 0) return ''
+  const prepareSubmissionPayload = useCallback(
+    async (
+      sessionId?: string,
+      sessionTitle?: string
+    ): Promise<PrepareSubmissionResult> => {
+      if (attachments.length === 0) {
+        return { contextPrefix: '', fileParts: [] }
+      }
+      if (!IS_ROUND_A_MOCK && import.meta.env.VITE_ENABLE_LIVE_UPLOAD !== 'true') {
+        throw new Error(
+          'Chức năng upload tệp live chưa được bật (VITE_ENABLE_LIVE_UPLOAD).'
+        )
+      }
+
       const resolvedMeta = new Map<
         string,
         {
@@ -220,6 +250,7 @@ export function useChatAttachments() {
           sha256?: string | null
           workspaceRef?: string | null
           downloadUrl?: string | null
+          opencodeFilePart?: ChatAttachmentItem['opencodeFilePart']
         }
       >()
 
@@ -246,6 +277,7 @@ export function useChatAttachments() {
                   sha256?: string
                   workspace_path?: string
                   download_url?: string
+                  opencode_file_part?: ChatAttachmentItem['opencodeFilePart']
                 }
               }
               const linked = reuseJson.item
@@ -254,6 +286,8 @@ export function useChatAttachments() {
                 sha256: linked?.sha256 ?? item.sha256 ?? null,
                 workspaceRef: linked?.workspace_path ?? item.workspaceRef ?? null,
                 downloadUrl: linked?.download_url ?? item.downloadUrl ?? null,
+                opencodeFilePart:
+                  linked?.opencode_file_part ?? item.opencodeFilePart ?? null,
               })
               setAttachmentStatus(item.id, 'uploaded')
             } catch (err) {
@@ -271,6 +305,7 @@ export function useChatAttachments() {
               sha256: item.sha256,
               workspaceRef: item.workspaceRef,
               downloadUrl: item.downloadUrl,
+              opencodeFilePart: item.opencodeFilePart,
             })
             setAttachmentStatus(item.id, 'uploaded')
             continue
@@ -302,6 +337,7 @@ export function useChatAttachments() {
                 sha256?: string
                 workspace_path?: string
                 download_url?: string
+                opencode_file_part?: ChatAttachmentItem['opencodeFilePart']
               }>
               errors?: Array<{ filename?: string; error?: string; message?: string }>
             }
@@ -321,6 +357,7 @@ export function useChatAttachments() {
               sha256: first.sha256 ?? null,
               workspaceRef: first.workspace_path ?? null,
               downloadUrl: first.download_url ?? null,
+              opencodeFilePart: first.opencode_file_part ?? null,
             })
             setAttachments((prev) =>
               prev.map((p) =>
@@ -332,6 +369,7 @@ export function useChatAttachments() {
                       sha256: first.sha256 ?? null,
                       workspaceRef: first.workspace_path ?? null,
                       downloadUrl: first.download_url ?? null,
+                      opencodeFilePart: first.opencode_file_part ?? null,
                     }
                   : p
               )
@@ -348,9 +386,20 @@ export function useChatAttachments() {
         }
       }
 
+      const fileParts: NativeFilePartInput[] = []
       const summary = attachments
         .map((a) => {
           const meta = resolvedMeta.get(a.id)
+          const fp = meta?.opencodeFilePart ?? a.opencodeFilePart
+          if (fp?.url) {
+            fileParts.push({
+              type: 'file',
+              sourceType: 'id',
+              data: fp.url,
+              mimeType: fp.mime || 'application/octet-stream',
+              filename: fp.filename || a.name,
+            })
+          }
           const idPart = meta?.assetId ?? a.uploadedAssetId
           const wsPart = meta?.workspaceRef ?? a.workspaceRef
           const extras = [
@@ -364,12 +413,22 @@ export function useChatAttachments() {
         })
         .join(', ')
 
-      if (!IS_ROUND_A_MOCK) {
-        return `[Tệp đính kèm: ${summary}] `
+      return {
+        contextPrefix: !IS_ROUND_A_MOCK
+          ? `[Tệp đính kèm: ${summary}] `
+          : `[Tệp đính kèm (Staging-Mock): ${summary}] `,
+        fileParts,
       }
-      return `[Tệp đính kèm (Staging-Mock): ${summary}] `
     },
     [attachments, setAttachmentStatus]
+  )
+
+  const preparePayloadContext = useCallback(
+    async (sessionId?: string, sessionTitle?: string) => {
+      const res = await prepareSubmissionPayload(sessionId, sessionTitle)
+      return res.contextPrefix
+    },
+    [prepareSubmissionPayload]
   )
 
   return {
@@ -384,5 +443,6 @@ export function useChatAttachments() {
     setAttachmentStatus,
     retryAttachment,
     preparePayloadContext,
+    prepareSubmissionPayload,
   }
 }

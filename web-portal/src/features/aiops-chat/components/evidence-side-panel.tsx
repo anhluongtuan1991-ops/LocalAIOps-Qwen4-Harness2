@@ -44,6 +44,7 @@ import {
 import { formatFileSize } from '@/features/aiops-chat/hooks/use-chat-attachments'
 import {
   downloadAssetOriginalBytes,
+  fetchFullPlanTextWithQuota,
   fileLibraryApi,
 } from '@/lib/file-library-api'
 import { IS_ROUND_A_MOCK, opencodeClient } from '@/lib/opencode-client'
@@ -314,48 +315,46 @@ function PanelInner({
     (f) => f.direction === 'output'
   )
 
+  const [selectedPlanAId, setSelectedPlanAId] = useState<string>('')
+  const [selectedPlanBId, setSelectedPlanBId] = useState<string>('')
+
   const planFileAssets = useMemo(
     () =>
-      sessionFiles.filter(
-        (f) =>
-          f.extension.toLowerCase() === '.sqlplan' ||
-          f.extension.toLowerCase() === '.xml' ||
-          (f.extension.toLowerCase() === '.json' &&
-            f.filename.toLowerCase().includes('plan'))
-      ),
+      sessionFiles.filter((f) => {
+        const ext = f.extension.toLowerCase()
+        return ext === '.sqlplan' || ext === '.xml' || ext === '.json'
+      }),
     [sessionFiles]
   )
 
-  const { data: livePlanCandidates = [], isLoading: isLivePlansLoading } =
-    useQuery({
-      queryKey: [
-        'live-plan-candidates',
-        sessionId,
-        planFileAssets.map((f) => f.id).join(','),
-      ],
-      queryFn: async () => {
-        const out: Array<{ id: string; label: string; rawText: string }> = []
-        for (const f of planFileAssets.slice(0, 6)) {
-          try {
-            const p = await fileLibraryApi.fetchPreview(f.id, 0, 262144)
-            if (p.content) {
-              out.push({
-                id: f.id,
-                label: `${f.filename} (${f.direction === 'input' ? 'Đầu vào' : 'Đầu ra AI'})`,
-                rawText: p.content,
-              })
-            }
-          } catch {
-            // ignore unreadable individual plan preview
-          }
-        }
-        return out
-      },
-      enabled:
-        !IS_ROUND_A_MOCK &&
-        activeTab.kind === 'report' &&
-        planFileAssets.length > 0,
-    })
+  const planAssetA = useMemo(
+    () => planFileAssets.find((f) => f.id === selectedPlanAId) ?? null,
+    [planFileAssets, selectedPlanAId]
+  )
+  const planAssetB = useMemo(
+    () => planFileAssets.find((f) => f.id === selectedPlanBId) ?? null,
+    [planFileAssets, selectedPlanBId]
+  )
+
+  const {
+    data: loadedPlanA,
+    isLoading: isLoadingPlanA,
+    error: errorPlanA,
+  } = useQuery({
+    queryKey: ['live-plan-full', sessionId, planAssetA?.id],
+    queryFn: () => fetchFullPlanTextWithQuota(planAssetA!),
+    enabled: !IS_ROUND_A_MOCK && activeTab.kind === 'report' && Boolean(planAssetA),
+  })
+
+  const {
+    data: loadedPlanB,
+    isLoading: isLoadingPlanB,
+    error: errorPlanB,
+  } = useQuery({
+    queryKey: ['live-plan-full', sessionId, planAssetB?.id],
+    queryFn: () => fetchFullPlanTextWithQuota(planAssetB!),
+    enabled: !IS_ROUND_A_MOCK && activeTab.kind === 'report' && Boolean(planAssetB),
+  })
 
   const {
     data: sessionDiffs = [],
@@ -460,7 +459,7 @@ function PanelInner({
     URL.revokeObjectURL(url)
   }
 
-  const catalogKeys = ['json', 'terminal', 'diff', 'jsonl'] as const
+  const catalogKeys = ['json', 'terminal', 'diff', 'jsonl', 'files', 'report'] as const
   const breadcrumbText = `${sessionId} › ${activeTab.title}`
 
   return (
@@ -972,28 +971,96 @@ function PanelInner({
                   </Badge>
                 </div>
 
-                {isLivePlansLoading ? (
-                  <div className='rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-500'>
-                    Đang tải Execution Plan từ Core...
-                  </div>
-                ) : livePlanCandidates.length >= 2 ? (
-                  <ExecutionPlanCompareView
-                    beforeXml={livePlanCandidates[0].rawText}
-                    afterXml={livePlanCandidates[1].rawText}
-                    beforeLabel={livePlanCandidates[0].label}
-                    afterLabel={livePlanCandidates[1].label}
-                    availablePlans={livePlanCandidates}
-                  />
-                ) : livePlanCandidates.length === 1 ? (
-                  <ExecutionPlanViewer
-                    rawText={livePlanCandidates[0].rawText}
-                    title={livePlanCandidates[0].label}
-                  />
-                ) : (
+                {planFileAssets.length === 0 ? (
                   <div className='rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600'>
-                    Phiên hiện tại chưa có tệp `.sqlplan` hoặc JSON EXPLAIN để
-                    so sánh. Báo cáo phân tích và kết luận do AI sinh nằm trực
-                    tiếp trong luồng hội thoại và các tệp đính kèm bên dưới.
+                    Phiên hiện tại chưa có tệp `.sqlplan`, `.xml` hoặc `.json`
+                    để đối chiếu Execution Plan. Báo cáo phân tích và kết luận
+                    do AI sinh nằm trực tiếp trong luồng hội thoại và các tệp
+                    đính kèm bên dưới.
+                  </div>
+                ) : (
+                  <div className='space-y-3'>
+                    <div className='grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 text-xs sm:grid-cols-2'>
+                      <label className='space-y-1'>
+                        <span className='block font-medium text-slate-700'>
+                          Chọn Plan A (độc lập)
+                        </span>
+                        <select
+                          value={selectedPlanAId}
+                          onChange={(e) => setSelectedPlanAId(e.target.value)}
+                          className='h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs'
+                        >
+                          <option value=''>-- Chọn tệp Plan A --</option>
+                          {planFileAssets.map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.filename} ({f.direction === 'input' ? 'Đầu vào' : 'Đầu ra AI'})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className='space-y-1'>
+                        <span className='block font-medium text-slate-700'>
+                          Chọn Plan B (tùy chọn so sánh)
+                        </span>
+                        <select
+                          value={selectedPlanBId}
+                          onChange={(e) => setSelectedPlanBId(e.target.value)}
+                          className='h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs'
+                        >
+                          <option value=''>-- Chọn tệp Plan B --</option>
+                          {planFileAssets.map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.filename} ({f.direction === 'input' ? 'Đầu vào' : 'Đầu ra AI'})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    {(isLoadingPlanA || isLoadingPlanB) && (
+                      <div className='rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-500'>
+                        Đang tải toàn bộ nội dung Plan theo quota (tối đa 2 MB)...
+                      </div>
+                    )}
+
+                    {(errorPlanA || loadedPlanA?.error) && (
+                      <div className='rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800'>
+                        Plan A: {loadedPlanA?.error || (errorPlanA as Error)?.message}
+                      </div>
+                    )}
+                    {(errorPlanB || loadedPlanB?.error) && (
+                      <div className='rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800'>
+                        Plan B: {loadedPlanB?.error || (errorPlanB as Error)?.message}
+                      </div>
+                    )}
+
+                    {loadedPlanA?.content && loadedPlanB?.content ? (
+                      <ExecutionPlanCompareView
+                        beforeXml={loadedPlanA.content}
+                        afterXml={loadedPlanB.content}
+                        beforeLabel={planAssetA?.filename ?? 'Plan A'}
+                        afterLabel={planAssetB?.filename ?? 'Plan B'}
+                      />
+                    ) : loadedPlanA?.content ? (
+                      <ExecutionPlanViewer
+                        rawText={loadedPlanA.content}
+                        title={planAssetA?.filename}
+                      />
+                    ) : loadedPlanB?.content ? (
+                      <ExecutionPlanViewer
+                        rawText={loadedPlanB.content}
+                        title={planAssetB?.filename}
+                      />
+                    ) : (
+                      !isLoadingPlanA &&
+                      !isLoadingPlanB && (
+                        <div className='rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600'>
+                          Chọn Plan A (và Plan B nếu cần so sánh) từ danh sách
+                          tệp của phiên. Giao diện không tự ghép cặp theo thứ tự
+                          hay tên tệp.
+                        </div>
+                      )
+                    )}
                   </div>
                 )}
 

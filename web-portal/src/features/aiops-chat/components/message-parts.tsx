@@ -495,10 +495,10 @@ function InlineAntigravityArtifacts() {
   const { openCatalogTab } = useContext(OpenSidePanelContext)
   const [previewArtifact, setPreviewArtifact] =
     useState<FileAssetRecord | null>(null)
-  const hasFilePart = useAuiState((s) =>
-    s.message.content.some((p) => p.type === 'file')
+  const filePartCount = useAuiState(
+    (s) => s.message.content.filter((p) => p.type === 'file').length
   )
-  if (!hasFilePart) return null
+  if (filePartCount === 0) return null
 
   const syntheticOutputs = IS_ROUND_A_MOCK
     ? INITIAL_SYNTHETIC_FILE_LIBRARY.filter(
@@ -508,7 +508,35 @@ function InlineAntigravityArtifacts() {
 
   return (
     <div className='mt-2 space-y-2'>
-      {syntheticOutputs.length > 0 && (
+      {!IS_ROUND_A_MOCK && (
+        <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs'>
+          <span className='text-slate-600'>
+            Có {filePartCount} tệp / artifact đính kèm trong phản hồi này
+          </span>
+          <div className='flex items-center gap-1.5'>
+            <Button
+              type='button'
+              size='sm'
+              variant='outline'
+              className='h-7 border-slate-200 bg-white px-2.5 text-xs'
+              onClick={() => openCatalogTab('files')}
+            >
+              Tệp hội thoại
+            </Button>
+            <Button
+              type='button'
+              size='sm'
+              variant='outline'
+              className='h-7 border-slate-200 bg-white px-2.5 text-xs'
+              onClick={() => openCatalogTab('report')}
+            >
+              So sánh Plan
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {IS_ROUND_A_MOCK && syntheticOutputs.length > 0 && (
         <div className='grid grid-cols-1 gap-2 sm:grid-cols-2'>
           {syntheticOutputs.map((art) => (
             <div
@@ -560,7 +588,8 @@ function InlineAntigravityArtifacts() {
         </div>
       )}
 
-      <div className='grid grid-cols-1 gap-2 sm:grid-cols-2'>
+      {IS_ROUND_A_MOCK && (
+        <div className='grid grid-cols-1 gap-2 sm:grid-cols-2'>
         <div className='flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs'>
           <div className='flex min-w-0 items-center gap-2'>
             <BookOpenCheck className='size-4 shrink-0 text-emerald-600' />
@@ -632,6 +661,7 @@ function InlineAntigravityArtifacts() {
           </Button>
         </div>
       </div>
+      )}
 
       <FilePreviewDialog
         file={previewArtifact}

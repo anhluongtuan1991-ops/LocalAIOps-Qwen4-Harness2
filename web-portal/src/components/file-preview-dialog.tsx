@@ -14,6 +14,7 @@ import { formatFileSize } from '@/features/aiops-chat/hooks/use-chat-attachments
 import {
   computeSha256Hex,
   downloadAssetOriginalBytes,
+  fetchFullPlanTextWithQuota,
   fileLibraryApi,
   getOriginalAssetBytes,
 } from '@/lib/file-library-api'
@@ -52,7 +53,11 @@ export function FilePreviewDialog({
   const [planViewMode, setPlanViewMode] = useState<'visual' | 'raw'>('visual')
   const [remoteContent, setRemoteContent] = useState<string | null>(null)
   const [remoteIsDerivative, setRemoteIsDerivative] = useState(false)
+  const [remoteHasMore, setRemoteHasMore] = useState(false)
+  const [remoteTotalBytes, setRemoteTotalBytes] = useState<number | null>(null)
+  const [remoteLoadedOffset, setRemoteLoadedOffset] = useState(0)
   const [remoteLoading, setRemoteLoading] = useState(false)
+  const [remoteLoadingMore, setRemoteLoadingMore] = useState(false)
   const [remoteError, setRemoteError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -62,6 +67,9 @@ export function FilePreviewDialog({
     setPlanViewMode('visual')
     setRemoteContent(null)
     setRemoteIsDerivative(false)
+    setRemoteHasMore(false)
+    setRemoteTotalBytes(null)
+    setRemoteLoadedOffset(0)
     setRemoteError(null)
 
     const origBytes = file ? getOriginalAssetBytes(file) : null
@@ -91,6 +99,9 @@ export function FilePreviewDialog({
           if (typeof res.content === 'string') {
             setRemoteContent(res.content)
             setRemoteIsDerivative(Boolean(res.is_derivative))
+            setRemoteHasMore(Boolean(res.has_more))
+            setRemoteTotalBytes(res.total_bytes ?? file.size_bytes)
+            setRemoteLoadedOffset(res.limit || 65536)
           }
           if (res.sha256) setComputedSha(res.sha256)
         })
@@ -108,6 +119,52 @@ export function FilePreviewDialog({
       }
     }
   }, [file])
+
+  const loadMoreRemotePreview = async () => {
+    if (!file || remoteLoadingMore || !remoteHasMore) return
+    setRemoteLoadingMore(true)
+    try {
+      const res = await fileLibraryApi.fetchPreview(
+        file.id,
+        remoteLoadedOffset,
+        65536
+      )
+      setRemoteContent((prev) => `${prev ?? ''}${res.content ?? ''}`)
+      setRemoteHasMore(Boolean(res.has_more))
+      setRemoteTotalBytes(res.total_bytes ?? remoteTotalBytes)
+      setRemoteLoadedOffset((prev) => prev + (res.limit || 65536))
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'Không thể tải thêm nội dung'
+      )
+    } finally {
+      setRemoteLoadingMore(false)
+    }
+  }
+
+  const loadFullPlanForViewer = async () => {
+    if (!file || remoteLoadingMore) return
+    setRemoteLoadingMore(true)
+    setRemoteError(null)
+    try {
+      const res = await fetchFullPlanTextWithQuota(file)
+      if (res.error) {
+        setRemoteError(res.error)
+      }
+      if (res.content) {
+        setRemoteContent(res.content)
+        setRemoteHasMore(res.truncatedByQuota)
+        setRemoteTotalBytes(res.totalBytes)
+        setRemoteLoadedOffset(res.totalBytes)
+      }
+    } catch (err) {
+      setRemoteError(
+        err instanceof Error ? err.message : 'Không thể tải toàn bộ Plan'
+      )
+    } finally {
+      setRemoteLoadingMore(false)
+    }
+  }
 
   const effectiveText = file?.raw_bytes_text ?? remoteContent ?? undefined
 
@@ -147,7 +204,15 @@ export function FilePreviewDialog({
           <DialogDescription className='flex flex-wrap gap-x-3 gap-y-1 text-xs'>
             <span>MIME: {file.mime_type}</span>
             <span>Dung lượng: {formatFileSize(file.size_bytes)}</span>
-            {totalLines > 0 && <span>Tổng: {totalLines} dòng</span>}
+            {totalLines > 0 && !remoteHasMore && (
+              <span>Tổng: {totalLines} dòng</span>
+            )}
+            {remoteHasMore && remoteTotalBytes !== null && (
+              <span className='text-amber-700'>
+                Preview chưa hết ({formatFileSize(remoteLoadedOffset)} /{' '}
+                {formatFileSize(remoteTotalBytes)})
+              </span>
+            )}
             {shaDisplay && (
               <span className='font-mono'>
                 SHA-256: {shaDisplay.slice(0, 16)}…
@@ -158,11 +223,13 @@ export function FilePreviewDialog({
 
         <div className='flex flex-wrap items-center justify-between gap-2 border-y border-slate-200 bg-slate-50/70 px-3 py-2 text-xs'>
           <span className='text-slate-600'>
-            {file.preview_kind === 'text' && totalLines > 0
-              ? hasMoreLines
-                ? `Preview giới hạn ${shownLines.length}/${totalLines} dòng (không cắt tệp gốc)`
-                : `Đang hiển thị toàn bộ ${totalLines} dòng`
-              : 'Metadata tệp'}
+            {remoteHasMore
+              ? `Đang xem phần đầu (${shownLines.length} dòng đã tải — tệp gốc còn tiếp)`
+              : file.preview_kind === 'text' && totalLines > 0
+                ? hasMoreLines
+                  ? `Preview giới hạn ${shownLines.length}/${totalLines} dòng (không cắt tệp gốc)`
+                  : `Đang hiển thị toàn bộ ${totalLines} dòng`
+                : 'Metadata tệp'}
           </span>
           <div className='flex items-center gap-1.5'>
             {isSqlPlan && effectiveText && (
@@ -241,10 +308,36 @@ export function FilePreviewDialog({
           ) : remoteError ? (
             <div className='p-4 text-xs text-rose-700'>{remoteError}</div>
           ) : isSqlPlan && effectiveText && planViewMode === 'visual' ? (
-            <ExecutionPlanViewer
-              rawText={effectiveText}
-              title={file.filename}
-            />
+            remoteHasMore ? (
+              <div className='space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900'>
+                <div className='font-medium'>
+                  Tệp Execution Plan mới tải một phần ({formatFileSize(remoteLoadedOffset)}{' '}
+                  / {formatFileSize(remoteTotalBytes ?? file.size_bytes)})
+                </div>
+                <p className='text-amber-800'>
+                  Không phân tích XML chưa đầy đủ để tránh sai lệch cây toán tử.
+                  Bấm nút bên dưới để tải toàn bộ tệp (giới hạn 2 MB) hoặc tải
+                  nguyên tệp gốc.
+                </p>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  disabled={remoteLoadingMore}
+                  className='border-amber-300 bg-white text-xs'
+                  onClick={() => void loadFullPlanForViewer()}
+                >
+                  {remoteLoadingMore
+                    ? 'Đang tải toàn bộ Plan...'
+                    : 'Tải toàn bộ Plan để dựng sơ đồ'}
+                </Button>
+              </div>
+            ) : (
+              <ExecutionPlanViewer
+                rawText={effectiveText}
+                title={file.filename}
+              />
+            )
           ) : effectiveText ? (
             <div className='font-mono text-xs'>
               {remoteIsDerivative && (
@@ -280,6 +373,24 @@ export function FilePreviewDialog({
                   >
                     Xem thêm {Math.min(PREVIEW_PAGE_LINES, totalLines - visibleLines)}{' '}
                     dòng ({totalLines - visibleLines} dòng còn lại)
+                  </Button>
+                </div>
+              )}
+              {!hasMoreLines && remoteHasMore && (
+                <div className='mt-2 flex items-center justify-between border-t border-slate-200 pt-2 font-sans text-xs'>
+                  <span className='text-amber-700'>
+                    Còn dữ liệu trên máy chủ ({formatFileSize(remoteLoadedOffset)}{' '}
+                    / {formatFileSize(remoteTotalBytes ?? file.size_bytes)})
+                  </span>
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    disabled={remoteLoadingMore}
+                    className='h-7 bg-white text-xs'
+                    onClick={() => void loadMoreRemotePreview()}
+                  >
+                    {remoteLoadingMore ? 'Đang tải...' : 'Tải thêm (+64 KB)'}
                   </Button>
                 </div>
               )}
