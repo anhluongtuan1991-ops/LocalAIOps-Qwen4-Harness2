@@ -46,6 +46,7 @@ export interface NativeFilePartInput {
 export interface PrepareSubmissionResult {
   contextPrefix: string
   fileParts: NativeFilePartInput[]
+  uploadedAssetIds: string[]
 }
 
 export interface ChatAttachmentItem {
@@ -235,7 +236,7 @@ export function useChatAttachments() {
       sessionTitle?: string
     ): Promise<PrepareSubmissionResult> => {
       if (attachments.length === 0) {
-        return { contextPrefix: '', fileParts: [] }
+        return { contextPrefix: '', fileParts: [], uploadedAssetIds: [] }
       }
       if (!IS_ROUND_A_MOCK && import.meta.env.VITE_ENABLE_LIVE_UPLOAD !== 'true') {
         throw new Error(
@@ -387,6 +388,7 @@ export function useChatAttachments() {
       }
 
       const fileParts: NativeFilePartInput[] = []
+      const uploadedAssetIds: string[] = []
       const summary = attachments
         .map((a) => {
           const meta = resolvedMeta.get(a.id)
@@ -401,6 +403,7 @@ export function useChatAttachments() {
             })
           }
           const idPart = meta?.assetId ?? a.uploadedAssetId
+          if (idPart) uploadedAssetIds.push(idPart)
           const wsPart = meta?.workspaceRef ?? a.workspaceRef
           const extras = [
             a.sizeLabel,
@@ -418,6 +421,7 @@ export function useChatAttachments() {
           ? `[Tệp đính kèm: ${summary}] `
           : `[Tệp đính kèm (Staging-Mock): ${summary}] `,
         fileParts,
+        uploadedAssetIds,
       }
     },
     [attachments, setAttachmentStatus]

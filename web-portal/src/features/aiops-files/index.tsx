@@ -143,7 +143,7 @@ export function AiopsFilesPage() {
       </Header>
 
       <Main fluid className='space-y-4 bg-slate-50'>
-        {!IS_ROUND_A_MOCK && (
+        {!IS_ROUND_A_MOCK && data && !data.core_contract_ready && (
           <div className='rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900'>
             <strong>WAIT_CORE_CONTRACT:</strong> Core chưa cung cấp API thư
             viện tệp dùng chung (<code className='font-mono'>/api/admin/files</code>

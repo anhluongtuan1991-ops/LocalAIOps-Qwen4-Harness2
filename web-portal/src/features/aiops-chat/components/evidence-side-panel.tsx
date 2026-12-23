@@ -811,7 +811,9 @@ function PanelInner({
 
         {activeTab.kind === 'files' && (
           <div className='space-y-3'>
-            {!IS_ROUND_A_MOCK && (
+            {!IS_ROUND_A_MOCK &&
+              sessionFilesResp &&
+              !sessionFilesResp.core_contract_ready && (
               <div className='rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900'>
                 <strong>WAIT_CORE_CONTRACT:</strong> Core chưa cung cấp API danh
                 sách tệp theo hội thoại. Hiển thị metadata native nếu có.
@@ -853,20 +855,16 @@ function PanelInner({
                         >
                           <Eye className='size-3.5' />
                         </Button>
-                        {f.raw_bytes_text && (
+                        {(f.download_url ||
+                          f.raw_bytes_base64 ||
+                          f.raw_bytes_text) && (
                           <Button
                             type='button'
                             size='icon'
                             variant='ghost'
                             className='size-7 text-slate-500'
                             aria-label={`Tải ${f.filename}`}
-                            onClick={() =>
-                              downloadTextAsOriginalFile(
-                                f.filename,
-                                f.raw_bytes_text ?? '',
-                                f.mime_type
-                              )
-                            }
+                            onClick={() => void downloadAssetOriginalBytes(f)}
                           >
                             <Download className='size-3.5' />
                           </Button>

@@ -79,11 +79,19 @@ export async function downloadAssetOriginalBytes(
   >
 ): Promise<void> {
   if (file.download_url) {
+    const res = await fetch(file.download_url)
+    if (!res.ok) {
+      throw new Error(`Không thể tải tệp gốc (HTTP ${res.status})`)
+    }
+    const blob = await res.blob()
+    const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
-    a.href = file.download_url
+    a.href = url
     a.download = file.filename
-    a.rel = 'noopener noreferrer'
+    document.body.appendChild(a)
     a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
     return
   }
 
@@ -98,8 +106,10 @@ export async function downloadAssetOriginalBytes(
   const a = document.createElement('a')
   a.href = url
   a.download = file.filename
+  document.body.appendChild(a)
   a.click()
-  URL.revokeObjectURL(url)
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 function normalizeServerAsset(raw: Record<string, unknown>): FileAssetRecord {

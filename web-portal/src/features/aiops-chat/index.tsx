@@ -34,6 +34,7 @@ import {
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
 import { adminApi } from '@/lib/admin-api'
+import { fileLibraryApi } from '@/lib/file-library-api'
 import { IS_ROUND_A_MOCK, OPENCODE_DIRECTORY } from '@/lib/opencode-client'
 import { mockOpenCodeServer } from '@/mocks/opencode-mock-fetch'
 import {
@@ -497,11 +498,40 @@ export function AiopsChatPage() {
     return allTargetOptions.filter((opt) => opt.searchText.includes(q))
   }, [allTargetOptions, mentionTrigger])
 
+  const pendingAssetIdsRef = useRef<{
+    ids: string[]
+    sessionIdAtUpload: string
+  } | null>(null)
   useEffect(() => {
     setSelectedTargets([])
     setMentionTrigger(null)
     setMentionIndex(0)
   }, [activeSessionId])
+
+  useEffect(() => {
+    const pending = pendingAssetIdsRef.current
+    if (
+      activeSessionId &&
+      pending &&
+      pending.ids.length > 0 &&
+      pending.sessionIdAtUpload !== activeSessionId &&
+      !IS_ROUND_A_MOCK
+    ) {
+      pendingAssetIdsRef.current = null
+      void Promise.all(
+        pending.ids.map((id) =>
+          fileLibraryApi.reuseAsset(id, activeSessionId).catch(() => null)
+        )
+      ).then(() => {
+        void queryClient.invalidateQueries({
+          queryKey: ['session-files', activeSessionId],
+        })
+        void queryClient.invalidateQueries({
+          queryKey: ['file-library'],
+        })
+      })
+    }
+  }, [activeSessionId, queryClient])
 
   const wasStreamingRef = useRef(false)
   useEffect(() => {
@@ -615,6 +645,12 @@ export function AiopsChatPage() {
       const sub = await prepareSubmissionPayload(activeSessionId)
       filePrefix = sub.contextPrefix
       fileParts = sub.fileParts
+      if (sub.uploadedAssetIds.length > 0) {
+        pendingAssetIdsRef.current = {
+          ids: sub.uploadedAssetIds,
+          sessionIdAtUpload: activeSessionId,
+        }
+      }
     } catch (err) {
       toast.error(
         err instanceof Error
