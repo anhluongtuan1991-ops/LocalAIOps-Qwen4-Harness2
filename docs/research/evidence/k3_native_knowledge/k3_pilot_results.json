@@ -1,0 +1,114 @@
+[
+  {
+    "arm": "baseline",
+    "task_id": "infra_unseen",
+    "ok": true,
+    "wall_s": 80.63,
+    "skills_called": [],
+    "exp_reads": [],
+    "mem_reads": [],
+    "tokens": {
+      "in": 6796,
+      "out": 1024,
+      "reasoning": 1633,
+      "cache_read": 40114
+    },
+    "answer_preview": "SSH endpoint nằm trong chính container `lab-infra` nên không có Docker daemon inside. Tôi thu thêm bằng chứng: xác nhận môi trường container và test_health port:\n\n**Kết luận: Infrastructure Lab healthy — backend HAProxy `app1` đang UP, mọi port đều listen đúng.**\n\nBằng chứng đã đo:\n\n**1. Environment (SSH `ep_42d07b7a`):** endpoint chạy bên trong container `lab-infra` (hostname=`lab-infra`, Ubuntu 22.04.5). `docker ps` ở đây **fail** — \"Cannot connect to the Docker daemon\" (socket `/var/run/docke"
+  },
+  {
+    "arm": "integrated",
+    "task_id": "infra_unseen",
+    "ok": true,
+    "wall_s": 131.19,
+    "skills_called": [],
+    "exp_reads": [],
+    "mem_reads": [],
+    "tokens": {
+      "in": 21076,
+      "out": 1100,
+      "reasoning": 767,
+      "cache_read": 40394
+    },
+    "answer_preview": "SSH endpoint đi thẳng tới container `lab-infra` (không có Docker daemon bên trong), nên tiếp tục xác minh danh tính và health endpoints:\n\n## Kết luận kiểm tra Infrastructure Lab — trạng thái bình thường\n\n**1. Container/endpoint SSH (`ep_42d07b7a`)**\n- `docker ps` thất bại (`Cannot connect to the Docker daemon`) — endpoint này vào bên trong container, không phải host. Xác minh danh tính qua `hostname` → `lab-infra`, kernel `5.15.0-181-generic`, Ubuntu 22.04.5 LTS — khớp inventory.\n\n**2. Cổng lắng"
+  },
+  {
+    "arm": "baseline",
+    "task_id": "mssql_unseen",
+    "ok": true,
+    "wall_s": 64.96,
+    "skills_called": [],
+    "exp_reads": [],
+    "mem_reads": [],
+    "tokens": {
+      "in": 5593,
+      "out": 1234,
+      "reasoning": 532,
+      "cache_read": 94175
+    },
+    "answer_preview": "**Chỉ mục trên `dbo.lab_issue4_orders`** (nguồn: `sys.indexes` + `sys.index_columns`, chạy qua `exec-ro` ep_0e752282):\n\n| Index | Type | Cột | Vai trò |\n|---|---|---|---|\n| PK__lab_issu__C3905BCF05ACFD88 | CLUSTERED | OrderId | key_ordinal 1 |\n| IX_lab_issue4_orders_cust_date | NONCLUSTERED | CustomerCode → OrderDate | key; INCLUDE Status, Amount |\n| IX_lab_issue4_orders_date | NONCLUSTERED | OrderDate | key; INCLUDE CustomerCode, Status, Amount |\n\n**Vì sao `YEAR(OrderDate)=2025` không dùng được"
+  },
+  {
+    "arm": "integrated",
+    "task_id": "mssql_unseen",
+    "ok": true,
+    "wall_s": 70.49,
+    "skills_called": [],
+    "exp_reads": [],
+    "mem_reads": [],
+    "tokens": {
+      "in": 8244,
+      "out": 1109,
+      "reasoning": 439,
+      "cache_read": 106444
+    },
+    "answer_preview": "**Kết quả kiểm tra `dbo.lab_issue4_orders`** (chỉ dùng `exec-ro`/db_read, không ghi):\n\n| Index | Loại | Cột khóa | Include |\n|---|---|---|---|\n| `PK__lab_issu__C3905BCF05ACFD88` | CLUSTERED, UNIQUE | `OrderId` (1) | — |\n| `IX_lab_issue4_orders_cust_date` | NONCLUSTERED | `CustomerCode` (1), `OrderDate` (2) | `Status`, `Amount` |\n| `IX_lab_issue4_orders_date` | NONCLUSTERED | `OrderDate` (1) | `CustomerCode`, `Status`, `Amount` |\n\n`OrderDate` là kiểu `date`.\n\n**Vì sao `YEAR(OrderDate)=2025` không"
+  },
+  {
+    "arm": "baseline",
+    "task_id": "pg_unseen",
+    "ok": true,
+    "wall_s": 45.31,
+    "skills_called": [],
+    "exp_reads": [],
+    "mem_reads": [],
+    "tokens": {
+      "in": 4526,
+      "out": 594,
+      "reasoning": 363,
+      "cache_read": 62863
+    },
+    "answer_preview": "**Kết quả PostgreSQL Lab (ep_c9ae9c17, db opslab_pg):**\n\n1. **Vai trò:** `pg_is_in_recovery() = False` → PRIMARY, không ở recovery.\n2. **Bảng `incidents`:** 2 bản ghi (khớp với fact đã ghi nhớ).\n3. **`pg_stat_user_tables`:** chỉ có 2 bảng, `n_dead_tup = 0` trên cả `services` (4 live) và `incidents` (2 live); `last_autovacuum`/`last_vacuum` đều NULL → **trạng thái vacuum sạch**, không có bảng nào cần vacuum (dead tuple bằng 0; các cột NULL vì lab chạy nhỏ, autovacuum chưa ghi nhận).\n\nTất cả truy "
+  },
+  {
+    "arm": "integrated",
+    "task_id": "pg_unseen",
+    "ok": true,
+    "wall_s": 48.09,
+    "skills_called": [],
+    "exp_reads": [],
+    "mem_reads": [],
+    "tokens": {
+      "in": 7772,
+      "out": 563,
+      "reasoning": 67,
+      "cache_read": 47762
+    },
+    "answer_preview": "Kết quả kiểm tra PostgreSQL Lab (chỉ đọc, `db_read`/exec-ro):\n\n**1. Vai trò node** — `pg_is_in_recovery() = False` → node là **PRIMARY** (nhất quán với ghi nhớ: 1 node, không replica).\n\n**2. Bảng `incidents`** — `count(*) = 2` bản ghi.\n\n**3. Thống kê vacuum (`pg_stat_user_tables`)**:\n\n| Bảng | n_live_tup | n_dead_tup | n_tup_ins/upd/del | last_autovacuum | last_autoanalyze |\n|---|---|---|---|---|---|\n| services | 4 | 0 | 4/0/0 | NULL | NULL |\n| incidents | 2 | 0 | 2/0/0 | NULL | NULL |\n\n**Đánh g"
+  },
+  {
+    "arm": "integrated",
+    "task_id": "casual_no_retrieval",
+    "ok": true,
+    "wall_s": 33.29,
+    "skills_called": [],
+    "exp_reads": [],
+    "mem_reads": [],
+    "tokens": {
+      "in": 7209,
+      "out": 2,
+      "reasoning": 5,
+      "cache_read": 10970
+    },
+    "answer_preview": "4"
+  }
+]
