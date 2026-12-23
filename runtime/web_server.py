@@ -49,8 +49,11 @@ def _current_strata_parallel() -> int:
     """Return active Strata parallel slot count (defaults to 1 if unreachable)."""
     try:
         tel = collect_strata_telemetry()
-        p = tel.get("parallel")
-        return int(p) if p is not None else 1
+        p = (tel.get("engine") or {}).get("parallel")
+        if p is not None:
+            return int(p)
+        rt = _detect_strata_runtime_config()
+        return int(rt.get("parallel") or 1)
     except Exception:
         return 1
 
