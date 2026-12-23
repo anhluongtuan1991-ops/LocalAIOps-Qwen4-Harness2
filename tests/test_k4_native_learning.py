@@ -209,7 +209,11 @@ def test_k4_05_real_strata_slot_parser(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
             web_server,
             "collect_telemetry",
-            lambda r=run_n, q=q_n: {"metrics_available": True, "parallel": 3, "live": {"parallel": 3, "running": r, "queued": q}},
+            lambda r=run_n, q=q_n: {
+                "metrics_available": True,
+                "parallel": 3,
+                "strata_metrics": {"live": {"parallel": 3, "running": r, "queued": q}},
+            },
         )
         st = web_server._query_strata_slot_status()
         assert st["status"] == "measured"

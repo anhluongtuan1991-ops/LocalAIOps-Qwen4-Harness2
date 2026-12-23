@@ -68,7 +68,8 @@ def _query_strata_slot_status() -> dict[str, Any]:
         return {"status": "unknown", "parallel": None, "running": None, "queued": None, "available": None}
     if not isinstance(tel, dict) or not tel.get("metrics_available"):
         return {"status": "unknown", "parallel": None, "running": None, "queued": None, "available": None}
-    live = tel.get("live")
+    sm = tel.get("strata_metrics") if isinstance(tel.get("strata_metrics"), dict) else {}
+    live = sm.get("live") if isinstance(sm.get("live"), dict) else tel.get("live")
     if not isinstance(live, dict):
         return {"status": "unknown", "parallel": None, "running": None, "queued": None, "available": None}
     par = live.get("parallel") if live.get("parallel") is not None else tel.get("parallel")
@@ -1248,6 +1249,31 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/harness/improve":
+                body = self._read_json()
+                tid = str(body.get("task_id") or f"ppc_{int(time.time())}").strip()
+                prompt = str(body.get("prompt") or "").strip()
+                domain = str(body.get("domain") or "aiops").strip()
+                exp_art = str(body.get("expected_artifact") or "").strip()
+                if not is_valid_task_id(tid):
+                    self._send_json(400, {"ok": False, "error_code": "INVALID_TASK_ID", "error": "Invalid task_id"})
+                    return
+                if domain not in ALLOWED_DOMAINS:
+                    self._send_json(400, {"ok": False, "error_code": "INVALID_DOMAIN", "error": f"Unsupported domain '{domain}'"})
+                    return
+                if body.get("candidate_only") is False:
+                    self._send_json(
+                        403,
+                        {
+                            "ok": False,
+                            "status": "FORBIDDEN",
+                            "error_code": "CANDIDATE_ONLY_REQUIRED",
+                            "error": "PPC always creates a candidate (candidate_only=true); use POST /api/harness/candidates/{task_id}/accept after review.",
+                        },
+                    )
+                    return
+                if not prompt:
+                    self._send_json(400, {"ok": False, "error_code": "EMPTY_PROMPT", "error": "empty_prompt"})
+                    return
                 slot_st = _query_strata_slot_status()
                 par_slots = slot_st.get("parallel")
                 avail_slots = slot_st.get("available")
@@ -1275,31 +1301,6 @@ class Handler(BaseHTTPRequestHandler):
                             "error": f"No free Strata slots (available={avail_slots}, queued={queued_slots}); deferring PPC to avoid interrupting user chat.",
                         },
                     )
-                    return
-                body = self._read_json()
-                tid = str(body.get("task_id") or f"ppc_{int(time.time())}").strip()
-                prompt = str(body.get("prompt") or "").strip()
-                domain = str(body.get("domain") or "aiops").strip()
-                exp_art = str(body.get("expected_artifact") or "").strip()
-                if not is_valid_task_id(tid):
-                    self._send_json(400, {"ok": False, "error_code": "INVALID_TASK_ID", "error": "Invalid task_id"})
-                    return
-                if domain not in ALLOWED_DOMAINS:
-                    self._send_json(400, {"ok": False, "error_code": "INVALID_DOMAIN", "error": f"Unsupported domain '{domain}'"})
-                    return
-                if body.get("candidate_only") is False:
-                    self._send_json(
-                        403,
-                        {
-                            "ok": False,
-                            "status": "FORBIDDEN",
-                            "error_code": "CANDIDATE_ONLY_REQUIRED",
-                            "error": "PPC always creates a candidate (candidate_only=true); use POST /api/harness/candidates/{task_id}/accept after review.",
-                        },
-                    )
-                    return
-                if not prompt:
-                    self._send_json(400, {"ok": False, "error_code": "EMPTY_PROMPT", "error": "empty_prompt"})
                     return
                 if not PPC_LOCK.acquire(blocking=False):
                     self._send_json(
