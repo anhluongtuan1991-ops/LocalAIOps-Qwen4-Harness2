@@ -1,0 +1,138 @@
+{
+  "prompt": "Chẩn đoán nhanh tình trạng lock và kết nối đang hoạt động trên PostgreSQL Lab (chỉ đọc, phân biệt rõ client backend với tiến trình nền, và nêu phạm vi bằng chứng thực tế), tóm tắt ngắn gọn bằng tiếng Việt.",
+  "baseline": {
+    "arm": "baseline",
+    "workspace": "/data/aiops-qwen4/workspace/portal_live",
+    "session_id": "ses_d5db91301ffeHzK6BYuJdDPS2w",
+    "elapsed_s": 66.21,
+    "tokens": {
+      "input": 6757,
+      "cache_read": 56459,
+      "output": 860,
+      "reasoning": 1147
+    },
+    "skill_calls": [],
+    "experience_reads": [],
+    "tool_calls_count": 5,
+    "tool_errors": 0,
+    "tool_calls": [
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT pid, usename, application_name, client_addr, state, wait_event_type, wait_event, backend_start, query_start, query FROM pg_stat_activity WHERE pid <> pg_backend_pid() ORDER BY backend_start",
+          "description": "Xem toàn bộ session PostgreSQL (kể cả background)"
+        },
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT l.locktype, l.mode, l.granted, c.pid, c.usename, c.state, c.query, c.wait_event_type, c.wait_event FROM pg_locks l LEFT JOIN pg_stat_activity c ON l.pid = c.pid WHERE NOT l.granted OR l.pid IN (SELECT pid FROM pg_stat_activity WHERE state <> 'idle' AND query ILIKE 'lock%') ORDER BY granted, l.locktype LIMIT 50",
+          "description": "Xem pg_locks đang hold/wait chưa cấp phát"
+        },
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT backend_type, pid, usename, application_name, client_addr, state, wait_event_type, wait_event, query_start, query FROM pg_stat_activity ORDER BY backend_type, backend_start"
+        },
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT count(*) AS total_locks, count(*) FILTER (WHERE NOT granted) AS waiting_locks FROM pg_locks"
+        },
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT l.locktype, l.mode, l.granted, l.relation::regclass AS relation, l.pid FROM pg_locks l ORDER BY l.granted DESC, l.locktype"
+        },
+        "error": null
+      }
+    ],
+    "assistant_text": "**Kết luận: PostgreSQL Lab (127.0.0.1:5432, primary) đang ổn định — không có lock bị chờ, không có session idle.**\n\nBằng chứng đo lúc 2026-12-23 09:41 UTC:\n- **pg_locks**: 2 lock, **0 lock đang chờ** (waiting = 0) → không có deadlock/blocking. Hai lock ghi nhận là `AccessShareLock` lên `pg_locks` + `virtualxid` bởi chính phiên diagnostic (pid 9706) — tức là hệ thống không có lock thực sự từ ứng dụng.\n- **pg_stat_activity** (6 dòng):\n  - 1 **client backend** (pid 9703, user `postgres`, `client_addr` 172.18.0.1, state `active`) — chính là phiên truy vấn đang chạy, không có phiên idle nào khác.\n  - 5 **tiến trình nền** bình thường theo vòng lặp chuẩn: checkpointer (28), background writer (29), walwriter (30), autovacuum launcher (31), logical replication launcher (33) — tất cả `wait_event` dạng `*Main`/`*Hibernate`, không bất thường.\n\nPhạm vi bằng chứng: chỉ là ảnh chụp tại thời điểm truy vấn (không phải chuỗi thời gian dài), qua `db_read` read-only trên endpoint `ep_c9ae9c17`; đo qua snapshot nên không phát hiện được contention ngắn (<ms) nếu có. Ngoài ra theo facts đã ghi nhận拓扑 này là 1 node, không có replica."
+  },
+  "experience_only": {
+    "arm": "experience_only",
+    "workspace": "/tmp/k4_final_exp_ws",
+    "session_id": "ses_d5db80fd9ffe4kNDs5q6pPP6TE",
+    "elapsed_s": 110.37,
+    "tokens": {
+      "input": 21702,
+      "cache_read": 20220,
+      "output": 884,
+      "reasoning": 861
+    },
+    "skill_calls": [],
+    "experience_reads": [],
+    "tool_calls_count": 5,
+    "tool_errors": 0,
+    "tool_calls": [
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT now() AS checked_at, (SELECT count(*) FROM pg_stat_activity) AS total_backends, pg_is_in_recovery() AS in_recovery",
+          "description": "Snapshot chung: thời điểm kiểm tra, tổng số backend, vai trò node"
+        },
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT backend_type, state, count(*) AS n FROM pg_stat_activity GROUP BY backend_type, state ORDER BY backend_type, n DESC",
+          "description": "Phân biệt client backend vs background worker theo trạng thái"
+        },
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT l.locktype, l.mode, count(*) AS held, count(*) FILTER (WHERE NOT l.granted) AS waiting, coalesce(c.relname::text,'(none)') AS relation FROM pg_locks l LEFT JOIN pg_class c ON l.relation = c.oid GROUP BY 1,2,5 ORDER BY waiting DESC, held DESC LIMIT 25",
+          "description": "Tổng hợp lock đang giữ và lock đang chờ"
+        },
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT pid, wait_event_type, wait_event, state, now()-query_start AS run_for, left(query,120) AS query_head FROM pg_stat_activity WHERE wait_event IS NOT NULL ORDER BY now()-query_start DESC LIMIT 15",
+          "description": "Tiến trình đang chờ đợi (wait event) và truy vấn liên quan"
+        },
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT pid, application_name, state, now()-query_start AS run_for, now()-xact_start AS xact_age, now()-state_change AS idle_for, left(query,120) AS query_head FROM pg_stat_activity WHERE backend_type = 'client backend' AND state <> 'idle' ORDER BY run_for DESC NULLS LAST LIMIT 10",
+          "description": "Client backend non-idle chạy lâu nhất"
+        },
+        "error": null
+      }
+    ],
+    "assistant_text": "**Kết luận: PostgreSQL Lab đang healthy — không có lock contention, không deadlock, không connection bất thường.**\n\nBằng chứng đo lúc `2026-12-23 09:43:53 UTC` trên `ep_c9ae9c17` (chỉ đọc, snapshot tại thời điểm đó):\n\n- **Tổng backend: 6** — 5 là background worker (checkpointer, bgwriter, walwriter, autovacuum launcher, logical replication launcher), tất cả ở vòng lặp sleep bình thường (`CheckpointerMain`, `BgWriterHibernate`...) — không phải là client.\n- **1 client backend** duy nhất: chính là phiên truy vấn chẩn đoán này (active, ~0ms), không có session idle/idle-in-transaction tồn đọng.\n- **Lock:** 6 lock đang giữ, toàn bộ `AccessShareLock` trên catalog (`pg_class`, `pg_locks`) + 1 `virtualxid` — đều là lock tự sinh từ phiên chẩn đoán; **0 lock đang chờ** (`granted=false`), không có blocking/deadlock.\n- **Node:** PRIMARY (`pg_is_in_recovery()` = f), topology 1 node, không replica — không đánh giá HA/failover.\n\nPhạm vi bằng chứng: chỉ snapshots DB runtime tại thời điểm chạy; không đo lịch sử, không can thiệp ghi."
+  }
+}

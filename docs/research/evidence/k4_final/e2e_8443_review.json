@@ -1,0 +1,60 @@
+{
+  "harness_8443_status": 200,
+  "k4_lab_pg_locks_v1_meta": {
+    "task_id": "k4_lab_pg_locks_v1",
+    "rel_path": "candidate_experiences/k4_lab_pg_locks_v1/EXPERIENCE.md",
+    "provenance": "ppc_candidate",
+    "status": "pending_review",
+    "reviewed_at": null,
+    "review_note": null,
+    "promoted_rel_path": null,
+    "run_id": "operational-lab-oc-seq1/k4_lab_pg_locks_v1/c1",
+    "cue": "A read-only status/health-check task runs against an execution channel that enforces channel-specific limits (e.g., exactly one statement accepted per exec call; admin/side-effect functions rejected), and with nothing pre-encoded the solver re-discovers those limits through blocked attempts and then over-claims the negative finding (asserts \"no deadlock\"/\"no contention\" from an empty read without measuring the supporting counter).",
+    "lesson": "When the target channel's limits are discoverable only by being blocked, encode the verified limit set and the exact single-statement query for each requested category into an on-demand skill, and reference that skill by name in the always-on guardrails.md cue so the solver loads the skill BEFORE probing (one statement per exec) instead of discovering the limits by failing; also encode the rule that any refused/unmeasured item is reported as \"not measured,\" never asserted absent. Verify on the next rollout that the first exec already passes (no MULTI_STATEMENT/EXEC_OR_ADMIN block) and that any unmeasured item is named as such in the deliverable rather than concluded away.",
+    "evidence": "Rows on skills/postgresql-status-snapshot/SKILL.md and guardrails.md — dom1.md:1 loads the skill and dom1.md:49/100/151/188 run its own single-statement queries with 0 tool errors, and deliverables/dom1/answer.md.txt marks the deadlock counter \"chưa đo\"; the contrasted base1.md was blocked at :195-204 (MULTI_STATEMENT) and :206-214 (EXEC_OR_ADMIN) and then asserted \"không có deadlock\" from wait events alone (base1.md:312). The negative control on the always-on tier: inv1's tool_descriptions/tool_guidance.md edit never fired (inv1.md:1-14 failed on a different class, the `db_read` verb from LongTermMEMORY.md:15, before succeeding at :16) and inv1's deliverable still over-claimed \"không deadlock.\"",
+    "confidence": "low — the positive side is a single dom1 rollout that changed two components at once (skill file + guardrails.md trigger) with no execution isolating which one carried the effect, and c1 was chosen because its deliverable read best, not as proof the edit worked; the negative side (base1, inv1) is two independent runs, so the contrast is a suggestive, checkable direction rather than an established win. Write it as an operation to attempt-and-verify, not a settled fact.",
+    "conditions": null,
+    "sha256": "1b5906093afa52355d11778abcdbf17c89106a7b51f655cd7d0d2f76db969c63",
+    "bytes": 9303
+  },
+  "accept_8443": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "task_id": "k4_test_synthetic_accept",
+      "status": "accepted",
+      "reviewed_at": "2026-12-23T09:41:26Z",
+      "review_note": "E2E test accept",
+      "sha256": "34fde8c75b701c1ae407e61e38626f033c7ac721166d03cab7f40e868bd07aa0",
+      "promoted_rel_path": "harnesses/k4_test_synthetic_accept/EXPERIENCE.md",
+      "backup_dir": "/data/aiops-qwen4/backups/k4_promote_k4_test_synthetic_accept_20261223_094126"
+    }
+  },
+  "accept_dup_8443": {
+    "status": 409,
+    "body": {
+      "ok": false,
+      "error_code": "DUPLICATE_LIVE_ENTRY",
+      "task_id": "k4_test_synthetic_accept",
+      "error": "Live library already contains 'k4_test_synthetic_accept'; refusing to overwrite."
+    }
+  },
+  "reject_8443": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "task_id": "k4_test_synthetic_reject",
+      "status": "rejected",
+      "reviewed_at": "2026-12-23T09:41:26Z",
+      "review_note": "E2E test reject",
+      "sha256": "32e54d3e92591a597a9c10cb932711bc058a2d011d83bbffc8ede078ed491837",
+      "promoted_rel_path": null
+    }
+  },
+  "reflect_501_8443": {
+    "status": 403,
+    "body": {
+      "raw": "<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<center><h1>403 Forbidden</h1></center>\r\n<hr><center>nginx/1.18.0 (Ubuntu)</center>\r\n</body>\r\n</html>\r\n"
+    }
+  }
+}
