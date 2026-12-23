@@ -11,6 +11,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { adminApi } from '@/lib/admin-api'
 import { IS_ROUND_A_MOCK, opencodeClient } from '@/lib/opencode-client'
 
 type SqlInspectResult = {
@@ -30,6 +31,34 @@ function redactSecrets(text: string): string {
   return text
     .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
     .replace(/((?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*)([^\s'"]+)/gi, '$1[REDACTED]')
+}
+
+function extractInventoryEndpointId(
+  perm: {
+    toolInput?: unknown
+    metadata: Record<string, unknown>
+  },
+  commandText: string
+): string | null {
+  const inputObj =
+    perm.toolInput && typeof perm.toolInput === 'object'
+      ? (perm.toolInput as Record<string, unknown>)
+      : null
+  const metaEid =
+    typeof perm.metadata?.endpoint_id === 'string'
+      ? perm.metadata.endpoint_id.trim()
+      : typeof inputObj?.endpoint_id === 'string'
+        ? inputObj.endpoint_id.trim()
+        : ''
+  if (metaEid) return metaEid
+  const m = commandText.match(/(?:--endpoint|-e)\s+["']?([A-Za-z0-9_-]+)["']?/i)
+  return m?.[1] ?? null
+}
+
+function isSqlProtocol(protocol?: string | null): boolean {
+  if (!protocol) return false
+  const p = protocol.trim().toLowerCase()
+  return p === 'sql server' || p === 'mssql' || p === 'postgresql' || p === 'postgres'
 }
 
 function formatPermissionCommand(perm: {
@@ -149,6 +178,44 @@ export function OpenCodeInteractionsBar({
 
   const activeSessionId = session?.id ?? propSessionId
 
+  const { data: inventoryData, isLoading: isInventoryLoading } = useQuery({
+    queryKey: ['admin-inventory'],
+    queryFn: () => adminApi.listInventory(),
+    staleTime: 30_000,
+  })
+
+  const endpointsById = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        id: string
+        system_id: string
+        display_name?: string
+        protocol: string
+        host?: string
+        port?: number
+        database_name?: string
+        system_name?: string
+      }
+    >()
+    for (const sys of inventoryData?.systems ?? []) {
+      const sysName = sys.display_name || sys.hostname
+      for (const ep of sys.endpoints ?? []) {
+        map.set(ep.id, {
+          id: ep.id,
+          system_id: ep.system_id,
+          display_name: ep.display_name,
+          protocol: ep.protocol,
+          host: ep.address,
+          port: ep.port,
+          database_name: ep.database_name,
+          system_name: sysName,
+        })
+      }
+    }
+    return map
+  }, [inventoryData])
+
   const { data: polledPermissions = [] } = useQuery({
     queryKey: ['opencode-pending-permissions', activeSessionId ?? ''],
     enabled: !IS_ROUND_A_MOCK && Boolean(activeSessionId),
@@ -242,16 +309,23 @@ export function OpenCodeInteractionsBar({
   }, [])
 
   useEffect(() => {
-    if (IS_ROUND_A_MOCK || permissions.length === 0) return
+    if (IS_ROUND_A_MOCK || permissions.length === 0 || isInventoryLoading) return
     for (const perm of permissions) {
       if (perm.permission !== 'bash') continue
       if (inspectedAttemptedRef.current.has(perm.id)) continue
       const cmd = formatPermissionCommand(perm)
       if (!/runtime\.inventory\s+exec(?:-ro|-rw)?\b/i.test(cmd)) continue
+      const eid = extractInventoryEndpointId(perm, cmd)
+      const invEp = eid ? endpointsById.get(eid) : undefined
+      if (invEp && !isSqlProtocol(invEp.protocol)) {
+        // SSH / HTTP / non-SQL endpoints must NOT trigger SQL Inspector
+        inspectedAttemptedRef.current.add(perm.id)
+        continue
+      }
       inspectedAttemptedRef.current.add(perm.id)
       void runSqlInspect(perm.id, cmd)
     }
-  }, [permissions, runSqlInspect])
+  }, [endpointsById, isInventoryLoading, permissions, runSqlInspect])
 
   if (permissions.length === 0 && questions.length === 0) {
     return null
@@ -293,13 +367,29 @@ export function OpenCodeInteractionsBar({
       void queryClient.invalidateQueries({
         queryKey: ['opencode-session-status'],
       })
+      void queryClient.invalidateQueries({
+        queryKey: ['admin-status'],
+      })
       onReplied?.()
     } catch (err) {
-      const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Không thể gửi phản hồi phê duyệt (yêu cầu có thể đã hết hạn hoặc bị từ chối bởi máy chủ).'
+      const rawMsg = err instanceof Error && err.message ? err.message : ''
+      const lower = rawMsg.toLowerCase()
+      const msg = lower.includes('expired')
+        ? 'Yêu cầu phê duyệt đã hết hạn trên máy chủ.'
+        : lower.includes('not found') || lower.includes('404')
+          ? 'Yêu cầu phê duyệt không còn tồn tại hoặc đã được xử lý trên máy chủ.'
+          : rawMsg ||
+            'Không thể gửi phản hồi phê duyệt (máy chủ từ chối hoặc mất kết nối).'
       setErrorById((prev) => ({ ...prev, [permId]: msg }))
+      void queryClient.invalidateQueries({
+        queryKey: ['opencode-pending-permissions'],
+      })
+      void queryClient.invalidateQueries({
+        queryKey: ['opencode-session-status'],
+      })
+      void queryClient.invalidateQueries({
+        queryKey: ['admin-status'],
+      })
     } finally {
       inFlightRef.current.delete(permId)
       setBusyId((curr) => (curr === permId ? null : curr))
@@ -311,7 +401,35 @@ export function OpenCodeInteractionsBar({
       {permissions.map((perm) => {
         const isBusy = busyId === perm.id
         const commandText = formatPermissionCommand(perm)
-        const inspect = inspectedById[perm.id]
+        const toolInputObj =
+          perm.toolInput && typeof perm.toolInput === 'object'
+            ? (perm.toolInput as Record<string, unknown>)
+            : null
+        const eid = extractInventoryEndpointId(perm, commandText)
+        const invEp = eid ? endpointsById.get(eid) : undefined
+        const rawInspect = inspectedById[perm.id]
+        const inspectIsNonSql = Boolean(
+          rawInspect?.protocol && !isSqlProtocol(rawInspect.protocol)
+        )
+        const inspect = inspectIsNonSql ? undefined : rawInspect
+        const protocolLabel =
+          invEp?.protocol ??
+          (rawInspect?.protocol && rawInspect.protocol !== 'unknown'
+            ? rawInspect.protocol
+            : null)
+
+        const invTarget = invEp
+          ? `${invEp.system_name ?? ''}${
+              invEp.system_name && invEp.display_name ? ' / ' : ''
+            }${invEp.display_name ?? invEp.id}${
+              invEp.database_name && isSqlProtocol(invEp.protocol)
+                ? ` (${invEp.database_name})`
+                : invEp.host
+                  ? ` (${invEp.host}${invEp.port ? `:${invEp.port}` : ''})`
+                  : ''
+            }`
+          : null
+
         const inspectedTarget =
           inspect && (inspect.system_name || inspect.endpoint_name)
             ? `${inspect.system_name ?? ''}${
@@ -321,6 +439,7 @@ export function OpenCodeInteractionsBar({
               }`
             : null
         const targetText =
+          invTarget ??
           inspectedTarget ??
           (typeof perm.metadata?.target === 'string'
             ? perm.metadata.target
@@ -334,24 +453,36 @@ export function OpenCodeInteractionsBar({
             : typeof perm.metadata?.operation_category === 'string'
               ? perm.metadata.operation_category
               : null
-        const reasonText =
-          typeof inspect?.reason === 'string' && inspect.reason
-            ? inspect.reason
-            : typeof perm.metadata?.reason === 'string'
-              ? perm.metadata.reason
-              : typeof perm.metadata?.description === 'string'
-                ? perm.metadata.description
-                : typeof perm.title === 'string' && perm.title.trim()
-                  ? perm.title
-                  : 'chưa cung cấp'
-        const riskText =
+        const reasonCandidate = [
+          inspect?.reason,
+          perm.metadata?.reason,
+          perm.metadata?.description,
+          toolInputObj?.description,
+          toolInputObj?.reason,
+          perm.title,
+        ].find((v): v is string => typeof v === 'string' && v.trim().length > 0)
+        const reasonText = reasonCandidate?.trim() ?? 'Chưa có mô tả từ công cụ'
+
+        const rawRisk =
           typeof inspect?.risk === 'string' && inspect.risk
             ? inspect.risk
             : typeof perm.metadata?.risk === 'string'
               ? perm.metadata.risk
               : null
-        const inspectErr = inspectErrorById[perm.id]
+        const riskText =
+          rawRisk && rawRisk !== 'Unsupported SQL protocol' ? rawRisk : null
+        const inspectErr = invEp && !isSqlProtocol(invEp.protocol) ? undefined : inspectErrorById[perm.id]
         const errMsg = errorById[perm.id]
+        const showToolNameBadge = Boolean(
+          perm.toolName &&
+            perm.toolName.trim().toLowerCase() !==
+              perm.permission.trim().toLowerCase()
+        )
+        const serverStatusLabel =
+          typeof perm.metadata?.status === 'string' &&
+          perm.metadata.status.toLowerCase() === 'expired'
+            ? 'Đã hết hạn'
+            : 'Đang chờ phê duyệt'
 
         return (
           <Alert key={perm.id} className='border-amber-300 bg-amber-50/70'>
@@ -361,9 +492,17 @@ export function OpenCodeInteractionsBar({
               <Badge variant='outline' className='font-mono text-xs'>
                 {perm.permission}
               </Badge>
-              {perm.toolName && (
+              {showToolNameBadge && (
                 <Badge variant='outline' className='font-mono text-[11px]'>
                   {perm.toolName}
+                </Badge>
+              )}
+              {protocolLabel && (
+                <Badge
+                  variant='outline'
+                  className='border-sky-300 bg-sky-50 font-mono text-[11px] text-sky-800'
+                >
+                  {protocolLabel}
                 </Badge>
               )}
               {opCategory && (
@@ -378,7 +517,7 @@ export function OpenCodeInteractionsBar({
                 variant='outline'
                 className='border-amber-300 bg-amber-100/70 text-[11px] text-amber-900'
               >
-                Đang chờ phê duyệt
+                {serverStatusLabel}
               </Badge>
             </AlertTitle>
             <AlertDescription className='mt-1.5 space-y-2 text-xs text-amber-900'>

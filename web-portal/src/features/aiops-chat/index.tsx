@@ -1294,12 +1294,32 @@ export function AiopsChatPage() {
                         </Badge>
                       </div>
 
-                      {isStreaming ? (
+                      {isStreaming || isSessionBusyOnServer ? (
                         <Button
                           type='button'
                           size='sm'
                           className='h-7 gap-1.5 bg-rose-600 px-3 text-xs text-white hover:bg-rose-700'
-                          onClick={() => aui.thread().cancelRun()}
+                          onClick={async () => {
+                            try {
+                              aui.thread().cancelRun()
+                            } catch {
+                              // ignore runtime cancel error
+                            }
+                            if (!IS_ROUND_A_MOCK && activeSessionId) {
+                              await opencodeClient.session
+                                .abort({ sessionID: activeSessionId })
+                                .catch(() => null)
+                            }
+                            void queryClient.invalidateQueries({
+                              queryKey: ['opencode-pending-permissions'],
+                            })
+                            void queryClient.invalidateQueries({
+                              queryKey: ['opencode-session-status'],
+                            })
+                            void queryClient.invalidateQueries({
+                              queryKey: ['admin-status'],
+                            })
+                          }}
                         >
                           <Square className='size-3 fill-current' />
                           <span>Dừng</span>

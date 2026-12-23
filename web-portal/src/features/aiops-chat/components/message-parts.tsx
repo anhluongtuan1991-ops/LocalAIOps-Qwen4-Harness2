@@ -10,8 +10,10 @@ import {
   ActionBarPrimitive,
   MessagePrimitive,
   useAuiState,
+  useMessagePartText,
   type ToolCallMessagePartProps,
 } from '@assistant-ui/react'
+import { useOpenCodeThreadState } from '@assistant-ui/react-opencode'
 import { MarkdownTextPrimitive } from '@assistant-ui/react-markdown'
 import {
   AlertCircle,
@@ -940,10 +942,111 @@ function LiveRuntimeStatusLine() {
   )
 }
 
+const CompactionPartIdsContext = createContext<Set<string>>(new Set())
+
+function isCompactionMessageInfo(info: unknown): boolean {
+  if (!info || typeof info !== 'object') return false
+  const m = info as { summary?: unknown; mode?: unknown; agent?: unknown }
+  return (
+    m.summary === true ||
+    m.mode === 'compaction' ||
+    m.agent === 'compaction'
+  )
+}
+
+function AssistantTextPart() {
+  const compactionPartIds = useContext(CompactionPartIdsContext)
+  const part = useMessagePartText() as { id?: string }
+  if (part?.id && compactionPartIds.has(part.id)) {
+    return null
+  }
+  return <MarkdownText />
+}
+
+function CompactionCollapsedNotice({
+  texts,
+}: {
+  texts: string[]
+}) {
+  const [expanded, setExpanded] = useState(false)
+  return (
+    <div className='my-1.5 rounded-md border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs text-slate-600'>
+      <div className='flex flex-wrap items-center justify-between gap-2'>
+        <span className='font-medium text-slate-700'>
+          Đã nén ngữ cảnh hội thoại (Compaction nội bộ)
+        </span>
+        {texts.length > 0 && (
+          <button
+            type='button'
+            onClick={() => setExpanded((v) => !v)}
+            className='inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900'
+          >
+            <span>{expanded ? 'Ẩn tóm tắt nội bộ' : 'Xem tóm tắt nội bộ'}</span>
+            {expanded ? (
+              <ChevronDown className='size-3' />
+            ) : (
+              <ChevronRight className='size-3' />
+            )}
+          </button>
+        )}
+      </div>
+      {expanded && texts.length > 0 && (
+        <pre className='mt-2 max-h-64 overflow-auto rounded border border-slate-200 bg-white p-2.5 font-mono text-[11px] whitespace-pre-wrap text-slate-600'>
+          {texts.join('\n\n')}
+        </pre>
+      )}
+    </div>
+  )
+}
+
 export function AssistantMessageView() {
   const [expandedRuns, setExpandedRuns] = useState<Record<number, boolean>>({})
   const toggleRun = (runKey: number, currentExpanded: boolean) => {
     setExpandedRuns((prev) => ({ ...prev, [runKey]: !currentExpanded }))
+  }
+  const threadState = useOpenCodeThreadState()
+  const opencodeMeta = useAuiState(
+    (s) =>
+      s.message.metadata?.custom?.opencode as
+        | {
+            originalMessage?: {
+              id?: string
+              summary?: boolean
+              mode?: string
+              agent?: string
+            }
+            parts?: Array<{
+              id?: string
+              messageID?: string
+              type?: string
+              text?: string
+            }>
+          }
+        | undefined
+  )
+
+  const isWholeMessageCompaction = isCompactionMessageInfo(
+    opencodeMeta?.originalMessage
+  )
+  const compactionPartIds = new Set<string>()
+  const compactionTexts: string[] = []
+  let hasCompactionPart = isWholeMessageCompaction
+
+  for (const p of opencodeMeta?.parts ?? []) {
+    if (p.type === 'compaction') {
+      hasCompactionPart = true
+    }
+    const msgInfo = p.messageID
+      ? threadState.messagesById[p.messageID]?.info
+      : undefined
+    const isFromCompactionMsg =
+      isWholeMessageCompaction || isCompactionMessageInfo(msgInfo)
+    if (isFromCompactionMsg && p.type === 'text') {
+      if (p.id) compactionPartIds.add(p.id)
+      if (typeof p.text === 'string' && p.text.trim()) {
+        compactionTexts.push(p.text.trim())
+      }
+    }
   }
 
   return (
@@ -969,23 +1072,30 @@ export function AssistantMessageView() {
           </ActionBarPrimitive.Root>
         </div>
 
-        <ConsolidatedToolRunContext.Provider value={{ expandedRuns, toggleRun }}>
-          <div className='space-y-1 text-sm'>
-            <MessagePrimitive.Parts
-              components={{
-                Text: MarkdownText,
-                Reasoning: HiddenReasoningPart,
-                File: FilePartCard,
-                ToolGroup: FlatToolGroup,
-                tools: {
-                  Fallback: ToolCallCard,
-                },
-              }}
-            />
-            <LiveRuntimeStatusLine />
-            <InlineAntigravityArtifacts />
-          </div>
-        </ConsolidatedToolRunContext.Provider>
+        <CompactionPartIdsContext.Provider value={compactionPartIds}>
+          <ConsolidatedToolRunContext.Provider value={{ expandedRuns, toggleRun }}>
+            <div className='space-y-1 text-sm'>
+              {hasCompactionPart && (
+                <CompactionCollapsedNotice texts={compactionTexts} />
+              )}
+              {!isWholeMessageCompaction && (
+                <MessagePrimitive.Parts
+                  components={{
+                    Text: AssistantTextPart,
+                    Reasoning: HiddenReasoningPart,
+                    File: FilePartCard,
+                    ToolGroup: FlatToolGroup,
+                    tools: {
+                      Fallback: ToolCallCard,
+                    },
+                  }}
+                />
+              )}
+              <LiveRuntimeStatusLine />
+              <InlineAntigravityArtifacts />
+            </div>
+          </ConsolidatedToolRunContext.Provider>
+        </CompactionPartIdsContext.Provider>
 
         <MessagePrimitive.Error>
           <div className='mt-2 flex items-start gap-2 rounded-md border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700'>
