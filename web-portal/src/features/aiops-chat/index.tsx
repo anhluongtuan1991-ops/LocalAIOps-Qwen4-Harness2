@@ -695,13 +695,16 @@ export function AiopsChatPage() {
             <h1 className='text-sm font-semibold text-slate-900 sm:text-base'>
               Trợ lý AIOps
             </h1>
-            <Badge variant='outline' className={`text-xs ${lockBadgeClass}`}>
+            <Badge
+              variant='outline'
+              className={`px-2 py-0 text-[11px] font-normal opacity-90 ${lockBadgeClass}`}
+            >
               {lockLabel}
             </Badge>
             {aiStateBadge && (
               <Badge
                 variant='outline'
-                className={`text-xs ${aiStateBadge.className}`}
+                className={`px-2 py-0 text-[11px] font-normal opacity-85 ${aiStateBadge.className}`}
               >
                 {aiStateBadge.label}
               </Badge>
@@ -755,31 +758,23 @@ export function AiopsChatPage() {
                 />
               </div>
 
-              <div className='w-full border-t border-slate-100 bg-slate-50/60 px-4 py-3 md:px-6'>
+              <div className='w-full border-t border-slate-100 bg-slate-50/60 px-4 py-2.5 md:px-6'>
                 {isBusyLock && (
-                  <div className='mb-2 flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800'>
-                    <div className='flex items-center gap-2'>
-                      <AlertTriangle className='size-4 shrink-0 text-amber-600' />
-                      <span>
+                  <div className='mb-2.5 flex items-center justify-between gap-2 rounded-lg border border-amber-200/80 bg-amber-50/90 px-3 py-1.5 text-xs text-amber-800'>
+                    <div className='flex min-w-0 items-center gap-2'>
+                      <AlertTriangle className='size-3.5 shrink-0 text-amber-600' />
+                      <span className='truncate' title={statusData?.detail || ''}>
                         {missingLiveDirectory ? (
                           <>
-                            Thiếu cấu hình{' '}
-                            <code className='font-mono'>
-                              VITE_OPENCODE_DIRECTORY
-                            </code>{' '}
-                            cho bản live (fail-closed).
+                            Thiếu <code className='font-mono'>VITE_OPENCODE_DIRECTORY</code> (fail-closed).
                           </>
                         ) : lockState === 'busy' ? (
                           <>
-                            Hạ tầng đang <strong>Đang bận</strong> (
-                            {statusData?.detail}). Nút gửi tạm khóa; nội dung
-                            đang nhập vẫn được giữ nguyên.
+                            Hạ tầng <strong>Đang bận</strong> — tạm khóa gửi{statusData?.detail ? ` (${statusData.detail})` : ''}.
                           </>
                         ) : (
                           <>
-                            Chưa xác minh được trạng thái sẵn sàng (
-                            {statusData?.detail}). Nút gửi tạm khóa; nội dung
-                            đang nhập vẫn được giữ nguyên.
+                            Chưa xác minh trạng thái sẵn sàng — tạm khóa gửi{statusData?.detail ? ` (${statusData.detail})` : ''}.
                           </>
                         )}
                       </span>
@@ -1175,6 +1170,13 @@ export function AiopsChatPage() {
                         <Button
                           type='button'
                           size='sm'
+                          title={
+                            isBusyLock
+                              ? 'Tạm khóa gửi vì trạng thái hệ thống chưa sẵn sàng'
+                              : !draftText.trim() && attachments.length === 0
+                                ? 'Nhập nội dung hoặc đính kèm tệp để gửi'
+                                : 'Gửi yêu cầu'
+                          }
                           className={`h-7 gap-1.5 px-3 text-xs ${
                             (draftText.trim() || attachments.length > 0) &&
                             !isBusyLock

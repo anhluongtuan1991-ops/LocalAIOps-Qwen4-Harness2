@@ -188,7 +188,7 @@ export function MarkdownText() {
           return <td {...rest}>{children}</td>
         },
       }}
-      className='max-w-none space-y-2 text-sm text-slate-800 [&_blockquote]:border-s-2 [&_blockquote]:border-slate-200 [&_blockquote]:ps-3 [&_blockquote]:text-slate-500 [&_code]:rounded [&_code]:bg-slate-100 [&_code]:px-0.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-slate-900 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:my-2 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_td]:border [&_td]:border-slate-200 [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:border [&_th]:border-slate-200 [&_th]:bg-slate-50 [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-start [&_th]:font-semibold [&_th]:text-slate-700 [&_ul]:list-disc [&_ul]:ps-5'
+      className='max-w-none space-y-2 text-sm text-slate-800 [&_blockquote]:border-s-2 [&_blockquote]:border-slate-200 [&_blockquote]:ps-3 [&_blockquote]:text-slate-500 [&_code]:rounded [&_code]:bg-slate-100/90 [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[12px] [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-slate-900 [&_pre]:overflow-x-auto [&_pre]:px-3 [&_pre]:py-2 [&_pre]:text-xs [&_pre]:leading-relaxed [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:my-2 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_td]:border [&_td]:border-slate-200 [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:border [&_th]:border-slate-200 [&_th]:bg-slate-50 [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-start [&_th]:font-semibold [&_th]:text-slate-700 [&_ul]:list-disc [&_ul]:ps-5'
     />
   )
 }
@@ -288,10 +288,10 @@ export function FlatToolGroup({
   const labelTool = allSameTool ? firstTool : 'công cụ'
 
   const summaryText = hasRunning
-    ? `Đang chạy ${count} lệnh ${labelTool}`
+    ? `Chi tiết thực thi / Tool logs · Đang chạy ${count} lệnh ${labelTool}`
     : hasError
-      ? `${count} lệnh ${labelTool} · Có lỗi`
-      : `${count} lệnh ${labelTool} · Hoàn tất`
+      ? `Chi tiết thực thi / Tool logs · ${count} lệnh ${labelTool} · Có lỗi`
+      : `Chi tiết thực thi / Tool logs · ${count} lệnh ${labelTool} · Hoàn tất`
 
   if (!isRunLeader) {
     if (!expanded) return null
@@ -710,8 +710,69 @@ function renderInlineMentions(
   })
 }
 
+interface ParsedAttachmentChip {
+  label: string
+  tooltip: string
+}
+
+function parseAttachmentChips(rawList: string): ParsedAttachmentChip[] {
+  const entries = rawList
+    .split(/\),\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((s) => (s.endsWith(')') ? s : `${s})`))
+
+  return entries.map((entry) => {
+    const m = entry.match(/^(.+?)\s*\(([^)]+)\)\s*$/)
+    if (!m) return { label: entry, tooltip: entry }
+    const name = m[1].trim()
+    const metaParts = m[2]
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean)
+    const size = metaParts.find(
+      (p) => !p.startsWith('id=') && !p.startsWith('workspace=') && !p.startsWith('đọc qua')
+    )
+    const extraMeta = metaParts.filter(
+      (p) => p.startsWith('id=') || p.startsWith('workspace=') || p.startsWith('đọc qua')
+    )
+    return {
+      label: size ? `${name} · ${size}` : name,
+      tooltip: extraMeta.length > 0 ? extraMeta.join(' · ') : entry,
+    }
+  })
+}
+
+function extractInjectedReadToolLogs(input: string): {
+  toolLogs: string[]
+  cleanText: string
+} {
+  const toolLogs: string[] = []
+  let cleanText = input
+
+  // Strip OpenCode injected "Called the Read tool with the following input: ... </content>" blocks
+  const readToolRe =
+    /Called the Read tool with the following input:\s*\{[\s\S]*?<\/content>\s*/g
+  cleanText = cleanText.replace(readToolRe, (match) => {
+    toolLogs.push(match.trim())
+    return ''
+  })
+
+  // Also catch standalone <path>...</path><type>file</type><content>...</content> blocks if any
+  const xmlBlockRe = /<path>[\s\S]*?<\/content>\s*/g
+  cleanText = cleanText.replace(xmlBlockRe, (match) => {
+    toolLogs.push(match.trim())
+    return ''
+  })
+
+  return { toolLogs, cleanText: cleanText.trim() }
+}
+
 function UserTextPart({ text }: { text: string }) {
-  let remaining = text
+  const [showToolLogs, setShowToolLogs] = useState(false)
+  const { toolLogs, cleanText } = extractInjectedReadToolLogs(text)
+
+  let remaining = cleanText
   const targetMatch = remaining.match(
     /^\[Target được chọn từ danh mục:\s*([^\]]+)\]\s*(.*)$/s
   )
@@ -728,12 +789,7 @@ function UserTextPart({ text }: { text: string }) {
   const fileMatch = remaining.match(
     /^\[Tệp đính kèm(?:\s*\([^)]+\))?:\s*([^\]]+)\]\s*(.*)$/s
   )
-  const files = fileMatch
-    ? fileMatch[1]
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean)
-    : []
+  const files = fileMatch ? parseAttachmentChips(fileMatch[1]) : []
   if (fileMatch) {
     remaining = fileMatch[2]
   }
@@ -746,34 +802,63 @@ function UserTextPart({ text }: { text: string }) {
     return !name || !remaining.includes(`@${name}`)
   })
 
-  if (rawTargets.length === 0 && files.length === 0) {
+  if (
+    rawTargets.length === 0 &&
+    files.length === 0 &&
+    toolLogs.length === 0
+  ) {
     return <p className='whitespace-pre-wrap'>{text}</p>
   }
 
   return (
     <div className='space-y-1.5'>
       {(fallbackBadges.length > 0 || files.length > 0) && (
-        <div className='flex flex-wrap gap-1'>
+        <div className='flex flex-wrap gap-1.5'>
           {fallbackBadges.map((t) => (
             <Badge
               key={t}
               variant='outline'
-              className='gap-1 border-slate-200 bg-white px-2 py-0 text-[11px] font-normal text-slate-700'
+              className='gap-1 border-slate-200 bg-white px-2 py-0.5 text-[11px] font-normal text-slate-700'
             >
               <AtSign className='size-3 text-slate-400' />
               <span>{t.replace(/\s*\[(?:system|group):[^\]]+\]\s*$/, '')}</span>
             </Badge>
           ))}
-          {files.map((f) => (
+          {files.map((f, idx) => (
             <Badge
-              key={f}
+              key={`${f.label}-${idx}`}
               variant='outline'
-              className='gap-1 border-slate-200 bg-white px-2 py-0 text-[11px] font-normal text-slate-700'
+              title={f.tooltip}
+              className='cursor-help gap-1.5 border-slate-200 bg-white px-2 py-0.5 text-[11px] font-normal text-slate-700'
             >
-              <FileText className='size-3 text-slate-400' />
-              <span>{f}</span>
+              <FileText className='size-3 shrink-0 text-slate-400' />
+              <span>{f.label}</span>
             </Badge>
           ))}
+        </div>
+      )}
+      {toolLogs.length > 0 && (
+        <div>
+          <button
+            type='button'
+            onClick={() => setShowToolLogs((v) => !v)}
+            aria-expanded={showToolLogs}
+            className='inline-flex items-center gap-1 py-0.5 text-[11px] text-slate-500 transition-colors hover:text-slate-800'
+          >
+            <span>
+              Chi tiết thực thi / Tool logs ({toolLogs.length} tệp đã nạp)
+            </span>
+            {showToolLogs ? (
+              <ChevronDown className='size-3 text-slate-400' />
+            ) : (
+              <ChevronRight className='size-3 text-slate-400' />
+            )}
+          </button>
+          {showToolLogs && (
+            <pre className='mt-1 max-h-48 overflow-auto rounded-md border border-slate-200 bg-white p-2 font-mono text-[11px] whitespace-pre-wrap text-slate-600'>
+              {toolLogs.join('\n\n')}
+            </pre>
+          )}
         </div>
       )}
       {remaining && (

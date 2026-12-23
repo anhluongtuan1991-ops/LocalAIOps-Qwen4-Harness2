@@ -37,17 +37,19 @@ function SidebarThreadItem({ onSelect }: { onSelect: () => void }) {
   const threadId = useAuiState(
     (s) => s.threadListItem.remoteId ?? s.threadListItem.id
   )
+  const threadTitle = useAuiState((s) => s.threadListItem.title)
   const dir = getSessionDirectory(threadId)
   const isLegacyCwd =
     Boolean(dir) && Boolean(OPENCODE_DIRECTORY) && dir !== OPENCODE_DIRECTORY
 
   return (
-    <ThreadListItemPrimitive.Root className='group flex min-h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-slate-600 hover:bg-slate-100 data-[active]:bg-slate-100 data-[active]:font-medium data-[active]:text-slate-900'>
+    <ThreadListItemPrimitive.Root className='group flex min-h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-slate-600 transition-colors hover:bg-slate-100/80 data-[active]:bg-slate-200/75 data-[active]:font-medium data-[active]:text-slate-900'>
       <ThreadListItemPrimitive.Trigger
         className='flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-start'
+        title={threadTitle || 'Phiên chưa đặt tên'}
         onClick={onSelect}
       >
-        <span className='min-w-0 flex-1 truncate'>
+        <span className='block min-w-0 flex-1 truncate'>
           <ThreadListItemPrimitive.Title fallback='Phiên chưa đặt tên' />
         </span>
         {isLegacyCwd && (
