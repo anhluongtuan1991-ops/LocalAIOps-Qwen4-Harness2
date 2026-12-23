@@ -42,6 +42,17 @@ STORE = SessionStore(DB_PATH)
 INVENTORY = InventoryStore(DB_PATH)
 FILE_LIBRARY = FileLibraryStore(DEFAULT_DATA_DIR)
 PPC_STATE: dict[str, Any] = {"running": False, "last_result": None}
+PPC_LOCK = threading.Lock()
+
+
+def _current_strata_parallel() -> int:
+    """Return active Strata parallel slot count (defaults to 1 if unreachable)."""
+    try:
+        tel = collect_strata_telemetry()
+        p = tel.get("parallel")
+        return int(p) if p is not None else 1
+    except Exception:
+        return 1
 
 
 def is_chat_live_exclusive() -> bool:
@@ -772,6 +783,19 @@ class Handler(BaseHTTPRequestHandler):
                         "bytes": exp_p.stat().st_size if exp_p.is_file() else 0,
                     })
 
+            cand_root = DEFAULT_DATA_DIR / "harness_library_candidates" / "aiops" / "harnesses"
+            candidate_entries: list[dict[str, Any]] = []
+            if cand_root.is_dir():
+                for d in sorted(cand_root.iterdir()):
+                    if d.is_dir():
+                        exp_c = d / "EXPERIENCE.md"
+                        candidate_entries.append({
+                            "task_id": d.name,
+                            "rel_path": f"candidate_experiences/{d.name}/EXPERIENCE.md",
+                            "provenance": "ppc_candidate",
+                            "bytes": exp_c.stat().st_size if exp_c.is_file() else 0,
+                        })
+
             self._send_json(
                 200,
                 {
@@ -779,6 +803,7 @@ class Handler(BaseHTTPRequestHandler):
                     "library_index": idx_txt,
                     "library_entries": local_entry_ids,
                     "local_experience_entries": local_experience_entries,
+                    "candidate_experience_entries": candidate_entries,
                     "workspace_files": ws_files,
                     "ppc_state": PPC_STATE,
                     "active_workspace": str(portal_ws),
@@ -812,6 +837,10 @@ class Handler(BaseHTTPRequestHandler):
                         "live_session_reflect": "unavailable",
                         "http_status": 501,
                         "reason": "upstream_task_scoped_only",
+                        "supported_mode": "task_scoped_ppc",
+                        "task_scoped_ppc_available": True,
+                        "candidate_only_default": True,
+                        "k": 1,
                         "ppc_endpoint": "/api/harness/improve",
                     },
                 },
@@ -840,7 +869,11 @@ class Handler(BaseHTTPRequestHandler):
                 return
             target: Path | None = None
             provenance = "local_learned"
-            if rel_norm.startswith("teacher_experiences/"):
+            if rel_norm.startswith("candidate_experiences/"):
+                provenance = "ppc_candidate"
+                cand_root = DEFAULT_DATA_DIR / "harness_library_candidates" / "aiops" / "harnesses"
+                target = _safe_contained_file(cand_root, rel_norm[len("candidate_experiences/"):])
+            elif rel_norm.startswith("teacher_experiences/"):
                 provenance = "teacher_candidate"
                 target = _safe_contained_file(teacher_root, rel_norm[len("teacher_experiences/"):])
             elif rel_norm.startswith("memory/"):
@@ -1102,32 +1135,72 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/harness/improve":
-                if is_chat_live_exclusive():
+                if is_chat_live_exclusive() and _current_strata_parallel() < 2:
                     self._send_json(
                         409,
                         {
                             "ok": False,
                             "status": "HOLD",
                             "error_code": "CHAT_LIVE_EXCLUSIVE",
-                            "error": "PPC (/api/harness/improve) is temporarily on HOLD while Chat Live (:8443) holds exclusive --parallel 1 access.",
+                            "error": "PPC (/api/harness/improve) is temporarily on HOLD while Chat Live holds exclusive --parallel 1 access.",
                         },
                     )
                     return
                 body = self._read_json()
-                tid = str(body.get("task_id") or f"ppc_{threading.get_ident()}")
+                tid = str(body.get("task_id") or f"ppc_{int(time.time())}").strip()
                 prompt = str(body.get("prompt") or "").strip()
                 domain = str(body.get("domain") or "aiops")
                 exp_art = str(body.get("expected_artifact") or "").strip()
+                candidate_only = bool(body.get("candidate_only", True))
+                if not candidate_only and not bool(body.get("owner_approved_promote", False)):
+                    self._send_json(
+                        403,
+                        {
+                            "ok": False,
+                            "status": "FORBIDDEN",
+                            "error_code": "CANDIDATE_ONLY_REQUIRED",
+                            "error": "Direct write to live harness_library is blocked without owner_approved_promote=true; use candidate_only=true.",
+                        },
+                    )
+                    return
                 if not prompt:
-                    self._send_json(400, {"error": "empty_prompt"})
+                    self._send_json(400, {"ok": False, "error_code": "EMPTY_PROMPT", "error": "empty_prompt"})
+                    return
+                if not PPC_LOCK.acquire(blocking=False):
+                    self._send_json(
+                        409,
+                        {
+                            "ok": False,
+                            "status": "BUSY",
+                            "error_code": "PPC_ALREADY_RUNNING",
+                            "error": "Another task-scoped PPC run is already active.",
+                        },
+                    )
                     return
                 PPC_STATE["running"] = True
                 try:
-                    res = run_propose_probe_compose(tid, prompt, domain=domain, expected_artifact=exp_art, inventory=INVENTORY)
+                    res = run_propose_probe_compose(
+                        tid,
+                        prompt,
+                        domain=domain,
+                        expected_artifact=exp_art,
+                        data_dir=DEFAULT_DATA_DIR,
+                        inventory=INVENTORY,
+                        candidate_only=candidate_only,
+                        k=1,
+                    )
                     PPC_STATE["last_result"] = res
                 finally:
                     PPC_STATE["running"] = False
-                self._send_json(200 if res.get("ok") else (501 if res.get("error_code") == "NATIVE_INCOMPATIBLE" else 500), res)
+                    PPC_LOCK.release()
+                code = 200 if res.get("ok") else (
+                    400 if res.get("error_code") == "INVALID_TASK_ID" else (
+                        409 if res.get("error_code") == "DUPLICATE_TASK_ID" else (
+                            501 if res.get("error_code") == "NATIVE_INCOMPATIBLE" else 500
+                        )
+                    )
+                )
+                self._send_json(code, res)
                 return
 
             if path.startswith("/api/sessions/") and path.endswith("/reflect"):
@@ -1140,6 +1213,10 @@ class Handler(BaseHTTPRequestHandler):
                         "status": "BLOCKED",
                         "error_code": "NATIVE_INCOMPATIBLE",
                         "session_id": sid,
+                        "supported_mode": "task_scoped_ppc",
+                        "ppc_endpoint": "/api/harness/improve",
+                        "candidate_only_default": True,
+                        "k": 1,
                         "error": "Upstream Harness² only runs reflection inside schedule.run_task via Proposer(claude_cli|opencode); custom reflect_and_record is disabled per UPSTREAM BASELINE FIRST.",
                     },
                 )

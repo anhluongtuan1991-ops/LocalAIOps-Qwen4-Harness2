@@ -514,29 +514,69 @@ def run_propose_probe_compose(
     data_dir: Path = DEFAULT_DATA_DIR,
     base_url: str = DEFAULT_STRATA_URL,
     inventory: InventoryStore | None = None,
+    candidate_only: bool = True,
+    k: int = 1,
 ) -> dict:
     """Invoke upstream harness2.core.schedule.run_task with native OpenCode + Strata."""
     del expected_artifact
+    import re as _re
+
+    if not _re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", str(task_id or "")):
+        return {
+            "ok": False,
+            "status": "INVALID",
+            "error_code": "INVALID_TASK_ID",
+            "task_id": task_id,
+            "error": "task_id must match [A-Za-z0-9_.-]{1,64}",
+        }
     t0 = time.monotonic()
+    lib_base = data_dir / ("harness_library_candidates" if candidate_only else "harness_library")
+    lib = Library(lib_base, domain, OPENCODE_SURFACE)
+    live_lib = Library(data_dir / "harness_library", domain, OPENCODE_SURFACE)
+    if (lib.exists() and task_id in lib.entries()) or (live_lib.exists() and task_id in live_lib.entries()):
+        return {
+            "ok": False,
+            "status": "CONFLICT",
+            "error_code": "DUPLICATE_TASK_ID",
+            "task_id": task_id,
+            "error": f"Task ID '{task_id}' already exists in library; refusing to overwrite.",
+        }
+
+    runs_root = (data_dir / "ppc_runs" / task_id) if candidate_only else (data_dir / "harness_runs")
     task = LabTask(task_id=task_id, domain=domain, prompt=prompt)
-    adapter = NativeHarnessAdapter([task], data_dir=data_dir, base_url=base_url, inventory=inventory)
-    lib = Library(data_dir / "harness_library", domain, OPENCODE_SURFACE)
+    adapter = NativeHarnessAdapter([task], data_dir=data_dir, runs_root=runs_root, base_url=base_url, inventory=inventory)
     prop = Proposer(adapter.spec.channels["proposer"], audit_dir=adapter.spec.runs_root / "proposer_audit")
     try:
         adapter.substrate.preflight()
         res = schedule.run_task(
             task_id,
-            1,
+            k,
             adapter=adapter,
             prop=prop,
             runs_root=adapter.spec.runs_root,
             modes=("seq",),
             library=lib,
         )
+        exp_file = lib.entry_dir(task_id) / "EXPERIENCE.md"
+        exp_rel = f"candidate_experiences/{task_id}/EXPERIENCE.md" if (candidate_only and exp_file.is_file()) else (
+            f"harnesses/{task_id}/EXPERIENCE.md" if exp_file.is_file() else None
+        )
         return {
             "ok": res.status == "ok",
             "status": res.status,
             "task_id": task_id,
+            "candidate_only": candidate_only,
+            "k": k,
+            "modes": ["seq"],
+            "library_root": str(lib.dir),
+            "experience_rel_path": exp_rel,
+            "provenance": {
+                "task_id": task_id,
+                "domain": domain,
+                "candidate_only": candidate_only,
+                "k": k,
+                "modes": ["seq"],
+            },
             "errors": res.errors,
             "result": res.to_dict(),
             "elapsed_s": round(time.monotonic() - t0, 2),
