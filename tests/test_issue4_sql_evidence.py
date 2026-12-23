@@ -51,18 +51,30 @@ def test_mssql_multi_resultset_typed_null_tds_messages_and_actual_plan(tmp_path:
             self._sets = [
                 {
                     "desc": [("id", int), ("label", str), ("amount", Decimal), ("dt", datetime.date)],
-                    "rows": [(1, None, Decimal("12.50"), datetime.date(2026, 12, 23))],
+                    "rows": [(1, None, Decimal("123456789012345678.123456789"), datetime.date(2026, 12, 23))],
+                    "msgs": [(object, types.SimpleNamespace(message="Table 'Orders'. Scan count 1, logical reads 42."))],
+                },
+                {
+                    "desc": [("Microsoft SQL Server 2005 XML Showplan", str)],
+                    "rows": [("<ShowPlanXML><Stmt1 /></ShowPlanXML>",)],
                     "msgs": [(object, types.SimpleNamespace(message="Table 'Orders'. Scan count 1, logical reads 42."))],
                 },
                 {
                     "desc": [("total_rows", int)],
                     "rows": [(99,)],
-                    "msgs": [(object, types.SimpleNamespace(message="SQL Server Execution Times:\n   CPU time = 15 ms, elapsed time = 20 ms."))],
+                    "msgs": [
+                        (object, types.SimpleNamespace(message="Table 'Orders'. Scan count 1, logical reads 42.")),
+                        (object, types.SimpleNamespace(message="SQL Server Execution Times:\n   CPU time = 15 ms, elapsed time = 20 ms.")),
+                    ],
                 },
                 {
                     "desc": [("Microsoft SQL Server 2005 XML Showplan", str)],
-                    "rows": [("<ShowPlanXML><BatchSequence /></ShowPlanXML>",)],
-                    "msgs": [],
+                    "rows": [("<ShowPlanXML><Stmt2 /></ShowPlanXML>",)],
+                    "msgs": [
+                        (object, types.SimpleNamespace(message="Table 'Orders'. Scan count 1, logical reads 42.")),
+                        (object, types.SimpleNamespace(message="Table 'Orders'. Scan count 1, logical reads 42.")),
+                        (object, types.SimpleNamespace(message="SQL Server Execution Times:\n   CPU time = 15 ms, elapsed time = 20 ms.")),
+                    ],
                 },
             ]
             self._idx = 0
@@ -84,8 +96,9 @@ def test_mssql_multi_resultset_typed_null_tds_messages_and_actual_plan(tmp_path:
 
         @property
         def messages(self):
-            if 0 <= self._idx < len(self._sets):
-                return self._sets[self._idx]["msgs"]
+            if self._sets:
+                idx = min(self._idx, len(self._sets) - 1)
+                return self._sets[idx]["msgs"]
             return []
 
         def fetchall(self):
@@ -111,13 +124,16 @@ def test_mssql_multi_resultset_typed_null_tds_messages_and_actual_plan(tmp_path:
     res = store.exec_db_read(eid, "SELECT 1", plan_mode="actual", stats_io_time=True)
     assert res["ok"] is True
     assert res["result_set_count"] == 2
-    # Typed NULL preserved as None (not "NULL")
-    assert res["result_sets"][0]["rows"][0] == [1, None, 12.5, "2026-12-23"]
+    # Exact Decimal precision + typed NULL preserved (I4-06)
+    assert res["result_sets"][0]["rows"][0] == [1, None, "123456789012345678.123456789", "2026-12-23"]
     assert res["result_sets"][1]["rows"][0] == [99]
     assert res["has_plan_xml"] is True
+    assert res["plan_count"] == 2
+    assert len(res["plans"]) == 2
     assert "<ShowPlanXML>" in res["plan_xml_preview"]
     assert res["plan_xml_path"] and Path(res["plan_xml_path"]).is_file()
-    assert any("logical reads 42" in m for m in res["info_messages"])
+    # Repeated identical messages from separate statements are preserved in order
+    assert sum(1 for m in res["info_messages"] if "logical reads 42" in m) == 2
     assert any("CPU time = 15 ms" in m for m in res["info_messages"])
     # Verify session settings were turned OFF in finally
     assert any("SET STATISTICS XML OFF" in s for s in executed_sql)
@@ -204,9 +220,11 @@ def test_procedural_sql_scope_allows_single_db_exec_in_write_and_blocks_cross_db
     r_proc = store.exec_db_write(eid, "CREATE OR ALTER PROCEDURE dbo.usp_test AS BEGIN DECLARE @x INT = 1; SELECT @x; END")
     assert r_proc["ok"] is True
 
-    # db_write still blocks cross-DB EXEC / USE / OPENROWSET
+    # db_write still blocks cross-DB EXEC / USE / dynamic SQL
     r_cross = store.exec_db_write(eid, "EXEC OtherDB.dbo.usp_test")
     assert r_cross["ok"] is False and r_cross["error_code"] == "CROSS_DATABASE_BLOCKED"
     r_use = store.exec_db_write(eid, "USE master; EXEC dbo.usp_test")
     assert r_use["ok"] is False and r_use["error_code"] == "CROSS_DATABASE_BLOCKED"
+    r_dyn = store.exec_db_write(eid, "EXEC('SELECT 1')")
+    assert r_dyn["ok"] is False and r_dyn["error_code"] == "DB_SCOPE_UNVERIFIED"
 

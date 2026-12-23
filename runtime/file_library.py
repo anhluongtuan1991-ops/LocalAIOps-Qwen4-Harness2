@@ -280,7 +280,16 @@ class FileLibraryStore:
         ).fetchone()
         return int(row["total"]) if row else 0
 
-    def _row_to_record(self, row: sqlite3.Row, *, source_override: str | None = None, session_override: str | None = None, title_override: str | None = None) -> dict[str, Any]:
+    def _row_to_record(
+        self,
+        row: sqlite3.Row,
+        *,
+        source_override: str | None = None,
+        session_override: str | None = None,
+        title_override: str | None = None,
+        direction_override: str | None = None,
+        message_override: str | None = None,
+    ) -> dict[str, Any]:
         asset_id = str(row["id"])
         ws_rel = str(row["workspace_path"])
         abs_ws = (self.portal_workspace / ws_rel).resolve()
@@ -288,14 +297,14 @@ class FileLibraryStore:
             "id": asset_id,
             "session_id": session_override if session_override is not None else row["session_id"],
             "session_title": title_override if title_override is not None else row["session_title"],
-            "message_id": row["message_id"],
+            "message_id": message_override if message_override is not None else row["message_id"],
             "part_id": row["part_id"],
             "filename": row["filename"],
             "mime_type": row["mime_type"],
             "extension": row["extension"],
             "size_bytes": int(row["size_bytes"]),
             "sha256": row["sha256"],
-            "direction": row["direction"],
+            "direction": direction_override or row["direction"],
             "source": source_override or row["source"],
             "status": row["status"],
             "created_at": row["created_at"],
@@ -311,14 +320,13 @@ class FileLibraryStore:
             },
         }
 
-    def _link_or_copy_to_workspace(self, blob_path: Path, dst_path: Path) -> None:
+    def _copy_to_workspace(self, blob_path: Path, dst_path: Path) -> None:
+        """Copy (never hardlink) from immutable blob storage into writable workspace."""
         dst_path.parent.mkdir(parents=True, exist_ok=True)
-        if dst_path.exists():
-            return
-        try:
-            os.link(blob_path, dst_path)
-        except OSError:
+        if not dst_path.exists():
             shutil.copyfile(blob_path, dst_path)
+            if os.name == "posix":
+                os.chmod(dst_path, 0o644)
 
     def save_uploaded_files(
         self,
@@ -375,10 +383,12 @@ class FileLibraryStore:
                 blob_path.parent.mkdir(parents=True, exist_ok=True)
                 if not blob_path.exists():
                     blob_path.write_bytes(data_bytes)
+                    if os.name == "posix":
+                        os.chmod(blob_path, 0o444)
 
                 ws_rel = f".attachments/{asset_id}_{safe_name}"
                 ws_abs = self.portal_workspace / ws_rel
-                self._link_or_copy_to_workspace(blob_path, ws_abs)
+                self._copy_to_workspace(blob_path, ws_abs)
 
                 now = _utc_now_iso()
                 conn.execute(
@@ -426,30 +436,48 @@ class FileLibraryStore:
             if session_id:
                 rows = conn.execute(
                     """
-                    SELECT DISTINCT fa.*
+                    SELECT DISTINCT fa.*,
+                           CASE WHEN fa.session_id = ? THEN fa.session_id ELSE sal.session_id END AS eff_session_id,
+                           CASE WHEN fa.session_id = ? THEN fa.session_title ELSE sal.session_title END AS eff_session_title,
+                           CASE WHEN fa.session_id = ? THEN fa.direction ELSE sal.direction END AS eff_direction,
+                           CASE WHEN fa.session_id = ? THEN fa.source ELSE sal.source END AS eff_source,
+                           CASE WHEN fa.session_id = ? THEN fa.message_id ELSE COALESCE(sal.message_id, fa.message_id) END AS eff_message_id
                     FROM file_assets fa
-                    LEFT JOIN session_asset_links sal ON sal.asset_id = fa.id
+                    LEFT JOIN session_asset_links sal ON sal.asset_id = fa.id AND sal.session_id = ?
                     WHERE fa.status != 'deleted'
                       AND (fa.session_id = ? OR sal.session_id = ?)
-                    ORDER BY fa.created_at DESC
+                    ORDER BY COALESCE(sal.created_at, fa.created_at) DESC
                     """,
-                    (session_id, session_id),
+                    (session_id, session_id, session_id, session_id, session_id, session_id, session_id, session_id),
                 ).fetchall()
             else:
                 rows = conn.execute(
-                    "SELECT * FROM file_assets WHERE status != 'deleted' ORDER BY created_at DESC"
+                    "SELECT *, session_id AS eff_session_id, session_title AS eff_session_title, "
+                    "direction AS eff_direction, source AS eff_source, message_id AS eff_message_id "
+                    "FROM file_assets WHERE status != 'deleted' ORDER BY created_at DESC"
                 ).fetchall()
 
         results: list[dict[str, Any]] = []
         q_low = (query or "").strip().lower()
         for r in rows:
-            if direction and r["direction"] != direction:
+            eff_dir = r["eff_direction"]
+            eff_src = r["eff_source"]
+            if direction and eff_dir != direction:
                 continue
-            if source and r["source"] != source:
+            if source and eff_src != source:
                 continue
             if q_low and q_low not in str(r["filename"]).lower() and q_low not in str(r["sha256"]).lower():
                 continue
-            results.append(self._row_to_record(r))
+            results.append(
+                self._row_to_record(
+                    r,
+                    source_override=eff_src,
+                    session_override=r["eff_session_id"],
+                    title_override=r["eff_session_title"],
+                    direction_override=eff_dir,
+                    message_override=r["eff_message_id"],
+                )
+            )
         return results[offset : offset + limit]
 
     def get_asset(self, asset_id: str) -> dict[str, Any] | None:
@@ -512,22 +540,34 @@ class FileLibraryStore:
         session_id: str | None = None,
         session_title: str | None = None,
         message_id: str | None = None,
+        part_id: str | None = None,
         filename: str | None = None,
     ) -> dict[str, Any]:
         rel = str(workspace_path or "").replace("\\", "/").lstrip("/")
         if not rel or ".." in Path(rel).parts:
             raise ValueError("forbidden_workspace_path")
         ws_root = (self.data_dir / "workspace").resolve()
-        # Allow relative either to workspace/portal_live or workspace/
-        candidate = (self.portal_workspace / rel).resolve()
-        if not candidate.is_file():
-            candidate_alt = (ws_root / rel).resolve()
-            if candidate_alt.is_file():
-                candidate = candidate_alt
-        try:
-            candidate.relative_to(ws_root)
-        except ValueError as exc:
-            raise ValueError("forbidden_workspace_path") from exc
+        tool_out_root = (self.data_dir / "data" / "tool_outputs").resolve()
+        # Allow relative to workspace/portal_live, workspace/, or absolute inside workspace/tool_outputs
+        raw_p = Path(workspace_path)
+        if raw_p.is_absolute():
+            candidate = raw_p.resolve()
+        else:
+            candidate = (self.portal_workspace / rel).resolve()
+            if not candidate.is_file():
+                candidate_alt = (ws_root / rel).resolve()
+                if candidate_alt.is_file():
+                    candidate = candidate_alt
+        in_allowed_root = False
+        for allowed_root in (ws_root, tool_out_root):
+            try:
+                candidate.relative_to(allowed_root)
+                in_allowed_root = True
+                break
+            except ValueError:
+                continue
+        if not in_allowed_root:
+            raise ValueError("forbidden_workspace_path")
 
         if not candidate.is_file():
             raise FileNotFoundError(f"artifact_not_found: {rel}")
@@ -551,24 +591,34 @@ class FileLibraryStore:
         blob_path.parent.mkdir(parents=True, exist_ok=True)
         if not blob_path.exists():
             blob_path.write_bytes(data_bytes)
+            if os.name == "posix":
+                os.chmod(blob_path, 0o444)
 
         ws_rel = f".artifacts/{asset_id}_{safe_name}"
         ws_abs = self.portal_workspace / ws_rel
-        self._link_or_copy_to_workspace(blob_path, ws_abs)
+        self._copy_to_workspace(blob_path, ws_abs)
 
         now = _utc_now_iso()
         with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT * FROM file_assets WHERE status != 'deleted' AND direction = 'output' "
+                "AND COALESCE(session_id, '') = COALESCE(?, '') AND COALESCE(message_id, '') = COALESCE(?, '') "
+                "AND sha256 = ? AND filename = ?",
+                (session_id, message_id, sha256, display_name),
+            ).fetchone()
+            if existing is not None:
+                return self._row_to_record(existing)
             conn.execute(
                 """
                 INSERT INTO file_assets (
                     id, filename, safe_filename, mime_type, extension, size_bytes, sha256,
                     blob_path, workspace_path, direction, source, status, preview_kind,
                     session_id, session_title, message_id, part_id, created_at, updated_at, meta_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'output', 'ai_generated', 'ready', ?, ?, ?, ?, NULL, ?, ?, '{}')
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'output', 'ai_generated', 'ready', ?, ?, ?, ?, ?, ?, ?, '{}')
                 """,
                 (
                     asset_id, display_name, safe_name, mime, ext, len(data_bytes), sha256,
-                    str(blob_path), ws_rel, preview_kind, session_id, session_title, message_id, now, now,
+                    str(blob_path), ws_rel, preview_kind, session_id, session_title, message_id, part_id, now, now,
                 ),
             )
             if session_id:
@@ -583,6 +633,39 @@ class FileLibraryStore:
             row = conn.execute("SELECT * FROM file_assets WHERE id = ?", (asset_id,)).fetchone()
         assert row is not None
         return self._row_to_record(row)
+
+    @staticmethod
+    def _build_text_preview_response(
+        *,
+        asset_id: str,
+        rec: dict[str, Any],
+        txt: str,
+        offset: int,
+        limit: int,
+        is_derivative: bool,
+        metadata: dict[str, Any],
+    ) -> dict[str, Any]:
+        total_chars = len(txt)
+        total_bytes = len(txt.encode("utf-8"))
+        slice_txt = txt[offset : offset + limit]
+        next_offset = offset + len(slice_txt)
+        return {
+            "ok": True,
+            "id": asset_id,
+            "filename": rec["filename"],
+            "mime_type": rec["mime_type"],
+            "preview_kind": "text",
+            "is_derivative": is_derivative,
+            "content": slice_txt,
+            "offset": offset,
+            "limit": limit,
+            "next_offset": next_offset,
+            "total_chars": total_chars,
+            "total_bytes": total_bytes,
+            "has_more": next_offset < total_chars,
+            "sha256": rec["sha256"],
+            "metadata": metadata,
+        }
 
     def delete_asset(self, asset_id: str) -> bool:
         with self._connect() as conn:
@@ -630,23 +713,10 @@ class FileLibraryStore:
         if ext == ".pdf":
             try:
                 txt, pdf_meta = _extract_pdf_text(blob_path)
-                encoded = txt.encode("utf-8")
-                slice_txt = encoded[offset : offset + limit].decode("utf-8", errors="replace")
-                return {
-                    "ok": True,
-                    "id": asset_id,
-                    "filename": rec["filename"],
-                    "mime_type": rec["mime_type"],
-                    "preview_kind": "text",
-                    "is_derivative": True,
-                    "content": slice_txt,
-                    "offset": offset,
-                    "limit": limit,
-                    "total_bytes": len(encoded),
-                    "has_more": offset + limit < len(encoded),
-                    "sha256": rec["sha256"],
-                    "metadata": pdf_meta,
-                }
+                return self._build_text_preview_response(
+                    asset_id=asset_id, rec=rec, txt=txt, offset=offset, limit=limit,
+                    is_derivative=True, metadata=pdf_meta,
+                )
             except Exception as exc:
                 return {
                     "ok": True,
@@ -666,64 +736,25 @@ class FileLibraryStore:
 
         if ext == ".docx":
             txt = _extract_docx_text(blob_path)
-            encoded = txt.encode("utf-8")
-            slice_txt = encoded[offset : offset + limit].decode("utf-8", errors="replace")
-            return {
-                "ok": True,
-                "id": asset_id,
-                "filename": rec["filename"],
-                "mime_type": rec["mime_type"],
-                "preview_kind": "text",
-                "is_derivative": True,
-                "content": slice_txt,
-                "offset": offset,
-                "limit": limit,
-                "total_bytes": len(encoded),
-                "has_more": offset + limit < len(encoded),
-                "sha256": rec["sha256"],
-                "metadata": {},
-            }
+            return self._build_text_preview_response(
+                asset_id=asset_id, rec=rec, txt=txt, offset=offset, limit=limit,
+                is_derivative=True, metadata={},
+            )
 
         if ext == ".xlsx":
             txt = _extract_xlsx_text(blob_path)
-            encoded = txt.encode("utf-8")
-            slice_txt = encoded[offset : offset + limit].decode("utf-8", errors="replace")
-            return {
-                "ok": True,
-                "id": asset_id,
-                "filename": rec["filename"],
-                "mime_type": rec["mime_type"],
-                "preview_kind": "text",
-                "is_derivative": True,
-                "content": slice_txt,
-                "offset": offset,
-                "limit": limit,
-                "total_bytes": len(encoded),
-                "has_more": offset + limit < len(encoded),
-                "sha256": rec["sha256"],
-                "metadata": {},
-            }
+            return self._build_text_preview_response(
+                asset_id=asset_id, rec=rec, txt=txt, offset=offset, limit=limit,
+                is_derivative=True, metadata={},
+            )
 
         if pkind == "text":
             raw = blob_path.read_bytes()
             txt, enc_used = _decode_text_bytes(raw)
-            encoded = txt.encode("utf-8")
-            slice_txt = encoded[offset : offset + limit].decode("utf-8", errors="replace")
-            return {
-                "ok": True,
-                "id": asset_id,
-                "filename": rec["filename"],
-                "mime_type": rec["mime_type"],
-                "preview_kind": "text",
-                "is_derivative": False,
-                "content": slice_txt,
-                "offset": offset,
-                "limit": limit,
-                "total_bytes": len(encoded),
-                "has_more": offset + limit < len(encoded),
-                "sha256": rec["sha256"],
-                "metadata": {"encoding": enc_used},
-            }
+            return self._build_text_preview_response(
+                asset_id=asset_id, rec=rec, txt=txt, offset=offset, limit=limit,
+                is_derivative=False, metadata={"encoding": enc_used},
+            )
 
         return {
             "ok": True,
@@ -752,7 +783,7 @@ class FileLibraryStore:
                 continue
             blob_path, rec = info
             dst = target_dir / Path(rec["workspace_path"]).name
-            self._link_or_copy_to_workspace(blob_path, dst)
+            self._copy_to_workspace(blob_path, dst)
             staged_rec = dict(rec)
             staged_rec["session_workspace_path"] = f".attachments/{dst.name}"
             staged_rec["opencode_file_part"] = {
@@ -763,3 +794,63 @@ class FileLibraryStore:
             }
             staged.append(staged_rec)
         return staged
+
+    def sync_session_artifacts(
+        self,
+        session_id: str,
+        opencode_db_path: Path,
+        *,
+        session_title: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Discover AI-created files from OpenCode native tool parts (read-only) and register with exact provenance."""
+        sid = session_id.strip()
+        if not sid or not opencode_db_path.is_file():
+            return []
+        discovered: list[dict[str, Any]] = []
+        conn = sqlite3.connect(f"file:{opencode_db_path}?mode=ro", uri=True, timeout=5.0)
+        try:
+            rows = conn.execute(
+                "SELECT id, message_id, data FROM part WHERE session_id = ? ORDER BY rowid ASC",
+                (sid,),
+            ).fetchall()
+        finally:
+            conn.close()
+
+        for pid, mid, raw_data in rows:
+            try:
+                pdata = json.loads(raw_data)
+            except Exception:
+                continue
+            if not isinstance(pdata, dict) or pdata.get("type") != "tool":
+                continue
+            st = pdata.get("state") or {}
+            if st.get("status") != "completed":
+                continue
+            tool_name = str(pdata.get("tool") or "").lower()
+            inp = st.get("input") or {}
+            candidate_paths: list[str] = []
+            if tool_name in ("write", "edit"):
+                fp = inp.get("filePath") or inp.get("path")
+                if isinstance(fp, str) and fp.strip():
+                    candidate_paths.append(fp.strip())
+            elif tool_name == "bash":
+                out_str = str(st.get("output") or "")
+                for key in ("plan_xml_path", "raw_output_path"):
+                    for m in re.finditer(rf'"{key}"\s*:\s*"([^"]+)"', out_str):
+                        candidate_paths.append(m.group(1))
+                for m in re.finditer(r'"path"\s*:\s*"([^"]+\.sqlplan)"', out_str):
+                    candidate_paths.append(m.group(1))
+
+            for cp in candidate_paths:
+                try:
+                    rec = self.register_artifact(
+                        workspace_path=cp,
+                        session_id=sid,
+                        session_title=session_title,
+                        message_id=str(mid),
+                        part_id=str(pid),
+                    )
+                    discovered.append(rec)
+                except (ValueError, FileNotFoundError):
+                    continue
+        return discovered

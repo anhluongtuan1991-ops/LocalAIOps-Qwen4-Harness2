@@ -136,8 +136,18 @@ def verify_sql_database_scope(
         }
 
     if allow_procedural:
-        # Lexical cross-database & dangerous-function guard for procedural T-SQL/PLpgSQL
-        stripped = re.sub(r"'[^']*'", "''", sql)
+        # Strip comments and string literals before procedural boundary checks
+        stripped = re.sub(r"/\*.*?\*/", " ", sql, flags=re.DOTALL)
+        stripped = re.sub(r"--[^\r\n]*", " ", stripped)
+        stripped = re.sub(r"N?'(?:''|[^'])*'", "''", stripped)
+        if re.search(r"\b(?:EXEC|EXECUTE)\s*\(|\bsp_executesql\b", stripped, flags=re.IGNORECASE):
+            return {
+                "ok": False,
+                "error_code": "DB_SCOPE_UNVERIFIED",
+                "reason": "Dynamic SQL (EXEC(...) / sp_executesql) blocked in procedural scope check",
+                "risk": "Dynamic SQL can construct cross-database statements at runtime.",
+                "dialect": dialect,
+            }
         for m in re.finditer(r"\bUSE\s+(\[[^\]]+\]|\"[^\"]+\"|[A-Za-z_][A-Za-z0-9_@#$]*)", stripped, flags=re.IGNORECASE):
             tgt = _norm_ident(m.group(1))
             if tgt and tgt not in allowed_norm:

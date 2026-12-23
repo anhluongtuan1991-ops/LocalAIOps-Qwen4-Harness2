@@ -515,8 +515,13 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, {"sessions": STORE.list_sessions()})
             return
         if path == "/api/library/files":
+            sid_q = (qs.get("session_id") or [""])[0] or None
+            if sid_q:
+                oc_db = DEFAULT_DATA_DIR / "workspace" / "portal_live" / ".ocdata" / "opencode" / "opencode-local.db"
+                if oc_db.is_file():
+                    FILE_LIBRARY.sync_session_artifacts(sid_q, oc_db)
             items = FILE_LIBRARY.list_files(
-                session_id=(qs.get("session_id") or [""])[0] or None,
+                session_id=sid_q,
                 direction=(qs.get("direction") or [""])[0] or None,
                 source=(qs.get("source") or [""])[0] or None,
                 query=(qs.get("q") or [""])[0] or None,
@@ -723,6 +728,16 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_json(404, {"ok": False, "error": "file_not_found"})
                     return
                 self._send_json(200, {"ok": True, "item": item})
+                return
+            if path.startswith("/api/library/sessions/") and path.endswith("/sync-artifacts"):
+                allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
+                if not allowed:
+                    self._send_json(code, err_body)
+                    return
+                sid = path.split("/")[4]
+                oc_db = DEFAULT_DATA_DIR / "workspace" / "portal_live" / ".ocdata" / "opencode" / "opencode-local.db"
+                synced = FILE_LIBRARY.sync_session_artifacts(sid, oc_db)
+                self._send_json(200, {"ok": True, "session_id": sid, "synced_count": len(synced), "items": synced})
                 return
             if path == "/api/library/artifacts":
                 allowed, code, err_body = _is_admin_mutation_allowed(self.headers)

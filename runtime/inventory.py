@@ -781,7 +781,7 @@ class InventoryStore:
         try:
             from decimal import Decimal
             if isinstance(val, Decimal):
-                return float(val) if val.is_finite() else str(val)
+                return str(val)
         except Exception:
             pass
         return str(val)
@@ -901,7 +901,7 @@ class InventoryStore:
                 with conn.cursor() as cur:
                     info_messages: list[str] = []
                     result_sets_full: list[dict[str, Any]] = []
-                    plan_xml: str | None = None
+                    plans_xml: list[dict[str, Any]] = []
                     try:
                         if pmode == "estimated":
                             cur.execute("SET SHOWPLAN_XML ON;")
@@ -913,7 +913,6 @@ class InventoryStore:
 
                         cur.execute(payload)
                         while True:
-                            info_messages.extend(self._extract_pytds_messages(cur))
                             if cur.description:
                                 cols = [d[0] for d in cur.description]
                                 col_types = [
@@ -929,7 +928,15 @@ class InventoryStore:
                                     and isinstance(typed_rows[0][0], str)
                                 )
                                 if is_showplan:
-                                    plan_xml = typed_rows[0][0]
+                                    for row_item in typed_rows:
+                                        if isinstance(row_item[0], str) and row_item[0].strip():
+                                            plans_xml.append(
+                                                {
+                                                    "index": len(plans_xml),
+                                                    "after_result_set": len(result_sets_full) - 1,
+                                                    "xml": row_item[0],
+                                                }
+                                            )
                                 else:
                                     result_sets_full.append(
                                         {
@@ -943,7 +950,7 @@ class InventoryStore:
                                     )
                             if not cur.nextset():
                                 break
-                        info_messages.extend(self._extract_pytds_messages(cur))
+                        info_messages = self._extract_pytds_messages(cur)
                     finally:
                         with contextlib.suppress(Exception):
                             if pmode == "estimated":
@@ -957,12 +964,20 @@ class InventoryStore:
                                 if resets:
                                     cur.execute(" ".join(resets))
 
-                    seen_msgs: set[str] = set()
-                    dedup_msgs: list[str] = []
-                    for m in info_messages:
-                        if m not in seen_msgs:
-                            seen_msgs.add(m)
-                            dedup_msgs.append(m)
+                    plan_entries: list[dict[str, Any]] = []
+                    for p_item in plans_xml:
+                        p_xml = p_item["xml"]
+                        p_path = self._save_raw_output(f"mssql_plan_{eid}_s{p_item['index']}", p_xml, ext="sqlplan")
+                        plan_entries.append(
+                            {
+                                "index": p_item["index"],
+                                "after_result_set": p_item["after_result_set"],
+                                "bytes": len(p_xml.encode("utf-8")),
+                                "path": p_path,
+                            }
+                        )
+                    plan_xml = plans_xml[0]["xml"] if plans_xml else None
+                    plan_xml_path = plan_entries[0]["path"] if plan_entries else None
 
                     result_sets_preview = [
                         {
@@ -979,8 +994,8 @@ class InventoryStore:
                     need_raw = (
                         any(rs["truncated"] for rs in result_sets_full)
                         or len(result_sets_full) > 1
-                        or bool(plan_xml)
-                        or bool(dedup_msgs)
+                        or bool(plans_xml)
+                        or bool(info_messages)
                     )
                     raw_path = None
                     if need_raw:
@@ -991,7 +1006,16 @@ class InventoryStore:
                                     "plan_mode": pmode,
                                     "stats_io_time": bool(stats_io_time),
                                     "result_sets": result_sets_full,
-                                    "info_messages": dedup_msgs,
+                                    "info_messages": info_messages,
+                                    "plans_xml": [
+                                        {
+                                            "index": p["index"],
+                                            "after_result_set": p["after_result_set"],
+                                            "path": plan_entries[i]["path"],
+                                            "xml": p["xml"],
+                                        }
+                                        for i, p in enumerate(plans_xml)
+                                    ],
                                     "plan_xml": plan_xml,
                                 },
                                 ensure_ascii=False,
@@ -999,9 +1023,6 @@ class InventoryStore:
                             ),
                             ext="json",
                         )
-                    plan_xml_path = None
-                    if plan_xml:
-                        plan_xml_path = self._save_raw_output(f"mssql_plan_{eid}", plan_xml, ext="sqlplan")
 
                     return {
                         "ok": True,
@@ -1016,8 +1037,10 @@ class InventoryStore:
                         "truncated": first_rs["truncated"],
                         "result_sets": result_sets_preview,
                         "result_set_count": len(result_sets_preview),
-                        "info_messages": dedup_msgs,
+                        "info_messages": info_messages,
                         "has_plan_xml": bool(plan_xml),
+                        "plan_count": len(plan_entries),
+                        "plans": plan_entries,
                         "plan_xml_bytes": len(plan_xml.encode("utf-8")) if plan_xml else 0,
                         "plan_xml_path": plan_xml_path,
                         "plan_xml_preview": (plan_xml[:4000] + "\n...[truncated]...") if (plan_xml and len(plan_xml) > 4000) else plan_xml,

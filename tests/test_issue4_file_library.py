@@ -113,11 +113,32 @@ def test_file_library_upload_preview_reuse_artifact_and_guards(tmp_path: Path) -
     p_xlsx = store.preview_asset(items[3]["id"])
     assert p_xlsx is not None and p_xlsx["is_derivative"] is True and "Metrics" in p_xlsx["content"] and "42" in p_xlsx["content"]
 
-    # Reuse without duplicating blob
+    # Reuse without duplicating blob + verify list_files(ses_b) provenance (I4-04)
     reused = store.reuse_asset(sql_item["id"], session_id="ses_test_2", session_title="Session 2")
     assert reused is not None
     assert reused["source"] == "reused"
-    assert len(store.list_files(session_id="ses_test_2")) == 1
+    listed_ses2 = store.list_files(session_id="ses_test_2")
+    assert len(listed_ses2) == 1
+    assert listed_ses2[0]["session_id"] == "ses_test_2"
+    assert listed_ses2[0]["source"] == "reused"
+    assert listed_ses2[0]["direction"] == "input"
+
+    # I4-01 & I4-04 UTF-8 boundary + immutable original blob test
+    utf8_sample = "AếB😀C"
+    u_items, u_errs = store.save_uploaded_files(
+        [{"filename": "utf8_boundary.txt", "content_type": "text/plain", "data": utf8_sample.encode("utf-8")}],
+        session_id="ses_utf8",
+    )
+    assert not u_errs
+    u_rec = u_items[0]
+    ws_copy = store.portal_workspace / u_rec["workspace_path"]
+    ws_copy.write_text("edited", encoding="utf-8")
+    dl_blob, _ = store.get_blob_info(u_rec["id"])  # type: ignore[misc]
+    assert dl_blob.read_bytes().decode("utf-8") == utf8_sample
+    p1 = store.preview_asset(u_rec["id"], offset=0, limit=2)
+    p2 = store.preview_asset(u_rec["id"], offset=2, limit=100)
+    assert p1 is not None and p2 is not None
+    assert (p1["content"] + p2["content"]) == utf8_sample
 
     # Register AI artifact + forbidden guards
     out_file = store.portal_workspace / "sp_optimized.sql"
@@ -133,6 +154,31 @@ def test_file_library_upload_preview_reuse_artifact_and_guards(tmp_path: Path) -
     secret_file.write_text("SECRET=123", encoding="utf-8")
     with pytest.raises(ValueError, match="forbidden_secret_artifact"):
         store.register_artifact(workspace_path=".env")
+
+    # I4-03 Automated OpenCode session artifact sync (read-only opencode-local.db)
+    import sqlite3
+    oc_db = tmp_path / "opencode-local.db"
+    with sqlite3.connect(oc_db) as oconn:
+        oconn.execute("CREATE TABLE part (id TEXT, session_id TEXT, message_id TEXT, data TEXT)")
+        ai_out = store.portal_workspace / "ai_written_report.md"
+        ai_out.write_text("# AI Report\nVerified.", encoding="utf-8")
+        oconn.execute(
+            "INSERT INTO part (id, session_id, message_id, data) VALUES (?, ?, ?, ?)",
+            (
+                "prt_ai_1",
+                "ses_oc_live_1",
+                "msg_ai_1",
+                json.dumps({"type": "tool", "tool": "write", "state": {"status": "completed", "input": {"filePath": str(ai_out)}}}),
+            ),
+        )
+    synced = store.sync_session_artifacts("ses_oc_live_1", oc_db)
+    assert len(synced) == 1
+    assert synced[0]["session_id"] == "ses_oc_live_1"
+    assert synced[0]["message_id"] == "msg_ai_1"
+    assert synced[0]["part_id"] == "prt_ai_1"
+    assert synced[0]["source"] == "ai_generated"
+    # Idempotent on re-sync
+    assert len(store.sync_session_artifacts("ses_oc_live_1", oc_db)) == 1
 
 
 def test_http_multipart_upload_and_library_routes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
