@@ -60,10 +60,12 @@ export interface MonitorMcpServer {
 export interface MonitorGpuInfo {
   index: number
   name: string
+  role: string | null
   vram_used_mib: number | null
   vram_total_mib: number | null
   vram_free_mib: number | null
   temp_c: number | null
+  temp_warn_c: number | null
   util_pct: number | null
   power_w: number | null
   power_limit_w: number | null
@@ -477,25 +479,53 @@ export const adminApi = {
           ? `Gen${pcieGen}${pcieGenMax !== null ? `/${pcieGenMax}` : ''} x${pcieWidth}${pcieWidthMax !== null ? `/${pcieWidthMax}` : ''}`
           : null
 
+      const gpuConfig = (tel.gpu_config ?? sm?.gpu_config) as
+        | {
+            gpu_roles?: Record<string, string>
+            temp_thresholds?: Record<string, number>
+          }
+        | undefined
       const rawGpus = Array.isArray(tel.gpus)
         ? (tel.gpus as Array<Record<string, unknown>>)
         : []
       const gpus: MonitorGpuInfo[] = rawGpus.map((g, idx) => {
-        const name = strOrNull(g.name) ?? `GPU ${idx}`
-        const explicitRole = strOrNull(g.role) ?? strOrNull(g.placement)
+        const gpuIndex = numOrNull(g.index) ?? idx
+        const name = strOrNull(g.name) ?? `GPU ${gpuIndex}`
+        const configRole = gpuConfig?.gpu_roles?.[String(gpuIndex)] ?? null
+        const explicitRole =
+          strOrNull(g.role) ?? strOrNull(g.placement) ?? configRole
+        const roleLower = explicitRole?.toLowerCase() ?? null
         const isStrataGpu =
-          typeof g.inference_active === 'boolean'
-            ? g.inference_active
-            : strataGpuName !== null
-              ? name === strataGpuName
-              : null
-        const placementLabel = explicitRole
-          ? explicitRole
-          : isStrataGpu === true
-            ? 'Strata Inference GPU'
-            : isStrataGpu === false && strataGpuCount === 1
-              ? 'Không nằm trong cấu hình inference'
-              : 'Chưa xác nhận phân bổ inference'
+          roleLower === 'main' || roleLower === 'helper'
+            ? true
+            : typeof g.inference_active === 'boolean'
+              ? g.inference_active
+              : strataGpuName !== null
+                ? name === strataGpuName
+                : null
+        const placementLabel =
+          roleLower === 'main'
+            ? 'Main (Strata Inference GPU)'
+            : roleLower === 'helper'
+              ? 'Helper (Strata Expert/KV)'
+              : explicitRole
+                ? explicitRole
+                : isStrataGpu === true
+                  ? 'Strata Inference GPU'
+                  : isStrataGpu === false && strataGpuCount === 1
+                    ? 'Không nằm trong cấu hình inference'
+                    : 'Chưa xác nhận phân bổ inference'
+
+        const tempWarnC =
+          numOrNull(g.temp_warn_c) ??
+          numOrNull(gpuConfig?.temp_thresholds?.[String(gpuIndex)])
+
+        const gPcieGen = numOrNull(g.pcie_gen)
+        const gPcieWidth = numOrNull(g.pcie_width)
+        const gPcieStr =
+          gPcieGen !== null && gPcieWidth !== null
+            ? `Gen${gPcieGen} x${gPcieWidth}`
+            : null
 
         const vramUsed = numOrNull(g.vram_used_mib)
         const vramTotal = numOrNull(g.vram_total_mib)
@@ -506,27 +536,31 @@ export const adminApi = {
             : null)
 
         return {
-          index: numOrNull(g.index) ?? idx,
+          index: gpuIndex,
           name,
+          role: roleLower,
           vram_used_mib: vramUsed,
           vram_total_mib: vramTotal,
           vram_free_mib: vramFree,
           temp_c: numOrNull(g.temp_c),
+          temp_warn_c: tempWarnC,
           util_pct: numOrNull(g.util_pct),
           power_w:
             numOrNull(g.power_w) ??
-            (isStrataGpu === true ? numOrNull(hw?.gpu_power) : null),
+            (roleLower === 'main' ? numOrNull(hw?.gpu_power) : null),
           power_limit_w:
             numOrNull(g.power_limit_w) ??
-            (isStrataGpu === true ? numOrNull(hw?.gpu_power_limit) : null),
+            (roleLower === 'main' ? numOrNull(hw?.gpu_power_limit) : null),
           pcie_info:
-            strOrNull(g.pcie) ?? (isStrataGpu === true ? strataPcieStr : null),
+            strOrNull(g.pcie) ??
+            gPcieStr ??
+            (roleLower === 'main' ? strataPcieStr : null),
           pcie_rx_mb:
             numOrNull(g.pcie_rx_mb) ??
-            (isStrataGpu === true ? numOrNull(hw?.gpu_pcie_rx_mb) : null),
+            (roleLower === 'main' ? numOrNull(hw?.gpu_pcie_rx_mb) : null),
           pcie_tx_mb:
             numOrNull(g.pcie_tx_mb) ??
-            (isStrataGpu === true ? numOrNull(hw?.gpu_pcie_tx_mb) : null),
+            (roleLower === 'main' ? numOrNull(hw?.gpu_pcie_tx_mb) : null),
           placement_label: placementLabel,
         }
       })
@@ -743,10 +777,12 @@ export const adminApi = {
         {
           index: 0,
           name: 'NVIDIA GeForce RTX 2070 SUPER',
+          role: 'main',
           vram_used_mib: 7213,
           vram_total_mib: 8192,
           vram_free_mib: 979,
           temp_c: 31,
+          temp_warn_c: 90,
           util_pct: 0,
           power_w: 21.2,
           power_limit_w: 180,
@@ -758,10 +794,12 @@ export const adminApi = {
         {
           index: 1,
           name: 'Quadro P5000',
+          role: 'helper',
           vram_used_mib: 7,
           vram_total_mib: 16384,
           vram_free_mib: 16377,
           temp_c: 40,
+          temp_warn_c: 92,
           util_pct: 0,
           power_w: null,
           power_limit_w: null,

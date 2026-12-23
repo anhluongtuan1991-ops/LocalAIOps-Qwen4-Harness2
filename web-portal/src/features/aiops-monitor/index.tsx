@@ -603,15 +603,33 @@ export function AiopsMonitorPage() {
                     </h2>
                   </div>
                   <span className='text-xs text-slate-500'>
-                    Ngưỡng cảnh báo nhiệt độ GPU: ≥ 83°C
+                    Ngưỡng cảnh báo nhiệt độ GPU:{' '}
+                    {data?.gpus?.some((g) => g.temp_warn_c !== null)
+                      ? data.gpus
+                          .map((g) =>
+                            g.temp_warn_c !== null
+                              ? `GPU ${g.index}: ≥ ${g.temp_warn_c}°C`
+                              : null
+                          )
+                          .filter(Boolean)
+                          .join(' · ')
+                      : '≥ 83°C'}
                   </span>
                 </div>
 
                 {data?.gpus && data.gpus.length > 0 ? (
                   <div className='divide-y divide-slate-100'>
                     {data.gpus.map((gpu) => {
+                      const warnThresh = gpu.temp_warn_c ?? 83
                       const highTemp =
-                        gpu.temp_c !== null && gpu.temp_c >= 83
+                        gpu.temp_c !== null && gpu.temp_c >= warnThresh
+                      const badgeTone =
+                        gpu.role === 'main' ||
+                        gpu.placement_label.includes('Strata Inference')
+                          ? 'border-emerald-200 bg-emerald-50 text-[11px] text-emerald-700'
+                          : gpu.role === 'helper'
+                            ? 'border-sky-200 bg-sky-50 text-[11px] text-sky-700'
+                            : 'border-slate-200 bg-slate-100 text-[11px] text-slate-600'
                       return (
                         <div
                           key={gpu.index}
@@ -624,14 +642,7 @@ export function AiopsMonitorPage() {
                             <span className='font-medium text-slate-900'>
                               {gpu.name}
                             </span>
-                            <Badge
-                              variant='outline'
-                              className={
-                                gpu.placement_label === 'Strata Inference GPU'
-                                  ? 'border-emerald-200 bg-emerald-50 text-[11px] text-emerald-700'
-                                  : 'border-slate-200 bg-slate-100 text-[11px] text-slate-600'
-                              }
-                            >
+                            <Badge variant='outline' className={badgeTone}>
                               {gpu.placement_label}
                             </Badge>
                             {highTemp && (
@@ -639,7 +650,7 @@ export function AiopsMonitorPage() {
                                 variant='outline'
                                 className='border-rose-200 bg-rose-50 text-[11px] text-rose-700'
                               >
-                                Cảnh báo nhiệt ≥ 83°C
+                                Cảnh báo nhiệt ≥ {warnThresh}°C
                               </Badge>
                             )}
                           </div>
@@ -653,6 +664,7 @@ export function AiopsMonitorPage() {
                             </span>
                             <span className={highTemp ? 'font-bold text-rose-600' : ''}>
                               Temp: {fmtVal(gpu.temp_c, '°C')}
+                              {gpu.temp_warn_c !== null ? ` / ${gpu.temp_warn_c}°C` : ''}
                             </span>
                             <span>Load: {fmtVal(gpu.util_pct, '%')}</span>
                             <span>
