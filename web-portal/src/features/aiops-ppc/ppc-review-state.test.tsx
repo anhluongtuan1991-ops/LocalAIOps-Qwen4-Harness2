@@ -1,0 +1,195 @@
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import { render } from 'vitest-browser-react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { SidebarProvider } from '@/components/ui/sidebar'
+import { adminApi } from '@/lib/admin-api'
+import type { HarnessState } from '@/mocks/admin-fixtures'
+import { AiopsPpcPage } from './index'
+
+const SHA_1 =
+  '1b5906093afa52355d11778abcdbf17c89106a7b51f655cd7d0d2f76db969c63'
+const SHA_2 =
+  '2fd296114275b5c0c9883a76a04133e22f8791df64a1fc102826c15f47692bd2'
+
+function buildState(shaPending = SHA_1): HarnessState {
+  return {
+    harness_files_count: 26,
+    files: ['LongTermMEMORY.md'],
+    workspace_files: [],
+    library_index: '',
+    strata_slots: {
+      status: 'measured',
+      parallel: 3,
+      running: 1,
+      queued: 2,
+      available: 2,
+    },
+    candidate_experiences: [
+      {
+        task_id: 'cand_pending',
+        rel_path: 'candidate_experiences/cand_pending/EXPERIENCE.md',
+        provenance: 'ppc_candidate',
+        review_status: 'pending_review',
+        sha256: shaPending,
+        version: shaPending,
+        bytes: 1200,
+        conditions: null,
+      },
+      {
+        task_id: 'cand_accepted',
+        rel_path: 'candidate_experiences/cand_accepted/EXPERIENCE.md',
+        provenance: 'ppc_candidate',
+        review_status: 'accepted',
+        sha256: SHA_2,
+        version: SHA_2,
+        bytes: 1200,
+        conditions: null,
+      },
+      {
+        task_id: 'cand_admitted',
+        rel_path: 'candidate_experiences/cand_admitted/EXPERIENCE.md',
+        provenance: 'ppc_candidate',
+        review_status: 'admitted',
+        sha256: SHA_2,
+        version: SHA_2,
+        bytes: 1200,
+        conditions: null,
+      },
+      {
+        task_id: 'cand_rejected',
+        rel_path: 'candidate_experiences/cand_rejected/EXPERIENCE.md',
+        provenance: 'ppc_candidate',
+        review_status: 'rejected',
+        sha256: SHA_2,
+        version: SHA_2,
+        bytes: 1200,
+        conditions: null,
+      },
+      {
+        task_id: 'cand_incomplete',
+        rel_path: 'candidate_experiences/cand_incomplete/EXPERIENCE.md',
+        provenance: 'ppc_candidate',
+        review_status: 'incomplete',
+        sha256: SHA_2,
+        version: SHA_2,
+        bytes: 1200,
+        conditions: null,
+      },
+      {
+        task_id: 'cand_unknown',
+        rel_path: 'candidate_experiences/cand_unknown/EXPERIENCE.md',
+        provenance: 'ppc_candidate',
+        review_status: 'unknown',
+        sha256: SHA_2,
+        version: SHA_2,
+        bytes: 1200,
+        conditions: null,
+      },
+    ],
+    ppc_state: {
+      mode: 'IDLE',
+      status: null,
+      running: false,
+      active_job: null,
+      active_task_id: null,
+      last_result: null,
+      selector_strategy: 'native-harness2',
+      last_run_at: '',
+      note: '',
+    },
+    experiences: [],
+    is_mock: false,
+  }
+}
+
+describe('AiopsPpcPage K4-FINAL-CLOSURE component gates', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('FIX 1 & 2: displays top-level strata_slots and disables both accept & reject for all non-pending_review states', async () => {
+    vi.spyOn(adminApi, 'getHarnessState').mockResolvedValue(buildState(SHA_1))
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <SidebarProvider>
+          <AiopsPpcPage />
+        </SidebarProvider>
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText(/running 1 \/ queued 2 \/ available 2 \(P=3\)/))
+      .toBeVisible()
+
+    const acceptButtons = screen.getByRole('button', { name: 'Tiếp nhận' }).all()
+    const rejectButtons = screen.getByRole('button', { name: 'Từ chối' }).all()
+
+    expect(acceptButtons).toHaveLength(6)
+    expect(rejectButtons).toHaveLength(6)
+
+    // Index 0 is pending_review -> enabled
+    await expect.element(acceptButtons[0]).toBeEnabled()
+    await expect.element(rejectButtons[0]).toBeEnabled()
+
+    // Indices 1..5 are accepted, admitted, rejected, incomplete, unknown -> ALL disabled
+    for (let i = 1; i < 6; i++) {
+      await expect.element(acceptButtons[i]).toBeDisabled()
+      await expect.element(rejectButtons[i]).toBeDisabled()
+    }
+  })
+
+  it('FIX 3: keeps viewed SHA-256 snapshot fixed when background refetch detects server change and blocks confirm until re-read', async () => {
+    let serverState = buildState(SHA_1)
+    vi.spyOn(adminApi, 'getHarnessState').mockImplementation(
+      async () => serverState
+    )
+    vi.spyOn(adminApi, 'getHarnessFile').mockResolvedValue({
+      content: '# cand_pending v1',
+      sha256: SHA_1,
+    })
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <SidebarProvider>
+          <AiopsPpcPage />
+        </SidebarProvider>
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('cand_pending', { exact: true }))
+      .toBeVisible()
+    const acceptButtons = screen.getByRole('button', { name: 'Tiếp nhận' }).all()
+    await acceptButtons[0].click()
+
+    await expect
+      .element(screen.getByText(`SHA-256 đã xem: ${SHA_1.slice(0, 16)}`))
+      .toBeVisible()
+
+    // Simulate background refetch returning updated SHA_2 on server
+    serverState = buildState(SHA_2)
+    await qc.invalidateQueries({ queryKey: ['admin-harness'] })
+
+    await expect
+      .element(screen.getByText(/Cảnh báo Stale Checksum/i))
+      .toBeVisible()
+    await expect
+      .element(screen.getByRole('button', { name: 'Xác nhận tiếp nhận' }))
+      .toBeDisabled()
+    await expect
+      .element(screen.getByRole('button', { name: 'Đọc lại nội dung mới' }))
+      .toBeVisible()
+  })
+})

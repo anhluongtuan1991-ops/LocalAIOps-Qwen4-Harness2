@@ -236,18 +236,19 @@ export interface HarnessState {
     summary?: string
     status?: string
   } | null
+  strata_slots?: {
+    status: string | null
+    parallel: number | null
+    running: number | null
+    queued: number | null
+    available: number | null
+  } | null
   ppc_state: {
     mode: 'SEQ' | 'AGG' | 'IDLE'
     status?: string | null
     running?: boolean
     active_job: string | null
     active_task_id?: string | null
-    slots?: {
-      parallel?: number | null
-      active?: number | null
-      queued?: number | null
-      available?: number | null
-    } | null
     last_result?: PpcLastResult | null
     selector_strategy: string
     last_run_at: string

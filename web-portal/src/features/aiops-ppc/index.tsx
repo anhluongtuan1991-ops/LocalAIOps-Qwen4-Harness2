@@ -467,15 +467,21 @@ export function AiopsPpcPage() {
   const activeViewedSnapshot = reviewTarget
     ? viewedSnapshots[reviewTarget.candidate.task_id]
     : undefined
+  const latestReviewCandidate = reviewTarget
+    ? candidateList?.find((c) => c.task_id === reviewTarget.candidate.task_id)
+    : undefined
+  const serverCandidateSha =
+    latestReviewCandidate?.sha256 ?? reviewTarget?.candidate.sha256 ?? null
   const isStaleChecksum = Boolean(
     reviewTarget &&
       activeViewedSnapshot?.sha256 &&
-      reviewTarget.candidate.sha256 &&
-      activeViewedSnapshot.sha256 !== reviewTarget.candidate.sha256
+      serverCandidateSha &&
+      activeViewedSnapshot.sha256 !== serverCandidateSha
   )
 
   const handleConfirmReview = async () => {
     if (!reviewTarget || reviewBusy || isStaleChecksum) return
+    if (reviewTarget.candidate.review_status !== 'pending_review') return
     const viewedSha = activeViewedSnapshot?.sha256
     if (!viewedSha) {
       setReviewError(
@@ -948,7 +954,7 @@ export function AiopsPpcPage() {
                       cand.confidence.toLowerCase().startsWith('low')
                     const st = cand.review_status
                     const canAccept = st === 'pending_review'
-                    const canReject = st === 'pending_review' || st === 'accepted' || st === 'admitted'
+                    const canReject = st === 'pending_review'
                     const condDisplay =
                       cand.conditions ?? cand.applicable_conditions ?? null
                     return (
@@ -1116,8 +1122,8 @@ export function AiopsPpcPage() {
                   <div className='flex flex-wrap items-center gap-1.5'>
                     <span className='text-[11px] text-slate-500'>
                       Slots:{' '}
-                      {data?.ppc_state?.slots
-                        ? `active ${data.ppc_state.slots.active ?? '?'} / queued ${data.ppc_state.slots.queued ?? '?'} / available ${data.ppc_state.slots.available ?? '?'}`
+                      {data?.strata_slots && data.strata_slots.status !== 'unknown'
+                        ? `running ${data.strata_slots.running ?? '?'} / queued ${data.strata_slots.queued ?? '?'} / available ${data.strata_slots.available ?? '?'}${data.strata_slots.parallel !== null && data.strata_slots.parallel !== undefined ? ` (P=${data.strata_slots.parallel})` : ''}`
                         : 'Chưa có dữ liệu kiểm chứng'}
                     </span>
                     <Badge
@@ -1978,12 +1984,16 @@ export function AiopsPpcPage() {
             <div className='flex items-center justify-between gap-2 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900'>
               <span>
                 Cảnh báo Stale Checksum: nội dung trên máy chủ (
-                {reviewTarget.candidate.sha256?.slice(0, 12)}) đã thay đổi sau
-                khi bạn đọc ({activeViewedSnapshot?.sha256.slice(0, 12)}).
+                {serverCandidateSha?.slice(0, 12)}) đã thay đổi sau khi bạn đọc (
+                {activeViewedSnapshot?.sha256.slice(0, 12)}).
               </span>
               <button
                 type='button'
-                onClick={() => void loadCandidateSnapshot(reviewTarget.candidate)}
+                onClick={() =>
+                  void loadCandidateSnapshot(
+                    latestReviewCandidate ?? reviewTarget.candidate
+                  )
+                }
                 className='shrink-0 rounded border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100'
               >
                 Đọc lại nội dung mới

@@ -1230,6 +1230,7 @@ export const adminApi = {
           always_on_chars?: string
         }>
         ppc_state?: Record<string, unknown>
+        strata_slots?: Record<string, unknown> | null
       }>('/harness')
       if (!data) return null
 
@@ -1564,6 +1565,41 @@ export const adminApi = {
           : null,
         reflection_status: data.reflection_status ?? null,
         last_manifest: lastManifest,
+        strata_slots:
+          data.strata_slots && typeof data.strata_slots === 'object'
+            ? {
+                status:
+                  typeof (data.strata_slots as Record<string, unknown>)
+                    .status === 'string'
+                    ? ((data.strata_slots as Record<string, unknown>)
+                        .status as string)
+                    : null,
+                parallel:
+                  typeof (data.strata_slots as Record<string, unknown>)
+                    .parallel === 'number'
+                    ? ((data.strata_slots as Record<string, unknown>)
+                        .parallel as number)
+                    : null,
+                running:
+                  typeof (data.strata_slots as Record<string, unknown>)
+                    .running === 'number'
+                    ? ((data.strata_slots as Record<string, unknown>)
+                        .running as number)
+                    : null,
+                queued:
+                  typeof (data.strata_slots as Record<string, unknown>)
+                    .queued === 'number'
+                    ? ((data.strata_slots as Record<string, unknown>)
+                        .queued as number)
+                    : null,
+                available:
+                  typeof (data.strata_slots as Record<string, unknown>)
+                    .available === 'number'
+                    ? ((data.strata_slots as Record<string, unknown>)
+                        .available as number)
+                    : null,
+              }
+            : null,
         ppc_state: {
           mode,
           status:
@@ -1580,35 +1616,6 @@ export const adminApi = {
           active_task_id:
             typeof data.ppc_state?.active_task_id === 'string'
               ? data.ppc_state.active_task_id
-              : null,
-          slots:
-            data.ppc_state?.slots && typeof data.ppc_state.slots === 'object'
-              ? {
-                  parallel:
-                    typeof (data.ppc_state.slots as Record<string, unknown>)
-                      .parallel === 'number'
-                      ? ((data.ppc_state.slots as Record<string, unknown>)
-                          .parallel as number)
-                      : null,
-                  active:
-                    typeof (data.ppc_state.slots as Record<string, unknown>)
-                      .active === 'number'
-                      ? ((data.ppc_state.slots as Record<string, unknown>)
-                          .active as number)
-                      : null,
-                  queued:
-                    typeof (data.ppc_state.slots as Record<string, unknown>)
-                      .queued === 'number'
-                      ? ((data.ppc_state.slots as Record<string, unknown>)
-                          .queued as number)
-                      : null,
-                  available:
-                    typeof (data.ppc_state.slots as Record<string, unknown>)
-                      .available === 'number'
-                      ? ((data.ppc_state.slots as Record<string, unknown>)
-                          .available as number)
-                      : null,
-                }
               : null,
           last_result: lastResult
             ? (lastResult as PpcLastResult)
@@ -1681,22 +1688,40 @@ export const adminApi = {
       )
     }
     const respStatus =
-      typeof raw.status === 'string' ? raw.status : 'unknown'
-    const candidateId =
-      typeof raw.candidate_id === 'string' ? raw.candidate_id : undefined
-    const relPath =
-      typeof raw.rel_path === 'string'
-        ? raw.rel_path
-        : typeof raw.experience_path === 'string'
-          ? raw.experience_path
-          : undefined
-    const isDeferredOrAsync =
-      respStatus === 'running' ||
-      respStatus === 'queued' ||
-      respStatus === 'accepted'
-    if (!isDeferredOrAsync && !candidateId && !relPath) {
+      typeof raw.status === 'string' ? raw.status.trim() : 'unknown'
+    if (
+      !respStatus ||
+      ['unknown', 'failed', 'error', 'INCOMPLETE', 'HOLD', 'SLOTS_BUSY', 'BUSY'].includes(
+        respStatus
+      )
+    ) {
       throw new Error(
-        `Backend trả HTTP 200 nhưng thiếu thông tin ứng viên (candidate_id / rel_path) cho '${requestedTaskId}'.`
+        `PPC không hoàn thành hợp lệ (status='${respStatus}').`
+      )
+    }
+    const candidateId =
+      typeof raw.candidate_id === 'string' ? raw.candidate_id.trim() : undefined
+    if (candidateId && candidateId !== requestedTaskId) {
+      throw new Error(
+        `Phản hồi PPC lệch candidate_id ('${candidateId}' ≠ '${requestedTaskId}').`
+      )
+    }
+    const relPath =
+      typeof raw.experience_rel_path === 'string'
+        ? raw.experience_rel_path.trim()
+        : typeof raw.rel_path === 'string'
+          ? raw.rel_path.trim()
+          : typeof raw.experience_path === 'string'
+            ? raw.experience_path.trim()
+            : undefined
+    if (!candidateId && !relPath) {
+      throw new Error(
+        `Backend trả HTTP 200 nhưng thiếu thông tin ứng viên (experience_rel_path / candidate_id) cho '${requestedTaskId}'.`
+      )
+    }
+    if (relPath && !relPath.includes(requestedTaskId)) {
+      throw new Error(
+        `Đường dẫn ứng viên ('${relPath}') không khớp task_id '${requestedTaskId}'.`
       )
     }
     return {
@@ -1724,10 +1749,10 @@ export const adminApi = {
     if (IS_ROUND_A_MOCK) {
       throw new Error('Không hỗ trợ tiếp nhận/từ chối trong chế độ Mock.')
     }
-    const checksum = payload.sha256?.trim()
-    if (!checksum) {
+    const checksum = payload.sha256?.trim().toLowerCase()
+    if (!checksum || !/^[0-9a-f]{64}$/.test(checksum)) {
       throw new Error(
-        'Thiếu mã kiểm tra SHA-256 của nội dung đã xem. Vui lòng mở đọc EXPERIENCE.md trước khi xác nhận.'
+        'Thiếu hoặc sai định dạng mã kiểm tra SHA-256 (64 ký tự hex) của nội dung đã xem. Vui lòng đọc EXPERIENCE.md trước khi xác nhận.'
       )
     }
     const action = payload.decision === 'accept' ? 'accept' : 'reject'
@@ -1779,8 +1804,13 @@ export const adminApi = {
         `Trạng thái phản hồi không khớp quyết định ('${respStatus || 'null'}').`
       )
     }
-    const respSha = typeof raw.sha256 === 'string' ? raw.sha256 : undefined
-    if (respSha && respSha !== checksum) {
+    const respSha = typeof raw.sha256 === 'string' ? raw.sha256.trim().toLowerCase() : ''
+    if (!respSha || !/^[0-9a-f]{64}$/.test(respSha)) {
+      throw new Error(
+        'Phản hồi máy chủ thiếu hoặc sai định dạng mã kiểm tra SHA-256 (64 ký tự hex). Không thể xác nhận thành công.'
+      )
+    }
+    if (respSha !== checksum) {
       throw new Error(
         `Cảnh báo stale checksum: nội dung trên máy chủ (${respSha.slice(0, 12)}) khác bản đã xem (${checksum.slice(0, 12)}).`
       )

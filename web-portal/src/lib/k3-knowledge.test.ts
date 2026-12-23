@@ -295,76 +295,93 @@ describe('K3-FINAL-UI Knowledge API Contract & Status Regression (TEST ONLY)', (
     expect(sentBody.owner_approved_promote).toBeUndefined()
   })
 
-  it('reviewPpcCandidate sends version/sha256 and rejects backend failures without fake success', async () => {
+  it('reviewPpcCandidate requires valid 64-hex sha256 in request and response and rejects backend failures', async () => {
+    const validSha = '2fd296114275b5c0c9883a76a04133e22f8791df64a1fc102826c15f47692bd2'
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ ok: true, status: 'admitted', task_id: 'k4_test' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        })
+        new Response(
+          JSON.stringify({
+            ok: true,
+            status: 'accepted',
+            task_id: 'k4_rem_e2e_accept',
+            sha256: validSha,
+            version: validSha,
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }
+        )
       )
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ ok: false, error: 'STALE_SHA256' }), {
-          status: 409,
-          headers: { 'Content-Type': 'application/json' },
-        })
+        new Response(
+          JSON.stringify({ ok: false, error_code: 'STALE_CHECKSUM', error: 'STALE_CHECKSUM' }),
+          {
+            status: 409,
+            headers: { 'Content-Type': 'application/json' },
+          }
+        )
       )
 
     const ok = await adminApi.reviewPpcCandidate({
-      task_id: 'k4_test',
+      task_id: 'k4_rem_e2e_accept',
       decision: 'accept',
-      version: 'v1',
-      sha256: 'abc123',
+      version: validSha,
+      sha256: validSha,
     })
-    expect(ok.status).toBe('admitted')
+    expect(ok.status).toBe('accepted')
+    expect(ok.sha256).toBe(validSha)
     expect(fetchSpy.mock.calls[0][0]).toBe(
-      '/api/admin/harness/candidates/k4_test/accept'
+      '/api/admin/harness/candidates/k4_rem_e2e_accept/accept'
     )
     const sent = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))
     expect(sent).toMatchObject({
-      sha256: 'abc123',
-      expected_sha256: 'abc123',
-      version: 'v1',
+      sha256: validSha,
+      expected_sha256: validSha,
+      version: validSha,
     })
 
     await expect(
       adminApi.reviewPpcCandidate({
-        task_id: 'k4_test',
+        task_id: 'k4_rem_e2e_accept',
         decision: 'reject',
-        sha256: 'abc123',
+        sha256: validSha,
       })
-    ).rejects.toThrow('STALE_SHA256')
+    ).rejects.toThrow('STALE_CHECKSUM')
     expect(fetchSpy.mock.calls[1][0]).toBe(
-      '/api/admin/harness/candidates/k4_test/reject'
+      '/api/admin/harness/candidates/k4_rem_e2e_accept/reject'
     )
   })
 
-  it('K4-09/K4-08/K4-05: preserves missing candidate_experience_entries as null, missing status as unknown, conditions as null, and slots', async () => {
+  it('FIX 1: maps top-level Core strata_slots (status/parallel/running/queued/available) without fabricating missing telemetry', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           files: ['LongTermMEMORY.md'],
           library_index: '',
           library_entries: [],
-          ppc_state: {
-            running: false,
-            status: 'SLOTS_BUSY',
-            slots: { parallel: 3, active: 2, queued: 1, available: 0 },
+          strata_slots: {
+            status: 'measured',
+            parallel: 3,
+            running: 1,
+            queued: 2,
+            available: 2,
           },
+          ppc_state: { running: false, active_task_id: null, last_result: null },
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       )
     )
 
-    const missingCand = await adminApi.getHarnessState()
-    expect(missingCand?.candidate_experiences).toBeNull()
-    expect(missingCand?.ppc_state.status).toBe('SLOTS_BUSY')
-    expect(missingCand?.ppc_state.slots).toEqual({
+    const measured = await adminApi.getHarnessState()
+    expect(measured?.candidate_experiences).toBeNull()
+    expect(measured?.strata_slots).toEqual({
+      status: 'measured',
       parallel: 3,
-      active: 2,
-      queued: 1,
-      available: 0,
+      running: 1,
+      queued: 2,
+      available: 2,
     })
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
@@ -373,6 +390,7 @@ describe('K3-FINAL-UI Knowledge API Contract & Status Regression (TEST ONLY)', (
           files: ['LongTermMEMORY.md'],
           library_index: '',
           library_entries: [],
+          strata_slots: { status: 'unknown' },
           candidate_experience_entries: [
             { task_id: 'cand_no_status', conditions: null },
           ],
@@ -382,45 +400,102 @@ describe('K3-FINAL-UI Knowledge API Contract & Status Regression (TEST ONLY)', (
       )
     )
 
-    const missingStatus = await adminApi.getHarnessState()
-    expect(missingStatus?.candidate_experiences).toHaveLength(1)
-    expect(missingStatus?.candidate_experiences?.[0].review_status).toBe('unknown')
-    expect(missingStatus?.candidate_experiences?.[0].conditions).toBeNull()
+    const unknownSlots = await adminApi.getHarnessState()
+    expect(unknownSlots?.strata_slots).toEqual({
+      status: 'unknown',
+      parallel: null,
+      running: null,
+      queued: null,
+      available: null,
+    })
+    expect(unknownSlots?.candidate_experiences).toHaveLength(1)
+    expect(unknownSlots?.candidate_experiences?.[0].review_status).toBe('unknown')
+    expect(unknownSlots?.candidate_experiences?.[0].conditions).toBeNull()
   })
 
-  it('K4-06/K4-10/K4-01: rejects malformed HTTP 200 on runManualPpc and missing/mismatched checksum on reviewPpcCandidate', async () => {
+  it('FIX 3 & 4: rejects missing/invalid/mismatched SHA-256 on reviewPpcCandidate and invalid status/path on runManualPpc', async () => {
+    const validSha = '1b5906093afa52355d11778abcdbf17c89106a7b51f655cd7d0d2f76db969c63'
+    const otherSha = '2fd296114275b5c0c9883a76a04133e22f8791df64a1fc102826c15f47692bd2'
+
+    // runManualPpc valid Core response with experience_rel_path
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ task_id: 't1', status: 'done' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        })
-      )
-      .mockResolvedValueOnce(
         new Response(
-          JSON.stringify({ ok: true, task_id: 't1', status: 'done' }),
+          JSON.stringify({
+            ok: true,
+            status: 'ok',
+            task_id: 't1',
+            experience_rel_path: 'candidate_experiences/t1/EXPERIENCE.md',
+          }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         )
       )
+      // status=unknown should fail
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            status: 'unknown',
+            task_id: 't1',
+            experience_rel_path: 'candidate_experiences/t1/EXPERIENCE.md',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      // mismatched experience_rel_path should fail
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            status: 'ok',
+            task_id: 't1',
+            experience_rel_path: 'candidate_experiences/other_task/EXPERIENCE.md',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      // reviewPpcCandidate HTTP 200 missing sha256
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ ok: true, task_id: 'k4_test', status: 'accepted' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      // reviewPpcCandidate HTTP 200 invalid sha256
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
             ok: true,
             task_id: 'k4_test',
             status: 'accepted',
-            sha256: 'different_server_sha',
+            sha256: 'not_hex',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      // reviewPpcCandidate HTTP 200 mismatched sha256
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            task_id: 'k4_test',
+            status: 'accepted',
+            sha256: otherSha,
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         )
       )
 
-    await expect(
-      adminApi.runManualPpc({ task_id: 't1', prompt: 'check' })
-    ).rejects.toThrow('Không thể khởi chạy PPC')
+    const ppcOk = await adminApi.runManualPpc({ task_id: 't1', prompt: 'check' })
+    expect(ppcOk.rel_path).toBe('candidate_experiences/t1/EXPERIENCE.md')
 
     await expect(
       adminApi.runManualPpc({ task_id: 't1', prompt: 'check' })
-    ).rejects.toThrow('thiếu thông tin ứng viên')
+    ).rejects.toThrow("status='unknown'")
+
+    await expect(
+      adminApi.runManualPpc({ task_id: 't1', prompt: 'check' })
+    ).rejects.toThrow('không khớp task_id')
 
     await expect(
       adminApi.reviewPpcCandidate({
@@ -428,13 +503,29 @@ describe('K3-FINAL-UI Knowledge API Contract & Status Regression (TEST ONLY)', (
         decision: 'accept',
         sha256: '',
       })
-    ).rejects.toThrow('Thiếu mã kiểm tra SHA-256')
+    ).rejects.toThrow('SHA-256')
 
     await expect(
       adminApi.reviewPpcCandidate({
         task_id: 'k4_test',
         decision: 'accept',
-        sha256: 'viewed_sha',
+        sha256: validSha,
+      })
+    ).rejects.toThrow('thiếu hoặc sai định dạng mã kiểm tra SHA-256')
+
+    await expect(
+      adminApi.reviewPpcCandidate({
+        task_id: 'k4_test',
+        decision: 'accept',
+        sha256: validSha,
+      })
+    ).rejects.toThrow('thiếu hoặc sai định dạng mã kiểm tra SHA-256')
+
+    await expect(
+      adminApi.reviewPpcCandidate({
+        task_id: 'k4_test',
+        decision: 'accept',
+        sha256: validSha,
       })
     ).rejects.toThrow('stale checksum')
   })
