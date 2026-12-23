@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
+  BookOpen,
+  Brain,
   Check,
   Copy,
   Download,
@@ -12,6 +14,7 @@ import {
   Plus,
   RefreshCw,
   Terminal,
+  Wrench,
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -30,8 +33,13 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { adminApi } from '@/lib/admin-api'
 import { IS_ROUND_A_MOCK, opencodeClient } from '@/lib/opencode-client'
-import type { AdminStatus, TelemetrySnapshot } from '@/mocks/admin-fixtures'
+import type {
+  AdminStatus,
+  KnowledgeUsageInfo,
+  TelemetrySnapshot,
+} from '@/mocks/admin-fixtures'
 
 export interface SessionFileDiff {
   file: string
@@ -41,7 +49,27 @@ export interface SessionFileDiff {
   status?: 'added' | 'deleted' | 'modified'
 }
 
-export type PanelTabKind = 'json' | 'terminal' | 'diff' | 'jsonl'
+export type PanelTabKind = 'json' | 'terminal' | 'diff' | 'jsonl' | 'knowledge'
+
+export interface LiveKnowledgeTrace {
+  skillCalls: Array<{
+    id: string
+    name: string
+    status: 'completed' | 'error' | 'running'
+    output?: string
+  }>
+  memoryReads: Array<{
+    id: string
+    path: string
+    status: 'completed' | 'error' | 'running'
+  }>
+  experienceReads: Array<{
+    id: string
+    path: string
+    provenance: 'teacher_candidate' | 'local_learned' | 'unknown'
+    status: 'completed' | 'error' | 'running'
+  }>
+}
 
 export interface LiveTerminalCommand {
   id: string
@@ -77,7 +105,7 @@ export interface PanelTabItem {
 }
 
 export const CATALOG_TABS: Record<
-  'json' | 'terminal' | 'diff' | 'jsonl',
+  'json' | 'terminal' | 'diff' | 'jsonl' | 'knowledge',
   PanelTabItem
 > = {
   json: {
@@ -104,6 +132,12 @@ export const CATALOG_TABS: Record<
     title: 'Log kiểm toán (JSONL)',
     breadcrumb: 'OpenCode › Log kiểm toán (JSONL)',
   },
+  knowledge: {
+    id: 'tab_knowledge_trace',
+    kind: 'knowledge',
+    title: 'Kiến thức & Truy xuất',
+    breadcrumb: 'OpenCode › Kiến thức & Truy xuất',
+  },
 }
 
 function TabIcon({ kind }: { kind: PanelTabKind }) {
@@ -113,6 +147,8 @@ function TabIcon({ kind }: { kind: PanelTabKind }) {
     return <Terminal className='size-3.5 shrink-0 text-emerald-600' />
   if (kind === 'diff')
     return <FileCode2 className='size-3.5 shrink-0 text-violet-600' />
+  if (kind === 'knowledge')
+    return <BookOpen className='size-3.5 shrink-0 text-teal-600' />
   return <FileText className='size-3.5 shrink-0 text-amber-600' />
 }
 
@@ -197,11 +233,14 @@ interface EvidenceSplitPanelProps {
   liveFiles: LiveArtifactFile[]
   liveTokens: LiveTokenTotals
   liveJsonlLines: string[]
+  liveKnowledge?: LiveKnowledgeTrace
   focusCommand: string | null
   onClearFocusCommand: () => void
   onSelectTab: (id: string) => void
   onCloseTab: (id: string) => void
-  onOpenCatalogTab: (kind: 'json' | 'terminal' | 'diff' | 'jsonl') => void
+  onOpenCatalogTab: (
+    kind: 'json' | 'terminal' | 'diff' | 'jsonl' | 'knowledge'
+  ) => void
   onClosePanel: () => void
   telemetry?: TelemetrySnapshot | null
   statusData?: AdminStatus
@@ -219,6 +258,7 @@ function PanelInner({
   liveFiles,
   liveTokens,
   liveJsonlLines,
+  liveKnowledge,
   focusCommand,
   onClearFocusCommand,
   onSelectTab,
@@ -242,11 +282,14 @@ function PanelInner({
   liveFiles: LiveArtifactFile[]
   liveTokens: LiveTokenTotals
   liveJsonlLines: string[]
+  liveKnowledge?: LiveKnowledgeTrace
   focusCommand: string | null
   onClearFocusCommand: () => void
   onSelectTab: (id: string) => void
   onCloseTab: (id: string) => void
-  onOpenCatalogTab: (kind: 'json' | 'terminal' | 'diff' | 'jsonl') => void
+  onOpenCatalogTab: (
+    kind: 'json' | 'terminal' | 'diff' | 'jsonl' | 'knowledge'
+  ) => void
   onClosePanel: () => void
   isMaximized: boolean
   onToggleMaximize: () => void
@@ -259,6 +302,59 @@ function PanelInner({
   onToggleQuickApproval: () => void
 }) {
   const [refreshTick, setRefreshTick] = useState(0)
+  const [selectedKnowledgePath, setSelectedKnowledgePath] = useState<
+    string | null
+  >(null)
+
+  const { data: coreTrajectoryDetail, isLoading: isKnowledgeLoading } =
+    useQuery({
+      queryKey: ['chat-knowledge-usage', sessionId],
+      enabled:
+        !IS_ROUND_A_MOCK &&
+        Boolean(sessionId) &&
+        activeTab.kind === 'knowledge',
+      queryFn: () => adminApi.getTrajectoryDetail(sessionId),
+      retry: false,
+    })
+
+  const { data: harnessStateForReflect } = useQuery({
+    queryKey: ['admin-harness'],
+    enabled: activeTab.kind === 'knowledge',
+    queryFn: () => adminApi.getHarnessState(),
+    retry: false,
+  })
+
+  const knowledgeRelPath = useMemo(() => {
+    if (!selectedKnowledgePath) return null
+    if (selectedKnowledgePath.includes('harness_active/memory/')) {
+      return `memory/${selectedKnowledgePath.split('harness_active/memory/')[1]}`
+    }
+    if (
+      selectedKnowledgePath.includes(
+        'knowledge_teacher/candidate_experiences/'
+      )
+    ) {
+      return `teacher_experiences/${selectedKnowledgePath.split('knowledge_teacher/candidate_experiences/')[1]}`
+    }
+    if (
+      selectedKnowledgePath.startsWith('memory/') ||
+      selectedKnowledgePath.startsWith('teacher_experiences/')
+    ) {
+      return selectedKnowledgePath
+    }
+    return null
+  }, [selectedKnowledgePath])
+
+  const {
+    data: selectedKnowledgeFile,
+    isLoading: isKnowledgeFileLoading,
+    error: knowledgeFileError,
+  } = useQuery({
+    queryKey: ['harness-file', knowledgeRelPath],
+    enabled: Boolean(knowledgeRelPath),
+    queryFn: () => adminApi.getHarnessFile({ relPath: knowledgeRelPath! }),
+    retry: false,
+  })
 
   const {
     data: sessionDiffs = [],
@@ -318,6 +414,18 @@ function PanelInner({
     if (activeTab.kind === 'jsonl') {
       return jsonlText
     }
+    if (activeTab.kind === 'knowledge') {
+      return JSON.stringify(
+        {
+          sessionId,
+          liveKnowledge: liveKnowledge ?? null,
+          coreKnowledgeUsage: coreTrajectoryDetail?.knowledge_usage ?? null,
+          reflectionStatus: harnessStateForReflect?.reflection_status ?? null,
+        },
+        null,
+        2
+      )
+    }
     return JSON.stringify(sessionDiffs, null, 2)
   }
 
@@ -358,11 +466,17 @@ function PanelInner({
     URL.revokeObjectURL(url)
   }
 
-  const catalogKeys = ['json', 'terminal', 'diff', 'jsonl'] as const
+  const catalogKeys = [
+    'json',
+    'terminal',
+    'diff',
+    'jsonl',
+    'knowledge',
+  ] as const
   const breadcrumbText = `${sessionId} › ${activeTab.title}`
 
   return (
-    <div className='flex min-h-0 flex-1 flex-col bg-white'>
+    <div className='flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden bg-white'>
       {/* Hàng 1 — Tab bar */}
       <div className='flex items-center border-b border-slate-200 bg-slate-50/50 px-2 pt-1.5'>
         <div className='flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pb-1.5'>
@@ -800,6 +914,254 @@ function PanelInner({
             )}
           </div>
         )}
+
+        {activeTab.kind === 'knowledge' && (
+          <KnowledgeTraceTabView
+            liveKnowledge={liveKnowledge}
+            coreUsage={coreTrajectoryDetail?.knowledge_usage ?? null}
+            isLoading={isKnowledgeLoading}
+            reflectionStatus={harnessStateForReflect?.reflection_status ?? null}
+            selectedPath={selectedKnowledgePath}
+            onSelectPath={(p) =>
+              setSelectedKnowledgePath((prev) => (prev === p ? null : p))
+            }
+            knowledgeRelPath={knowledgeRelPath}
+            selectedFileContent={selectedKnowledgeFile?.content}
+            isFileLoading={isKnowledgeFileLoading}
+            fileError={
+              knowledgeFileError instanceof Error
+                ? knowledgeFileError.message
+                : undefined
+            }
+          />
+        )}
+      </div>
+    </div>
+  )
+}
+
+function KnowledgeTraceTabView({
+  liveKnowledge,
+  coreUsage,
+  isLoading,
+  reflectionStatus,
+  selectedPath,
+  onSelectPath,
+  knowledgeRelPath,
+  selectedFileContent,
+  isFileLoading,
+  fileError,
+}: {
+  liveKnowledge?: LiveKnowledgeTrace
+  coreUsage: KnowledgeUsageInfo | null
+  isLoading: boolean
+  reflectionStatus: {
+    live_session_reflect: string
+    http_status?: number
+    reason?: string
+    ppc_endpoint?: string
+  } | null
+  selectedPath: string | null
+  onSelectPath: (path: string) => void
+  knowledgeRelPath: string | null
+  selectedFileContent?: string
+  isFileLoading: boolean
+  fileError?: string
+}) {
+  const skillNames = useMemo(() => {
+    const map = new Map<
+      string,
+      { name: string; status: 'completed' | 'error' | 'running' }
+    >()
+    for (const s of liveKnowledge?.skillCalls ?? []) {
+      map.set(s.name, { name: s.name, status: s.status })
+    }
+    if (coreUsage?.measured) {
+      for (const name of coreUsage.skill_calls) {
+        if (!map.has(name)) map.set(name, { name, status: 'completed' })
+      }
+    }
+    return Array.from(map.values())
+  }, [coreUsage, liveKnowledge?.skillCalls])
+
+  const memoryPaths = useMemo(() => {
+    const set = new Set<string>()
+    for (const m of liveKnowledge?.memoryReads ?? []) set.add(m.path)
+    if (coreUsage?.measured) {
+      for (const p of coreUsage.memory_reads) set.add(p)
+    }
+    return Array.from(set)
+  }, [coreUsage, liveKnowledge?.memoryReads])
+
+  const expPaths = useMemo(() => {
+    const set = new Set<string>()
+    for (const e of liveKnowledge?.experienceReads ?? []) set.add(e.path)
+    if (coreUsage?.measured) {
+      for (const p of coreUsage.experience_reads) set.add(p)
+    }
+    return Array.from(set)
+  }, [coreUsage, liveKnowledge?.experienceReads])
+
+  return (
+    <div className='min-w-0 space-y-3'>
+      <div className='rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600'>
+        Chỉ hiển thị bằng chứng truy xuất thật từ OpenCode tool trace và{' '}
+        <code className='font-mono'>knowledge_usage</code>.{' '}
+        <strong>Đã truy xuất (Retrieved) ≠ Đã vận dụng (Applied)</strong>.
+      </div>
+
+      <div className='space-y-1.5 rounded-lg border border-slate-200 bg-white p-3'>
+        <div className='flex items-center justify-between gap-2'>
+          <div className='flex items-center gap-1.5 font-medium text-slate-900'>
+            <Wrench className='size-3.5 text-emerald-600' />
+            <span>Native Skill AI đã chủ động gọi</span>
+          </div>
+          <Badge variant='outline' className='text-[10px] text-slate-600'>
+            {skillNames.length}
+          </Badge>
+        </div>
+        {isLoading && skillNames.length === 0 ? (
+          <div className='text-slate-500'>Đang kiểm tra trace từ Core...</div>
+        ) : skillNames.length === 0 ? (
+          <div className='text-slate-500'>
+            {coreUsage?.measured === false
+              ? 'Chưa đồng bộ telemetry từ Core (measured: false).'
+              : 'Phiên này chưa có lệnh gọi skill nào.'}
+          </div>
+        ) : (
+          <ul className='space-y-1'>
+            {skillNames.map((sk) => (
+              <li
+                key={sk.name}
+                className='flex items-center justify-between gap-2 rounded border border-slate-100 bg-slate-50 px-2.5 py-1.5'
+              >
+                <span className='font-mono font-medium text-slate-900'>
+                  {sk.name}
+                </span>
+                <Badge
+                  variant='outline'
+                  className={
+                    sk.status === 'error'
+                      ? 'border-rose-200 bg-rose-50 text-[10px] text-rose-700'
+                      : sk.status === 'running'
+                        ? 'border-sky-200 bg-sky-50 text-[10px] text-sky-700'
+                        : 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                  }
+                >
+                  {sk.status === 'error'
+                    ? 'Lỗi'
+                    : sk.status === 'running'
+                      ? 'Đang gọi'
+                      : 'Đã truy xuất'}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className='space-y-2 rounded-lg border border-slate-200 bg-white p-3'>
+        <div className='flex items-center gap-1.5 font-medium text-slate-900'>
+          <Brain className='size-3.5 text-violet-600' />
+          <span>Memory & Experience đã đọc (read tool)</span>
+        </div>
+
+        {memoryPaths.length === 0 && expPaths.length === 0 ? (
+          <div className='text-slate-500'>
+            {coreUsage?.measured === false
+              ? 'Chưa đồng bộ telemetry từ Core (measured: false).'
+              : 'Phiên này chưa đọc tệp Memory hoặc Experience nào.'}
+          </div>
+        ) : (
+          <div className='space-y-1.5'>
+            {memoryPaths.map((p) => (
+              <button
+                key={`mem-${p}`}
+                type='button'
+                onClick={() => onSelectPath(p)}
+                className='flex w-full items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left hover:bg-slate-100'
+              >
+                <span className='min-w-0 truncate font-mono text-[11px] text-slate-800'>
+                  {p}
+                </span>
+                <Badge
+                  variant='outline'
+                  className='shrink-0 border-violet-200 bg-violet-50 text-[10px] text-violet-700'
+                >
+                  Memory · Đã truy xuất
+                </Badge>
+              </button>
+            ))}
+            {expPaths.map((p) => (
+              <button
+                key={`exp-${p}`}
+                type='button'
+                onClick={() => onSelectPath(p)}
+                className='flex w-full items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left hover:bg-slate-100'
+              >
+                <span className='min-w-0 truncate font-mono text-[11px] text-slate-800'>
+                  {p}
+                </span>
+                <Badge
+                  variant='outline'
+                  className='shrink-0 border-sky-200 bg-sky-50 text-[10px] text-sky-700'
+                >
+                  {p.includes('knowledge_teacher') ||
+                  p.includes('teacher_experiences')
+                    ? 'Teacher · Đã truy xuất'
+                    : 'Experience · Đã truy xuất'}
+                </Badge>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {selectedPath && (
+          <div className='mt-2 rounded-md border border-slate-200 bg-slate-50 p-2.5'>
+            <div className='mb-1 truncate font-mono text-[11px] text-slate-500'>
+              {selectedPath}
+            </div>
+            {!knowledgeRelPath ? (
+              <div className='text-[11px] text-slate-600'>
+                Đường dẫn nằm ngoài whitelist `/api/admin/harness/file` — chỉ
+                hiển thị đường dẫn đã ghi nhận trong trace.
+              </div>
+            ) : isFileLoading ? (
+              <div className='text-[11px] text-slate-500'>
+                Đang tải nội dung kiến thức...
+              </div>
+            ) : fileError ? (
+              <div className='text-[11px] text-amber-800'>{fileError}</div>
+            ) : (
+              <pre className='max-h-60 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-slate-800'>
+                {selectedFileContent}
+              </pre>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className='space-y-1 rounded-lg border border-slate-200 bg-white p-3'>
+        <div className='flex items-center justify-between gap-2'>
+          <span className='font-medium text-slate-900'>
+            Trạng thái Reflection (Rút kinh nghiệm)
+          </span>
+          <Badge
+            variant='outline'
+            className='border-amber-200 bg-amber-50 text-[10px] text-amber-800'
+          >
+            {reflectionStatus
+              ? reflectionStatus.http_status
+                ? `${reflectionStatus.live_session_reflect} (${reflectionStatus.http_status})`
+                : reflectionStatus.live_session_reflect
+              : 'Chưa có dữ liệu kiểm chứng'}
+          </Badge>
+        </div>
+        <div className='text-[11px] text-slate-500'>
+          {reflectionStatus?.reason
+            ? `Lý do: ${reflectionStatus.reason}`
+            : 'Core chưa bật rút kinh nghiệm tự động theo phiên live.'}
+        </div>
       </div>
     </div>
   )
@@ -862,6 +1224,7 @@ export function EvidenceSplitPanel(props: EvidenceSplitPanelProps) {
             liveFiles={props.liveFiles}
             liveTokens={props.liveTokens}
             liveJsonlLines={props.liveJsonlLines}
+            liveKnowledge={props.liveKnowledge}
             focusCommand={props.focusCommand}
             onClearFocusCommand={props.onClearFocusCommand}
             onSelectTab={props.onSelectTab}
@@ -889,7 +1252,7 @@ export function EvidenceSplitPanel(props: EvidenceSplitPanelProps) {
         width: isMaximized ? '62%' : `${Math.max(380, widthPx)}px`,
         minWidth: '380px',
       }}
-      className='relative flex shrink-0 border-l border-slate-200 bg-white'
+      className='relative flex shrink-0 overflow-hidden border-l border-slate-200 bg-white'
     >
       <div
         role='separator'
@@ -908,6 +1271,7 @@ export function EvidenceSplitPanel(props: EvidenceSplitPanelProps) {
         liveFiles={props.liveFiles}
         liveTokens={props.liveTokens}
         liveJsonlLines={props.liveJsonlLines}
+        liveKnowledge={props.liveKnowledge}
         focusCommand={props.focusCommand}
         onClearFocusCommand={props.onClearFocusCommand}
         onSelectTab={props.onSelectTab}

@@ -93,15 +93,72 @@ export interface HarnessSyncItem {
   detail?: string
 }
 
+export interface SkillMeta {
+  id: string
+  name: string
+  description?: string
+  bytes?: number
+  rel_path?: string
+  source?: string
+}
+
+export interface MemoryStatusInfo {
+  primary_source: string
+  bytes: number | null
+  sha256: string | null
+  in_sync_with_live: boolean | null
+  updated_at?: string
+  on_demand_modules: string[]
+}
+
+export interface TeacherExperienceMeta {
+  id: string
+  domain?: string
+  rel_path: string
+  provenance: 'teacher_candidate'
+  bytes?: number
+  title?: string
+  cue?: string
+}
+
+export interface ReflectionStatusInfo {
+  live_session_reflect: string
+  http_status?: number
+  reason?: string
+  ppc_endpoint?: string
+}
+
+export interface KnowledgeUsageInfo {
+  measured: boolean
+  skill_calls: string[]
+  experience_reads: string[]
+  memory_reads: string[]
+}
+
 export interface HarnessState {
   harness_files_count: number
   harness2_count?: number | null
   harness2_total?: number | null
+  active_workspace?: string
   files: string[]
   workspace_files: string[]
   library_index: string
   sync_items?: HarnessSyncItem[]
   skills_count?: number | null
+  skills?: {
+    installed_count: number | null
+    discovered_count: number | null
+    installed: SkillMeta[]
+    discovered: SkillMeta[]
+  } | null
+  memory?: MemoryStatusInfo | null
+  teacher_experiences?: {
+    count: number | null
+    provenance: 'teacher_candidate'
+    index_path: string | null
+    entries: TeacherExperienceMeta[]
+  } | null
+  reflection_status?: ReflectionStatusInfo | null
   last_manifest?: {
     id?: string
     timestamp?: string

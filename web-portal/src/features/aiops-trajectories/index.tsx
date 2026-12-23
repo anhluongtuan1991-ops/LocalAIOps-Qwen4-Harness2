@@ -429,6 +429,52 @@ export function AiopsTrajectoriesPage() {
                   </div>
                 </div>
 
+                {detailData?.knowledge_usage && (
+                  <div className='rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs'>
+                    <div className='flex flex-wrap items-center justify-between gap-2'>
+                      <span className='font-medium text-slate-800'>
+                        Truy xuất kiến thức (Knowledge Usage)
+                      </span>
+                      <Badge
+                        variant='outline'
+                        className={
+                          detailData.knowledge_usage.measured
+                            ? 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                            : 'border-amber-200 bg-amber-50 text-[10px] text-amber-700'
+                        }
+                      >
+                        {detailData.knowledge_usage.measured
+                          ? 'Đã đo từ trace'
+                          : 'Chưa đồng bộ telemetry'}
+                      </Badge>
+                    </div>
+                    {detailData.knowledge_usage.measured && (
+                      <div className='mt-2 flex flex-wrap gap-3 text-[11px] text-slate-600'>
+                        <span>
+                          Skill calls:{' '}
+                          <strong>
+                            {detailData.knowledge_usage.skill_calls.length > 0
+                              ? detailData.knowledge_usage.skill_calls.join(', ')
+                              : '0'}
+                          </strong>
+                        </span>
+                        <span>
+                          Memory reads:{' '}
+                          <strong>
+                            {detailData.knowledge_usage.memory_reads.length}
+                          </strong>
+                        </span>
+                        <span>
+                          Experience reads:{' '}
+                          <strong>
+                            {detailData.knowledge_usage.experience_reads.length}
+                          </strong>
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <Tabs defaultValue='commands'>
                   <TabsList className='h-auto w-fit flex-wrap justify-start'>
                     <TabsTrigger value='commands'>

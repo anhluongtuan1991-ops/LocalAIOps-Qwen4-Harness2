@@ -40,6 +40,7 @@ import {
   CATALOG_TABS,
   EvidenceSplitPanel,
   type LiveArtifactFile,
+  type LiveKnowledgeTrace,
   type LiveTerminalCommand,
   type LiveTokenTotals,
   type PanelTabItem,
@@ -127,10 +128,16 @@ export function AiopsChatPage() {
     liveFiles,
     liveTokens,
     liveJsonlLines,
+    liveKnowledge,
   } = useMemo(() => {
     const cmds: LiveTerminalCommand[] = []
     const files: LiveArtifactFile[] = []
     const jsonl: string[] = []
+    const knowledge: LiveKnowledgeTrace = {
+      skillCalls: [],
+      memoryReads: [],
+      experienceReads: [],
+    }
     let inputSum = 0
     let cacheReadSum = 0
     let outputSum = 0
@@ -213,6 +220,60 @@ export function AiopsChatPage() {
               ? state.error
               : ''
 
+          if (part.tool === 'skill') {
+            const skillName =
+              typeof input.name === 'string'
+                ? input.name
+                : typeof input.skill === 'string'
+                  ? input.skill
+                  : 'skill'
+            knowledge.skillCalls.push({
+              id: part.id,
+              name: skillName,
+              status,
+              output: rawCombined || rawStdout || undefined,
+            })
+          } else if (part.tool === 'read') {
+            const readPath =
+              typeof input.filePath === 'string'
+                ? input.filePath
+                : typeof input.path === 'string'
+                  ? input.path
+                  : ''
+            if (readPath) {
+              if (
+                readPath.includes('LongTermMEMORY') ||
+                readPath.includes('harness_active/memory')
+              ) {
+                knowledge.memoryReads.push({
+                  id: part.id,
+                  path: readPath,
+                  status,
+                })
+              } else if (
+                readPath.includes('knowledge_teacher') ||
+                readPath.includes('teacher_experiences')
+              ) {
+                knowledge.experienceReads.push({
+                  id: part.id,
+                  path: readPath,
+                  provenance: 'teacher_candidate',
+                  status,
+                })
+              } else if (
+                readPath.includes('harness_library') ||
+                readPath.includes('EXPERIENCE.md')
+              ) {
+                knowledge.experienceReads.push({
+                  id: part.id,
+                  path: readPath,
+                  provenance: 'local_learned',
+                  status,
+                })
+              }
+            }
+          }
+
           cmds.push({
             id: part.id,
             command: cmd,
@@ -268,6 +329,7 @@ export function AiopsChatPage() {
       liveFiles: files,
       liveTokens: tokens,
       liveJsonlLines: jsonl,
+      liveKnowledge: knowledge,
     }
   }, [threadState.messageOrder, threadState.messagesById])
 
@@ -297,7 +359,7 @@ export function AiopsChatPage() {
     (IS_ROUND_A_MOCK ? 'ses_demo_lab_01' : '')
 
   const openCatalogTab = useCallback(
-    (kind: 'json' | 'terminal' | 'diff' | 'jsonl') => {
+    (kind: 'json' | 'terminal' | 'diff' | 'jsonl' | 'knowledge') => {
       const template = CATALOG_TABS[kind]
       setTabs((prev) => {
         if (prev.some((t) => t.id === template.id)) return prev
@@ -1057,6 +1119,7 @@ export function AiopsChatPage() {
               liveFiles={liveFiles}
               liveTokens={liveTokens}
               liveJsonlLines={liveJsonlLines}
+              liveKnowledge={liveKnowledge}
               focusCommand={focusCommand}
               onClearFocusCommand={() => setFocusCommand(null)}
               onSelectTab={setActiveTabId}

@@ -14,6 +14,11 @@ import {
   type InventoryEndpoint,
   type InventoryGroup,
   type InventorySystem,
+  type KnowledgeUsageInfo,
+  type MemoryStatusInfo,
+  type ReflectionStatusInfo,
+  type SkillMeta,
+  type TeacherExperienceMeta,
   type TelemetrySnapshot,
   type TrajectoryRecord,
 } from '@/mocks/admin-fixtures'
@@ -1111,10 +1116,36 @@ export const adminApi = {
       const data = await fetchAdminJson<{
         files?: string[]
         library_index?: string
+        library_entries?: Array<{
+          session_id?: string
+          provenance?: string
+          title?: string
+          cue?: string
+          summary?: string
+          content?: string
+          harness_path?: string
+          why_path?: string
+          always_on_chars?: string
+        }>
         workspace_files?: string[]
+        active_workspace?: string
         harness2_count?: number
         harness2_total?: number
         skills_count?: number
+        skills?: {
+          installed_count?: number | null
+          discovered_count?: number | null
+          installed?: SkillMeta[]
+          discovered?: SkillMeta[]
+        } | null
+        memory?: MemoryStatusInfo | null
+        teacher_experiences?: {
+          count?: number | null
+          provenance?: 'teacher_candidate'
+          index_path?: string | null
+          entries?: TeacherExperienceMeta[]
+        } | null
+        reflection_status?: ReflectionStatusInfo | null
         sync_items?: HarnessState['sync_items']
         last_manifest?: HarnessState['last_manifest']
         experiences?: Array<{
@@ -1173,6 +1204,26 @@ export const adminApi = {
         const key = item.id ?? item.session_id
         if (key) apiExpMap.set(key, item)
       }
+      for (const item of data.library_entries ?? []) {
+        if (item.session_id && !apiExpMap.has(item.session_id)) {
+          apiExpMap.set(item.session_id, {
+            id: item.session_id,
+            session_id: item.session_id,
+            title: item.title,
+            cue: item.cue,
+            summary: item.summary,
+            content: item.content,
+            harness_path: item.harness_path,
+            why_path: item.why_path,
+            always_on_chars: item.always_on_chars,
+          })
+        }
+      }
+
+      const rawExpSource =
+        (data.experiences && data.experiences.length > 0
+          ? data.experiences
+          : data.library_entries) ?? []
 
       const experiences: ExperienceEntry[] =
         parsedFromIndex.length > 0
@@ -1187,11 +1238,22 @@ export const adminApi = {
                   }
                 : entry
             })
-          : (data.experiences ?? []).map((item, idx) => ({
-              id: String(item.id ?? item.session_id ?? `exp_${idx}`),
-              title: String(item.title ?? item.id ?? `Experience ${idx + 1}`),
+          : rawExpSource.map((item, idx) => ({
+              id: String(
+                ('id' in item ? item.id : undefined) ??
+                  item.session_id ??
+                  `exp_${idx}`
+              ),
+              title: String(
+                item.title ??
+                  ('id' in item ? item.id : undefined) ??
+                  item.session_id ??
+                  `Experience ${idx + 1}`
+              ),
               category: 'aiops',
-              source_session: String(item.session_id ?? item.id ?? ''),
+              source_session: String(
+                item.session_id ?? ('id' in item ? item.id : undefined) ?? ''
+              ),
               mode: 'Selector',
               status: 'native_fixture',
               updated_at: '',
@@ -1244,12 +1306,77 @@ export const adminApi = {
           typeof data.harness2_count === 'number' ? data.harness2_count : null,
         harness2_total:
           typeof data.harness2_total === 'number' ? data.harness2_total : null,
+        active_workspace:
+          typeof data.active_workspace === 'string'
+            ? data.active_workspace
+            : undefined,
         files: data.files ?? [],
         workspace_files: data.workspace_files ?? [],
         library_index: libraryIndex,
         sync_items: Array.isArray(data.sync_items) ? data.sync_items : undefined,
         skills_count:
-          typeof data.skills_count === 'number' ? data.skills_count : null,
+          typeof data.skills_count === 'number'
+            ? data.skills_count
+            : typeof data.skills?.installed_count === 'number'
+              ? data.skills.installed_count
+              : null,
+        skills: data.skills
+          ? {
+              installed_count:
+                typeof data.skills.installed_count === 'number'
+                  ? data.skills.installed_count
+                  : null,
+              discovered_count:
+                typeof data.skills.discovered_count === 'number'
+                  ? data.skills.discovered_count
+                  : null,
+              installed: Array.isArray(data.skills.installed)
+                ? data.skills.installed
+                : [],
+              discovered: Array.isArray(data.skills.discovered)
+                ? data.skills.discovered
+                : [],
+            }
+          : null,
+        memory: data.memory
+          ? {
+              primary_source: String(data.memory.primary_source ?? ''),
+              bytes:
+                typeof data.memory.bytes === 'number' ? data.memory.bytes : null,
+              sha256:
+                typeof data.memory.sha256 === 'string'
+                  ? data.memory.sha256
+                  : null,
+              in_sync_with_live:
+                typeof data.memory.in_sync_with_live === 'boolean'
+                  ? data.memory.in_sync_with_live
+                  : null,
+              updated_at:
+                typeof data.memory.updated_at === 'string'
+                  ? data.memory.updated_at
+                  : undefined,
+              on_demand_modules: Array.isArray(data.memory.on_demand_modules)
+                ? data.memory.on_demand_modules
+                : [],
+            }
+          : null,
+        teacher_experiences: data.teacher_experiences
+          ? {
+              count:
+                typeof data.teacher_experiences.count === 'number'
+                  ? data.teacher_experiences.count
+                  : null,
+              provenance: 'teacher_candidate',
+              index_path:
+                typeof data.teacher_experiences.index_path === 'string'
+                  ? data.teacher_experiences.index_path
+                  : null,
+              entries: Array.isArray(data.teacher_experiences.entries)
+                ? data.teacher_experiences.entries
+                : [],
+            }
+          : null,
+        reflection_status: data.reflection_status ?? null,
         last_manifest: lastManifest,
         ppc_state: {
           mode,
@@ -1270,14 +1397,75 @@ export const adminApi = {
     return structuredClone(store.harness)
   },
 
+  async getHarnessFile(params: {
+    sessionId?: string
+    relPath?: string
+  }): Promise<{
+    content: string
+    path?: string
+    provenance?: string
+    bytes?: number
+    sha256?: string
+  }> {
+    if (!IS_ROUND_A_MOCK) {
+      const qs = new URLSearchParams()
+      if (params.sessionId) qs.set('session_id', params.sessionId)
+      if (params.relPath) qs.set('rel_path', params.relPath)
+      const res = await fetch(`/api/admin/harness/file?${qs.toString()}`, {
+        headers: { Accept: 'application/json, text/markdown, text/plain' },
+      })
+      if (res.ok) {
+        const ct = res.headers.get('content-type') ?? ''
+        if (ct.includes('application/json')) {
+          const data = (await res.json()) as {
+            content?: string
+            markdown?: string
+            rel_path?: string
+            path?: string
+            provenance?: string
+            bytes?: number
+            sha256?: string
+          }
+          const content = data.content ?? data.markdown ?? ''
+          if (!content) {
+            throw new Error('Nội dung tệp trống')
+          }
+          return {
+            content,
+            path: data.rel_path ?? data.path,
+            provenance: data.provenance,
+            bytes: data.bytes,
+            sha256: data.sha256,
+          }
+        }
+        return { content: await res.text(), path: params.relPath }
+      }
+      if (params.sessionId && (res.status === 404 || res.status === 405)) {
+        return this.getExperienceMarkdown(params.sessionId)
+      }
+      throw new Error(`Không đọc được tệp kiến thức (HTTP ${res.status})`)
+    }
+    return {
+      content: `# Knowledge File (${params.relPath ?? params.sessionId})\n\nMock content.`,
+      path: params.relPath ?? `harnesses/${params.sessionId}/EXPERIENCE.md`,
+    }
+  },
+
   async getExperienceMarkdown(
     sessionId: string
   ): Promise<{ content: string; path?: string }> {
     if (!IS_ROUND_A_MOCK) {
-      const res = await fetch(
-        `/api/admin/harness/experience?session_id=${encodeURIComponent(sessionId)}`,
+      const primary = await fetch(
+        `/api/admin/harness/file?session_id=${encodeURIComponent(sessionId)}`,
         { headers: { Accept: 'application/json, text/markdown, text/plain' } }
       )
+      const res =
+        primary.ok || (primary.status !== 404 && primary.status !== 405)
+          ? primary
+          : await fetch(
+              `/api/admin/harness/experience?session_id=${encodeURIComponent(sessionId)}`,
+              { headers: { Accept: 'application/json, text/markdown, text/plain' } }
+            )
       if (!res.ok) {
         throw new Error(`Không đọc được EXPERIENCE.md (HTTP ${res.status})`)
       }
@@ -1286,13 +1474,14 @@ export const adminApi = {
         const data = (await res.json()) as {
           content?: string
           markdown?: string
+          rel_path?: string
           path?: string
         }
         const content = data.content ?? data.markdown ?? ''
         if (!content) {
           throw new Error('Nội dung EXPERIENCE.md trống')
         }
-        return { content, path: data.path }
+        return { content, path: data.rel_path ?? data.path }
       }
       const text = await res.text()
       return { content: text }
@@ -1381,6 +1570,7 @@ export const adminApi = {
   async getTrajectoryDetail(sessionId: string): Promise<{
     telemetry_synced?: boolean
     oc_session_id?: string | null
+    knowledge_usage?: KnowledgeUsageInfo | null
     tokens: TrajectoryRecord['tokens']
     commands: TrajectoryRecord['commands']
     parts: unknown[]
@@ -1390,6 +1580,7 @@ export const adminApi = {
     const data = await fetchAdminJson<{
       telemetry_synced?: boolean
       oc_session_id?: string | null
+      knowledge_usage?: KnowledgeUsageInfo | null
       tokens?: {
         input?: number | null
         cache_read?: number | null
@@ -1548,6 +1739,7 @@ export const adminApi = {
     return {
       telemetry_synced: data.telemetry_synced,
       oc_session_id: data.oc_session_id,
+      knowledge_usage: data.knowledge_usage ?? null,
       tokens,
       commands,
       parts: allParts,

@@ -1,17 +1,23 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   BookOpen,
+  Brain,
   Check,
   ChevronDown,
   ChevronRight,
   Copy,
   Cpu,
+  Database,
   FileCode2,
   FolderOpen,
   Layers,
+  Search,
+  Sparkles,
+  Wrench,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
@@ -178,6 +184,61 @@ function SafeMarkdownView({ markdown }: { markdown: string }) {
   return <div className='space-y-2'>{blocks}</div>
 }
 
+function HarnessFileMarkdownPanel({
+  relPath,
+  label,
+}: {
+  relPath: string
+  label?: string
+}) {
+  const [copied, setCopied] = useState(false)
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['harness-file', relPath],
+    queryFn: () => adminApi.getHarnessFile({ relPath }),
+    retry: false,
+  })
+  const content = data?.content || ''
+
+  return (
+    <div className='mt-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700'>
+      <div className='mb-2 flex items-center justify-between gap-2 border-b border-slate-200 pb-1.5'>
+        <span className='truncate font-mono text-[11px] text-slate-500'>
+          {data?.path || label || relPath}
+        </span>
+        {content && (
+          <button
+            type='button'
+            className='inline-flex shrink-0 items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-700 hover:bg-slate-100'
+            onClick={() => {
+              void navigator.clipboard?.writeText(content)
+              setCopied(true)
+              setTimeout(() => setCopied(false), 1500)
+            }}
+          >
+            {copied ? (
+              <Check className='size-3 text-emerald-600' />
+            ) : (
+              <Copy className='size-3' />
+            )}
+            <span>{copied ? 'Đã chép' : 'Copy'}</span>
+          </button>
+        )}
+      </div>
+      {content ? (
+        <SafeMarkdownView markdown={content} />
+      ) : isLoading ? (
+        <span className='text-slate-500'>Đang tải nội dung tài liệu...</span>
+      ) : (
+        <span className='text-amber-800'>
+          {error instanceof Error
+            ? error.message
+            : 'Chưa có dữ liệu kiểm chứng từ Core /api/harness/file.'}
+        </span>
+      )}
+    </div>
+  )
+}
+
 function ExperienceDetailPanel({
   exp,
 }: {
@@ -251,8 +312,15 @@ export function AiopsPpcPage() {
     'ALL' | 'SEQ' | 'AGG' | 'Selector'
   >('ALL')
   const [expandedExpId, setExpandedExpId] = useState<string | null>(null)
+  const [skillSearch, setSkillSearch] = useState('')
+  const [expandedSkillPath, setExpandedSkillPath] = useState<string | null>(null)
+  const [expandedMemoryMod, setExpandedMemoryMod] = useState<string | null>(null)
+  const [teacherSearch, setTeacherSearch] = useState('')
+  const [teacherDomain, setTeacherDomain] = useState<string>('ALL')
+  const [teacherLimit, setTeacherLimit] = useState(12)
+  const [expandedTeacherId, setExpandedTeacherId] = useState<string | null>(null)
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error: harnessError } = useQuery({
     queryKey: ['admin-harness'],
     queryFn: () => adminApi.getHarnessState(),
   })
@@ -260,6 +328,53 @@ export function AiopsPpcPage() {
   const filteredExp = (data?.experiences ?? []).filter(
     (e) => modeFilter === 'ALL' || e.mode === modeFilter
   )
+
+  const teacherEntries = useMemo(
+    () => data?.teacher_experiences?.entries ?? [],
+    [data?.teacher_experiences?.entries]
+  )
+  const teacherDomains = useMemo(() => {
+    const set = new Set<string>()
+    for (const e of teacherEntries) {
+      if (e.domain) set.add(e.domain)
+    }
+    return Array.from(set).sort()
+  }, [teacherEntries])
+  const filteredTeacher = useMemo(() => {
+    const q = teacherSearch.trim().toLowerCase()
+    return teacherEntries.filter((e) => {
+      if (teacherDomain !== 'ALL' && e.domain !== teacherDomain) return false
+      if (!q) return true
+      return (
+        e.id.toLowerCase().includes(q) ||
+        (e.title ?? '').toLowerCase().includes(q) ||
+        (e.cue ?? '').toLowerCase().includes(q) ||
+        e.rel_path.toLowerCase().includes(q)
+      )
+    })
+  }, [teacherDomain, teacherEntries, teacherSearch])
+
+  const filteredInstalledSkills = useMemo(() => {
+    const q = skillSearch.trim().toLowerCase()
+    const items = data?.skills?.installed ?? []
+    if (!q) return items
+    return items.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        (s.description ?? '').toLowerCase().includes(q)
+    )
+  }, [data?.skills?.installed, skillSearch])
+
+  const filteredDiscoveredSkills = useMemo(() => {
+    const q = skillSearch.trim().toLowerCase()
+    const items = data?.skills?.discovered ?? []
+    if (!q) return items
+    return items.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        (s.description ?? '').toLowerCase().includes(q)
+    )
+  }, [data?.skills?.discovered, skillSearch])
 
   const engineMode = data?.ppc_state.mode ?? 'IDLE'
   const hasHarness2Count =
@@ -326,13 +441,24 @@ export function AiopsPpcPage() {
             <div className='min-w-0'>
               <div className='text-xs text-slate-500'>Chiến lược Selector</div>
               <div className='truncate text-xs font-medium text-slate-800'>
-                {data?.ppc_state.selector_strategy ?? '—'}
+                {data?.ppc_state.selector_strategy ?? 'Chưa có dữ liệu kiểm chứng'}
               </div>
-              {typeof data?.skills_count === 'number' && (
-                <div className='text-[11px] text-slate-500'>
-                  SKILL.md: <strong>{data.skills_count}</strong> tệp
-                </div>
-              )}
+              <div className='text-[11px] text-slate-500'>
+                Skills:{' '}
+                <strong>
+                  {typeof data?.skills?.installed_count === 'number'
+                    ? `${data.skills.installed_count} đã cài`
+                    : typeof data?.skills_count === 'number'
+                      ? `${data.skills_count} tệp`
+                      : 'Chưa có dữ liệu kiểm chứng'}
+                </strong>
+                {typeof data?.teacher_experiences?.count === 'number' && (
+                  <>
+                    {' '}
+                    · Teacher: <strong>{data.teacher_experiences.count}</strong>
+                  </>
+                )}
+              </div>
             </div>
           </div>
 
@@ -360,10 +486,36 @@ export function AiopsPpcPage() {
         <Tabs defaultValue='library' className='w-full'>
           <TabsList className='h-auto w-fit flex-wrap justify-start'>
             <TabsTrigger value='library'>
-              Experience Library ({data?.experiences.length ?? 0})
+              Experience Library ({data?.experiences.length ?? 0}
+              {typeof data?.teacher_experiences?.count === 'number'
+                ? ` · ${data.teacher_experiences.count} Teacher`
+                : ''}
+              )
+            </TabsTrigger>
+            <TabsTrigger value='skills'>
+              Skills (
+              {typeof data?.skills?.installed_count === 'number'
+                ? data.skills.installed_count
+                : typeof data?.skills_count === 'number'
+                  ? data.skills_count
+                  : '—'}
+              )
+            </TabsTrigger>
+            <TabsTrigger value='memory'>
+              Bộ nhớ dài hạn (
+              {data?.memory ? data.memory.on_demand_modules.length : '—'})
             </TabsTrigger>
             <TabsTrigger value='harness'>Tệp Harness</TabsTrigger>
           </TabsList>
+
+          {harnessError && (
+            <div className='mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700'>
+              Không thể tải dữ liệu Harness/Knowledge từ Core:{' '}
+              {harnessError instanceof Error
+                ? harnessError.message
+                : 'Lỗi kết nối'}
+            </div>
+          )}
 
           <TabsContent value='library' className='mt-4 space-y-3'>
             <div className='flex flex-wrap gap-1.5'>
@@ -463,6 +615,430 @@ export function AiopsPpcPage() {
                 })}
               </div>
             )}
+
+            {/* Tách biệt rạch ròi Teacher Candidate Dossiers (K1) với Native Local Learned */}
+            <div className='mt-4 space-y-3 rounded-lg border border-slate-200 bg-white p-4'>
+              <div className='flex flex-wrap items-center justify-between gap-2'>
+                <div className='flex items-center gap-2'>
+                  <Sparkles className='size-4 shrink-0 text-sky-600' />
+                  <h2 className='text-sm font-semibold text-slate-900'>
+                    Hồ sơ ứng viên từ Teacher (Teacher Candidate Dossiers)
+                  </h2>
+                  <Badge
+                    variant='outline'
+                    className='border-sky-200 bg-sky-50 text-[11px] text-sky-700'
+                  >
+                    provenance: teacher_candidate
+                  </Badge>
+                </div>
+                <span className='text-xs text-slate-500'>
+                  Số lượng:{' '}
+                  <strong>
+                    {typeof data?.teacher_experiences?.count === 'number'
+                      ? data.teacher_experiences.count
+                      : 'Chưa có dữ liệu kiểm chứng'}
+                  </strong>
+                </span>
+              </div>
+
+              <div className='rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] text-slate-600'>
+                Phân tách nguồn gốc: Đây là hồ sơ tham khảo từ Teacher (K1),{' '}
+                <strong>không phải</strong> kinh nghiệm AI Local tự học (
+                <code className='font-mono'>local_learned</code>). Tệp tồn tại ≠
+                Đã truy xuất ≠ Đã vận dụng.
+              </div>
+
+              {!data?.teacher_experiences ? (
+                <div className='rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900'>
+                  Chưa có dữ liệu kiểm chứng{' '}
+                  <code className='font-mono'>teacher_experiences</code> từ Core{' '}
+                  <code className='font-mono'>/api/admin/harness</code>.
+                </div>
+              ) : (
+                <>
+                  <div className='flex flex-wrap items-center gap-2'>
+                    <div className='relative min-w-[200px] flex-1'>
+                      <Search className='pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-slate-400' />
+                      <Input
+                        value={teacherSearch}
+                        onChange={(e) => {
+                          setTeacherSearch(e.target.value)
+                          setTeacherLimit(12)
+                        }}
+                        placeholder='Tìm theo mã EXP, chủ đề, đường dẫn...'
+                        className='h-8 pl-8 text-xs'
+                      />
+                    </div>
+                    <div className='flex flex-wrap gap-1'>
+                      {['ALL', ...teacherDomains].map((dom) => (
+                        <button
+                          key={dom}
+                          type='button'
+                          onClick={() => {
+                            setTeacherDomain(dom)
+                            setTeacherLimit(12)
+                          }}
+                          className={`rounded border px-2.5 py-1 text-[11px] font-medium ${
+                            teacherDomain === dom
+                              ? 'border-slate-900 bg-slate-900 text-white'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          {dom === 'ALL' ? 'Tất cả nhóm' : dom}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {filteredTeacher.length === 0 ? (
+                    <div className='py-4 text-center text-xs text-slate-500'>
+                      Không có hồ sơ Teacher nào khớp bộ lọc.
+                    </div>
+                  ) : (
+                    <div className='divide-y divide-slate-200 rounded-md border border-slate-200'>
+                      {filteredTeacher.slice(0, teacherLimit).map((entry) => {
+                        const isOpen = expandedTeacherId === entry.id
+                        return (
+                          <div key={entry.id} className='px-3 py-2.5'>
+                            <div className='flex flex-wrap items-center justify-between gap-2'>
+                              <div className='min-w-0 flex-1 space-y-0.5'>
+                                <div className='flex flex-wrap items-center gap-1.5'>
+                                  <span className='font-mono text-xs font-medium text-slate-900'>
+                                    {entry.title || entry.id}
+                                  </span>
+                                  {entry.domain && (
+                                    <Badge
+                                      variant='outline'
+                                      className='border-slate-200 bg-slate-50 text-[10px] text-slate-600'
+                                    >
+                                      {entry.domain}
+                                    </Badge>
+                                  )}
+                                  {typeof entry.bytes === 'number' && (
+                                    <span className='text-[11px] text-slate-400'>
+                                      {entry.bytes.toLocaleString('vi-VN')} B
+                                    </span>
+                                  )}
+                                </div>
+                                {entry.cue && (
+                                  <p className='text-xs text-slate-600'>
+                                    {entry.cue}
+                                  </p>
+                                )}
+                                <div className='truncate font-mono text-[11px] text-slate-400'>
+                                  {entry.rel_path}
+                                </div>
+                              </div>
+                              <button
+                                type='button'
+                                onClick={() =>
+                                  setExpandedTeacherId(isOpen ? null : entry.id)
+                                }
+                                className='inline-flex shrink-0 items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-700 hover:bg-slate-100'
+                              >
+                                {isOpen ? (
+                                  <ChevronDown className='size-3' />
+                                ) : (
+                                  <ChevronRight className='size-3' />
+                                )}
+                                <span>Xem Markdown</span>
+                              </button>
+                            </div>
+                            {isOpen && (
+                              <HarnessFileMarkdownPanel
+                                relPath={entry.rel_path}
+                                label={entry.rel_path}
+                              />
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+
+                  {filteredTeacher.length > teacherLimit && (
+                    <button
+                      type='button'
+                      onClick={() => setTeacherLimit((n) => n + 12)}
+                      className='w-full rounded-md border border-slate-200 bg-slate-50 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100'
+                    >
+                      Xem thêm ({filteredTeacher.length - teacherLimit} hồ sơ
+                      còn lại)
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </TabsContent>
+
+          <TabsContent value='skills' className='mt-4 space-y-3'>
+            <div className='rounded-lg border border-slate-200 bg-white p-4'>
+              <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3'>
+                <div className='flex items-center gap-2'>
+                  <Wrench className='size-4 text-emerald-600' />
+                  <h2 className='text-sm font-semibold text-slate-900'>
+                    Danh sách Native OpenCode Skills
+                  </h2>
+                </div>
+                <div className='flex flex-wrap items-center gap-2 text-xs'>
+                  <Badge
+                    variant='outline'
+                    className='border-emerald-200 bg-emerald-50 text-emerald-700'
+                  >
+                    Đã cài:{' '}
+                    {typeof data?.skills?.installed_count === 'number'
+                      ? data.skills.installed_count
+                      : 'Chưa có dữ liệu kiểm chứng'}
+                  </Badge>
+                  <Badge
+                    variant='outline'
+                    className='border-sky-200 bg-sky-50 text-sky-700'
+                  >
+                    Phát hiện:{' '}
+                    {typeof data?.skills?.discovered_count === 'number'
+                      ? data.skills.discovered_count
+                      : 'Chưa có dữ liệu kiểm chứng'}
+                  </Badge>
+                </div>
+              </div>
+
+              <p className='mt-2 text-[11px] text-slate-500'>
+                Chế độ chỉ đọc — Web UI chỉ hiển thị trạng thái thực tế từ Core,
+                không tự chọn hoặc ép AI sử dụng Skill trước khi hội thoại.
+              </p>
+
+              {!data?.skills ? (
+                <div className='mt-3 rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900'>
+                  Chưa có dữ liệu kiểm chứng danh sách Skills từ Core{' '}
+                  <code className='font-mono'>/api/admin/harness</code>.
+                </div>
+              ) : (
+                <div className='mt-3 space-y-3'>
+                  <div className='relative'>
+                    <Search className='pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-slate-400' />
+                    <Input
+                      value={skillSearch}
+                      onChange={(e) => setSkillSearch(e.target.value)}
+                      placeholder='Lọc skill theo tên hoặc mô tả...'
+                      className='h-8 pl-8 text-xs'
+                    />
+                  </div>
+
+                  {filteredInstalledSkills.length === 0 &&
+                  filteredDiscoveredSkills.length === 0 ? (
+                    <div className='py-4 text-center text-xs text-slate-500'>
+                      Không có Skill nào khớp từ khóa tìm kiếm.
+                    </div>
+                  ) : (
+                    <div className='divide-y divide-slate-200 rounded-md border border-slate-200'>
+                      {filteredInstalledSkills.map((sk) => {
+                        const isOpen =
+                          Boolean(sk.rel_path) &&
+                          expandedSkillPath === sk.rel_path
+                        return (
+                          <div key={`inst-${sk.id}`} className='px-3 py-2.5'>
+                            <div className='flex flex-wrap items-start justify-between gap-2'>
+                              <div className='min-w-0 flex-1 space-y-0.5'>
+                                <div className='flex flex-wrap items-center gap-1.5'>
+                                  <span className='font-mono text-xs font-semibold text-slate-900'>
+                                    {sk.name}
+                                  </span>
+                                  <Badge
+                                    variant='outline'
+                                    className='border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                                  >
+                                    Đã cài đặt
+                                  </Badge>
+                                  {typeof sk.bytes === 'number' && (
+                                    <span className='text-[11px] text-slate-400'>
+                                      {sk.bytes.toLocaleString('vi-VN')} B
+                                    </span>
+                                  )}
+                                </div>
+                                {sk.description && (
+                                  <p className='text-xs text-slate-600'>
+                                    {sk.description}
+                                  </p>
+                                )}
+                              </div>
+                              {sk.rel_path && (
+                                <button
+                                  type='button'
+                                  onClick={() =>
+                                    setExpandedSkillPath(
+                                      isOpen ? null : (sk.rel_path ?? null)
+                                    )
+                                  }
+                                  className='inline-flex shrink-0 items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-700 hover:bg-slate-100'
+                                >
+                                  {isOpen ? (
+                                    <ChevronDown className='size-3' />
+                                  ) : (
+                                    <ChevronRight className='size-3' />
+                                  )}
+                                  <span>SKILL.md</span>
+                                </button>
+                              )}
+                            </div>
+                            {isOpen && sk.rel_path && (
+                              <HarnessFileMarkdownPanel
+                                relPath={sk.rel_path}
+                                label={sk.rel_path}
+                              />
+                            )}
+                          </div>
+                        )
+                      })}
+                      {filteredDiscoveredSkills.map((sk) => (
+                        <div key={`disc-${sk.id}`} className='px-3 py-2.5'>
+                          <div className='flex flex-wrap items-center gap-1.5'>
+                            <span className='font-mono text-xs font-semibold text-slate-900'>
+                              {sk.name}
+                            </span>
+                            <Badge
+                              variant='outline'
+                              className='border-sky-200 bg-sky-50 text-[10px] text-sky-700'
+                            >
+                              Phát hiện (chưa cài)
+                            </Badge>
+                          </div>
+                          {sk.description && (
+                            <p className='mt-0.5 text-xs text-slate-600'>
+                              {sk.description}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </TabsContent>
+
+          <TabsContent value='memory' className='mt-4 space-y-3'>
+            <div className='rounded-lg border border-slate-200 bg-white p-4'>
+              <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3'>
+                <div className='flex items-center gap-2'>
+                  <Brain className='size-4 text-violet-600' />
+                  <h2 className='text-sm font-semibold text-slate-900'>
+                    Bộ nhớ dài hạn (Long-Term Memory)
+                  </h2>
+                </div>
+                {data?.memory ? (
+                  <Badge
+                    variant='outline'
+                    className={
+                      data.memory.in_sync_with_live === true
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : data.memory.in_sync_with_live === false
+                          ? 'border-amber-200 bg-amber-50 text-amber-700'
+                          : 'border-slate-200 bg-slate-50 text-slate-600'
+                    }
+                  >
+                    {data.memory.in_sync_with_live === true
+                      ? 'Khớp Live'
+                      : data.memory.in_sync_with_live === false
+                        ? 'Lệch Live'
+                        : 'Chưa có dữ liệu kiểm chứng'}
+                  </Badge>
+                ) : null}
+              </div>
+
+              {!data?.memory ? (
+                <div className='mt-3 rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900'>
+                  Chưa có dữ liệu kiểm chứng{' '}
+                  <code className='font-mono'>memory</code> từ Core{' '}
+                  <code className='font-mono'>/api/admin/harness</code>.
+                </div>
+              ) : (
+                <div className='mt-3 space-y-3 text-xs'>
+                  <div className='grid grid-cols-1 gap-2 rounded-md border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2'>
+                    <div>
+                      <div className='text-[11px] text-slate-500'>
+                        Nguồn bộ nhớ chính
+                      </div>
+                      <div className='font-mono font-medium text-slate-900'>
+                        {data.memory.primary_source ||
+                          'Chưa có dữ liệu kiểm chứng'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className='text-[11px] text-slate-500'>
+                        Dung lượng & SHA-256
+                      </div>
+                      <div className='truncate font-mono text-slate-700'>
+                        {typeof data.memory.bytes === 'number'
+                          ? `${data.memory.bytes.toLocaleString('vi-VN')} B`
+                          : '—'}{' '}
+                        · {data.memory.sha256 || '—'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className='rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] text-slate-600'>
+                    Chế độ chỉ đọc — các thông số môi trường trong Memory cần
+                    được đối chứng lại khi vận hành; giao diện không tự sửa/xóa
+                    Memory và không hiển thị bí mật/PHI.
+                  </div>
+
+                  <div>
+                    <div className='mb-1.5 flex items-center gap-1.5 font-medium text-slate-700'>
+                      <Database className='size-3.5 text-slate-500' />
+                      <span>
+                        Module đọc theo nhu cầu (On-demand Modules ·{' '}
+                        {data.memory.on_demand_modules.length})
+                      </span>
+                    </div>
+                    {data.memory.on_demand_modules.length === 0 ? (
+                      <div className='text-slate-500'>
+                        Không có module on-demand nào.
+                      </div>
+                    ) : (
+                      <div className='divide-y divide-slate-200 rounded-md border border-slate-200'>
+                        {data.memory.on_demand_modules.map((mod) => {
+                          const relPath = mod.startsWith('memory/')
+                            ? mod
+                            : `memory/${mod}`
+                          const isOpen = expandedMemoryMod === relPath
+                          return (
+                            <div key={mod} className='px-3 py-2'>
+                              <div className='flex items-center justify-between gap-2'>
+                                <span className='font-mono text-xs text-slate-800'>
+                                  {mod}
+                                </span>
+                                <button
+                                  type='button'
+                                  onClick={() =>
+                                    setExpandedMemoryMod(
+                                      isOpen ? null : relPath
+                                    )
+                                  }
+                                  className='inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-700 hover:bg-slate-100'
+                                >
+                                  {isOpen ? (
+                                    <ChevronDown className='size-3' />
+                                  ) : (
+                                    <ChevronRight className='size-3' />
+                                  )}
+                                  <span>Đọc nội dung</span>
+                                </button>
+                              </div>
+                              {isOpen && (
+                                <HarnessFileMarkdownPanel
+                                  relPath={relPath}
+                                  label={relPath}
+                                />
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           </TabsContent>
 
           <TabsContent
@@ -522,6 +1098,44 @@ export function AiopsPpcPage() {
                   <code className='font-mono'>SKILL.md</code>, hoặc bộ đếm{' '}
                   <code className='font-mono'>39/39</code> của{' '}
                   <code className='font-mono'>harness2/</code>.
+                </div>
+              )}
+
+              <div className='pt-1 text-xs font-medium text-slate-700'>
+                Trạng thái Reflection (Rút kinh nghiệm)
+              </div>
+              {data?.reflection_status ? (
+                <div className='rounded-md border border-slate-200 bg-slate-50 p-2.5 text-xs'>
+                  <div className='flex flex-wrap items-center justify-between gap-2'>
+                    <span className='font-mono text-slate-800'>
+                      live_session_reflect:{' '}
+                      <strong>
+                        {data.reflection_status.live_session_reflect}
+                      </strong>
+                    </span>
+                    <Badge
+                      variant='outline'
+                      className='border-amber-200 bg-amber-50 text-[11px] text-amber-800'
+                    >
+                      {data.reflection_status.http_status
+                        ? `HTTP ${data.reflection_status.http_status}`
+                        : data.reflection_status.live_session_reflect}
+                    </Badge>
+                  </div>
+                  {(data.reflection_status.reason ||
+                    data.reflection_status.ppc_endpoint) && (
+                    <div className='mt-1 font-mono text-[11px] text-slate-500'>
+                      {data.reflection_status.reason ?? ''}{' '}
+                      {data.reflection_status.ppc_endpoint
+                        ? `· PPC: ${data.reflection_status.ppc_endpoint}`
+                        : ''}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className='rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500'>
+                  Chưa có dữ liệu kiểm chứng{' '}
+                  <code className='font-mono'>reflection_status</code> từ Core.
                 </div>
               )}
 
