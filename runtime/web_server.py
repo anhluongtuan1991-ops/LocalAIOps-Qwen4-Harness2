@@ -230,10 +230,11 @@ def collect_admin_status(headers: Any = None) -> dict[str, Any]:
     except Exception:
         pass
     owner_verified = bool(headers is not None and _is_admin_mutation_allowed(headers)[0])
+    rt_cfg = _detect_strata_runtime_config()
     return {
         "mode": "chat_live_exclusive" if exclusive else "normal",
         "chat_live_exclusive": exclusive,
-        "parallel": 1,
+        "parallel": rt_cfg.get("parallel") or 1,
         "opencode_serve_port": 4096,
         "opencode_serve_up": oc_up,
         "strata_up": strata_up,
@@ -318,22 +319,69 @@ def _project_dict(obj: Any, fields: tuple[str, ...]) -> dict[str, Any] | None:
     return {k: obj.get(k) for k in fields if k in obj and _is_scalar(obj.get(k))}
 
 
+def _detect_strata_runtime_config() -> dict[str, Any]:
+    """Detect active Strata launch config path and parallel slots from live process or state files."""
+    detected_parallel: int | None = None
+    detected_cfg_path: Path | None = None
+    proc_root = Path("/proc")
+    if proc_root.is_dir():
+        for entry in proc_root.iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                raw_cmd = (entry / "cmdline").read_bytes()
+            except OSError:
+                continue
+            if not raw_cmd:
+                continue
+            args = [a for a in raw_cmd.decode("utf-8", errors="replace").split("\x00") if a]
+            joined = " ".join(args)
+            if "serve.server" in joined or "--expert-cache-device1" in joined or "strata" in Path(args[0]).name:
+                for i, tok in enumerate(args):
+                    if tok in ("--parallel", "--batch") and i + 1 < len(args) and args[i + 1].isdigit():
+                        detected_parallel = int(args[i + 1])
+                    elif tok == "--config" and i + 1 < len(args):
+                        p = Path(args[i + 1])
+                        if p.is_file():
+                            detected_cfg_path = p
+
+    candidates = [
+        detected_cfg_path,
+        Path(os.environ["STRATA_LAUNCH_CONFIG"]) if os.environ.get("STRATA_LAUNCH_CONFIG") else None,
+        Path("/home/anhlt/.local/state/strata/launch/compact-256k-p3.json"),
+        Path("/home/anhlt/.local/state/strata/launch/compact-64k.json"),
+    ]
+    cfg_data: dict[str, Any] = {}
+    for cand in candidates:
+        if cand is not None and cand.is_file():
+            try:
+                cfg_data = json.loads(cand.read_text(encoding="utf-8"))
+                detected_cfg_path = cand
+                break
+            except Exception:
+                pass
+
+    roles = cfg_data.get("gpu_roles") if isinstance(cfg_data.get("gpu_roles"), dict) else None
+    cards = cfg_data.get("gpu_cards") if isinstance(cfg_data.get("gpu_cards"), dict) else None
+    return {
+        "parallel": detected_parallel or 1,
+        "config_path": str(detected_cfg_path) if detected_cfg_path else None,
+        "gpu": cfg_data.get("gpu") if _is_scalar(cfg_data.get("gpu")) else None,
+        "gpu_roles": {str(k): str(v) for k, v in roles.items() if _is_scalar(v)} if roles else None,
+        "gpu_cards": {str(k): str(v) for k, v in cards.items() if _is_scalar(v)} if cards else None,
+        "temp_thresholds": {"0": 90, "1": 92},
+    }
+
+
 def _read_strata_gpu_roles() -> dict[str, Any] | None:
-    cfg_path = Path(os.environ.get("STRATA_LAUNCH_CONFIG", "/home/anhlt/.local/state/strata/launch/compact-64k.json"))
-    if not cfg_path.is_file():
-        return None
-    try:
-        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-        roles = cfg.get("gpu_roles")
-        cards = cfg.get("gpu_cards")
-        if isinstance(roles, dict):
-            return {
-                "gpu": cfg.get("gpu") if _is_scalar(cfg.get("gpu")) else None,
-                "gpu_roles": {str(k): str(v) for k, v in roles.items() if _is_scalar(v)},
-                "gpu_cards": {str(k): str(v) for k, v in cards.items() if _is_scalar(v)} if isinstance(cards, dict) else None,
-            }
-    except Exception:
-        pass
+    rt = _detect_strata_runtime_config()
+    if rt.get("gpu_roles"):
+        return {
+            "gpu": rt.get("gpu"),
+            "gpu_roles": rt.get("gpu_roles"),
+            "gpu_cards": rt.get("gpu_cards"),
+            "temp_thresholds": rt.get("temp_thresholds"),
+        }
     return None
 
 
@@ -376,15 +424,24 @@ def collect_strata_native_metrics(strata_url: str = DEFAULT_STRATA_URL, timeout:
                     hist_list.append(proj)
         hist = hist_list  # type: ignore[assignment]
 
+    rt_cfg = _detect_strata_runtime_config()
     gpu_cfg = _read_strata_gpu_roles()
+    eng_proj = _project_dict(raw.get("engine"), _STRATA_ENGINE_FIELDS) or {}
+    if rt_cfg.get("parallel") and "parallel" not in eng_proj:
+        eng_proj["parallel"] = rt_cfg["parallel"]
+    hw_proj = _project_dict(raw.get("hardware"), _STRATA_HW_FIELDS)
+    if isinstance(hw_proj, dict):
+        for dk in ("disk_read_mb", "disk_write_mb"):
+            if isinstance(hw_proj.get(dk), (int, float)):
+                hw_proj[dk] = round(float(hw_proj[dk]), 2)
     return {
         "source": "strata_native_metrics",
         "time": raw.get("time") if isinstance(raw.get("time"), (int, float)) and not isinstance(raw.get("time"), bool) else None,
-        "engine": _project_dict(raw.get("engine"), _STRATA_ENGINE_FIELDS),
+        "engine": eng_proj,
         "live": _project_dict(raw.get("live"), _STRATA_LIVE_FIELDS),
         "conversation_cache": _project_dict(raw.get("conversation_cache"), _STRATA_CACHE_FIELDS),
         "totals": _project_dict(raw.get("totals"), _STRATA_TOTALS_FIELDS),
-        "hardware": _project_dict(raw.get("hardware"), _STRATA_HW_FIELDS),
+        "hardware": hw_proj,
         "hardware_static": _project_dict(raw.get("hardware_static"), _STRATA_HW_STATIC_FIELDS),
         "gpu_config": gpu_cfg,
         "requests": [r for r in reqs if r is not None],
@@ -392,23 +449,51 @@ def collect_strata_native_metrics(strata_url: str = DEFAULT_STRATA_URL, timeout:
     }
 
 
+def _parse_opt_float(val: str) -> float | None:
+    try:
+        return round(float(val), 1)
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_opt_int(val: str) -> int | None:
+    try:
+        return int(float(val))
+    except (TypeError, ValueError):
+        return None
+
+
 def collect_telemetry() -> dict[str, Any]:
+    rt_cfg = _detect_strata_runtime_config()
+    gpu_roles = rt_cfg.get("gpu_roles") or {}
+    temp_thresholds = rt_cfg.get("temp_thresholds") or {"0": 90, "1": 92}
     gpus: list[dict[str, Any]] = []
     try:
         out = subprocess.check_output(
-            ["nvidia-smi", "--query-gpu=index,name,memory.used,memory.total,temperature.gpu,utilization.gpu", "--format=csv,noheader,nounits"],
+            [
+                "nvidia-smi",
+                "--query-gpu=index,name,memory.used,memory.total,temperature.gpu,utilization.gpu,power.draw,pcie.link.gen.current,pcie.link.width.current",
+                "--format=csv,noheader,nounits",
+            ],
             text=True,
             timeout=5,
         ).strip()
         for line in out.splitlines():
             p = [x.strip() for x in line.split(",")]
+            idx = int(p[0])
+            idx_s = str(idx)
             gpus.append({
-                "index": int(p[0]),
+                "index": idx,
                 "name": p[1],
+                "role": gpu_roles.get(idx_s),
                 "vram_used_mib": int(p[2]),
                 "vram_total_mib": int(p[3]),
                 "temp_c": int(p[4]),
+                "temp_warn_c": temp_thresholds.get(idx_s, 90),
                 "util_pct": int(p[5]),
+                "power_w": _parse_opt_float(p[6]) if len(p) > 6 else None,
+                "pcie_gen": _parse_opt_int(p[7]) if len(p) > 7 else None,
+                "pcie_width": _parse_opt_int(p[8]) if len(p) > 8 else None,
             })
     except Exception as exc:
         gpus.append({"error": str(exc)})
@@ -442,6 +527,8 @@ def collect_telemetry() -> dict[str, Any]:
         "metrics_available": metrics_available,
         "metrics_status": metrics_status,
         "model": strata_model,
+        "parallel": rt_cfg.get("parallel") or 1,
+        "gpu_config": _read_strata_gpu_roles(),
         "gpus": gpus,
         "ram": ram,
         "ppc_running": PPC_STATE["running"],
