@@ -44,15 +44,30 @@ function extractInventoryEndpointId(
     perm.toolInput && typeof perm.toolInput === 'object'
       ? (perm.toolInput as Record<string, unknown>)
       : null
+  const metaEndpoint =
+    perm.metadata?.endpoint && typeof perm.metadata.endpoint === 'object'
+      ? (perm.metadata.endpoint as Record<string, unknown>)
+      : null
   const metaEid =
     typeof perm.metadata?.endpoint_id === 'string'
       ? perm.metadata.endpoint_id.trim()
       : typeof inputObj?.endpoint_id === 'string'
         ? inputObj.endpoint_id.trim()
-        : ''
+        : typeof metaEndpoint?.id === 'string'
+          ? metaEndpoint.id.trim()
+          : ''
   if (metaEid) return metaEid
-  const m = commandText.match(/(?:--endpoint|-e)\s+["']?([A-Za-z0-9_-]+)["']?/i)
-  return m?.[1] ?? null
+  const flagMatch = commandText.match(
+    /(?:--endpoint|-e)\s+["']?([A-Za-z0-9_-]+)["']?/i
+  )
+  if (flagMatch?.[1]) return flagMatch[1]
+  // Positional form: python3 -m runtime.inventory exec <endpoint_id> "..."
+  const posMatch = commandText.match(
+    /runtime\.inventory\s+exec(?:-ro|-rw)?\s+(?:--?[A-Za-z0-9_-]+(?:=\S+)?\s+)*["']?(ep_[A-Za-z0-9_-]+|[A-Za-z0-9_-]+)["']?/i
+  )
+  const candidate = posMatch?.[1]?.trim()
+  if (candidate && !candidate.startsWith('-')) return candidate
+  return null
 }
 
 function isSqlProtocol(protocol?: string | null): boolean {

@@ -944,7 +944,7 @@ function LiveRuntimeStatusLine() {
 
 const CompactionPartIdsContext = createContext<Set<string>>(new Set())
 
-function isCompactionMessageInfo(info: unknown): boolean {
+export function isCompactionMessageInfo(info: unknown): boolean {
   if (!info || typeof info !== 'object') return false
   const m = info as { summary?: unknown; mode?: unknown; agent?: unknown }
   return (

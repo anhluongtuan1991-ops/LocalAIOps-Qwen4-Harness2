@@ -25,6 +25,7 @@ vi.mock('@assistant-ui/react-opencode', () => ({
 }))
 
 import { OpenCodeInteractionsBar } from './components/opencode-interactions'
+import { isCompactionMessageInfo } from './components/message-parts'
 
 describe('BLACKBOX-20261223-UI Workstream A & B: OpenCodeInteractionsBar', () => {
   beforeEach(() => {
@@ -38,7 +39,7 @@ describe('BLACKBOX-20261223-UI Workstream A & B: OpenCodeInteractionsBar', () =>
     vi.restoreAllMocks()
   })
 
-  it('Workstream A: SSH permission skips /api/admin/sql/inspect, avoids duplicate [bash] badge, and renders toolInput.description + SSH target', async () => {
+  it('Workstream A: exact positional SSH command (ep_42d07b7a) skips /api/admin/sql/inspect, avoids duplicate [bash], and renders toolInput.description + SSH target', async () => {
     vi.spyOn(adminApi, 'listInventory').mockResolvedValue({
       groups: [],
       systems: [
@@ -54,7 +55,7 @@ describe('BLACKBOX-20261223-UI Workstream A & B: OpenCodeInteractionsBar', () =>
           created_at: 0,
           endpoints: [
             {
-              id: 'ep_ssh_01',
+              id: 'ep_42d07b7a',
               system_id: 'sys_lab_01',
               display_name: 'SSH Lab 01',
               protocol: 'SSH',
@@ -84,16 +85,16 @@ describe('BLACKBOX-20261223-UI Workstream A & B: OpenCodeInteractionsBar', () =>
 
     mockState.permissions = [
       {
-        id: 'perm_ssh_1',
+        id: 'perm_ssh_pos_1',
         sessionId: 'ses_A',
         permission: 'bash',
         toolName: 'bash',
-        patterns: ['runtime.inventory exec --endpoint ep_ssh_01 --cmd "df -h"'],
+        patterns: ['python3 -m runtime.inventory exec ep_42d07b7a "echo CONNECTIVITY_OK; uname -a"'],
         metadata: {},
         always: [],
         toolInput: {
-          command: 'runtime.inventory exec --endpoint ep_ssh_01 --cmd "df -h"',
-          description: 'Kiểm tra dung lượng đĩa trên Lab Linux 01',
+          command: 'python3 -m runtime.inventory exec ep_42d07b7a "echo CONNECTIVITY_OK; uname -a"',
+          description: 'Kiểm tra kết nối SSH và thông tin kernel trên Lab Linux 01',
         },
       },
       {
@@ -119,7 +120,7 @@ describe('BLACKBOX-20261223-UI Workstream A & B: OpenCodeInteractionsBar', () =>
       .toBeVisible()
     await expect
       .element(
-        screen.getByText(/Lý do: Kiểm tra dung lượng đĩa trên Lab Linux 01/)
+        screen.getByText(/Lý do: Kiểm tra kết nối SSH và thông tin kernel trên Lab Linux 01/)
       )
       .toBeVisible()
     await expect.element(screen.getByText('SSH', { exact: true })).toBeVisible()
@@ -194,5 +195,13 @@ describe('BLACKBOX-20261223-UI Workstream A & B: OpenCodeInteractionsBar', () =>
     await expect
       .element(screen.getByRole('button', { name: 'Cho phép một lần' }))
       .toBeVisible()
+  })
+
+  it('Workstream C: isCompactionMessageInfo isolates compaction summaries by metadata only without filtering normal ## Goal reports', () => {
+    expect(isCompactionMessageInfo({ summary: true, role: 'assistant' })).toBe(true)
+    expect(isCompactionMessageInfo({ mode: 'compaction', role: 'assistant' })).toBe(true)
+    expect(isCompactionMessageInfo({ agent: 'compaction', role: 'assistant' })).toBe(true)
+    expect(isCompactionMessageInfo({ role: 'assistant', mode: 'build', agent: 'aiops' })).toBe(false)
+    expect(isCompactionMessageInfo(null)).toBe(false)
   })
 })
