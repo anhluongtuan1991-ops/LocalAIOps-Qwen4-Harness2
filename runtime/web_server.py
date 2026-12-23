@@ -48,8 +48,8 @@ PPC_LOCK = threading.Lock()
 def _current_strata_parallel() -> int:
     """Return active Strata parallel slot count (defaults to 1 if unreachable)."""
     try:
-        tel = collect_strata_telemetry()
-        p = (tel.get("engine") or {}).get("parallel")
+        tel = collect_telemetry()
+        p = tel.get("parallel")
         if p is not None:
             return int(p)
         rt = _detect_strata_runtime_config()
