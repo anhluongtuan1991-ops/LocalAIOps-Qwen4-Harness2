@@ -1,0 +1,124 @@
+{
+  "health": 200,
+  "status": 200,
+  "harness_strata_slots": {
+    "status": "measured",
+    "parallel": 3,
+    "running": 0,
+    "queued": 0,
+    "available": 3
+  },
+  "harness_ppc_state": {
+    "running": false,
+    "active_task_id": null,
+    "last_result": null
+  },
+  "k4_lab_pg_locks_v1": {
+    "task_id": "k4_lab_pg_locks_v1",
+    "rel_path": "candidate_experiences/k4_lab_pg_locks_v1/EXPERIENCE.md",
+    "provenance": "ppc_candidate",
+    "status": "pending_review",
+    "reviewed_at": null,
+    "review_note": null,
+    "promoted_rel_path": null,
+    "run_id": "operational-lab-oc-seq1/k4_lab_pg_locks_v1/c1",
+    "cue": "A read-only status/health-check task runs against an execution channel that enforces channel-specific limits (e.g., exactly one statement accepted per exec call; admin/side-effect functions rejected), and with nothing pre-encoded the solver re-discovers those limits through blocked attempts and then over-claims the negative finding (asserts \"no deadlock\"/\"no contention\" from an empty read without measuring the supporting counter).",
+    "lesson": "When the target channel's limits are discoverable only by being blocked, encode the verified limit set and the exact single-statement query for each requested category into an on-demand skill, and reference that skill by name in the always-on guardrails.md cue so the solver loads the skill BEFORE probing (one statement per exec) instead of discovering the limits by failing; also encode the rule that any refused/unmeasured item is reported as \"not measured,\" never asserted absent. Verify on the next rollout that the first exec already passes (no MULTI_STATEMENT/EXEC_OR_ADMIN block) and that any unmeasured item is named as such in the deliverable rather than concluded away.",
+    "evidence": "Rows on skills/postgresql-status-snapshot/SKILL.md and guardrails.md — dom1.md:1 loads the skill and dom1.md:49/100/151/188 run its own single-statement queries with 0 tool errors, and deliverables/dom1/answer.md.txt marks the deadlock counter \"chưa đo\"; the contrasted base1.md was blocked at :195-204 (MULTI_STATEMENT) and :206-214 (EXEC_OR_ADMIN) and then asserted \"không có deadlock\" from wait events alone (base1.md:312). The negative control on the always-on tier: inv1's tool_descriptions/tool_guidance.md edit never fired (inv1.md:1-14 failed on a different class, the `db_read` verb from LongTermMEMORY.md:15, before succeeding at :16) and inv1's deliverable still over-claimed \"không deadlock.\"",
+    "confidence": "low — the positive side is a single dom1 rollout that changed two components at once (skill file + guardrails.md trigger) with no execution isolating which one carried the effect, and c1 was chosen because its deliverable read best, not as proof the edit worked; the negative side (base1, inv1) is two independent runs, so the contrast is a suggestive, checkable direction rather than an established win. Write it as an operation to attempt-and-verify, not a settled fact.",
+    "conditions": null,
+    "applicable_conditions": null,
+    "sha256": "1b5906093afa52355d11778abcdbf17c89106a7b51f655cd7d0d2f76db969c63",
+    "version": "1b5906093afa52355d11778abcdbf17c89106a7b51f655cd7d0d2f76db969c63",
+    "bytes": 9303
+  },
+  "missing_sha": {
+    "status": 400,
+    "body": {
+      "ok": false,
+      "error_code": "MISSING_CHECKSUM",
+      "error": "expected_sha256 is required for review decisions"
+    }
+  },
+  "invalid_sha": {
+    "status": 400,
+    "body": {
+      "ok": false,
+      "error_code": "INVALID_CHECKSUM",
+      "error": "expected_sha256 must be 64 lowercase hex characters"
+    }
+  },
+  "stale_sha": {
+    "status": 409,
+    "body": {
+      "ok": false,
+      "error_code": "STALE_CHECKSUM",
+      "task_id": "k4_rem_e2e_accept",
+      "expected_sha256": "2746bf298cbe0ce7dcce89881f6eae15168a2dafecc535328353a1823f235cf4",
+      "actual_sha256": "8977a53279e37a214c8e3eb0665b2f439f8a453c2654c8022b4b613e025e4a40",
+      "error": "Candidate EXPERIENCE.md changed since viewed; refresh before reviewing."
+    }
+  },
+  "accept_ok": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "task_id": "k4_rem_e2e_accept",
+      "status": "accepted",
+      "reviewed_at": "2026-12-23T11:09:27Z",
+      "review_note": "E2E exact sha",
+      "sha256": "8977a53279e37a214c8e3eb0665b2f439f8a453c2654c8022b4b613e025e4a40",
+      "version": "8977a53279e37a214c8e3eb0665b2f439f8a453c2654c8022b4b613e025e4a40",
+      "promoted_rel_path": "harnesses/k4_rem_e2e_accept/EXPERIENCE.md",
+      "backup_dir": "/data/aiops-qwen4/backups/k4_promote_k4_rem_e2e_accept_20261223_110927"
+    }
+  },
+  "accept_dup": {
+    "status": 409,
+    "body": {
+      "ok": false,
+      "error_code": "ALREADY_ACCEPTED",
+      "task_id": "k4_rem_e2e_accept",
+      "status": "accepted"
+    }
+  },
+  "cross_reject": {
+    "status": 409,
+    "body": {
+      "ok": false,
+      "error_code": "REVIEW_CONFLICT",
+      "task_id": "k4_rem_e2e_accept",
+      "status": "accepted"
+    }
+  },
+  "reject_ok": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "task_id": "k4_rem_e2e_reject",
+      "status": "rejected",
+      "reviewed_at": "2026-12-23T11:09:27Z",
+      "review_note": "E2E reject",
+      "sha256": "822cf6abae99070dea15c39f582c79b99d9a89725fb64f18377eab6104652484",
+      "version": "822cf6abae99070dea15c39f582c79b99d9a89725fb64f18377eab6104652484",
+      "promoted_rel_path": null
+    }
+  },
+  "reject_dup": {
+    "status": 409,
+    "body": {
+      "ok": false,
+      "error_code": "ALREADY_REJECTED",
+      "task_id": "k4_rem_e2e_reject",
+      "status": "rejected"
+    }
+  },
+  "invalid_domain": {
+    "status": 400,
+    "body": {
+      "ok": false,
+      "error_code": "INVALID_DOMAIN",
+      "error": "Unsupported domain '../evil'"
+    }
+  }
+}

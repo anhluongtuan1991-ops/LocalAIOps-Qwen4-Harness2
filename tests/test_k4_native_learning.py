@@ -242,10 +242,11 @@ def test_k4_06_07_validation_missing_artifact_and_symlink(tmp_path: Path, monkey
             "collect_telemetry",
             lambda: {"metrics_available": True, "parallel": 3, "live": {"parallel": 3, "running": 0, "queued": 0}},
         )
+        import urllib.parse as _up
         for bad_tid in (".", "..", "../evil", "a..b"):
             c, b = _req(f"http://127.0.0.1:{port}/api/harness/improve", method="POST", body={"task_id": bad_tid, "prompt": "check"})
             assert c == 400 and b["error_code"] == "INVALID_TASK_ID"
-            ca, ba = _req(f"http://127.0.0.1:{port}/api/harness/candidates/{bad_tid}/accept", method="POST", body={"expected_sha256": "a" * 64})
+            ca, ba = _req(f"http://127.0.0.1:{port}/api/harness/candidates/{_up.quote(bad_tid, safe='')}/accept", method="POST", body={"expected_sha256": "a" * 64})
             assert ca == 400 and ba["error_code"] == "INVALID_TASK_ID"
 
         cd, bd = _req(
