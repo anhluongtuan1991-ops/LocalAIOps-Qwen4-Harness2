@@ -21,6 +21,12 @@ from typing import Any
 from harness2.core.library import Library
 
 from .agent_loop import DEFAULT_DATA_DIR, DEFAULT_ENV_CONFIG, SessionStore, ensure_default_harness
+from .file_library import (
+    CONTRACT_VERSION as FILE_CONTRACT_VERSION,
+    MAX_SESSION_BYTES,
+    FileLibraryStore,
+    parse_multipart_form_data,
+)
 from .harness_adapter import extract_opencode_errors, extract_opencode_text, run_opencode_native, run_propose_probe_compose
 from .inventory import InventoryStore
 from .strata_client import DEFAULT_STRATA_URL, get_active_model, stream_chat
@@ -33,6 +39,7 @@ DB_PATH = DEFAULT_DATA_DIR / "data" / "sessions.db"
 CHAT_LIVE_FLAG = DEFAULT_DATA_DIR / "data" / "chat_live_exclusive.flag"
 STORE = SessionStore(DB_PATH)
 INVENTORY = InventoryStore(DB_PATH)
+FILE_LIBRARY = FileLibraryStore(DEFAULT_DATA_DIR)
 PPC_STATE: dict[str, Any] = {"running": False, "last_result": None}
 
 
@@ -507,6 +514,61 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/sessions":
             self._send_json(200, {"sessions": STORE.list_sessions()})
             return
+        if path == "/api/library/files":
+            items = FILE_LIBRARY.list_files(
+                session_id=(qs.get("session_id") or [""])[0] or None,
+                direction=(qs.get("direction") or [""])[0] or None,
+                source=(qs.get("source") or [""])[0] or None,
+                query=(qs.get("q") or [""])[0] or None,
+                limit=int((qs.get("limit") or ["200"])[0] or 200),
+                offset=int((qs.get("offset") or ["0"])[0] or 0),
+            )
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "contract_version": FILE_CONTRACT_VERSION,
+                    "core_contract_ready": True,
+                    "is_mock": False,
+                    "items": items,
+                },
+            )
+            return
+        if path.startswith("/api/library/files/"):
+            rest = path[len("/api/library/files/"):].strip("/")
+            parts = [p for p in rest.split("/") if p]
+            if len(parts) == 2 and parts[1] == "download":
+                info = FILE_LIBRARY.get_blob_info(parts[0])
+                if info is None:
+                    self._send_json(404, {"ok": False, "error": "file_not_found"})
+                    return
+                blob_path, rec = info
+                data = blob_path.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", rec["mime_type"] or "application/octet-stream")
+                self.send_header("Content-Length", str(len(data)))
+                safe_disp = str(rec["filename"]).replace('"', "_")
+                self.send_header("Content-Disposition", f'attachment; filename="{safe_disp}"')
+                self.send_header("X-Content-SHA256", rec["sha256"])
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            if len(parts) == 2 and parts[1] == "preview":
+                offset = int((qs.get("offset") or ["0"])[0] or 0)
+                limit = int((qs.get("limit") or ["65536"])[0] or 65536)
+                prev = FILE_LIBRARY.preview_asset(parts[0], offset=offset, limit=limit)
+                if prev is None:
+                    self._send_json(404, {"ok": False, "error": "file_not_found"})
+                    return
+                self._send_json(200, prev)
+                return
+            if len(parts) == 1:
+                rec = FILE_LIBRARY.get_asset(parts[0])
+                if rec is None:
+                    self._send_json(404, {"ok": False, "error": "file_not_found"})
+                    return
+                self._send_json(200, {"ok": True, "item": rec})
+                return
         if path.startswith("/api/sessions/") and path.endswith("/messages"):
             sid = path.split("/")[3]
             self._send_json(200, enrich_session_details(sid))
@@ -607,6 +669,76 @@ class Handler(BaseHTTPRequestHandler):
         if path in admin_inventory_routes or is_admin_ep_check:
             path = "/api/" + path[len("/api/admin/"):]
         try:
+            if path in ("/api/admin/upload", "/api/library/upload"):
+                allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
+                if not allowed:
+                    self._send_json(code, err_body)
+                    return
+                n = int(self.headers.get("Content-Length", "0"))
+                if n <= 0 or n > MAX_SESSION_BYTES + (2 * 1024 * 1024):
+                    self._send_json(413 if n > 0 else 400, {"ok": False, "error": "invalid_content_length", "message": "Kích thước yêu cầu không hợp lệ hoặc vượt quá giới hạn."})
+                    return
+                raw_body = self.rfile.read(n)
+                ctype = self.headers.get("Content-Type", "")
+                fields, files = parse_multipart_form_data(ctype, raw_body)
+                if not files:
+                    self._send_json(400, {"ok": False, "error": "no_files", "message": "Không tìm thấy tệp nào trong multipart payload."})
+                    return
+                items, errors = FILE_LIBRARY.save_uploaded_files(
+                    files,
+                    session_id=fields.get("session_id"),
+                    session_title=fields.get("session_title"),
+                )
+                status_code = 200 if (items and not errors) else (207 if items else (413 if any(e.get("error") in ("file_too_large", "session_quota_exceeded") for e in errors) else 400))
+                self._send_json(
+                    status_code,
+                    {
+                        "ok": bool(items) and not errors,
+                        "contract_version": FILE_CONTRACT_VERSION,
+                        "items": items,
+                        "errors": errors,
+                    },
+                )
+                return
+            if path == "/api/library/reuse":
+                allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
+                if not allowed:
+                    self._send_json(code, err_body)
+                    return
+                b = self._read_json()
+                sid = str(b.get("session_id") or "").strip()
+                stitle = str(b.get("session_title") or "").strip() or None
+                file_ids = b.get("file_ids")
+                if isinstance(file_ids, list):
+                    reused = []
+                    for aid in file_ids:
+                        item = FILE_LIBRARY.reuse_asset(str(aid), session_id=sid, session_title=stitle)
+                        if item is not None:
+                            reused.append(item)
+                    self._send_json(200, {"ok": True, "items": reused})
+                    return
+                aid = str(b.get("asset_id") or "").strip()
+                item = FILE_LIBRARY.reuse_asset(aid, session_id=sid, session_title=stitle)
+                if item is None:
+                    self._send_json(404, {"ok": False, "error": "file_not_found"})
+                    return
+                self._send_json(200, {"ok": True, "item": item})
+                return
+            if path == "/api/library/artifacts":
+                allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
+                if not allowed:
+                    self._send_json(code, err_body)
+                    return
+                b = self._read_json()
+                item = FILE_LIBRARY.register_artifact(
+                    workspace_path=str(b.get("workspace_path") or ""),
+                    session_id=str(b.get("session_id") or "").strip() or None,
+                    session_title=str(b.get("session_title") or "").strip() or None,
+                    message_id=str(b.get("message_id") or "").strip() or None,
+                    filename=str(b.get("filename") or "").strip() or None,
+                )
+                self._send_json(200, {"ok": True, "item": item})
+                return
             if path in ("/api/groups", "/api/systems", "/api/endpoints", "/api/credentials", "/api/credentials/rotate", "/api/sql/inspect") or (path.startswith("/api/endpoints/") and path.endswith("/check")):
                 allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
                 if not allowed:
@@ -771,6 +903,7 @@ class Handler(BaseHTTPRequestHandler):
                 body = self._read_json()
                 prompt = str(body.get("message") or "").strip()
                 target_hint = str(body.get("target_hint") or "").strip()
+                attachment_ids = [str(x).strip() for x in (body.get("attachment_ids") or []) if str(x).strip()]
                 if not prompt:
                     self._send_json(400, {"error": "empty_message"})
                     return
@@ -795,6 +928,14 @@ class Handler(BaseHTTPRequestHandler):
                             eff = f"Lịch sử hội thoại đầy đủ:\n{hist}\n\nYêu cầu hiện tại:\n{eff}"
 
                         ws = DEFAULT_DATA_DIR / "workspace" / "sessions" / sid
+                        if attachment_ids:
+                            staged_files = FILE_LIBRARY.stage_assets_for_session(attachment_ids, ws)
+                            if staged_files:
+                                att_lines = [
+                                    f"- {sf['filename']} -> path: `{sf['session_workspace_path']}` (mime={sf['mime_type']}, bytes={sf['size_bytes']}, sha256={sf['sha256'][:12]})"
+                                    for sf in staged_files
+                                ]
+                                eff = "[Tệp đính kèm của phiên — đọc trực tiếp từ workspace]\n" + "\n".join(att_lines) + "\n\n" + eff
                         turn_idx = sum(1 for m in prior if m.get("role") == "user") + 1
                         traj_path = DEFAULT_DATA_DIR / "trajectories" / f"{sid}_oc_turn{turn_idx}.jsonl"
                         if traj_path.exists():
@@ -899,6 +1040,11 @@ class Handler(BaseHTTPRequestHandler):
         allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
         if not allowed:
             self._send_json(code, err_body)
+            return
+        if path.startswith("/api/library/files/"):
+            aid = path[len("/api/library/files/"):].strip("/")
+            ok = FILE_LIBRARY.delete_asset(aid)
+            self._send_json(200 if ok else 404, {"ok": ok})
             return
         if path.startswith("/api/groups/"):
             ok, msg = INVENTORY.delete_group(path.split("/")[3])

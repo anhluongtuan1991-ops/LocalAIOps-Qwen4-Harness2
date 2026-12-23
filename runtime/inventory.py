@@ -680,7 +680,15 @@ class InventoryStore:
             "risk": cls.get("risk"),
         }
 
-    def exec_db_read(self, eid: str, sql: str, *, timeout_s: int = 60) -> dict[str, Any]:
+    def exec_db_read(
+        self,
+        eid: str,
+        sql: str,
+        *,
+        timeout_s: int = 60,
+        plan_mode: str = "none",
+        stats_io_time: bool = False,
+    ) -> dict[str, Any]:
         """Execute a strictly AST-verified single read-only SQL query on an enabled pilot/lab endpoint."""
         pol = self.get_endpoint_policy(eid)
         if not pol.get("exists") or not pol.get("enabled"):
@@ -709,12 +717,27 @@ class InventoryStore:
                 "risk": cls.get("risk"),
                 "error": f"Blocked in db_read ({cls.get('operation_category')}): {cls.get('reason')}. Use db_write (requires Owner approval).",
             }
-        res = self.exec_on_endpoint(eid, sql, timeout_s=timeout_s, allow_write=False)
+        res = self.exec_on_endpoint(
+            eid,
+            sql,
+            timeout_s=timeout_s,
+            allow_write=False,
+            plan_mode=plan_mode,
+            stats_io_time=stats_io_time,
+        )
         res["ast_read_verified"] = True
         res["operation_category"] = cls.get("operation_category")
         return res
 
-    def exec_db_write(self, eid: str, sql: str, *, timeout_s: int = 60) -> dict[str, Any]:
+    def exec_db_write(
+        self,
+        eid: str,
+        sql: str,
+        *,
+        timeout_s: int = 60,
+        plan_mode: str = "none",
+        stats_io_time: bool = False,
+    ) -> dict[str, Any]:
         """Execute a SQL statement on an enabled SQL endpoint (enforces policy + called after native ASK)."""
         pol = self.get_endpoint_policy(eid)
         if not pol.get("exists") or not pol.get("enabled"):
@@ -736,9 +759,47 @@ class InventoryStore:
                 "risk": scope.get("risk"),
                 "error": f"Blocked in db_write ({scope.get('error_code')}): {scope.get('reason')}",
             }
-        res = self.exec_on_endpoint(eid, sql, timeout_s=timeout_s, allow_write=True)
+        res = self.exec_on_endpoint(
+            eid,
+            sql,
+            timeout_s=timeout_s,
+            allow_write=True,
+            plan_mode=plan_mode,
+            stats_io_time=stats_io_time,
+        )
         res["operation_category"] = cls.get("operation_category")
         return res
+
+    @staticmethod
+    def _json_safe_cell(val: Any) -> Any:
+        if val is None or isinstance(val, (bool, int, float, str, list, dict)):
+            return val
+        if isinstance(val, (bytes, bytearray)):
+            return "0x" + bytes(val).hex()
+        if hasattr(val, "isoformat"):
+            return val.isoformat()
+        try:
+            from decimal import Decimal
+            if isinstance(val, Decimal):
+                return float(val) if val.is_finite() else str(val)
+        except Exception:
+            pass
+        return str(val)
+
+    @staticmethod
+    def _extract_pytds_messages(cur: Any) -> list[str]:
+        msgs: list[str] = []
+        raw_msgs = getattr(cur, "messages", None) or []
+        for item in raw_msgs:
+            if isinstance(item, (tuple, list)) and len(item) >= 2:
+                exc = item[1]
+                txt = getattr(exc, "message", None) or str(exc)
+            else:
+                txt = str(item)
+            txt = str(txt).strip()
+            if txt:
+                msgs.append(txt)
+        return msgs
 
     def exec_on_endpoint(
         self,
@@ -749,6 +810,8 @@ class InventoryStore:
         http_path: str = "",
         timeout_s: int = 60,
         allow_write: bool = False,
+        plan_mode: str = "none",
+        stats_io_time: bool = False,
         max_raw_bytes: int = 10 * 1024 * 1024,
         _bypass_enabled_check: bool = False,
     ) -> dict[str, Any]:
@@ -775,25 +838,50 @@ class InventoryStore:
                 cur = conn.cursor()
                 if not allow_write:
                     cur.execute("SET TRANSACTION READ ONLY")
-                cur.execute(payload)
+                eff_sql = payload
+                pmode = (plan_mode or "none").lower()
+                if pmode == "estimated":
+                    eff_sql = f"EXPLAIN (FORMAT JSON) {payload}"
+                elif pmode == "actual":
+                    eff_sql = f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {payload}"
+                cur.execute(eff_sql)
                 rows = cur.fetchall() if cur.description else []
                 cols = [d[0] for d in cur.description] if cur.description else []
-                all_rows = [list(map(str, r)) for r in rows]
+                all_rows = [[self._json_safe_cell(c) for c in r] for r in rows]
+                plan_json = None
+                if pmode in ("estimated", "actual") and all_rows and all_rows[0]:
+                    plan_json = all_rows[0][0]
+                rs_entry = {
+                    "index": 0,
+                    "columns": cols,
+                    "rows": all_rows[:200],
+                    "row_count": len(all_rows),
+                    "truncated": len(all_rows) > 200,
+                }
+                info_messages = [str(n) for n in (getattr(conn, "notices", None) or [])]
                 raw_path = None
-                if len(all_rows) > 200:
+                if len(all_rows) > 200 or plan_json is not None:
                     raw_path = self._save_raw_output(
                         f"pg_{eid}",
-                        json.dumps({"columns": cols, "row_count": len(all_rows), "rows": all_rows}, ensure_ascii=False, indent=2),
+                        json.dumps(
+                            {"columns": cols, "row_count": len(all_rows), "rows": all_rows, "plan_json": plan_json, "info_messages": info_messages},
+                            ensure_ascii=False,
+                            indent=2,
+                        ),
                         ext="json",
                     )
                 return {
                     "ok": True,
                     "protocol": proto,
                     "read_only_enforced": not allow_write,
+                    "plan_mode": pmode,
                     "columns": cols,
                     "rows": all_rows[:200],
                     "row_count": len(all_rows),
                     "truncated": len(all_rows) > 200,
+                    "result_sets": [rs_entry] if cols else [],
+                    "info_messages": info_messages,
+                    "plan_json": plan_json,
                     "raw_output_path": raw_path,
                     "elapsed_s": round(time.monotonic() - t0, 3),
                 }
@@ -808,28 +896,131 @@ class InventoryStore:
         if proto == "SQL Server":
             import pytds
             user, _, secret = self._decrypt_credential(ep["credential_id"])
+            pmode = (plan_mode or "none").lower()
             with pytds.connect(server=addr, port=port, user=user, password=secret, database=ep["database_name"] or "master", autocommit=True, timeout=min(60, timeout_s)) as conn:
                 with conn.cursor() as cur:
-                    cur.execute(payload)
-                    rows = cur.fetchall() if cur.description else []
-                    cols = [d[0] for d in cur.description] if cur.description else []
-                    all_rows = [list(map(str, r)) for r in rows]
+                    info_messages: list[str] = []
+                    result_sets_full: list[dict[str, Any]] = []
+                    plan_xml: str | None = None
+                    try:
+                        if pmode == "estimated":
+                            cur.execute("SET SHOWPLAN_XML ON;")
+                        else:
+                            if pmode == "actual":
+                                cur.execute("SET STATISTICS XML ON;")
+                            if stats_io_time:
+                                cur.execute("SET STATISTICS IO ON; SET STATISTICS TIME ON;")
+
+                        cur.execute(payload)
+                        while True:
+                            info_messages.extend(self._extract_pytds_messages(cur))
+                            if cur.description:
+                                cols = [d[0] for d in cur.description]
+                                col_types = [
+                                    str(getattr(d[1], "__name__", d[1])) if len(d) > 1 and d[1] is not None else "unknown"
+                                    for d in cur.description
+                                ]
+                                raw_rows = cur.fetchall()
+                                typed_rows = [[self._json_safe_cell(c) for c in r] for r in raw_rows]
+                                is_showplan = (
+                                    len(cols) == 1
+                                    and "XML Showplan" in str(cols[0])
+                                    and typed_rows
+                                    and isinstance(typed_rows[0][0], str)
+                                )
+                                if is_showplan:
+                                    plan_xml = typed_rows[0][0]
+                                else:
+                                    result_sets_full.append(
+                                        {
+                                            "index": len(result_sets_full),
+                                            "columns": cols,
+                                            "column_types": col_types,
+                                            "rows": typed_rows,
+                                            "row_count": len(typed_rows),
+                                            "truncated": len(typed_rows) > 200,
+                                        }
+                                    )
+                            if not cur.nextset():
+                                break
+                        info_messages.extend(self._extract_pytds_messages(cur))
+                    finally:
+                        with contextlib.suppress(Exception):
+                            if pmode == "estimated":
+                                cur.execute("SET SHOWPLAN_XML OFF;")
+                            else:
+                                resets = []
+                                if pmode == "actual":
+                                    resets.append("SET STATISTICS XML OFF;")
+                                if stats_io_time:
+                                    resets.append("SET STATISTICS IO OFF; SET STATISTICS TIME OFF;")
+                                if resets:
+                                    cur.execute(" ".join(resets))
+
+                    seen_msgs: set[str] = set()
+                    dedup_msgs: list[str] = []
+                    for m in info_messages:
+                        if m not in seen_msgs:
+                            seen_msgs.add(m)
+                            dedup_msgs.append(m)
+
+                    result_sets_preview = [
+                        {
+                            "index": rs["index"],
+                            "columns": rs["columns"],
+                            "column_types": rs["column_types"],
+                            "rows": rs["rows"][:200],
+                            "row_count": rs["row_count"],
+                            "truncated": rs["truncated"],
+                        }
+                        for rs in result_sets_full
+                    ]
+                    first_rs = result_sets_preview[0] if result_sets_preview else {"columns": [], "rows": [], "row_count": 0, "truncated": False}
+                    need_raw = (
+                        any(rs["truncated"] for rs in result_sets_full)
+                        or len(result_sets_full) > 1
+                        or bool(plan_xml)
+                        or bool(dedup_msgs)
+                    )
                     raw_path = None
-                    if len(all_rows) > 200:
+                    if need_raw:
                         raw_path = self._save_raw_output(
                             f"mssql_{eid}",
-                            json.dumps({"columns": cols, "row_count": len(all_rows), "rows": all_rows}, ensure_ascii=False, indent=2),
+                            json.dumps(
+                                {
+                                    "plan_mode": pmode,
+                                    "stats_io_time": bool(stats_io_time),
+                                    "result_sets": result_sets_full,
+                                    "info_messages": dedup_msgs,
+                                    "plan_xml": plan_xml,
+                                },
+                                ensure_ascii=False,
+                                indent=2,
+                            ),
                             ext="json",
                         )
+                    plan_xml_path = None
+                    if plan_xml:
+                        plan_xml_path = self._save_raw_output(f"mssql_plan_{eid}", plan_xml, ext="sqlplan")
+
                     return {
                         "ok": True,
                         "protocol": proto,
                         "read_only_enforced": False,
                         "note": "SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.",
-                        "columns": cols,
-                        "rows": all_rows[:200],
-                        "row_count": len(all_rows),
-                        "truncated": len(all_rows) > 200,
+                        "plan_mode": pmode,
+                        "stats_io_time": bool(stats_io_time),
+                        "columns": first_rs["columns"],
+                        "rows": first_rs["rows"],
+                        "row_count": first_rs["row_count"],
+                        "truncated": first_rs["truncated"],
+                        "result_sets": result_sets_preview,
+                        "result_set_count": len(result_sets_preview),
+                        "info_messages": dedup_msgs,
+                        "has_plan_xml": bool(plan_xml),
+                        "plan_xml_bytes": len(plan_xml.encode("utf-8")) if plan_xml else 0,
+                        "plan_xml_path": plan_xml_path,
+                        "plan_xml_preview": (plan_xml[:4000] + "\n...[truncated]...") if (plan_xml and len(plan_xml) > 4000) else plan_xml,
                         "raw_output_path": raw_path,
                         "elapsed_s": round(time.monotonic() - t0, 3),
                     }
@@ -1114,15 +1305,21 @@ if __name__ == "__main__":
     p_exec.add_argument("payload", nargs="?", default="")
     p_exec.add_argument("--method", default="GET")
     p_exec.add_argument("--path", default="")
+    p_exec.add_argument("--plan", choices=["none", "estimated", "actual"], default="none")
+    p_exec.add_argument("--stats", action="store_true")
     p_insp = sub.add_parser("inspect-sql")
     p_insp.add_argument("endpoint_id")
     p_insp.add_argument("sql")
     p_ro = sub.add_parser("exec-ro")
     p_ro.add_argument("endpoint_id")
     p_ro.add_argument("sql")
+    p_ro.add_argument("--plan", choices=["none", "estimated", "actual"], default="none")
+    p_ro.add_argument("--stats", action="store_true")
     p_rw = sub.add_parser("exec-rw")
     p_rw.add_argument("endpoint_id")
     p_rw.add_argument("sql")
+    p_rw.add_argument("--plan", choices=["none", "estimated", "actual"], default="none")
+    p_rw.add_argument("--stats", action="store_true")
     args = parser.parse_args()
 
     store = InventoryStore(Path(args.db))
@@ -1135,12 +1332,12 @@ if __name__ == "__main__":
     elif args.cmd == "exec":
         pol = store.get_endpoint_policy(args.endpoint_id)
         if pol.get("protocol") in ("SQL Server", "PostgreSQL"):
-            print(json.dumps(store.exec_db_read(args.endpoint_id, args.payload), ensure_ascii=False, indent=2))
+            print(json.dumps(store.exec_db_read(args.endpoint_id, args.payload, plan_mode=args.plan, stats_io_time=args.stats), ensure_ascii=False, indent=2))
         else:
             print(json.dumps(store.exec_on_endpoint(args.endpoint_id, args.payload, http_method=args.method, http_path=args.path), ensure_ascii=False, indent=2))
     elif args.cmd == "inspect-sql":
         print(json.dumps(store.inspect_sql_target(args.endpoint_id, args.sql), ensure_ascii=False, indent=2))
     elif args.cmd == "exec-ro":
-        print(json.dumps(store.exec_db_read(args.endpoint_id, args.sql), ensure_ascii=False, indent=2))
+        print(json.dumps(store.exec_db_read(args.endpoint_id, args.sql, plan_mode=args.plan, stats_io_time=args.stats), ensure_ascii=False, indent=2))
     elif args.cmd == "exec-rw":
-        print(json.dumps(store.exec_db_write(args.endpoint_id, args.sql), ensure_ascii=False, indent=2))
+        print(json.dumps(store.exec_db_write(args.endpoint_id, args.sql, plan_mode=args.plan, stats_io_time=args.stats), ensure_ascii=False, indent=2))
