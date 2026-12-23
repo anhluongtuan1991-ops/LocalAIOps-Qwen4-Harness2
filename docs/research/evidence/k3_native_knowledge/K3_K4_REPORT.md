@@ -17,4 +17,22 @@
 ## 2. Dry-Run Promotion Plan for Portal Live (Awaiting QA & Owner Approval)
 1. Run `python3 -m runtime.knowledge_sync --data-dir /data/aiops-qwen4 --workspace /data/aiops-qwen4/workspace/portal_live` (dry-run) to preview exact file counts and `LongTermMEMORY.md` diff.
 2. On Owner approval, run with `--apply` (creates automatic backup under `/data/aiops-qwen4/backups/k3_sync_<ts>/`, preserves `CORE_SMOKE_42` and all existing live facts, materializes 22 skills + 5 memory modules + 34 `teacher_candidate` experiences without enabling automatic Learning).
-3. Verify `GET https://10.176.69.41:8443/api/admin/harness` reports `skills.installed_count=22`, `skills.discovered_count=22`, `teacher_experiences.count=34`, `library_entries` (`local_learned`) intact, and `reflection_status.live_session_reflect="unavailable"`.
+3. Verify `GET https://10.176.69.41:8443/api/admin/harness` reports `skills.installed_count=22`, `skills.workspace_staged_count=22`, `teacher_experiences.count=34`, `library_entries` (`local_learned` `string[]`), `local_experience_entries`, and `reflection_status.live_session_reflect="unavailable"`.
+
+---
+
+## 3. K3-FINAL-CORE Finalization (`C-F1` – `C-F5`)
+
+Addressing Independent QA findings (`#7983340574`) per Owner Directive (`#7983434986`):
+
+| Task | Status | Verification & Evidence |
+| :--- | :--- | :--- |
+| **C-F1** (`web_server.py`) | **DONE** | Fixed `Library.entries()` (`list[str]`) `TypeError` in `GET /api/harness`: preserved `library_entries: string[]` and added `local_experience_entries: [{session_id, rel_path, provenance: "local_learned", bytes}]`. Verified via real `ThreadingHTTPServer` for `0` and `3` synthetic entries (`test_cf1_http_harness_empty_and_three_local_entries`) and on staging `:18002` with live copied `harness_library` (`actual_http_responses.json`). |
+| **C-F2** (`knowledge_sync.py`) | **DONE** | Reconciles **both** `harness_active/LongTermMEMORY.md` and `portal_live/LongTermMEMORY.md` (`reconcile_two_memories`), preserving `ACTIVE_ONLY`, `LIVE_ONLY`, `CORE_SMOKE_42`, and conflicts with provenance tags; updates `AGENTS.md` via managed block `<!-- BEGIN/END K3_KNOWLEDGE_POINTERS -->` preserving Owner rules; aborts on stale dry-run (`expected_hashes` -> `STALE_DRY_RUN_ABORT`); creates full backup + `rollback_manifest.json` + automatic `rollback_knowledge_apply` on mid-apply failure. Fixed Windows backslash escape bug in `merge_managed_agents_md` (`lambda _: block`). |
+| **C-F3** (`CONTRACT.md v1.0.1`) | **DONE** | Separated `skills.installed` & `skills.workspace_staged` from `skills.runtime_discovery` (`status: "unknown", count: null` unless queried from OpenCode runtime). Extended `GET /api/harness/file` allowlist to `skills/<name>/SKILL.md` (`admitted_skill`) and `LongTermMEMORY.md` (`primary_memory`), preserving `403 forbidden_path` & `404 file_not_found`. Updated `knowledge_usage` with `retrieval_status` (`measured`/`unknown`), `application_status: "not_evaluated_by_telemetry"`, per-call `status` (`completed`/`error`/`running`/`unknown`), `completed_*`, and `failed_or_pending_calls`. Published `CONTRACT.md v1.0.1` on Issue #2 (`#7983619664`). |
+| **C-F4** (Focused Lab + Smoke + Readback) | **DONE** | Ran 1 unseen Lab case (`ses_d5e39c035ffeJ0M17ZGm3OYsZG`, `140.75s`, `262144` / `P3` / `P5000 AUTO`) on `/tmp/k3_data/workspace/portal_live`: AI **autonomously** invoked native `skill(name="nginx-reverse-proxy-diagnostics")` (`status: "completed"`) + 7 read-only `bash` checks without any skill hint (`cf4_live_trace.json`). Ran 1 casual chat smoke (`ses_d5e379a32ffeICTmEZPenK5sDV`, `24.25s`, `skills=[]`, `87` output tokens). Verified actual HTTP readback via `GET /api/sessions/{sid}/messages` (`cf4_readback_session_messages.json`: `retrieval_status="measured"`, `completed_skill_calls=["nginx-reverse-proxy-diagnostics"]`). |
+| **C-F5** (Scoped Promotion Prep) | **DONE** | Executed read-only dry-run against `/data/aiops-qwen4` (`cf5_promotion_dry_run.json`: `ok=true`, `skills_count=22`, `teacher_experiences_count=34`, `active_only=0`, `live_only=0`, `conflicts=0`). Portal Live untouched; Learning and Teacher MCP remain disabled. |
+
+### Regression & Integrity Checks
+- `python -m pytest tests/ -q`: **`47 passed`** (including 6 new `C-F1`/`C-F2`/`C-F3` tests in `tests/test_k3_knowledge_integration.py`).
+- `git diff --name-only origin/main -- harness2/`: **empty** (`39/39` upstream files untouched).

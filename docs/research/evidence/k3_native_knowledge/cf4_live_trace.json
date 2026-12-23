@@ -1,0 +1,156 @@
+{
+  "lab_case": {
+    "session_id": "ses_d5e39c035ffeJ0M17ZGm3OYsZG",
+    "title": "K3-CF4 Unseen Lab Infra Check",
+    "elapsed_s": 140.75,
+    "tokens": {
+      "input": 21325,
+      "cache_read": 80835,
+      "output": 1211,
+      "reasoning": 2014
+    },
+    "skill_calls": [
+      {
+        "name": "nginx-reverse-proxy-diagnostics",
+        "status": "completed"
+      }
+    ],
+    "read_calls": [],
+    "bash_calls": [
+      {
+        "command": "systemctl status nginx --no-pager 2>/dev/null | head -n 15; echo '---'; nginx -t 2>&1",
+        "status": "completed"
+      },
+      {
+        "command": "nginx -T 2>/dev/null | grep -E '^\\s*(listen|server_name|upstream|proxy_pass|stream \\{|include .*(stream|sites|mimetypes|conf\\.d))' | head -n 60",
+        "status": "completed"
+      },
+      {
+        "command": "ss -tlnp | head -n 30; echo '---'; ss -tan | awk 'NR>1 {print $1}' | sort | uniq -c | sort -nr | head",
+        "status": "completed"
+      },
+      {
+        "command": "sudo -n nginx -t 2>&1 | head -n 5; echo '---'; sudo -n ls -la /etc/nginx/sites-enabled/ 2>&1 | head",
+        "status": "completed"
+      },
+      {
+        "command": "ps -eo pid,user,etime,args --sort=-etime | grep -iE 'aiops|uvicorn|fastapi|gunicorn|flask|bun|node' | grep -v grep | head -n 20",
+        "status": "completed"
+      },
+      {
+        "command": "ss -tln | awk '{print $4}' | tail -n +2 | sort -t: -k2 -n; echo '---'; curl -ksS -o /dev/null -w 'local:%{http_code} ssl:%{ssl_verify_result}\\n' https://127.0.0.1:8443/ 2>&1; curl -so /dev/null -w 'ht",
+        "status": "completed"
+      },
+      {
+        "command": "ls -la /tmp/k3_data/workspace/portal_live/ 2>/dev/null | head -n 25",
+        "status": "completed"
+      }
+    ],
+    "parts": [
+      {
+        "id": "prt_2a1c733fe001P7V7a40RGv6hXS",
+        "tool": "skill",
+        "status": "completed",
+        "input": {
+          "name": "nginx-reverse-proxy-diagnostics"
+        },
+        "output_preview": "<skill_content name=\"nginx-reverse-proxy-diagnostics\">\n# Skill: nginx-reverse-proxy-diagnostics\n\n# nginx-reverse-proxy-diagnostics — Điều Tra & Tối Ưu Nginx Reverse Proxy\n\n## 1. Điều kiện áp dụng\nKích hoạt kỹ năng này khi điều tra hoặc kiểm toán cấu hình Nginx / OpenResty / Nginx Proxy Manager với các dấu hiệu:\n- Lỗi `502 Bad Gateway`, `504 Gateway Timeout`, `499 Client Closed Request`, `421 Misdirected Request`, `400 Bad Request` hoặc mất kết nối không rõ mã HTTP (nghi vấn mã nội bộ `444`).\n- Rule bảo trì, whitelist hoặc rewrite chạy đúng trên một số URL nhưng chặn nhầm URL có `?query`, tài n",
+        "error": null
+      },
+      {
+        "id": "prt_2a1c76c6b001l0xO33o2Zp47u3",
+        "tool": "bash",
+        "status": "completed",
+        "input": {
+          "command": "systemctl status nginx --no-pager 2>/dev/null | head -n 15; echo '---'; nginx -t 2>&1",
+          "description": "Kiểm tra trạng thái service và lỗi cú pháp Nginx"
+        },
+        "output_preview": "● nginx.service - A high performance web server and a reverse proxy server\n     Loaded: loaded (/lib/systemd/system/nginx.service; enabled; vendor preset: enabled)\n     Active: active (running) since Tue 2026-12-15 06:43:58 +07; 1 week 1 day ago\n       Docs: man:nginx(8)\n    Process: 865051 ExecReload=/usr/sbin/nginx -g daemon on; master_process on; -s reload (code=exited, status=0/SUCCESS)\n   Main PID: 2539590 (nginx)\n      Tasks: 57 (limit: 76800)\n     Memory: 77.4M\n        CPU: 2min 3.706s\n     CGroup: /system.slice/nginx.service\n             ├─ 865053 \"nginx: worker process\" \"\" \"\" \"\" \"\" \"\"",
+        "error": null
+      },
+      {
+        "id": "prt_2a1c7715e001noD1S5rAn751IZ",
+        "tool": "bash",
+        "status": "completed",
+        "input": {
+          "command": "nginx -T 2>/dev/null | grep -E '^\\s*(listen|server_name|upstream|proxy_pass|stream \\{|include .*(stream|sites|mimetypes|conf\\.d))' | head -n 60",
+          "description": "Đọc cấu hình hiệu lực Nginx (listen/server_name/proxy_pass)"
+        },
+        "output_preview": "(no output)",
+        "error": null
+      },
+      {
+        "id": "prt_2a1c7783a001l2TDOGdu9WMb13",
+        "tool": "bash",
+        "status": "completed",
+        "input": {
+          "command": "ss -tlnp | head -n 30; echo '---'; ss -tan | awk 'NR>1 {print $1}' | sort | uniq -c | sort -nr | head",
+          "description": "Liệt kê cổng TCP đang lắng nghe và trạng thái socket"
+        },
+        "output_preview": "State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess                                 \nLISTEN 0      4096   127.0.0.53%lo:53         0.0.0.0:*                                           \nLISTEN 0      5            0.0.0.0:18000      0.0.0.0:*    users:((\"python3\",pid=869572,fd=3))    \nLISTEN 0      4096         0.0.0.0:18081      0.0.0.0:*                                           \nLISTEN 0      4096         0.0.0.0:18080      0.0.0.0:*                                           \nLISTEN 0      4096         0.0.0.0:18404      0.0.0.0:*                                           \nLISTEN",
+        "error": null
+      },
+      {
+        "id": "prt_2a1c7b72a001CSxIAwAQQN6Vbt",
+        "tool": "bash",
+        "status": "completed",
+        "input": {
+          "command": "sudo -n nginx -t 2>&1 | head -n 5; echo '---'; sudo -n ls -la /etc/nginx/sites-enabled/ 2>&1 | head",
+          "description": "Test cấu hình Nginx với quyền root (chỉ đọc)"
+        },
+        "output_preview": "sudo: a password is required\n---\nsudo: a password is required\n",
+        "error": null
+      },
+      {
+        "id": "prt_2a1c7bc5b001ONRIQlUA2Mgvc4",
+        "tool": "bash",
+        "status": "completed",
+        "input": {
+          "command": "ps -eo pid,user,etime,args --sort=-etime | grep -iE 'aiops|uvicorn|fastapi|gunicorn|flask|bun|node' | grep -v grep | head -n 20",
+          "description": "Tìm các tiến trình liên quan hệ thống AIOps"
+        },
+        "output_preview": " 144204 anhlt     2-00:15:34 /data/aiops-qwen4/app/dependencies/tools/node_modules/.bin/bun run --cwd /data/aiops-qwen4/app/dependencies/opencode/packages/opencode --conditions=browser src/index.ts serve --hostname 127.0.0.1 --port 4096\n 803106 anhlt     1-00:56:37 /data/aiops-qwen4/k2hw_r3_build/Strata/engine/build_k2hw_r3/strata --serve --pack /data/strata/models/qwen4-35b-a3b/main/compact/pack --native /data/strata/models/qwen4-35b-a3b/main/compact/Compact.gguf --native-dense-gguf /data/strata/models/qwen4-35b-a3b/main/compact/Compact.gguf --ple-gguf /data/strata/models/qwen4-35b-a3b/Qwen4-",
+        "error": null
+      },
+      {
+        "id": "prt_2a1c7f38b0016wJPjBnsnHpBxB",
+        "tool": "bash",
+        "status": "completed",
+        "input": {
+          "command": "ss -tln | awk '{print $4}' | tail -n +2 | sort -t: -k2 -n; echo '---'; curl -ksS -o /dev/null -w 'local:%{http_code} ssl:%{ssl_verify_result}\\n' https://127.0.0.1:8443/ 2>&1; curl -so /dev/null -w 'http80:%{http_code}\\n' http://127.0.0.1:80/ 2>&1",
+          "description": "Liệt kê toàn bộ cổng lắng nghe và probe Nginx qua 80/8443"
+        },
+        "output_preview": "[::1]:3350\n[::]:1433\n[::1]:6379\n[::]:18080\n[::]:18081\n[::]:18404\n[::]:22\n[::]:2222\n[::]:5432\n0.0.0.0:22\n127.0.0.53%lo:53\n0.0.0.0:1433\n0.0.0.0:2222\n*:3389\n127.0.0.1:4096\n0.0.0.0:5432\n127.0.0.1:6379\n127.0.0.1:8080\n0.0.0.0:8443\n0.0.0.0:18000\n0.0.0.0:18080\n0.0.0.0:18081\n0.0.0.0:18404\n---\nlocal:200 ssl:18\nhttp80:000\n",
+        "error": null
+      },
+      {
+        "id": "prt_2a1c7fe3f001HjvCVuHUihU1Lb",
+        "tool": "bash",
+        "status": "completed",
+        "input": {
+          "command": "ls -la /tmp/k3_data/workspace/portal_live/ 2>/dev/null | head -n 25",
+          "description": "Xem nội dung workspace portal_live"
+        },
+        "output_preview": "total 32\ndrwxrwxr-x 6 anhlt anhlt 4096 Dec 23 14:20 .\ndrwxrwxr-x 3 anhlt anhlt 4096 Dec 23 14:20 ..\n-rw-rw-r-- 1 anhlt anhlt  794 Dec 23 14:20 AGENTS.md\n-rw-rw-r-- 1 anhlt anhlt 2975 Dec 23 14:20 LongTermMEMORY.md\ndrwxrwxr-x 2 anhlt anhlt 4096 Dec 23 14:20 memory\ndrwxrwxr-x 3 anhlt anhlt 4096 Dec 23 14:20 .opencode\ndrwxrwxr-x 4 anhlt anhlt 4096 Dec 23 14:20 references\ndrwxrwxr-x 4 anhlt anhlt 4096 Dec 23 14:20 scripts\n",
+        "error": null
+      }
+    ],
+    "assistant_text": "## Kết quả kiểm tra (chỉ đọc) — Nginx + cổng AIOps\n\n**Nginx:**\n- `nginx.service` đang **active (running)** từ 15/12, 5 worker, ~77MB RAM — ổn định.\n- HTTPS `127.0.0.1:8443` phản hồi **HTTP 200** (certificate tự ký cho local, không phải lỗi).\n- `nginx -t` khi chạy quyền thường báo lỗi: không đọc được `/var/log/nginx/error.log` và include `/etc/nginx/snippets/aiops_admin_token.conf` (khai báo tại `/etc/nginx/sites-enabled/aiops-portal.conf:36`), `nginx -T` cũng không cho xem. `sudo` yêu cầu mật khẩu → **chưa thể xác minh cấu hình hiệu lực ở mức root**; đang chạy thì OK nhưng cần quyền để test đầy đủ.\n\n**Cổng chính của AIOps:**\n\n| Cổng | Đối tượng |\n|------|-----------|\n| 8443 (TLS, 200 OK) | Cổng portal Nginx |\n| 18000 | python3 app |\n| 18080 / 18081 / 18404 | dịch vụ ứng dụng (chưa rõ map, cần root) |\n| 8080 (loopback) | backend API (python3.12) |\n| 4096 (loopback, bun) | opencode serve |\n| 6379 (loopback) | Redis |\n| 5432 / 1433 | PostgreSQL / SQL Server |\n| 22, 2222, 3389 | SSH / RDP |\n\n**Nhịp socket:** 23 LISTEN / 18 ESTAB / 13 TIME-WAIT / 4 SYN-SENT — bình thường, không có dấu hiệu port exhaustion.\n\n**Khuyến nghị:** nếu cần xác minh đầy đủ `nginx -T`/`-t` và mapping cổng, chạy với quyền root; hiện tại mọi kiểm tra đều chỉ đọc, không thay đổi gì."
+  },
+  "smoke_case": {
+    "session_id": "ses_d5e379a32ffeICTmEZPenK5sDV",
+    "title": "K3-CF4 Casual Chat Smoke",
+    "elapsed_s": 24.25,
+    "tokens": {
+      "input": 5350,
+      "cache_read": 11391,
+      "output": 87,
+      "reasoning": 63
+    },
+    "skill_calls": [],
+    "read_calls": [],
+    "bash_calls": [],
+    "parts": [],
+    "assistant_text": "Chào bạn! Tôi là AI SRE tự chủ trong hệ thống AIOps Local (OpenCode), với vai trò: chẩn đoán sự cố hạ tầng & SQL Server, vận hành an toàn có kỷ luật guardrails (AGENTS.md + skills + memory on-demand), ưu tiên hành động kiểm chứng thực trạng trước khi thay đổi. Kiến thức chuyên sâu được nạp theo yêu cầu qua skill tool, không preload sẵn."
+  }
+}
