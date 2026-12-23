@@ -37,6 +37,8 @@ import { adminApi } from '@/lib/admin-api'
 import { IS_ROUND_A_MOCK, opencodeClient } from '@/lib/opencode-client'
 import type {
   AdminStatus,
+  KnowledgeToolStatus,
+  KnowledgeUsageEvent,
   KnowledgeUsageInfo,
   TelemetrySnapshot,
 } from '@/mocks/admin-fixtures'
@@ -55,20 +57,206 @@ export interface LiveKnowledgeTrace {
   skillCalls: Array<{
     id: string
     name: string
-    status: 'completed' | 'error' | 'running'
+    status: KnowledgeToolStatus
     output?: string
   }>
   memoryReads: Array<{
     id: string
     path: string
-    status: 'completed' | 'error' | 'running'
+    status: KnowledgeToolStatus
   }>
   experienceReads: Array<{
     id: string
     path: string
     provenance: 'teacher_candidate' | 'local_learned' | 'unknown'
-    status: 'completed' | 'error' | 'running'
+    status: KnowledgeToolStatus
   }>
+}
+
+export function resolveKnowledgeFileParams(
+  rawPath: string
+): { sessionId?: string; relPath?: string } | null {
+  const normalized = rawPath.replace(/\\/g, '/').trim()
+  if (!normalized) return null
+  if (normalized.includes('harness_active/memory/')) {
+    const rest = normalized.split('harness_active/memory/')[1]
+    return rest ? { relPath: `memory/${rest}` } : null
+  }
+  if (
+    normalized.endsWith('/LongTermMEMORY.md') ||
+    normalized === 'LongTermMEMORY.md'
+  ) {
+    return { relPath: 'LongTermMEMORY.md' }
+  }
+  if (normalized.includes('knowledge_teacher/candidate_experiences/')) {
+    const rest = normalized.split('knowledge_teacher/candidate_experiences/')[1]
+    return rest ? { relPath: `teacher_experiences/${rest}` } : null
+  }
+  const localExpMatch = normalized.match(
+    /(?:^|\/)(?:harness_library\/aiops\/)?harnesses\/([^/]+)\/EXPERIENCE\.md$/
+  )
+  if (localExpMatch?.[1]) {
+    return { sessionId: localExpMatch[1] }
+  }
+  if (
+    normalized.endsWith('/harness_library/aiops/INDEX.md') ||
+    normalized === 'INDEX.md'
+  ) {
+    return { relPath: 'INDEX.md' }
+  }
+  const skillMatch = normalized.match(
+    /(?:^|\/)(?:\.opencode\/)?skills\/(.+\.md)$/
+  )
+  if (skillMatch?.[1]) {
+    return { relPath: `skills/${skillMatch[1]}` }
+  }
+  if (
+    normalized.startsWith('memory/') ||
+    normalized.startsWith('teacher_experiences/') ||
+    normalized.startsWith('skills/')
+  ) {
+    return { relPath: normalized }
+  }
+  return null
+}
+
+function normalizeStatus(s: unknown): KnowledgeToolStatus {
+  if (s === 'completed' || s === 'error' || s === 'running' || s === 'unknown') {
+    return s
+  }
+  return 'unknown'
+}
+
+export interface MergedKnowledgeRecord {
+  key: string
+  label: string
+  status: KnowledgeToolStatus
+  provenance?: 'teacher_candidate' | 'local_learned' | 'memory' | 'unknown'
+}
+
+export function mergeSkillCalls(
+  liveCalls: LiveKnowledgeTrace['skillCalls'] | undefined,
+  coreUsage: KnowledgeUsageInfo | null
+): MergedKnowledgeRecord[] {
+  const result: MergedKnowledgeRecord[] = []
+  const seenKeys = new Set<string>()
+  const seenNames = new Set<string>()
+
+  for (const s of liveCalls ?? []) {
+    const key = s.id ? `id:${s.id}` : `live:${s.name}:${result.length}`
+    if (seenKeys.has(key)) continue
+    seenKeys.add(key)
+    seenNames.add(s.name)
+    result.push({
+      key,
+      label: s.name,
+      status: normalizeStatus(s.status),
+    })
+  }
+
+  if (coreUsage?.measured) {
+    coreUsage.skill_calls.forEach((item: string | KnowledgeUsageEvent, idx: number) => {
+      if (typeof item === 'string') {
+        if (!seenNames.has(item)) {
+          result.push({
+            key: `legacy:${item}:${idx}`,
+            label: item,
+            status: 'unknown',
+          })
+        }
+        return
+      }
+      const name = item.name || item.path || `skill_${idx}`
+      const eventId = item.tool_call_id || item.id
+      const key = eventId ? `id:${eventId}` : `core:${name}:${idx}`
+      if (seenKeys.has(key)) return
+      seenKeys.add(key)
+      result.push({
+        key,
+        label: name,
+        status: normalizeStatus(item.status),
+      })
+    })
+  }
+
+  return result
+}
+
+export function mergeReadCalls(
+  liveReads:
+    | Array<{
+        id: string
+        path: string
+        status: KnowledgeToolStatus
+        provenance?: 'teacher_candidate' | 'local_learned' | 'unknown'
+      }>
+    | undefined,
+  coreItems: Array<string | KnowledgeUsageEvent> | undefined,
+  coreMeasured: boolean | null | undefined,
+  defaultProvenance: 'memory' | 'teacher_candidate' | 'local_learned' | 'unknown'
+): MergedKnowledgeRecord[] {
+  const result: MergedKnowledgeRecord[] = []
+  const seenKeys = new Set<string>()
+  const seenPaths = new Set<string>()
+
+  for (const r of liveReads ?? []) {
+    const key = r.id ? `id:${r.id}` : `live:${r.path}:${result.length}`
+    if (seenKeys.has(key)) continue
+    seenKeys.add(key)
+    seenPaths.add(r.path)
+    result.push({
+      key,
+      label: r.path,
+      status: normalizeStatus(r.status),
+      provenance: r.provenance ?? defaultProvenance,
+    })
+  }
+
+  if (coreMeasured) {
+    ;(coreItems ?? []).forEach((item, idx) => {
+      if (typeof item === 'string') {
+        if (!seenPaths.has(item)) {
+          const prov =
+            item.includes('knowledge_teacher') ||
+            item.includes('teacher_experiences')
+              ? 'teacher_candidate'
+              : item.includes('harness_library') || item.includes('EXPERIENCE.md')
+                ? 'local_learned'
+                : defaultProvenance
+          result.push({
+            key: `legacy:${item}:${idx}`,
+            label: item,
+            status: 'unknown',
+            provenance: prov,
+          })
+        }
+        return
+      }
+      const p = item.path || item.name || `read_${idx}`
+      const eventId = item.tool_call_id || item.id
+      const key = eventId ? `id:${eventId}` : `core:${p}:${idx}`
+      if (seenKeys.has(key)) return
+      seenKeys.add(key)
+      const prov =
+        item.provenance === 'teacher_candidate' ||
+        item.provenance === 'local_learned' ||
+        item.provenance === 'memory'
+          ? item.provenance
+          : p.includes('knowledge_teacher') || p.includes('teacher_experiences')
+            ? 'teacher_candidate'
+            : p.includes('harness_library') || p.includes('EXPERIENCE.md')
+              ? 'local_learned'
+              : defaultProvenance
+      result.push({
+        key,
+        label: p,
+        status: normalizeStatus(item.status),
+        provenance: prov,
+      })
+    })
+  }
+
+  return result
 }
 
 export interface LiveTerminalCommand {
@@ -306,16 +494,21 @@ function PanelInner({
     string | null
   >(null)
 
-  const { data: coreTrajectoryDetail, isLoading: isKnowledgeLoading } =
-    useQuery({
-      queryKey: ['chat-knowledge-usage', sessionId],
-      enabled:
-        !IS_ROUND_A_MOCK &&
-        Boolean(sessionId) &&
-        activeTab.kind === 'knowledge',
-      queryFn: () => adminApi.getTrajectoryDetail(sessionId),
-      retry: false,
-    })
+  const {
+    data: coreTrajectoryDetail,
+    isLoading: isKnowledgeLoading,
+    isError: isKnowledgeError,
+    error: knowledgeError,
+    refetch: refetchKnowledge,
+  } = useQuery({
+    queryKey: ['chat-knowledge-usage', sessionId],
+    enabled:
+      !IS_ROUND_A_MOCK &&
+      Boolean(sessionId) &&
+      activeTab.kind === 'knowledge',
+    queryFn: () => adminApi.getTrajectoryDetail(sessionId),
+    retry: false,
+  })
 
   const { data: harnessStateForReflect } = useQuery({
     queryKey: ['admin-harness'],
@@ -324,35 +517,22 @@ function PanelInner({
     retry: false,
   })
 
-  const knowledgeRelPath = useMemo(() => {
-    if (!selectedKnowledgePath) return null
-    if (selectedKnowledgePath.includes('harness_active/memory/')) {
-      return `memory/${selectedKnowledgePath.split('harness_active/memory/')[1]}`
-    }
-    if (
-      selectedKnowledgePath.includes(
-        'knowledge_teacher/candidate_experiences/'
-      )
-    ) {
-      return `teacher_experiences/${selectedKnowledgePath.split('knowledge_teacher/candidate_experiences/')[1]}`
-    }
-    if (
-      selectedKnowledgePath.startsWith('memory/') ||
-      selectedKnowledgePath.startsWith('teacher_experiences/')
-    ) {
-      return selectedKnowledgePath
-    }
-    return null
-  }, [selectedKnowledgePath])
+  const knowledgeFileParams = useMemo(
+    () =>
+      selectedKnowledgePath
+        ? resolveKnowledgeFileParams(selectedKnowledgePath)
+        : null,
+    [selectedKnowledgePath]
+  )
 
   const {
     data: selectedKnowledgeFile,
     isLoading: isKnowledgeFileLoading,
     error: knowledgeFileError,
   } = useQuery({
-    queryKey: ['harness-file', knowledgeRelPath],
-    enabled: Boolean(knowledgeRelPath),
-    queryFn: () => adminApi.getHarnessFile({ relPath: knowledgeRelPath! }),
+    queryKey: ['harness-file', knowledgeFileParams],
+    enabled: Boolean(knowledgeFileParams),
+    queryFn: () => adminApi.getHarnessFile(knowledgeFileParams!),
     retry: false,
   })
 
@@ -920,12 +1100,19 @@ function PanelInner({
             liveKnowledge={liveKnowledge}
             coreUsage={coreTrajectoryDetail?.knowledge_usage ?? null}
             isLoading={isKnowledgeLoading}
+            isError={isKnowledgeError}
+            errorMessage={
+              knowledgeError instanceof Error
+                ? knowledgeError.message
+                : undefined
+            }
+            onRetry={() => void refetchKnowledge()}
             reflectionStatus={harnessStateForReflect?.reflection_status ?? null}
             selectedPath={selectedKnowledgePath}
             onSelectPath={(p) =>
               setSelectedKnowledgePath((prev) => (prev === p ? null : p))
             }
-            knowledgeRelPath={knowledgeRelPath}
+            hasWhitelistedParams={Boolean(knowledgeFileParams)}
             selectedFileContent={selectedKnowledgeFile?.content}
             isFileLoading={isKnowledgeFileLoading}
             fileError={
@@ -940,14 +1127,47 @@ function PanelInner({
   )
 }
 
+function StatusBadge({
+  status,
+  prefix,
+}: {
+  status: KnowledgeToolStatus
+  prefix?: string
+}) {
+  const label =
+    status === 'completed'
+      ? 'Thành công (Đã truy xuất)'
+      : status === 'running'
+        ? 'Đang thực hiện'
+        : status === 'error'
+          ? 'Thất bại'
+          : 'Chưa có dữ liệu kiểm chứng'
+  const cls =
+    status === 'completed'
+      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+      : status === 'running'
+        ? 'border-sky-200 bg-sky-50 text-sky-700'
+        : status === 'error'
+          ? 'border-rose-200 bg-rose-50 text-rose-700'
+          : 'border-amber-200 bg-amber-50 text-amber-800'
+  return (
+    <Badge variant='outline' className={`shrink-0 text-[10px] ${cls}`}>
+      {prefix ? `${prefix} · ${label}` : label}
+    </Badge>
+  )
+}
+
 function KnowledgeTraceTabView({
   liveKnowledge,
   coreUsage,
   isLoading,
+  isError,
+  errorMessage,
+  onRetry,
   reflectionStatus,
   selectedPath,
   onSelectPath,
-  knowledgeRelPath,
+  hasWhitelistedParams,
   selectedFileContent,
   isFileLoading,
   fileError,
@@ -955,6 +1175,9 @@ function KnowledgeTraceTabView({
   liveKnowledge?: LiveKnowledgeTrace
   coreUsage: KnowledgeUsageInfo | null
   isLoading: boolean
+  isError: boolean
+  errorMessage?: string
+  onRetry: () => void
   reflectionStatus: {
     live_session_reflect: string
     http_status?: number
@@ -963,44 +1186,43 @@ function KnowledgeTraceTabView({
   } | null
   selectedPath: string | null
   onSelectPath: (path: string) => void
-  knowledgeRelPath: string | null
+  hasWhitelistedParams: boolean
   selectedFileContent?: string
   isFileLoading: boolean
   fileError?: string
 }) {
-  const skillNames = useMemo(() => {
-    const map = new Map<
-      string,
-      { name: string; status: 'completed' | 'error' | 'running' }
-    >()
-    for (const s of liveKnowledge?.skillCalls ?? []) {
-      map.set(s.name, { name: s.name, status: s.status })
-    }
-    if (coreUsage?.measured) {
-      for (const name of coreUsage.skill_calls) {
-        if (!map.has(name)) map.set(name, { name, status: 'completed' })
-      }
-    }
-    return Array.from(map.values())
-  }, [coreUsage, liveKnowledge?.skillCalls])
+  const skillRecords = useMemo(
+    () => mergeSkillCalls(liveKnowledge?.skillCalls, coreUsage),
+    [coreUsage, liveKnowledge?.skillCalls]
+  )
 
-  const memoryPaths = useMemo(() => {
-    const set = new Set<string>()
-    for (const m of liveKnowledge?.memoryReads ?? []) set.add(m.path)
-    if (coreUsage?.measured) {
-      for (const p of coreUsage.memory_reads) set.add(p)
-    }
-    return Array.from(set)
-  }, [coreUsage, liveKnowledge?.memoryReads])
+  const memoryRecords = useMemo(
+    () =>
+      mergeReadCalls(
+        liveKnowledge?.memoryReads,
+        coreUsage?.memory_reads,
+        coreUsage?.measured,
+        'memory'
+      ),
+    [coreUsage?.measured, coreUsage?.memory_reads, liveKnowledge?.memoryReads]
+  )
 
-  const expPaths = useMemo(() => {
-    const set = new Set<string>()
-    for (const e of liveKnowledge?.experienceReads ?? []) set.add(e.path)
-    if (coreUsage?.measured) {
-      for (const p of coreUsage.experience_reads) set.add(p)
-    }
-    return Array.from(set)
-  }, [coreUsage, liveKnowledge?.experienceReads])
+  const expRecords = useMemo(
+    () =>
+      mergeReadCalls(
+        liveKnowledge?.experienceReads,
+        coreUsage?.experience_reads,
+        coreUsage?.measured,
+        'unknown'
+      ),
+    [
+      coreUsage?.experience_reads,
+      coreUsage?.measured,
+      liveKnowledge?.experienceReads,
+    ]
+  )
+
+  const isTelemetryMeasured = coreUsage?.measured === true
 
   return (
     <div className='min-w-0 space-y-3'>
@@ -1010,6 +1232,22 @@ function KnowledgeTraceTabView({
         <strong>Đã truy xuất (Retrieved) ≠ Đã vận dụng (Applied)</strong>.
       </div>
 
+      {isError && (
+        <div className='flex items-center justify-between gap-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700'>
+          <span className='min-w-0 truncate'>
+            Không tải được telemetry kiến thức:{' '}
+            {errorMessage || 'Lỗi kết nối Core'}
+          </span>
+          <button
+            type='button'
+            onClick={onRetry}
+            className='shrink-0 rounded border border-rose-200 bg-white px-2 py-0.5 font-medium text-rose-700 hover:bg-rose-100'
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
+
       <div className='space-y-1.5 rounded-lg border border-slate-200 bg-white p-3'>
         <div className='flex items-center justify-between gap-2'>
           <div className='flex items-center gap-1.5 font-medium text-slate-900'>
@@ -1017,43 +1255,43 @@ function KnowledgeTraceTabView({
             <span>Native Skill AI đã chủ động gọi</span>
           </div>
           <Badge variant='outline' className='text-[10px] text-slate-600'>
-            {skillNames.length}
+            {skillRecords.length > 0
+              ? skillRecords.length
+              : isTelemetryMeasured
+                ? 0
+                : 'Chưa có dữ liệu kiểm chứng'}
           </Badge>
         </div>
-        {isLoading && skillNames.length === 0 ? (
+        {isLoading && skillRecords.length === 0 ? (
           <div className='text-slate-500'>Đang kiểm tra trace từ Core...</div>
-        ) : skillNames.length === 0 ? (
-          <div className='text-slate-500'>
-            {coreUsage?.measured === false
-              ? 'Chưa đồng bộ telemetry từ Core (measured: false).'
-              : 'Phiên này chưa có lệnh gọi skill nào.'}
+        ) : skillRecords.length === 0 ? (
+          <div className='flex items-center justify-between gap-2 text-slate-500'>
+            <span>
+              {isTelemetryMeasured
+                ? 'Phiên này chưa có lệnh gọi skill nào.'
+                : 'Chưa có dữ liệu kiểm chứng từ Core telemetry.'}
+            </span>
+            {!isTelemetryMeasured && !isError && (
+              <button
+                type='button'
+                onClick={onRetry}
+                className='shrink-0 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-700 hover:bg-slate-100'
+              >
+                Làm mới
+              </button>
+            )}
           </div>
         ) : (
           <ul className='space-y-1'>
-            {skillNames.map((sk) => (
+            {skillRecords.map((sk) => (
               <li
-                key={sk.name}
+                key={sk.key}
                 className='flex items-center justify-between gap-2 rounded border border-slate-100 bg-slate-50 px-2.5 py-1.5'
               >
-                <span className='font-mono font-medium text-slate-900'>
-                  {sk.name}
+                <span className='min-w-0 truncate font-mono font-medium text-slate-900'>
+                  {sk.label}
                 </span>
-                <Badge
-                  variant='outline'
-                  className={
-                    sk.status === 'error'
-                      ? 'border-rose-200 bg-rose-50 text-[10px] text-rose-700'
-                      : sk.status === 'running'
-                        ? 'border-sky-200 bg-sky-50 text-[10px] text-sky-700'
-                        : 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
-                  }
-                >
-                  {sk.status === 'error'
-                    ? 'Lỗi'
-                    : sk.status === 'running'
-                      ? 'Đang gọi'
-                      : 'Đã truy xuất'}
-                </Badge>
+                <StatusBadge status={sk.status} />
               </li>
             ))}
           </ul>
@@ -1066,51 +1304,47 @@ function KnowledgeTraceTabView({
           <span>Memory & Experience đã đọc (read tool)</span>
         </div>
 
-        {memoryPaths.length === 0 && expPaths.length === 0 ? (
+        {memoryRecords.length === 0 && expRecords.length === 0 ? (
           <div className='text-slate-500'>
-            {coreUsage?.measured === false
-              ? 'Chưa đồng bộ telemetry từ Core (measured: false).'
-              : 'Phiên này chưa đọc tệp Memory hoặc Experience nào.'}
+            {isTelemetryMeasured
+              ? 'Phiên này chưa đọc tệp Memory hoặc Experience nào.'
+              : 'Chưa có dữ liệu kiểm chứng từ Core telemetry.'}
           </div>
         ) : (
           <div className='space-y-1.5'>
-            {memoryPaths.map((p) => (
+            {memoryRecords.map((m) => (
               <button
-                key={`mem-${p}`}
+                key={m.key}
                 type='button'
-                onClick={() => onSelectPath(p)}
+                onClick={() => onSelectPath(m.label)}
                 className='flex w-full items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left hover:bg-slate-100'
               >
                 <span className='min-w-0 truncate font-mono text-[11px] text-slate-800'>
-                  {p}
+                  {m.label}
                 </span>
-                <Badge
-                  variant='outline'
-                  className='shrink-0 border-violet-200 bg-violet-50 text-[10px] text-violet-700'
-                >
-                  Memory · Đã truy xuất
-                </Badge>
+                <StatusBadge status={m.status} prefix='Memory' />
               </button>
             ))}
-            {expPaths.map((p) => (
+            {expRecords.map((e) => (
               <button
-                key={`exp-${p}`}
+                key={e.key}
                 type='button'
-                onClick={() => onSelectPath(p)}
+                onClick={() => onSelectPath(e.label)}
                 className='flex w-full items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left hover:bg-slate-100'
               >
                 <span className='min-w-0 truncate font-mono text-[11px] text-slate-800'>
-                  {p}
+                  {e.label}
                 </span>
-                <Badge
-                  variant='outline'
-                  className='shrink-0 border-sky-200 bg-sky-50 text-[10px] text-sky-700'
-                >
-                  {p.includes('knowledge_teacher') ||
-                  p.includes('teacher_experiences')
-                    ? 'Teacher · Đã truy xuất'
-                    : 'Experience · Đã truy xuất'}
-                </Badge>
+                <StatusBadge
+                  status={e.status}
+                  prefix={
+                    e.provenance === 'teacher_candidate'
+                      ? 'Teacher'
+                      : e.provenance === 'local_learned'
+                        ? 'Local'
+                        : 'Experience'
+                  }
+                />
               </button>
             ))}
           </div>
@@ -1121,7 +1355,7 @@ function KnowledgeTraceTabView({
             <div className='mb-1 truncate font-mono text-[11px] text-slate-500'>
               {selectedPath}
             </div>
-            {!knowledgeRelPath ? (
+            {!hasWhitelistedParams ? (
               <div className='text-[11px] text-slate-600'>
                 Đường dẫn nằm ngoài whitelist `/api/admin/harness/file` — chỉ
                 hiển thị đường dẫn đã ghi nhận trong trace.

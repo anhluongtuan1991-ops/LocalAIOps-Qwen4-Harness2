@@ -1116,17 +1116,21 @@ export const adminApi = {
       const data = await fetchAdminJson<{
         files?: string[]
         library_index?: string
-        library_entries?: Array<{
-          session_id?: string
-          provenance?: string
-          title?: string
-          cue?: string
-          summary?: string
-          content?: string
-          harness_path?: string
-          why_path?: string
-          always_on_chars?: string
-        }>
+        library_entries?: Array<
+          | string
+          | {
+              id?: string
+              session_id?: string
+              provenance?: string
+              title?: string
+              cue?: string
+              summary?: string
+              content?: string
+              harness_path?: string
+              why_path?: string
+              always_on_chars?: string
+            }
+        >
         workspace_files?: string[]
         active_workspace?: string
         harness2_count?: number
@@ -1135,9 +1139,26 @@ export const adminApi = {
         skills?: {
           installed_count?: number | null
           discovered_count?: number | null
+          workspace_staged_count?: number | null
           installed?: SkillMeta[]
           discovered?: SkillMeta[]
+          workspace_staged?: SkillMeta[]
+          runtime_discovery?: {
+            status?: 'unknown' | 'measured'
+            count?: number | null
+            names?: string[]
+            reason?: string
+          } | null
         } | null
+        local_experience_entries?: Array<{
+          session_id?: string
+          rel_path?: string
+          provenance?: string
+          bytes?: number
+          title?: string
+          cue?: string
+          summary?: string
+        }>
         memory?: MemoryStatusInfo | null
         teacher_experiences?: {
           count?: number | null
@@ -1204,11 +1225,14 @@ export const adminApi = {
         const key = item.id ?? item.session_id
         if (key) apiExpMap.set(key, item)
       }
-      for (const item of data.library_entries ?? []) {
-        if (item.session_id && !apiExpMap.has(item.session_id)) {
-          apiExpMap.set(item.session_id, {
-            id: item.session_id,
-            session_id: item.session_id,
+      for (const rawItem of data.library_entries ?? []) {
+        const item =
+          typeof rawItem === 'string' ? { session_id: rawItem } : rawItem
+        const sid = item.session_id ?? ('id' in item ? item.id : undefined)
+        if (sid && !apiExpMap.has(sid)) {
+          apiExpMap.set(sid, {
+            id: sid,
+            session_id: sid,
             title: item.title,
             cue: item.cue,
             summary: item.summary,
@@ -1220,10 +1244,41 @@ export const adminApi = {
         }
       }
 
-      const rawExpSource =
+      for (const locItem of data.local_experience_entries ?? []) {
+        const sid = locItem.session_id
+        if (sid && !apiExpMap.has(sid)) {
+          apiExpMap.set(sid, {
+            id: sid,
+            session_id: sid,
+            title: locItem.title ?? sid,
+            cue: locItem.cue,
+            summary: locItem.summary,
+            why_path: locItem.rel_path,
+          })
+        }
+      }
+
+      const normalizedLibraryEntries = (data.library_entries ?? []).map(
+        (rawItem) =>
+          typeof rawItem === 'string'
+            ? { id: rawItem, session_id: rawItem }
+            : rawItem
+      )
+
+      const rawExpSource: NonNullable<typeof data.experiences> =
         (data.experiences && data.experiences.length > 0
           ? data.experiences
-          : data.library_entries) ?? []
+          : data.local_experience_entries &&
+              data.local_experience_entries.length > 0
+            ? data.local_experience_entries.map((l) => ({
+                id: l.session_id,
+                session_id: l.session_id,
+                title: l.title ?? l.session_id,
+                cue: l.cue,
+                summary: l.summary,
+                why_path: l.rel_path,
+              }))
+            : normalizedLibraryEntries) ?? []
 
       const experiences: ExperienceEntry[] =
         parsedFromIndex.length > 0
@@ -1330,17 +1385,44 @@ export const adminApi = {
                 typeof data.skills.discovered_count === 'number'
                   ? data.skills.discovered_count
                   : null,
+              workspace_staged_count:
+                typeof data.skills.workspace_staged_count === 'number'
+                  ? data.skills.workspace_staged_count
+                  : null,
               installed: Array.isArray(data.skills.installed)
                 ? data.skills.installed
                 : [],
               discovered: Array.isArray(data.skills.discovered)
                 ? data.skills.discovered
                 : [],
+              workspace_staged: Array.isArray(data.skills.workspace_staged)
+                ? data.skills.workspace_staged
+                : [],
+              runtime_discovery: data.skills.runtime_discovery
+                ? {
+                    status:
+                      data.skills.runtime_discovery.status === 'measured'
+                        ? 'measured'
+                        : 'unknown',
+                    count:
+                      typeof data.skills.runtime_discovery.count === 'number'
+                        ? data.skills.runtime_discovery.count
+                        : null,
+                    names: Array.isArray(data.skills.runtime_discovery.names)
+                      ? data.skills.runtime_discovery.names
+                      : [],
+                    reason: data.skills.runtime_discovery.reason,
+                  }
+                : null,
             }
           : null,
         memory: data.memory
           ? {
               primary_source: String(data.memory.primary_source ?? ''),
+              rel_path:
+                typeof data.memory.rel_path === 'string'
+                  ? data.memory.rel_path
+                  : undefined,
               bytes:
                 typeof data.memory.bytes === 'number' ? data.memory.bytes : null,
               sha256:

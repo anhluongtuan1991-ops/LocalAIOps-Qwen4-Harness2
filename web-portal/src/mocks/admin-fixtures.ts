@@ -94,16 +94,18 @@ export interface HarnessSyncItem {
 }
 
 export interface SkillMeta {
-  id: string
+  id?: string
   name: string
   description?: string
   bytes?: number
+  sha256?: string
   rel_path?: string
   source?: string
 }
 
 export interface MemoryStatusInfo {
   primary_source: string
+  rel_path?: string
   bytes: number | null
   sha256: string | null
   in_sync_with_live: boolean | null
@@ -128,11 +130,30 @@ export interface ReflectionStatusInfo {
   ppc_endpoint?: string
 }
 
+export type KnowledgeToolStatus =
+  | 'completed'
+  | 'error'
+  | 'running'
+  | 'unknown'
+
+export interface KnowledgeUsageEvent {
+  id?: string
+  tool_call_id?: string
+  name?: string
+  path?: string
+  status?: KnowledgeToolStatus
+  error?: string | null
+  provenance?: string
+}
+
 export interface KnowledgeUsageInfo {
-  measured: boolean
-  skill_calls: string[]
-  experience_reads: string[]
-  memory_reads: string[]
+  measured: boolean | null
+  retrieval_status?: 'measured' | 'unknown'
+  application_status?: string
+  failed_or_pending_calls?: number
+  skill_calls: Array<string | KnowledgeUsageEvent>
+  experience_reads: Array<string | KnowledgeUsageEvent>
+  memory_reads: Array<string | KnowledgeUsageEvent>
 }
 
 export interface HarnessState {
@@ -147,9 +168,17 @@ export interface HarnessState {
   skills_count?: number | null
   skills?: {
     installed_count: number | null
-    discovered_count: number | null
+    discovered_count?: number | null
+    workspace_staged_count?: number | null
     installed: SkillMeta[]
-    discovered: SkillMeta[]
+    discovered?: SkillMeta[]
+    workspace_staged?: SkillMeta[]
+    runtime_discovery?: {
+      status: 'unknown' | 'measured'
+      count: number | null
+      names: string[]
+      reason?: string
+    } | null
   } | null
   memory?: MemoryStatusInfo | null
   teacher_experiences?: {
