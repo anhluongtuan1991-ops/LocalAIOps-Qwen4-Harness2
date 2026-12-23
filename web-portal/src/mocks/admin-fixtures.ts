@@ -128,15 +128,18 @@ export interface PpcCandidateEntry {
   bytes?: number | null
   sha256?: string | null
   version?: string | null
-  review_status?: 'candidate' | 'pending_review' | 'admitted' | 'rejected' | string
-  cue?: string
-  lesson?: string
-  evidence?: string
+  review_status: 'pending_review' | 'accepted' | 'admitted' | 'rejected' | 'incomplete' | 'unknown' | string
+  cue?: string | null
+  lesson?: string | null
+  evidence?: string | null
   confidence?: string | number | null
-  applicable_conditions?: string
-  limitations?: string
-  run_id?: string
-  updated_at?: string
+  conditions?: string | null
+  applicable_conditions?: string | null
+  limitations?: string | null
+  run_id?: string | null
+  promoted_rel_path?: string | null
+  review_note?: string | null
+  updated_at?: string | null
 }
 
 export interface PpcLastResult {
@@ -145,6 +148,7 @@ export interface PpcLastResult {
   error_code?: string
   task_id?: string
   candidate_id?: string
+  rel_path?: string
   error?: string
   timestamp?: string
   summary?: string
@@ -224,7 +228,7 @@ export interface HarnessState {
     index_path: string | null
     entries: TeacherExperienceMeta[]
   } | null
-  candidate_experiences?: PpcCandidateEntry[]
+  candidate_experiences?: PpcCandidateEntry[] | null
   reflection_status?: ReflectionStatusInfo | null
   last_manifest?: {
     id?: string
@@ -234,9 +238,16 @@ export interface HarnessState {
   } | null
   ppc_state: {
     mode: 'SEQ' | 'AGG' | 'IDLE'
+    status?: string | null
     running?: boolean
     active_job: string | null
     active_task_id?: string | null
+    slots?: {
+      parallel?: number | null
+      active?: number | null
+      queued?: number | null
+      available?: number | null
+    } | null
     last_result?: PpcLastResult | null
     selector_strategy: string
     last_run_at: string

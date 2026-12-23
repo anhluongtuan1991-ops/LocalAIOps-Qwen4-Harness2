@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertCircle,
@@ -206,9 +206,11 @@ function SafeMarkdownView({ markdown }: { markdown: string }) {
 function HarnessFileMarkdownPanel({
   relPath,
   label,
+  onLoaded,
 }: {
   relPath: string
   label?: string
+  onLoaded?: (info: { content: string; sha256?: string }) => void
 }) {
   const [copied, setCopied] = useState(false)
   const { data, isLoading, error } = useQuery({
@@ -217,6 +219,12 @@ function HarnessFileMarkdownPanel({
     retry: false,
   })
   const content = data?.content || ''
+
+  useEffect(() => {
+    if (data?.content) {
+      onLoaded?.({ content: data.content, sha256: data.sha256 })
+    }
+  }, [data?.content, data?.sha256, onLoaded])
 
   return (
     <div className='mt-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700'>
@@ -341,12 +349,24 @@ export function AiopsPpcPage() {
   } | null>(null)
   const [reviewBusy, setReviewBusy] = useState(false)
   const [reviewError, setReviewError] = useState<string | null>(null)
+  const [viewedSnapshots, setViewedSnapshots] = useState<
+    Record<string, { content: string; sha256: string }>
+  >({})
+  const [snapshotLoading, setSnapshotLoading] = useState(false)
+  const [snapshotError, setSnapshotError] = useState<string | null>(null)
 
   const [ppcTaskId, setPpcTaskId] = useState('')
   const [ppcPrompt, setPpcPrompt] = useState('')
   const [ppcSubmitting, setPpcSubmitting] = useState(false)
   const [ppcRunError, setPpcRunError] = useState<string | null>(null)
   const [ppcRunNotice, setPpcRunNotice] = useState<string | null>(null)
+  const [trackedTaskId, setTrackedTaskId] = useState<string>(() => {
+    try {
+      return window.sessionStorage?.getItem('k4_manual_ppc_task_id') || ''
+    } catch {
+      return ''
+    }
+  })
 
   const [skillSearch, setSkillSearch] = useState('')
   const [expandedSkillPath, setExpandedSkillPath] = useState<string | null>(null)
@@ -369,8 +389,45 @@ export function AiopsPpcPage() {
     refetchInterval: (q) => (q.state.data?.ppc_state?.running ? 3000 : false),
   })
 
-  const candidateList = data?.candidate_experiences ?? []
+  const candidateList = data?.candidate_experiences ?? null
   const isPpcRunning = data?.ppc_state?.running === true || ppcSubmitting
+
+  const loadCandidateSnapshot = async (cand: PpcCandidateEntry) => {
+    setSnapshotLoading(true)
+    setSnapshotError(null)
+    try {
+      const file = await adminApi.getHarnessFile({ relPath: cand.rel_path })
+      if (!file.sha256) {
+        throw new Error(
+          'Máy chủ không trả về mã kiểm tra SHA-256 khi đọc EXPERIENCE.md.'
+        )
+      }
+      setViewedSnapshots((prev) => ({
+        ...prev,
+        [cand.task_id]: { content: file.content, sha256: file.sha256! },
+      }))
+    } catch (err) {
+      setSnapshotError(
+        err instanceof Error
+          ? err.message
+          : 'Không đọc được nội dung EXPERIENCE.md để xác minh SHA-256.'
+      )
+    } finally {
+      setSnapshotLoading(false)
+    }
+  }
+
+  const openReviewDialog = (
+    cand: PpcCandidateEntry,
+    decision: 'accept' | 'reject'
+  ) => {
+    setReviewError(null)
+    setSnapshotError(null)
+    setReviewTarget({ candidate: cand, decision })
+    if (!viewedSnapshots[cand.task_id]) {
+      void loadCandidateSnapshot(cand)
+    }
+  }
 
   const handleRunManualPpc = async () => {
     const taskId = ppcTaskId.trim()
@@ -379,6 +436,12 @@ export function AiopsPpcPage() {
     setPpcSubmitting(true)
     setPpcRunError(null)
     setPpcRunNotice(null)
+    setTrackedTaskId(taskId)
+    try {
+      window.sessionStorage?.setItem('k4_manual_ppc_task_id', taskId)
+    } catch {
+      // ignore storage failure
+    }
     try {
       const res = await adminApi.runManualPpc({
         task_id: taskId,
@@ -386,7 +449,7 @@ export function AiopsPpcPage() {
         k: 1,
       })
       setPpcRunNotice(
-        `Đã gửi tác vụ PPC "${res.task_id ?? taskId}" (${res.status ?? 'đang xử lý'}).`
+        `PPC "${res.task_id}" — ${res.status}${res.rel_path ? ` (${res.rel_path})` : ''}.`
       )
       await queryClient.invalidateQueries({ queryKey: ['admin-harness'] })
     } catch (err) {
@@ -401,8 +464,25 @@ export function AiopsPpcPage() {
     }
   }
 
+  const activeViewedSnapshot = reviewTarget
+    ? viewedSnapshots[reviewTarget.candidate.task_id]
+    : undefined
+  const isStaleChecksum = Boolean(
+    reviewTarget &&
+      activeViewedSnapshot?.sha256 &&
+      reviewTarget.candidate.sha256 &&
+      activeViewedSnapshot.sha256 !== reviewTarget.candidate.sha256
+  )
+
   const handleConfirmReview = async () => {
-    if (!reviewTarget || reviewBusy) return
+    if (!reviewTarget || reviewBusy || isStaleChecksum) return
+    const viewedSha = activeViewedSnapshot?.sha256
+    if (!viewedSha) {
+      setReviewError(
+        'Chưa có mã SHA-256 của nội dung đã xem. Vui lòng đọc EXPERIENCE.md trước khi xác nhận.'
+      )
+      return
+    }
     setReviewBusy(true)
     setReviewError(null)
     try {
@@ -410,12 +490,12 @@ export function AiopsPpcPage() {
         task_id: reviewTarget.candidate.task_id,
         decision: reviewTarget.decision,
         version: reviewTarget.candidate.version,
-        sha256: reviewTarget.candidate.sha256,
+        sha256: viewedSha,
       })
       toast.success(
         reviewTarget.decision === 'accept'
-          ? `Đã tiếp nhận "${res.task_id ?? reviewTarget.candidate.task_id}" (${res.status ?? 'OK'})`
-          : `Đã từ chối "${res.task_id ?? reviewTarget.candidate.task_id}" (${res.status ?? 'OK'})`
+          ? `Đã tiếp nhận "${res.task_id}" (${res.status})`
+          : `Đã từ chối "${res.task_id}" (${res.status})`
       )
       setReviewTarget(null)
       await queryClient.invalidateQueries({ queryKey: ['admin-harness'] })
@@ -425,6 +505,7 @@ export function AiopsPpcPage() {
           ? err.message
           : 'Thao tác xem xét ứng viên thất bại.'
       )
+      await queryClient.invalidateQueries({ queryKey: ['admin-harness'] })
     } finally {
       setReviewBusy(false)
     }
@@ -602,7 +683,9 @@ export function AiopsPpcPage() {
             <TabsTrigger value='library' className='max-w-full whitespace-normal text-left'>
               Experience Library (
               {data ? `${data.experiences.length} Local` : '—'}
-              {data ? ` · ${candidateList.length} Ứng viên` : ''}
+              {data
+                ? ` · ${candidateList ? `${candidateList.length} Ứng viên` : 'Ứng viên: ?'}`
+                : ''}
               {typeof data?.teacher_experiences?.count === 'number'
                 ? ` · ${data.teacher_experiences.count} Teacher`
                 : ''}
@@ -827,21 +910,34 @@ export function AiopsPpcPage() {
                 </div>
                 <span className='text-xs text-slate-500'>
                   Số lượng:{' '}
-                  <strong>{data ? candidateList.length : 'Chưa có dữ liệu kiểm chứng'}</strong>
+                  <strong>
+                    {candidateList !== null
+                      ? candidateList.length
+                      : 'Chưa có dữ liệu kiểm chứng'}
+                  </strong>
                 </span>
               </div>
 
               <div className='rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] text-slate-600'>
                 Ứng viên do tác vụ PPC riêng tạo ra (chưa cộng vào kho Local đã
-                tiếp nhận). Chỉ được đưa vào kho sử dụng sau khi Owner xem nội
-                dung và xác nhận tiếp nhận.
+                tiếp nhận). Chỉ được đưa vào kho sử dụng sau khi Owner đọc{' '}
+                <code className='font-mono'>EXPERIENCE.md</code> và xác nhận đúng
+                SHA-256.
               </div>
 
-              {candidateList.length === 0 ? (
+              {isLoading ? (
+                <div className='rounded-md border border-slate-200 px-3 py-3 text-center text-xs text-slate-500'>
+                  Đang tải danh sách ứng viên PPC...
+                </div>
+              ) : candidateList === null ? (
+                <div className='rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900'>
+                  Chưa có dữ liệu kiểm chứng{' '}
+                  <code className='font-mono'>candidate_experience_entries</code>{' '}
+                  từ Core <code className='font-mono'>/api/admin/harness</code>.
+                </div>
+              ) : candidateList.length === 0 ? (
                 <div className='rounded-md border border-dashed border-slate-200 px-3 py-3 text-center text-xs text-slate-500'>
-                  {data
-                    ? 'Chưa có ứng viên PPC nào.'
-                    : 'Chưa có dữ liệu kiểm chứng từ Core.'}
+                  Chưa có ứng viên PPC nào (0).
                 </div>
               ) : (
                 <div className='divide-y divide-slate-200 rounded-md border border-slate-200'>
@@ -849,7 +945,12 @@ export function AiopsPpcPage() {
                     const isOpen = expandedCandidateId === cand.task_id
                     const isLowConf =
                       typeof cand.confidence === 'string' &&
-                      cand.confidence.toLowerCase() === 'low'
+                      cand.confidence.toLowerCase().startsWith('low')
+                    const st = cand.review_status
+                    const canAccept = st === 'pending_review'
+                    const canReject = st === 'pending_review' || st === 'accepted' || st === 'admitted'
+                    const condDisplay =
+                      cand.conditions ?? cand.applicable_conditions ?? null
                     return (
                       <div key={cand.task_id} className='px-3 py-3'>
                         <div className='flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between'>
@@ -861,22 +962,24 @@ export function AiopsPpcPage() {
                               <Badge
                                 variant='outline'
                                 className={
-                                  cand.review_status === 'accepted' ||
-                                  cand.review_status === 'admitted'
+                                  st === 'accepted' || st === 'admitted'
                                     ? 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
-                                    : cand.review_status === 'rejected'
+                                    : st === 'rejected'
                                       ? 'border-rose-200 bg-rose-50 text-[10px] text-rose-700'
-                                      : 'border-amber-200 bg-amber-50 text-[10px] text-amber-800'
+                                      : st === 'pending_review'
+                                        ? 'border-amber-200 bg-amber-50 text-[10px] text-amber-800'
+                                        : 'border-slate-200 bg-slate-50 text-[10px] text-slate-600'
                                 }
                               >
-                                {cand.review_status === 'accepted' ||
-                                cand.review_status === 'admitted'
+                                {st === 'accepted' || st === 'admitted'
                                   ? 'Đã tiếp nhận'
-                                  : cand.review_status === 'rejected'
+                                  : st === 'rejected'
                                     ? 'Đã từ chối'
-                                    : cand.review_status === 'pending_review'
+                                    : st === 'pending_review'
                                       ? 'Chờ duyệt'
-                                      : 'Ứng viên (Chưa duyệt)'}
+                                      : st === 'incomplete'
+                                        ? 'Chưa hoàn chỉnh'
+                                        : 'Chưa có dữ liệu kiểm chứng'}
                               </Badge>
                               {cand.confidence !== null &&
                                 cand.confidence !== undefined && (
@@ -908,12 +1011,10 @@ export function AiopsPpcPage() {
                                 <strong>Bài học:</strong> {cand.lesson}
                               </p>
                             )}
-                            {cand.applicable_conditions && (
-                              <p className='text-[11px] text-slate-600'>
-                                <strong>Điều kiện áp dụng:</strong>{' '}
-                                {cand.applicable_conditions}
-                              </p>
-                            )}
+                            <p className='text-[11px] text-slate-600'>
+                              <strong>Điều kiện áp dụng:</strong>{' '}
+                              {condDisplay ?? 'Chưa có dữ liệu kiểm chứng'}
+                            </p>
                             {cand.limitations && (
                               <p className='text-[11px] text-slate-600'>
                                 <strong>Hạn chế:</strong> {cand.limitations}
@@ -957,18 +1058,8 @@ export function AiopsPpcPage() {
                               size='sm'
                               variant='outline'
                               className='h-7 border-emerald-200 bg-emerald-50 px-2 text-[11px] text-emerald-700 hover:bg-emerald-100'
-                              disabled={
-                                cand.review_status === 'accepted' ||
-                                cand.review_status === 'admitted' ||
-                                reviewBusy
-                              }
-                              onClick={() => {
-                                setReviewError(null)
-                                setReviewTarget({
-                                  candidate: cand,
-                                  decision: 'accept',
-                                })
-                              }}
+                              disabled={!canAccept || reviewBusy}
+                              onClick={() => openReviewDialog(cand, 'accept')}
                             >
                               <Check className='mr-1 size-3' />
                               Tiếp nhận
@@ -978,16 +1069,8 @@ export function AiopsPpcPage() {
                               size='sm'
                               variant='outline'
                               className='h-7 border-rose-200 bg-rose-50 px-2 text-[11px] text-rose-700 hover:bg-rose-100'
-                              disabled={
-                                cand.review_status === 'rejected' || reviewBusy
-                              }
-                              onClick={() => {
-                                setReviewError(null)
-                                setReviewTarget({
-                                  candidate: cand,
-                                  decision: 'reject',
-                                })
-                              }}
+                              disabled={!canReject || reviewBusy}
+                              onClick={() => openReviewDialog(cand, 'reject')}
                             >
                               <X className='mr-1 size-3' />
                               Từ chối
@@ -999,6 +1082,22 @@ export function AiopsPpcPage() {
                           <HarnessFileMarkdownPanel
                             relPath={cand.rel_path}
                             label={cand.rel_path}
+                            onLoaded={(info) => {
+                              if (info.sha256) {
+                                setViewedSnapshots((prev) => {
+                                  const existing = prev[cand.task_id]
+                                  if (existing?.sha256 === info.sha256)
+                                    return prev
+                                  return {
+                                    ...prev,
+                                    [cand.task_id]: {
+                                      content: info.content,
+                                      sha256: info.sha256!,
+                                    },
+                                  }
+                                })
+                              }
+                            }}
                           />
                         )}
                       </div>
@@ -1014,19 +1113,62 @@ export function AiopsPpcPage() {
                     <Play className='size-3.5 text-sky-600' />
                     <span>Chạy PPC thủ công theo tác vụ riêng (Candidate-only · k=1)</span>
                   </div>
-                  <Badge
-                    variant='outline'
-                    className={
-                      data?.ppc_state?.running
-                        ? 'border-sky-200 bg-sky-50 text-[10px] text-sky-700'
-                        : 'border-slate-200 bg-white text-[10px] text-slate-600'
-                    }
-                  >
-                    {data?.ppc_state?.running
-                      ? `Đang chạy${data.ppc_state.active_task_id ? `: ${data.ppc_state.active_task_id}` : ''}`
-                      : engineMode}
-                  </Badge>
+                  <div className='flex flex-wrap items-center gap-1.5'>
+                    <span className='text-[11px] text-slate-500'>
+                      Slots:{' '}
+                      {data?.ppc_state?.slots
+                        ? `active ${data.ppc_state.slots.active ?? '?'} / queued ${data.ppc_state.slots.queued ?? '?'} / available ${data.ppc_state.slots.available ?? '?'}`
+                        : 'Chưa có dữ liệu kiểm chứng'}
+                    </span>
+                    <Badge
+                      variant='outline'
+                      className={
+                        data?.ppc_state?.running
+                          ? 'border-sky-200 bg-sky-50 text-[10px] text-sky-700'
+                          : data?.ppc_state?.status === 'queued'
+                            ? 'border-amber-200 bg-amber-50 text-[10px] text-amber-800'
+                            : data?.ppc_state?.status === 'SLOTS_BUSY' ||
+                                data?.ppc_state?.status === 'HOLD' ||
+                                data?.ppc_state?.status === 'deferred'
+                              ? 'border-amber-200 bg-amber-50 text-[10px] text-amber-800'
+                              : 'border-slate-200 bg-white text-[10px] text-slate-600'
+                      }
+                    >
+                      {data?.ppc_state?.running
+                        ? `Đang chạy${data.ppc_state.active_task_id ? `: ${data.ppc_state.active_task_id}` : ''}`
+                        : data?.ppc_state?.status === 'queued'
+                          ? 'Đang chờ hàng đợi'
+                          : data?.ppc_state?.status === 'SLOTS_BUSY' ||
+                              data?.ppc_state?.status === 'HOLD' ||
+                              data?.ppc_state?.status === 'deferred'
+                            ? `Tạm hoãn (${data.ppc_state.status})`
+                            : engineMode}
+                    </Badge>
+                  </div>
                 </div>
+
+                {trackedTaskId && (
+                  <div className='flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-700'>
+                    <span>
+                      Theo dõi Task ID: <code className='font-mono font-semibold'>{trackedTaskId}</code>
+                      {' · '}
+                      {data?.ppc_state?.running && data.ppc_state.active_task_id === trackedTaskId
+                        ? 'Đang chạy trên máy chủ'
+                        : candidateList?.some((c) => c.task_id === trackedTaskId)
+                          ? 'Đã có ứng viên trong danh sách'
+                          : data?.ppc_state?.last_result?.task_id === trackedTaskId
+                            ? `Trạng thái: ${data.ppc_state.last_result.status ?? (data.ppc_state.last_result.ok ? 'Thành công' : 'Thất bại')}`
+                            : 'Chưa có kết quả mới (không tự gửi lại)'}
+                    </span>
+                    <button
+                      type='button'
+                      onClick={() => void refetchHarness()}
+                      className='rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-100'
+                    >
+                      Kiểm tra lại trạng thái
+                    </button>
+                  </div>
+                )}
 
                 <p className='text-[11px] text-slate-500'>
                   {data?.reflection_status?.live_session_reflect === 'unavailable'
@@ -1797,15 +1939,55 @@ export function AiopsPpcPage() {
                     </code>
                   </span>
                 )}
-                {reviewTarget.candidate.sha256 && (
-                  <span>
-                    SHA-256:{' '}
-                    <code className='font-mono'>
-                      {reviewTarget.candidate.sha256.slice(0, 16)}
-                    </code>
-                  </span>
-                )}
+                <span>
+                  SHA-256 đã xem:{' '}
+                  <code className='font-mono'>
+                    {snapshotLoading
+                      ? 'Đang tải...'
+                      : activeViewedSnapshot?.sha256
+                        ? activeViewedSnapshot.sha256.slice(0, 16)
+                        : 'Chưa xác minh'}
+                  </code>
+                </span>
               </div>
+              {activeViewedSnapshot?.content && (
+                <pre className='max-h-36 overflow-auto rounded border border-slate-200 bg-white p-2 font-mono text-[10px] whitespace-pre-wrap text-slate-700'>
+                  {activeViewedSnapshot.content.slice(0, 1200)}
+                  {activeViewedSnapshot.content.length > 1200 ? '\n...' : ''}
+                </pre>
+              )}
+            </div>
+          )}
+
+          {snapshotError && (
+            <div className='flex items-center justify-between gap-2 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700'>
+              <span>{snapshotError}</span>
+              {reviewTarget && (
+                <button
+                  type='button'
+                  onClick={() => void loadCandidateSnapshot(reviewTarget.candidate)}
+                  className='shrink-0 rounded border border-rose-200 bg-white px-2 py-0.5 text-[11px] font-medium'
+                >
+                  Thử lại
+                </button>
+              )}
+            </div>
+          )}
+
+          {isStaleChecksum && reviewTarget && (
+            <div className='flex items-center justify-between gap-2 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900'>
+              <span>
+                Cảnh báo Stale Checksum: nội dung trên máy chủ (
+                {reviewTarget.candidate.sha256?.slice(0, 12)}) đã thay đổi sau
+                khi bạn đọc ({activeViewedSnapshot?.sha256.slice(0, 12)}).
+              </span>
+              <button
+                type='button'
+                onClick={() => void loadCandidateSnapshot(reviewTarget.candidate)}
+                className='shrink-0 rounded border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100'
+              >
+                Đọc lại nội dung mới
+              </button>
             </div>
           )}
 
@@ -1833,7 +2015,12 @@ export function AiopsPpcPage() {
               variant={
                 reviewTarget?.decision === 'reject' ? 'destructive' : 'default'
               }
-              disabled={reviewBusy}
+              disabled={
+                reviewBusy ||
+                snapshotLoading ||
+                isStaleChecksum ||
+                !activeViewedSnapshot?.sha256
+              }
               onClick={() => void handleConfirmReview()}
             >
               {reviewBusy ? (

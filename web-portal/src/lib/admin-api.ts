@@ -1514,6 +1514,12 @@ export const adminApi = {
                   c.task_id ?? c.id ?? c.session_id ?? ''
                 ).trim()
                 if (!taskId) return null
+                const condVal =
+                  typeof c.conditions === 'string'
+                    ? c.conditions
+                    : typeof c.applicable_conditions === 'string'
+                      ? c.applicable_conditions
+                      : null
                 return {
                   task_id: taskId,
                   rel_path: String(
@@ -1528,36 +1534,44 @@ export const adminApi = {
                       ? c.status
                       : typeof c.review_status === 'string'
                         ? c.review_status
-                        : 'pending_review',
-                  cue: typeof c.cue === 'string' ? c.cue : undefined,
-                  lesson: typeof c.lesson === 'string' ? c.lesson : undefined,
+                        : 'unknown',
+                  cue: typeof c.cue === 'string' ? c.cue : null,
+                  lesson: typeof c.lesson === 'string' ? c.lesson : null,
                   evidence:
-                    typeof c.evidence === 'string' ? c.evidence : undefined,
+                    typeof c.evidence === 'string' ? c.evidence : null,
                   confidence:
                     c.confidence !== undefined ? c.confidence : null,
-                  applicable_conditions:
-                    typeof c.applicable_conditions === 'string'
-                      ? c.applicable_conditions
-                      : undefined,
+                  conditions: condVal,
+                  applicable_conditions: condVal,
                   limitations:
-                    typeof c.limitations === 'string'
-                      ? c.limitations
-                      : undefined,
-                  run_id: typeof c.run_id === 'string' ? c.run_id : undefined,
+                    typeof c.limitations === 'string' ? c.limitations : null,
+                  run_id: typeof c.run_id === 'string' ? c.run_id : null,
+                  promoted_rel_path:
+                    typeof c.promoted_rel_path === 'string'
+                      ? c.promoted_rel_path
+                      : null,
+                  review_note:
+                    typeof c.review_note === 'string' ? c.review_note : null,
                   updated_at:
                     typeof c.reviewed_at === 'string'
                       ? c.reviewed_at
                       : typeof c.updated_at === 'string'
                         ? c.updated_at
-                        : undefined,
+                        : null,
                 }
               })
               .filter((x): x is PpcCandidateEntry => x !== null)
-          : [],
+          : null,
         reflection_status: data.reflection_status ?? null,
         last_manifest: lastManifest,
         ppc_state: {
           mode,
+          status:
+            typeof data.ppc_state?.status === 'string'
+              ? data.ppc_state.status
+              : running
+                ? 'running'
+                : null,
           running,
           active_job:
             typeof data.ppc_state?.active_job === 'string'
@@ -1566,6 +1580,35 @@ export const adminApi = {
           active_task_id:
             typeof data.ppc_state?.active_task_id === 'string'
               ? data.ppc_state.active_task_id
+              : null,
+          slots:
+            data.ppc_state?.slots && typeof data.ppc_state.slots === 'object'
+              ? {
+                  parallel:
+                    typeof (data.ppc_state.slots as Record<string, unknown>)
+                      .parallel === 'number'
+                      ? ((data.ppc_state.slots as Record<string, unknown>)
+                          .parallel as number)
+                      : null,
+                  active:
+                    typeof (data.ppc_state.slots as Record<string, unknown>)
+                      .active === 'number'
+                      ? ((data.ppc_state.slots as Record<string, unknown>)
+                          .active as number)
+                      : null,
+                  queued:
+                    typeof (data.ppc_state.slots as Record<string, unknown>)
+                      .queued === 'number'
+                      ? ((data.ppc_state.slots as Record<string, unknown>)
+                          .queued as number)
+                      : null,
+                  available:
+                    typeof (data.ppc_state.slots as Record<string, unknown>)
+                      .available === 'number'
+                      ? ((data.ppc_state.slots as Record<string, unknown>)
+                          .available as number)
+                      : null,
+                }
               : null,
           last_result: lastResult
             ? (lastResult as PpcLastResult)
@@ -1589,15 +1632,17 @@ export const adminApi = {
     k?: number
   }): Promise<{
     ok: boolean
-    status?: string
-    task_id?: string
+    status: string
+    task_id: string
     candidate_id?: string
+    rel_path?: string
     error?: string
     error_code?: string
   }> {
     if (IS_ROUND_A_MOCK) {
       throw new Error('Không hỗ trợ chạy PPC trong chế độ Mock.')
     }
+    const requestedTaskId = payload.task_id.trim()
     const res = await fetch('/api/admin/harness/improve', {
       method: 'POST',
       headers: {
@@ -1605,31 +1650,61 @@ export const adminApi = {
         Accept: 'application/json',
       },
       body: JSON.stringify({
-        task_id: payload.task_id.trim(),
+        task_id: requestedTaskId,
         prompt: payload.prompt.trim(),
         k: payload.k ?? 1,
         candidate_only: true,
       }),
     })
-    const data = (await res.json().catch(() => ({}))) as {
-      ok?: boolean
-      status?: string
-      task_id?: string
-      candidate_id?: string
-      error?: string
-      error_code?: string
-    }
-    if (!res.ok || data.ok === false) {
+    const raw = (await res.json().catch(() => null)) as Record<
+      string,
+      unknown
+    > | null
+    if (!raw || typeof raw !== 'object') {
       throw new Error(
-        data.error ||
-          `Không thể khởi chạy PPC (HTTP ${res.status}${data.error_code ? ` · ${data.error_code}` : ''})`
+        `Phản hồi PPC không hợp lệ (HTTP ${res.status}, không phải JSON).`
+      )
+    }
+    const errCode =
+      typeof raw.error_code === 'string' ? raw.error_code : undefined
+    const errMsg = typeof raw.error === 'string' ? raw.error : undefined
+    if (!res.ok || raw.ok !== true) {
+      throw new Error(
+        errMsg ||
+          `Không thể khởi chạy PPC (HTTP ${res.status}${errCode ? ` · ${errCode}` : ''})`
+      )
+    }
+    const respTaskId = typeof raw.task_id === 'string' ? raw.task_id.trim() : ''
+    if (!respTaskId || respTaskId !== requestedTaskId) {
+      throw new Error(
+        `Phản hồi PPC thiếu hoặc lệch task_id (nhận '${respTaskId || 'null'}', kỳ vọng '${requestedTaskId}').`
+      )
+    }
+    const respStatus =
+      typeof raw.status === 'string' ? raw.status : 'unknown'
+    const candidateId =
+      typeof raw.candidate_id === 'string' ? raw.candidate_id : undefined
+    const relPath =
+      typeof raw.rel_path === 'string'
+        ? raw.rel_path
+        : typeof raw.experience_path === 'string'
+          ? raw.experience_path
+          : undefined
+    const isDeferredOrAsync =
+      respStatus === 'running' ||
+      respStatus === 'queued' ||
+      respStatus === 'accepted'
+    if (!isDeferredOrAsync && !candidateId && !relPath) {
+      throw new Error(
+        `Backend trả HTTP 200 nhưng thiếu thông tin ứng viên (candidate_id / rel_path) cho '${requestedTaskId}'.`
       )
     }
     return {
       ok: true,
-      status: data.status,
-      task_id: data.task_id ?? payload.task_id,
-      candidate_id: data.candidate_id,
+      status: respStatus,
+      task_id: respTaskId,
+      candidate_id: candidateId,
+      rel_path: relPath,
     }
   },
 
@@ -1637,16 +1712,23 @@ export const adminApi = {
     task_id: string
     decision: 'accept' | 'reject'
     version?: string | null
-    sha256?: string | null
+    sha256: string
     reason?: string
   }): Promise<{
     ok: boolean
-    status?: string
-    task_id?: string
+    status: string
+    task_id: string
+    sha256?: string
     error?: string
   }> {
     if (IS_ROUND_A_MOCK) {
       throw new Error('Không hỗ trợ tiếp nhận/từ chối trong chế độ Mock.')
+    }
+    const checksum = payload.sha256?.trim()
+    if (!checksum) {
+      throw new Error(
+        'Thiếu mã kiểm tra SHA-256 của nội dung đã xem. Vui lòng mở đọc EXPERIENCE.md trước khi xác nhận.'
+      )
     }
     const action = payload.decision === 'accept' ? 'accept' : 'reject'
     const res = await fetch(
@@ -1658,28 +1740,56 @@ export const adminApi = {
           Accept: 'application/json',
         },
         body: JSON.stringify({
+          sha256: checksum,
+          expected_sha256: checksum,
           ...(payload.version ? { version: payload.version } : {}),
-          ...(payload.sha256 ? { sha256: payload.sha256 } : {}),
           ...(payload.reason ? { reason: payload.reason } : {}),
         }),
       }
     )
-    const data = (await res.json().catch(() => ({}))) as {
-      ok?: boolean
-      status?: string
-      task_id?: string
-      error?: string
-    }
-    if (!res.ok || data.ok === false) {
+    const raw = (await res.json().catch(() => null)) as Record<
+      string,
+      unknown
+    > | null
+    if (!raw || typeof raw !== 'object') {
       throw new Error(
-        data.error ||
-          `Thao tác ${payload.decision === 'accept' ? 'tiếp nhận' : 'từ chối'} thất bại (HTTP ${res.status})`
+        `Phản hồi xác nhận ứng viên không hợp lệ (HTTP ${res.status}).`
+      )
+    }
+    const errMsg = typeof raw.error === 'string' ? raw.error : undefined
+    const errCode =
+      typeof raw.error_code === 'string' ? raw.error_code : undefined
+    if (!res.ok || raw.ok !== true) {
+      throw new Error(
+        errMsg ||
+          `Thao tác ${action === 'accept' ? 'tiếp nhận' : 'từ chối'} thất bại (HTTP ${res.status}${errCode ? ` · ${errCode}` : ''})`
+      )
+    }
+    const respTaskId = typeof raw.task_id === 'string' ? raw.task_id : ''
+    const respStatus = typeof raw.status === 'string' ? raw.status : ''
+    if (respTaskId !== payload.task_id) {
+      throw new Error(
+        `Phản hồi lệch task_id ('${respTaskId || 'null'}' ≠ '${payload.task_id}').`
+      )
+    }
+    const expectedStatuses =
+      action === 'accept' ? ['accepted', 'admitted'] : ['rejected']
+    if (!expectedStatuses.includes(respStatus)) {
+      throw new Error(
+        `Trạng thái phản hồi không khớp quyết định ('${respStatus || 'null'}').`
+      )
+    }
+    const respSha = typeof raw.sha256 === 'string' ? raw.sha256 : undefined
+    if (respSha && respSha !== checksum) {
+      throw new Error(
+        `Cảnh báo stale checksum: nội dung trên máy chủ (${respSha.slice(0, 12)}) khác bản đã xem (${checksum.slice(0, 12)}).`
       )
     }
     return {
       ok: true,
-      status: data.status,
-      task_id: data.task_id ?? payload.task_id,
+      status: respStatus,
+      task_id: respTaskId,
+      sha256: respSha,
     }
   },
 
