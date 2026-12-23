@@ -36,3 +36,24 @@ Addressing Independent QA findings (`#7983340574`) per Owner Directive (`#798343
 ### Regression & Integrity Checks
 - `python -m pytest tests/ -q`: **`47 passed`** (including 6 new `C-F1`/`C-F2`/`C-F3` tests in `tests/test_k3_knowledge_integration.py`).
 - `git diff --name-only origin/main -- harness2/`: **empty** (`39/39` upstream files untouched).
+
+---
+
+## 4. K3-GO-LIVE — Official Deployment on `10.176.69.41` (`2026-12-23T15:13+07:00`)
+
+Per Owner Go-Live Directive (`#7983967112`), K3-FINAL (`cdfd987`) was selectively integrated onto official live `feature/issue-4-native-files` (`d92bced`) on branch `release/k3-go-live` (`e3d428e32b6ad4715902ccd1b5f0c0ea3467b6c9`) without overwriting Issue #4 attachment/library/monitor work:
+
+- **Deployed App (`/data/aiops-qwen4/app`):** `release/k3-go-live` @ `e3d428e32b6ad4715902ccd1b5f0c0ea3467b6c9`, `harness2/` **39/39 untouched**.
+- **Process States:**
+  - Backend `:18000`: restarted once cleanly (`PID 869572` -> **`PID 891184`**).
+  - Strata `:8080`: **`PID 803088`** untouched (`262144`, `Parallel=3`, `P5000 Helper=AUTO`, `qwen4-35b-a3b-compact`, `loaded=true`).
+  - OpenCode Serve `:4096`: **`PID 144204`** untouched.
+  - Temporary `:18002`: confirmed **not running**.
+- **Nginx `:8443` (`/etc/nginx/sites-enabled/aiops-portal.conf`):** Backed up to `/data/aiops-qwen4/backups/aiops-portal.conf.bak_k3`, updated read-only allowlist to include `/api/admin/harness(/(library/)?file)?`, reloaded `nginx`.
+- **Official Knowledge Materialization (`expected_hashes` guarded):**
+  - Backup: `/data/aiops-qwen4/backups/k3_sync_20261223_080840_267068`
+  - `22` Native Skills, `LongTermMEMORY.md` (`2976` bytes, `sha256=c0bdf4abd9dc9361f1c37c2436d6403a244a7712159579cb54b6e1e0e4dda151`, `in_sync_with_live=true`, `conflicts=0`), `5` on-demand memory modules, `34` teacher candidate experiences, `3` existing local library entries preserved (`ses_051a9acd7181`, `ses_a9a74ddcfe76`, `ses_b3e5fe1bf905`).
+- **Official `https://10.176.69.41:8443` Verification (`live_8443_responses.json` & `live_smoke_8443.json`):**
+  - `GET /api/admin/harness` -> `200 OK`
+  - `GET /api/admin/harness/file` -> `200 OK` across all 5 admitted kinds (`admitted_skill`, `primary_memory`, `memory_module`, `teacher_candidate`, `local_learned`), `403` on `../../etc/passwd`.
+  - Live Portal session (`ses_d5e0d013cffecuEYts0HNEQFCu`) + `:8443` readback (`GET /api/admin/sessions/{app_sid}/messages`) -> `200 OK`, `telemetry_synced=true`, `knowledge_usage.retrieval_status="measured"`.
