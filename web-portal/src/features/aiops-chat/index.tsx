@@ -36,7 +36,7 @@ import { Main } from '@/components/layout/main'
 import {
   adminApi,
   computeEffectiveContextLimit,
-  fetchOpenCodeProviderContextLimit,
+  fetchOpenCodeProviderLimits,
 } from '@/lib/admin-api'
 import { fileLibraryApi } from '@/lib/file-library-api'
 import {
@@ -458,21 +458,34 @@ export function AiopsChatPage() {
     staleTime: 30_000,
   })
 
-  const { data: providerContextTokens } = useQuery({
+  const { data: providerLimits } = useQuery({
     queryKey: ['opencode-provider-context'],
     enabled: !IS_ROUND_A_MOCK,
-    queryFn: () => fetchOpenCodeProviderContextLimit(opencodeClient),
+    queryFn: () => fetchOpenCodeProviderLimits(opencodeClient),
     staleTime: 60_000,
   })
 
   const effectiveContext = useMemo(
     () =>
       computeEffectiveContextLimit({
-        providerContext: providerContextTokens ?? null,
+        providerContext: providerLimits?.context ?? null,
         strataContext: monitorTelemetry?.context_max_tokens ?? null,
       }),
-    [providerContextTokens, monitorTelemetry?.context_max_tokens]
+    [providerLimits?.context, monitorTelemetry?.context_max_tokens]
   )
+
+  const latestContextUsageTokens = useMemo(() => {
+    for (let i = threadState.messageOrder.length - 1; i >= 0; i--) {
+      const m = threadState.messagesById[threadState.messageOrder[i]]
+      if (m?.info?.role === 'assistant' && m.info.tokens) {
+        const inp = typeof m.info.tokens.input === 'number' ? m.info.tokens.input : 0
+        const cacheR =
+          typeof m.info.tokens.cache?.read === 'number' ? m.info.tokens.cache.read : 0
+        if (inp + cacheR > 0) return inp + cacheR
+      }
+    }
+    return null
+  }, [threadState.messageOrder, threadState.messagesById])
 
   const { data: inventory } = useQuery({
     queryKey: ['admin-inventory'],
@@ -480,16 +493,21 @@ export function AiopsChatPage() {
   })
 
   const lockState = statusData?.lock_state ?? 'unknown'
+  const busySessionsCount = statusData?.opencode_busy_count ?? 0
   const lockLabel =
     lockState === 'idle'
-      ? 'Sẵn sàng'
+      ? busySessionsCount > 0
+        ? `Engine rảnh · ${busySessionsCount} phiên chạy`
+        : 'Engine sẵn sàng'
       : lockState === 'busy'
         ? 'Đang bận'
         : 'Không rõ'
 
   const lockBadgeClass =
     lockState === 'idle'
-      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+      ? busySessionsCount > 0
+        ? 'border-sky-200 bg-sky-50 text-sky-700'
+        : 'border-emerald-200 bg-emerald-50 text-emerald-700'
       : lockState === 'busy'
         ? 'border-rose-200 bg-rose-50 text-rose-700'
         : 'border-amber-200 bg-amber-50 text-amber-700'
@@ -594,6 +612,15 @@ export function AiopsChatPage() {
         className: 'border-blue-200 bg-blue-50 text-blue-700',
       }
     }
+    const serverSessionStatus = activeSessionId
+      ? sessionStatusMap?.[activeSessionId]?.type
+      : undefined
+    if (serverSessionStatus === 'retry') {
+      return {
+        label: 'Đang thử lại (Retry)',
+        className: 'border-amber-200 bg-amber-50 text-amber-800',
+      }
+    }
     const lastId = threadState.messageOrder[threadState.messageOrder.length - 1]
     const lastMsg = lastId ? threadState.messagesById[lastId] : undefined
     if (isStreaming || isSessionBusyOnServer) {
@@ -623,6 +650,17 @@ export function AiopsChatPage() {
       }
     }
     if (
+      lastMsg?.info?.role === 'assistant' &&
+      lastMsg.info.error &&
+      typeof lastMsg.info.error === 'object' &&
+      (lastMsg.info.error as { name?: string }).name === 'MessageAbortedError'
+    ) {
+      return {
+        label: 'Đã dừng (Aborted)',
+        className: 'border-slate-200 bg-slate-100 text-slate-700',
+      }
+    }
+    if (
       threadState.runState.type === 'error' ||
       (lastMsg?.info?.role === 'assistant' && Boolean(lastMsg.info.error))
     ) {
@@ -639,10 +677,12 @@ export function AiopsChatPage() {
     }
     return null
   }, [
+    activeSessionId,
     activeSessionPermissions.length,
     activeSessionQuestions.length,
     isSessionBusyOnServer,
     isStreaming,
+    sessionStatusMap,
     threadState.messageOrder,
     threadState.messagesById,
     threadState.runState.type,
@@ -1318,11 +1358,19 @@ export function AiopsChatPage() {
                             effectiveContext.effectiveTokens
                               ? `Context hiệu lực: ${effectiveContext.effectiveTokens.toLocaleString('vi-VN')} tokens${
                                   effectiveContext.providerTokens
-                                    ? ` (Provider: ${effectiveContext.providerTokens.toLocaleString('vi-VN')})`
+                                    ? ` · Provider: ${effectiveContext.providerTokens.toLocaleString('vi-VN')}`
                                     : ''
                                 }${
                                   effectiveContext.strataTokens
-                                    ? ` (Strata: ${effectiveContext.strataTokens.toLocaleString('vi-VN')})`
+                                    ? ` · Strata: ${effectiveContext.strataTokens.toLocaleString('vi-VN')}`
+                                    : ''
+                                }${
+                                  providerLimits?.output
+                                    ? ` · Output limit: ${providerLimits.output.toLocaleString('vi-VN')}`
+                                    : ''
+                                }${
+                                  latestContextUsageTokens
+                                    ? ` · Đang dùng: ${latestContextUsageTokens.toLocaleString('vi-VN')} tok`
                                     : ''
                                 }`
                               : 'Chưa có dữ liệu context window từ runtime'
@@ -1336,6 +1384,9 @@ export function AiopsChatPage() {
                           {monitorTelemetry?.model || telemetry?.active_model || 'Qwen4-35B'}
                           {effectiveContext.effectiveTokens
                             ? ` · ${Math.round(effectiveContext.effectiveTokens / 1024)}K`
+                            : ''}
+                          {latestContextUsageTokens
+                            ? ` (${Math.round(latestContextUsageTokens / 1024)}K used)`
                             : ''}
                           {effectiveContext.isProviderCapped ? ' (giới hạn provider)' : ''}
                         </Badge>

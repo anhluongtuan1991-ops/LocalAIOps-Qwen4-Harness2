@@ -8,6 +8,8 @@ export interface AdminStatus {
   updated_at: string
   is_mock: boolean
   owner_ingress_verified?: boolean
+  opencode_busy_count?: number
+  opencode_pending_count?: number
 }
 
 export interface TelemetrySnapshot {

@@ -1,6 +1,12 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  AssistantRuntimeProvider,
+  ThreadPrimitive,
+  useExternalStoreRuntime,
+  type ThreadMessageLike,
+} from '@assistant-ui/react'
 import { adminApi } from '@/lib/admin-api'
 import { opencodeClient } from '@/lib/opencode-client'
 
@@ -8,6 +14,8 @@ const mockState = {
   sessionId: 'ses_A',
   permissions: [] as Array<Record<string, unknown>>,
   replyMock: vi.fn(),
+  messagesById: {} as Record<string, unknown>,
+  messageOrder: [] as string[],
 }
 
 vi.mock('@assistant-ui/react-opencode', () => ({
@@ -19,13 +27,16 @@ vi.mock('@assistant-ui/react-opencode', () => ({
   useOpenCodeRuntimeExtras: () => ({}),
   useOpenCodeSession: () => ({ id: mockState.sessionId }),
   useOpenCodeThreadState: () => ({
-    messagesById: {},
-    messageOrder: [],
+    messagesById: mockState.messagesById,
+    messageOrder: mockState.messageOrder,
   }),
 }))
 
 import { OpenCodeInteractionsBar } from './components/opencode-interactions'
-import { isCompactionMessageInfo } from './components/message-parts'
+import {
+  AssistantMessageView,
+  isCompactionMessageInfo,
+} from './components/message-parts'
 
 describe('BLACKBOX-20261223-UI Workstream A & B: OpenCodeInteractionsBar', () => {
   beforeEach(() => {
@@ -203,5 +214,138 @@ describe('BLACKBOX-20261223-UI Workstream A & B: OpenCodeInteractionsBar', () =>
     expect(isCompactionMessageInfo({ agent: 'compaction', role: 'assistant' })).toBe(true)
     expect(isCompactionMessageInfo({ role: 'assistant', mode: 'build', agent: 'aiops' })).toBe(false)
     expect(isCompactionMessageInfo(null)).toBe(false)
+  })
+
+  it('F01 E2E: renders real AssistantMessageView collapsing V2 compaction summary while preserving merged normal ## Goal report', async () => {
+    mockState.messagesById = {
+      msg_comp_1: {
+        info: {
+          id: 'msg_comp_1',
+          role: 'assistant',
+          summary: true,
+          mode: 'compaction',
+          agent: 'compaction',
+        },
+        parts: [],
+      },
+      msg_final_1: {
+        info: {
+          id: 'msg_final_1',
+          role: 'assistant',
+          mode: 'build',
+          agent: 'aiops',
+        },
+        parts: [],
+      },
+    }
+
+    const threadMessages: ThreadMessageLike[] = [
+      {
+        id: 'msg_comp_1',
+        role: 'assistant',
+        content: [
+          {
+            type: 'text',
+            text: '## Goal\nInternal compaction goal text\n## Discoveries\nInternal compaction discovery',
+          },
+        ],
+        metadata: {
+          custom: {
+            opencode: {
+              originalMessage: {
+                id: 'msg_comp_1',
+                role: 'assistant',
+                summary: true,
+                mode: 'compaction',
+                agent: 'compaction',
+              },
+              parts: [
+                {
+                  id: 'prt_comp_1',
+                  messageID: 'msg_comp_1',
+                  type: 'text',
+                  text: '## Goal\nInternal compaction goal text\n## Discoveries\nInternal compaction discovery',
+                },
+              ],
+            },
+          },
+        },
+      },
+      {
+        id: 'msg_final_1',
+        role: 'assistant',
+        content: [
+          {
+            type: 'text',
+            text: '## Goal\nBáo cáo chính thức cho người dùng: hệ thống hoạt động ổn định.',
+          },
+        ],
+        metadata: {
+          custom: {
+            opencode: {
+              originalMessage: {
+                id: 'msg_final_1',
+                role: 'assistant',
+                mode: 'build',
+                agent: 'aiops',
+              },
+              parts: [
+                {
+                  id: 'prt_final_1',
+                  messageID: 'msg_final_1',
+                  type: 'text',
+                  text: '## Goal\nBáo cáo chính thức cho người dùng: hệ thống hoạt động ổn định.',
+                },
+              ],
+            },
+          },
+        },
+      },
+    ]
+
+    function CompactionHarness() {
+      const runtime = useExternalStoreRuntime({
+        messages: threadMessages,
+        convertMessage: (m) => m,
+        onNew: async () => {},
+      })
+      return (
+        <AssistantRuntimeProvider runtime={runtime}>
+          <ThreadPrimitive.Root>
+            <ThreadPrimitive.Messages
+              components={{
+                UserMessage: () => null,
+                AssistantMessage: AssistantMessageView,
+              }}
+            />
+          </ThreadPrimitive.Root>
+        </AssistantRuntimeProvider>
+      )
+    }
+
+    const screen = await render(<CompactionHarness />)
+
+    // Compaction banner is visible and collapsed by default
+    await expect
+      .element(
+        screen.getByText('Đã nén ngữ cảnh hội thoại (Compaction nội bộ)')
+      )
+      .toBeVisible()
+    expect(screen.container.textContent).not.toContain(
+      'Internal compaction goal text'
+    )
+
+    // Legitimate final assistant report WITH ## Goal is preserved
+    await expect
+      .element(
+        screen.getByText(/Báo cáo chính thức cho người dùng: hệ thống hoạt động ổn định\./)
+      )
+      .toBeVisible()
+
+    // Clicking "Xem tóm tắt nội bộ" expands the internal compaction summary for audit
+    await screen.getByRole('button', { name: 'Xem tóm tắt nội bộ' }).click()
+    await expect
+      .element(screen.getByText(/Internal compaction goal text/))
+      .toBeVisible()
   })
 })

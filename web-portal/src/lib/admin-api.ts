@@ -249,20 +249,23 @@ export function computeEffectiveContextLimit(params: {
   }
 }
 
-export async function fetchOpenCodeProviderContextLimit(
+export async function fetchOpenCodeProviderLimits(
   opencodeClient: {
     config: {
       providers: () => Promise<{ data?: unknown }>
     }
   }
-): Promise<number | null> {
+): Promise<{ context: number | null; output: number | null }> {
   try {
     const res = await opencodeClient.config.providers()
     const payload = res?.data as
       | {
           providers?: Array<{
             id?: string
-            models?: Record<string, { id?: string; limit?: { context?: number } }>
+            models?: Record<
+              string,
+              { id?: string; limit?: { context?: number; output?: number } }
+            >
           }>
           default?: Record<string, string>
         }
@@ -271,20 +274,41 @@ export async function fetchOpenCodeProviderContextLimit(
     const defaultEntries = Object.entries(payload?.default ?? {})
     for (const [provId, modelId] of defaultEntries) {
       const prov = providers.find((p) => p.id === provId)
-      const ctx = prov?.models?.[modelId]?.limit?.context
-      if (typeof ctx === 'number' && ctx > 0) return ctx
+      const lim = prov?.models?.[modelId]?.limit
+      if (typeof lim?.context === 'number' && lim.context > 0) {
+        return {
+          context: lim.context,
+          output: typeof lim.output === 'number' && lim.output > 0 ? lim.output : null,
+        }
+      }
     }
     for (const prov of providers) {
       if (prov.id === 'opencode') continue
       for (const model of Object.values(prov.models ?? {})) {
-        const ctx = model?.limit?.context
-        if (typeof ctx === 'number' && ctx > 0) return ctx
+        const lim = model?.limit
+        if (typeof lim?.context === 'number' && lim.context > 0) {
+          return {
+            context: lim.context,
+            output: typeof lim.output === 'number' && lim.output > 0 ? lim.output : null,
+          }
+        }
       }
     }
-    return null
+    return { context: null, output: null }
   } catch {
-    return null
+    return { context: null, output: null }
   }
+}
+
+export async function fetchOpenCodeProviderContextLimit(
+  opencodeClient: {
+    config: {
+      providers: () => Promise<{ data?: unknown }>
+    }
+  }
+): Promise<number | null> {
+  const lim = await fetchOpenCodeProviderLimits(opencodeClient)
+  return lim.context
 }
 
 export const adminApi = {
@@ -318,6 +342,24 @@ export const adminApi = {
           }
         }
         if (exclusive && ocUp && strataUp && data.status === 'idle') {
+          const sesStatuses =
+            data.opencode_session_statuses &&
+            typeof data.opencode_session_statuses === 'object'
+              ? (data.opencode_session_statuses as Record<string, unknown>)
+              : null
+          const busyCount =
+            typeof sesStatuses?.count === 'number'
+              ? sesStatuses.count
+              : Array.isArray(data.opencode_busy_sessions)
+                ? data.opencode_busy_sessions.length
+                : 0
+          const pendObj =
+            data.opencode_pending_permissions &&
+            typeof data.opencode_pending_permissions === 'object'
+              ? (data.opencode_pending_permissions as Record<string, unknown>)
+              : null
+          const pendingCount =
+            typeof pendObj?.count === 'number' ? pendObj.count : 0
           return {
             lock_state: 'idle',
             holder: 'chat',
@@ -326,6 +368,8 @@ export const adminApi = {
             updated_at: new Date().toISOString(),
             is_mock: false,
             owner_ingress_verified: ownerVerified,
+            opencode_busy_count: busyCount,
+            opencode_pending_count: pendingCount,
           }
         }
         return {
