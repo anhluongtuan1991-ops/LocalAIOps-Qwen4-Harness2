@@ -30,9 +30,20 @@ import remarkGfm from 'remark-gfm'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  downloadTextAsOriginalFile,
+  FilePreviewDialog,
+} from '@/components/file-preview-dialog'
+import { formatFileSize } from '@/features/aiops-chat/hooks/use-chat-attachments'
+import { IS_ROUND_A_MOCK } from '@/lib/opencode-client'
+import {
+  INITIAL_SYNTHETIC_FILE_LIBRARY,
+  type FileAssetRecord,
+} from '@/mocks/file-library-fixtures'
+import type { PanelTabKind } from './evidence-side-panel'
 
 export interface SidePanelActions {
-  openCatalogTab: (kind: 'json' | 'terminal' | 'diff' | 'jsonl') => void
+  openCatalogTab: (kind: PanelTabKind) => void
   openTerminalCommand: (
     command: string,
     output: string,
@@ -177,7 +188,7 @@ export function MarkdownText() {
           return <td {...rest}>{children}</td>
         },
       }}
-      className='max-w-none space-y-2 text-sm text-slate-800 [&_blockquote]:border-s-2 [&_blockquote]:border-slate-200 [&_blockquote]:ps-3 [&_blockquote]:text-slate-500 [&_code]:rounded [&_code]:bg-slate-100 [&_code]:px-0.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-slate-900 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:my-2 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_td]:border [&_td]:border-slate-200 [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:border [&_th]:border-slate-200 [&_th]:bg-slate-50 [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-start [&_th]:font-semibold [&_th]:text-slate-700 [&_ul]:list-disc [&_ul]:ps-5'
+      className='max-w-none space-y-2 text-sm text-slate-800 [&_blockquote]:border-s-2 [&_blockquote]:border-slate-200 [&_blockquote]:ps-3 [&_blockquote]:text-slate-500 [&_code]:rounded [&_code]:bg-slate-100/90 [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[12px] [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-slate-900 [&_pre]:overflow-x-auto [&_pre]:px-3 [&_pre]:py-2 [&_pre]:text-xs [&_pre]:leading-relaxed [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:my-2 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_td]:border [&_td]:border-slate-200 [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:border [&_th]:border-slate-200 [&_th]:bg-slate-50 [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-start [&_th]:font-semibold [&_th]:text-slate-700 [&_ul]:list-disc [&_ul]:ps-5'
     />
   )
 }
@@ -277,10 +288,10 @@ export function FlatToolGroup({
   const labelTool = allSameTool ? firstTool : 'công cụ'
 
   const summaryText = hasRunning
-    ? `Đang chạy ${count} lệnh ${labelTool}`
+    ? `Chi tiết thực thi / Tool logs · Đang chạy ${count} lệnh ${labelTool}`
     : hasError
-      ? `${count} lệnh ${labelTool} · Có lỗi`
-      : `${count} lệnh ${labelTool} · Hoàn tất`
+      ? `Chi tiết thực thi / Tool logs · ${count} lệnh ${labelTool} · Có lỗi`
+      : `Chi tiết thực thi / Tool logs · ${count} lệnh ${labelTool} · Hoàn tất`
 
   if (!isRunLeader) {
     if (!expanded) return null
@@ -482,35 +493,148 @@ export function FilePartCard({
 
 function InlineAntigravityArtifacts() {
   const { openCatalogTab } = useContext(OpenSidePanelContext)
-  const hasFilePart = useAuiState((s) =>
-    s.message.content.some((p) => p.type === 'file')
+  const [previewArtifact, setPreviewArtifact] =
+    useState<FileAssetRecord | null>(null)
+  const filePartCount = useAuiState(
+    (s) => s.message.content.filter((p) => p.type === 'file').length
   )
-  if (!hasFilePart) return null
+  if (filePartCount === 0) return null
+
+  const syntheticOutputs = IS_ROUND_A_MOCK
+    ? INITIAL_SYNTHETIC_FILE_LIBRARY.filter(
+        (f) => f.direction === 'output'
+      ).slice(0, 2)
+    : []
 
   return (
-    <div className='mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2'>
-      <div className='flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs'>
-        <div className='flex min-w-0 items-center gap-2'>
-          <BookOpenCheck className='size-4 shrink-0 text-emerald-600' />
-          <div className='min-w-0'>
-            <div className='leading-snug font-medium text-slate-900'>
-              Báo cáo kiểm tra · Walkthrough
-            </div>
-            <div className='text-[11px] text-slate-500'>
-              Tổng hợp đĩa & dịch vụ Lab-01
-            </div>
+    <div className='mt-2 space-y-2'>
+      {!IS_ROUND_A_MOCK && (
+        <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs'>
+          <span className='text-slate-600'>
+            Có {filePartCount} tệp / artifact đính kèm trong phản hồi này
+          </span>
+          <div className='flex items-center gap-1.5'>
+            <Button
+              type='button'
+              size='sm'
+              variant='outline'
+              className='h-7 border-slate-200 bg-white px-2.5 text-xs'
+              onClick={() => openCatalogTab('files')}
+            >
+              Tệp hội thoại
+            </Button>
+            <Button
+              type='button'
+              size='sm'
+              variant='outline'
+              className='h-7 border-slate-200 bg-white px-2.5 text-xs'
+              onClick={() => openCatalogTab('report')}
+            >
+              So sánh Plan
+            </Button>
           </div>
         </div>
-        <Button
-          type='button'
-          size='sm'
-          variant='outline'
-          className='h-7 shrink-0 border-slate-200 bg-white px-2.5 text-xs'
-          onClick={() => openCatalogTab('json')}
-        >
-          Mở xem
-        </Button>
-      </div>
+      )}
+
+      {IS_ROUND_A_MOCK && syntheticOutputs.length > 0 && (
+        <div className='grid grid-cols-1 gap-2 sm:grid-cols-2'>
+          {syntheticOutputs.map((art) => (
+            <div
+              key={art.id}
+              className='flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs'
+            >
+              <div className='flex min-w-0 items-center gap-2'>
+                <FileText className='size-4 shrink-0 text-sky-600' />
+                <div className='min-w-0'>
+                  <div className='truncate font-mono leading-snug font-medium text-slate-900'>
+                    {art.filename}
+                  </div>
+                  <div className='text-[11px] text-slate-500'>
+                    Đầu ra AI · {art.extension} ·{' '}
+                    {formatFileSize(art.size_bytes)}
+                  </div>
+                </div>
+              </div>
+              <div className='flex shrink-0 items-center gap-1'>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  className='h-7 border-slate-200 bg-white px-2 text-xs'
+                  onClick={() => setPreviewArtifact(art)}
+                >
+                  Xem
+                </Button>
+                {art.raw_bytes_text && (
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    className='h-7 border-slate-200 bg-white px-2 text-xs'
+                    onClick={() =>
+                      downloadTextAsOriginalFile(
+                        art.filename,
+                        art.raw_bytes_text ?? '',
+                        art.mime_type
+                      )
+                    }
+                  >
+                    Tải
+                  </Button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {IS_ROUND_A_MOCK && (
+        <div className='grid grid-cols-1 gap-2 sm:grid-cols-2'>
+        <div className='flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs'>
+          <div className='flex min-w-0 items-center gap-2'>
+            <BookOpenCheck className='size-4 shrink-0 text-emerald-600' />
+            <div className='min-w-0'>
+              <div className='leading-snug font-medium text-slate-900'>
+                Báo cáo kiểm tra · Walkthrough
+              </div>
+              <div className='text-[11px] text-slate-500'>
+                Tổng hợp đĩa & dịch vụ Lab-01
+              </div>
+            </div>
+          </div>
+          <Button
+            type='button'
+            size='sm'
+            variant='outline'
+            className='h-7 shrink-0 border-slate-200 bg-white px-2.5 text-xs'
+            onClick={() => openCatalogTab('json')}
+          >
+            Mở xem
+          </Button>
+        </div>
+
+        <div className='flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs sm:col-span-2'>
+          <div className='flex min-w-0 items-center gap-2'>
+            <BookOpenCheck className='size-4 shrink-0 text-indigo-600' />
+            <div className='min-w-0'>
+              <div className='leading-snug font-medium text-slate-900'>
+                Báo cáo tối ưu SP & So sánh Execution Plan
+              </div>
+              <div className='text-[11px] text-slate-500'>
+                Đối chiếu Before/After .sqlplan, hiệu năng & tệp chứng minh
+              </div>
+            </div>
+          </div>
+          <Button
+            type='button'
+            size='sm'
+            variant='outline'
+            className='h-7 shrink-0 border-slate-200 bg-white px-2.5 text-xs'
+            onClick={() => openCatalogTab('report')}
+          >
+            So sánh Plan
+          </Button>
+        </div>
 
       <div className='flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs'>
         <div className='flex min-w-0 items-center gap-2'>
@@ -524,18 +648,28 @@ function InlineAntigravityArtifacts() {
             </div>
           </div>
         </div>
-        <Button
-          type='button'
-          size='sm'
-          className='h-7 shrink-0 gap-1 bg-slate-900 px-2.5 text-xs text-white hover:bg-slate-800'
-          onClick={() => {
-            openCatalogTab('diff')
-          }}
-        >
-          <Play className='size-3 fill-current' />
-          <span>Tiến hành</span>
-        </Button>
+          <Button
+            type='button'
+            size='sm'
+            className='h-7 shrink-0 gap-1 bg-slate-900 px-2.5 text-xs text-white hover:bg-slate-800'
+            onClick={() => {
+              openCatalogTab('files')
+            }}
+          >
+            <Play className='size-3 fill-current' />
+            <span>Tệp hội thoại</span>
+          </Button>
+        </div>
       </div>
+      )}
+
+      <FilePreviewDialog
+        file={previewArtifact}
+        open={Boolean(previewArtifact)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewArtifact(null)
+        }}
+      />
     </div>
   )
 }
@@ -576,8 +710,77 @@ function renderInlineMentions(
   })
 }
 
+interface ParsedAttachmentChip {
+  label: string
+  tooltip: string
+}
+
+function parseAttachmentChips(rawList: string): ParsedAttachmentChip[] {
+  const entries = rawList
+    .split(/\),\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((s) => (s.endsWith(')') ? s : `${s})`))
+
+  return entries.map((entry) => {
+    const m = entry.match(/^(.+?)\s*\(([^)]+)\)\s*$/)
+    if (!m) return { label: entry, tooltip: entry }
+    const name = m[1].trim()
+    const metaParts = m[2]
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean)
+    const size = metaParts.find(
+      (p) => !p.startsWith('id=') && !p.startsWith('workspace=') && !p.startsWith('đọc qua')
+    )
+    const extraMeta = metaParts.filter(
+      (p) => p.startsWith('id=') || p.startsWith('workspace=') || p.startsWith('đọc qua')
+    )
+    return {
+      label: size ? `${name} · ${size}` : name,
+      tooltip: extraMeta.length > 0 ? extraMeta.join(' · ') : entry,
+    }
+  })
+}
+
+function extractInjectedReadToolLogs(input: string): {
+  toolLogs: string[]
+  cleanText: string
+} {
+  const toolLogs: string[] = []
+  let cleanText = input
+
+  // Strip OpenCode injected "Called the Read tool with the following input: ... </content>" blocks
+  const readToolWithContentRe =
+    /Called the Read tool with the following input:\s*\{[\s\S]*?<\/content>\s*/g
+  cleanText = cleanText.replace(readToolWithContentRe, (match) => {
+    toolLogs.push(match.trim())
+    return ''
+  })
+
+  // Also strip standalone "Called the Read tool with the following input: {...}" when OpenCode splits it into a separate part
+  const standaloneReadRe =
+    /Called the Read tool with the following input:\s*\{[^\n]*\}\s*/g
+  cleanText = cleanText.replace(standaloneReadRe, (match) => {
+    toolLogs.push(match.trim())
+    return ''
+  })
+
+  // Also catch standalone <path>...</path><type>file</type><content>...</content> blocks if any
+  const xmlBlockRe = /<path>[\s\S]*?<\/content>\s*/g
+  cleanText = cleanText.replace(xmlBlockRe, (match) => {
+    toolLogs.push(match.trim())
+    return ''
+  })
+
+  return { toolLogs, cleanText: cleanText.trim() }
+}
+
 function UserTextPart({ text }: { text: string }) {
-  let remaining = text
+  const [showToolLogs, setShowToolLogs] = useState(false)
+  const { toolLogs, cleanText } = extractInjectedReadToolLogs(text)
+
+  let remaining = cleanText
   const targetMatch = remaining.match(
     /^\[Target được chọn từ danh mục:\s*([^\]]+)\]\s*(.*)$/s
   )
@@ -594,12 +797,7 @@ function UserTextPart({ text }: { text: string }) {
   const fileMatch = remaining.match(
     /^\[Tệp đính kèm(?:\s*\([^)]+\))?:\s*([^\]]+)\]\s*(.*)$/s
   )
-  const files = fileMatch
-    ? fileMatch[1]
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean)
-    : []
+  const files = fileMatch ? parseAttachmentChips(fileMatch[1]) : []
   if (fileMatch) {
     remaining = fileMatch[2]
   }
@@ -612,34 +810,63 @@ function UserTextPart({ text }: { text: string }) {
     return !name || !remaining.includes(`@${name}`)
   })
 
-  if (rawTargets.length === 0 && files.length === 0) {
+  if (
+    rawTargets.length === 0 &&
+    files.length === 0 &&
+    toolLogs.length === 0
+  ) {
     return <p className='whitespace-pre-wrap'>{text}</p>
   }
 
   return (
     <div className='space-y-1.5'>
       {(fallbackBadges.length > 0 || files.length > 0) && (
-        <div className='flex flex-wrap gap-1'>
+        <div className='flex flex-wrap gap-1.5'>
           {fallbackBadges.map((t) => (
             <Badge
               key={t}
               variant='outline'
-              className='gap-1 border-slate-200 bg-white px-2 py-0 text-[11px] font-normal text-slate-700'
+              className='gap-1 border-slate-200 bg-white px-2 py-0.5 text-[11px] font-normal text-slate-700'
             >
               <AtSign className='size-3 text-slate-400' />
               <span>{t.replace(/\s*\[(?:system|group):[^\]]+\]\s*$/, '')}</span>
             </Badge>
           ))}
-          {files.map((f) => (
+          {files.map((f, idx) => (
             <Badge
-              key={f}
+              key={`${f.label}-${idx}`}
               variant='outline'
-              className='gap-1 border-slate-200 bg-white px-2 py-0 text-[11px] font-normal text-slate-700'
+              title={f.tooltip}
+              className='cursor-help gap-1.5 border-slate-200 bg-white px-2 py-0.5 text-[11px] font-normal text-slate-700'
             >
-              <FileText className='size-3 text-slate-400' />
-              <span>{f}</span>
+              <FileText className='size-3 shrink-0 text-slate-400' />
+              <span>{f.label}</span>
             </Badge>
           ))}
+        </div>
+      )}
+      {toolLogs.length > 0 && (
+        <div>
+          <button
+            type='button'
+            onClick={() => setShowToolLogs((v) => !v)}
+            aria-expanded={showToolLogs}
+            className='inline-flex items-center gap-1 py-0.5 text-[11px] text-slate-500 transition-colors hover:text-slate-800'
+          >
+            <span>
+              Chi tiết thực thi / Tool logs ({toolLogs.length} tệp đã nạp)
+            </span>
+            {showToolLogs ? (
+              <ChevronDown className='size-3 text-slate-400' />
+            ) : (
+              <ChevronRight className='size-3 text-slate-400' />
+            )}
+          </button>
+          {showToolLogs && (
+            <pre className='mt-1 max-h-48 overflow-auto rounded-md border border-slate-200 bg-white p-2 font-mono text-[11px] whitespace-pre-wrap text-slate-600'>
+              {toolLogs.join('\n\n')}
+            </pre>
+          )}
         </div>
       )}
       {remaining && (

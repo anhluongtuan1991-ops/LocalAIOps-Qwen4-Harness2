@@ -34,7 +34,12 @@ import {
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
 import { adminApi } from '@/lib/admin-api'
-import { IS_ROUND_A_MOCK, OPENCODE_DIRECTORY } from '@/lib/opencode-client'
+import { fileLibraryApi } from '@/lib/file-library-api'
+import {
+  IS_ROUND_A_MOCK,
+  OPENCODE_DIRECTORY,
+  opencodeClient,
+} from '@/lib/opencode-client'
 import { mockOpenCodeServer } from '@/mocks/opencode-mock-fetch'
 import {
   CATALOG_TABS,
@@ -44,13 +49,18 @@ import {
   type LiveTerminalCommand,
   type LiveTokenTotals,
   type PanelTabItem,
+  type PanelTabKind,
 } from './components/evidence-side-panel'
 import {
   AssistantMessageView,
   OpenSidePanelContext,
   UserMessageView,
 } from './components/message-parts'
-import { OpenCodeInteractionsBar } from './components/opencode-interactions'
+import {
+  normalizePolledPermission,
+  normalizePolledQuestion,
+  OpenCodeInteractionsBar,
+} from './components/opencode-interactions'
 import {
   buildTargetOptions,
   InlineMentionPopover,
@@ -100,6 +110,7 @@ function renderComposerBackdrop(
 }
 import {
   ALLOWED_ATTACHMENT_EXTENSIONS,
+  consumeStagedReuseFiles,
   useChatAttachments,
 } from './hooks/use-chat-attachments'
 
@@ -347,19 +358,29 @@ export function AiopsChatPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const {
     attachments,
+    rejectedFiles,
     addFiles,
+    addReusedRecord,
     removeAttachment,
     clearAttachments,
-    preparePayloadContext,
+    clearRejectedFiles,
+    retryAttachment,
+    prepareSubmissionPayload,
   } = useChatAttachments()
+
+  useEffect(() => {
+    const reused = consumeStagedReuseFiles()
+    for (const rec of reused) {
+      addReusedRecord(rec)
+    }
+  }, [addReusedRecord])
 
   const activeSessionId =
     session?.id ??
     threadState.sessionId ??
     (IS_ROUND_A_MOCK ? 'ses_demo_lab_01' : '')
 
-  const openCatalogTab = useCallback(
-    (kind: 'json' | 'terminal' | 'diff' | 'jsonl' | 'knowledge') => {
+  const openCatalogTab = useCallback((kind: PanelTabKind) => {
       const template = CATALOG_TABS[kind]
       setTabs((prev) => {
         if (prev.some((t) => t.id === template.id)) return prev
@@ -367,9 +388,7 @@ export function AiopsChatPage() {
       })
       setActiveTabId(template.id)
       setPanelOpen(true)
-    },
-    []
-  )
+    }, [])
 
   const openTerminalCommand = useCallback(
     (command: string) => {
@@ -456,20 +475,85 @@ export function AiopsChatPage() {
   const isStreaming =
     isRunning || threadState.runState.type === 'streaming'
 
-  const activeSessionPermissions = useMemo(
-    () =>
-      activeSessionId
-        ? allPermissions.filter((p) => p.sessionId === activeSessionId)
-        : [],
-    [activeSessionId, allPermissions]
+  const lastThreadMsgId =
+    threadState.messageOrder[threadState.messageOrder.length - 1]
+  const lastThreadMsg = lastThreadMsgId
+    ? threadState.messagesById[lastThreadMsgId]
+    : undefined
+  const hasRunningToolInThread = Boolean(
+    lastThreadMsg?.parts?.some(
+      (p) =>
+        p.type === 'tool' &&
+        (p.state?.status === 'running' || p.state?.status === 'pending')
+    )
   )
-  const activeSessionQuestions = useMemo(
-    () =>
-      activeSessionId
-        ? allQuestions.filter((q) => q.sessionID === activeSessionId)
-        : [],
-    [activeSessionId, allQuestions]
+
+  const { data: polledPermissions = [] } = useQuery({
+    queryKey: ['opencode-pending-permissions', activeSessionId ?? ''],
+    enabled: !IS_ROUND_A_MOCK && Boolean(activeSessionId),
+    queryFn: async () => {
+      const res = await opencodeClient.permission.list()
+      const items = Array.isArray(res.data) ? res.data : []
+      return items
+        .map(normalizePolledPermission)
+        .filter((x): x is NonNullable<typeof x> => x !== null)
+    },
+    refetchInterval:
+      hasRunningToolInThread || allPermissions.length > 0 ? 2000 : 4000,
+  })
+
+  const { data: polledQuestions = [] } = useQuery({
+    queryKey: ['opencode-pending-questions', activeSessionId ?? ''],
+    enabled: !IS_ROUND_A_MOCK && Boolean(activeSessionId),
+    queryFn: async () => {
+      const res = await opencodeClient.question.list()
+      const items = Array.isArray(res.data) ? res.data : []
+      return items
+        .map(normalizePolledQuestion)
+        .filter((x): x is NonNullable<typeof x> => x !== null)
+    },
+    refetchInterval:
+      hasRunningToolInThread || allQuestions.length > 0 ? 2000 : 4000,
+  })
+
+  const { data: sessionStatusMap } = useQuery({
+    queryKey: ['opencode-session-status', activeSessionId ?? ''],
+    enabled: !IS_ROUND_A_MOCK && Boolean(activeSessionId),
+    queryFn: async () => {
+      const res = await opencodeClient.session.status()
+      return (res.data ?? {}) as Record<string, { type?: string }>
+    },
+    refetchInterval:
+      hasRunningToolInThread || isStreaming ? 2000 : 5000,
+  })
+
+  const isSessionBusyOnServer = Boolean(
+    activeSessionId && sessionStatusMap?.[activeSessionId]?.type === 'busy'
   )
+
+  const activeSessionPermissions = useMemo(() => {
+    if (!activeSessionId) return []
+    const byId = new Map<string, (typeof allPermissions)[number]>()
+    for (const p of allPermissions) {
+      if (p.sessionId === activeSessionId) byId.set(p.id, p)
+    }
+    for (const p of polledPermissions) {
+      if (p.sessionId === activeSessionId && !byId.has(p.id)) byId.set(p.id, p)
+    }
+    return Array.from(byId.values())
+  }, [activeSessionId, allPermissions, polledPermissions])
+
+  const activeSessionQuestions = useMemo(() => {
+    if (!activeSessionId) return []
+    const byId = new Map<string, (typeof allQuestions)[number]>()
+    for (const q of allQuestions) {
+      if (q.sessionID === activeSessionId) byId.set(q.id, q)
+    }
+    for (const q of polledQuestions) {
+      if (q.sessionID === activeSessionId && !byId.has(q.id)) byId.set(q.id, q)
+    }
+    return Array.from(byId.values())
+  }, [activeSessionId, allQuestions, polledQuestions])
 
   const aiStateBadge = useMemo(() => {
     if (activeSessionPermissions.length > 0) {
@@ -486,7 +570,7 @@ export function AiopsChatPage() {
     }
     const lastId = threadState.messageOrder[threadState.messageOrder.length - 1]
     const lastMsg = lastId ? threadState.messagesById[lastId] : undefined
-    if (isStreaming) {
+    if (isStreaming || isSessionBusyOnServer) {
       const parts = lastMsg?.parts ?? []
       const hasRunningTool = parts.some(
         (p) =>
@@ -531,6 +615,7 @@ export function AiopsChatPage() {
   }, [
     activeSessionPermissions.length,
     activeSessionQuestions.length,
+    isSessionBusyOnServer,
     isStreaming,
     threadState.messageOrder,
     threadState.messagesById,
@@ -549,11 +634,53 @@ export function AiopsChatPage() {
     return allTargetOptions.filter((opt) => opt.searchText.includes(q))
   }, [allTargetOptions, mentionTrigger])
 
+  const pendingAssetIdsRef = useRef<{
+    ids: string[]
+    sessionIdAtUpload: string
+  } | null>(null)
   useEffect(() => {
     setSelectedTargets([])
     setMentionTrigger(null)
     setMentionIndex(0)
   }, [activeSessionId])
+
+  useEffect(() => {
+    const pending = pendingAssetIdsRef.current
+    if (
+      activeSessionId &&
+      pending &&
+      pending.ids.length > 0 &&
+      pending.sessionIdAtUpload !== activeSessionId &&
+      !IS_ROUND_A_MOCK
+    ) {
+      pendingAssetIdsRef.current = null
+      void Promise.all(
+        pending.ids.map((id) =>
+          fileLibraryApi.reuseAsset(id, activeSessionId).catch(() => null)
+        )
+      ).then(() => {
+        void queryClient.invalidateQueries({
+          queryKey: ['session-files', activeSessionId],
+        })
+        void queryClient.invalidateQueries({
+          queryKey: ['file-library'],
+        })
+      })
+    }
+  }, [activeSessionId, queryClient])
+
+  const wasStreamingRef = useRef(false)
+  useEffect(() => {
+    if (wasStreamingRef.current && !isStreaming && activeSessionId) {
+      void queryClient.invalidateQueries({
+        queryKey: ['session-files', activeSessionId],
+      })
+      void queryClient.invalidateQueries({
+        queryKey: ['file-library'],
+      })
+    }
+    wasStreamingRef.current = isStreaming
+  }, [activeSessionId, isStreaming, queryClient])
 
   const syncTargetsWithText = useCallback((nextText: string) => {
     setSelectedTargets((prev) => {
@@ -642,16 +769,42 @@ export function AiopsChatPage() {
       activeTargets.length > 0
         ? `[Target được chọn từ danh mục: ${activeTargets.map((t) => `${t.label} (${t.kind}:${t.id})`).join(', ')}] `
         : ''
-    const filePrefix = await preparePayloadContext()
+    let filePrefix = ''
+    let fileParts: Array<{
+      type: 'file'
+      sourceType: 'id'
+      data: string
+      mimeType: string
+      filename: string
+    }> = []
+    try {
+      const sub = await prepareSubmissionPayload(activeSessionId)
+      filePrefix = sub.contextPrefix
+      fileParts = sub.fileParts
+      if (sub.uploadedAssetIds.length > 0) {
+        pendingAssetIdsRef.current = {
+          ids: sub.uploadedAssetIds,
+          sessionIdAtUpload: activeSessionId,
+        }
+      }
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : 'Không thể đính kèm tệp. Dữ liệu nháp vẫn được giữ nguyên.'
+      )
+      return
+    }
 
     aui.thread().append({
       role: 'user',
       content: [
+        ...fileParts,
         {
           type: 'text',
           text: `${targetPrefix}${filePrefix}${trimmed || 'Đã đính kèm tập tin để phân tích.'}`,
         },
-      ],
+      ] as unknown as Array<{ type: 'text'; text: string }>,
     })
     setDraftText('')
     setSelectedTargets([])
@@ -659,13 +812,14 @@ export function AiopsChatPage() {
     setMentionIndex(0)
     clearAttachments()
   }, [
+    activeSessionId,
     attachments.length,
     aui,
     clearAttachments,
     draftText,
     isBusyLock,
     isStreaming,
-    preparePayloadContext,
+    prepareSubmissionPayload,
     selectedTargets,
   ])
 
@@ -677,13 +831,16 @@ export function AiopsChatPage() {
             <h1 className='text-sm font-semibold text-slate-900 sm:text-base'>
               Trợ lý AIOps
             </h1>
-            <Badge variant='outline' className={`text-xs ${lockBadgeClass}`}>
+            <Badge
+              variant='outline'
+              className={`px-2 py-0 text-[11px] font-normal opacity-90 ${lockBadgeClass}`}
+            >
               {lockLabel}
             </Badge>
             {aiStateBadge && (
               <Badge
                 variant='outline'
-                className={`text-xs ${aiStateBadge.className}`}
+                className={`px-2 py-0 text-[11px] font-normal opacity-85 ${aiStateBadge.className}`}
               >
                 {aiStateBadge.label}
               </Badge>
@@ -734,34 +891,28 @@ export function AiopsChatPage() {
                     IS_ROUND_A_MOCK ||
                     statusData?.owner_ingress_verified === true
                   }
+                  activeSessionId={activeSessionId}
+                  hasRunningTool={hasRunningToolInThread}
                 />
               </div>
 
-              <div className='w-full border-t border-slate-100 bg-slate-50/60 px-4 py-3 md:px-6'>
+              <div className='w-full border-t border-slate-100 bg-slate-50/60 px-4 py-2.5 md:px-6'>
                 {isBusyLock && (
-                  <div className='mb-2 flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800'>
-                    <div className='flex items-center gap-2'>
-                      <AlertTriangle className='size-4 shrink-0 text-amber-600' />
-                      <span>
+                  <div className='mb-2.5 flex items-center justify-between gap-2 rounded-lg border border-amber-200/80 bg-amber-50/90 px-3 py-1.5 text-xs text-amber-800'>
+                    <div className='flex min-w-0 items-center gap-2'>
+                      <AlertTriangle className='size-3.5 shrink-0 text-amber-600' />
+                      <span className='truncate' title={statusData?.detail || ''}>
                         {missingLiveDirectory ? (
                           <>
-                            Thiếu cấu hình{' '}
-                            <code className='font-mono'>
-                              VITE_OPENCODE_DIRECTORY
-                            </code>{' '}
-                            cho bản live (fail-closed).
+                            Thiếu <code className='font-mono'>VITE_OPENCODE_DIRECTORY</code> (fail-closed).
                           </>
                         ) : lockState === 'busy' ? (
                           <>
-                            Hạ tầng đang <strong>Đang bận</strong> (
-                            {statusData?.detail}). Nút gửi tạm khóa; nội dung
-                            đang nhập vẫn được giữ nguyên.
+                            Hạ tầng <strong>Đang bận</strong> — tạm khóa gửi{statusData?.detail ? ` (${statusData.detail})` : ''}.
                           </>
                         ) : (
                           <>
-                            Chưa xác minh được trạng thái sẵn sàng (
-                            {statusData?.detail}). Nút gửi tạm khóa; nội dung
-                            đang nhập vẫn được giữ nguyên.
+                            Chưa xác minh trạng thái sẵn sàng — tạm khóa gửi{statusData?.detail ? ` (${statusData.detail})` : ''}.
                           </>
                         )}
                       </span>
@@ -858,16 +1009,39 @@ export function AiopsChatPage() {
                       void handleSendWithTargets()
                     }}
                   >
+                    {rejectedFiles.length > 0 && (
+                      <div className='mb-1.5 flex items-center justify-between gap-2 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700'>
+                        <span>
+                          Tệp chưa hỗ trợ:{' '}
+                          <strong>{rejectedFiles.join(', ')}</strong>
+                        </span>
+                        <button
+                          type='button'
+                          className='font-medium underline'
+                          onClick={clearRejectedFiles}
+                        >
+                          Đóng
+                        </button>
+                      </div>
+                    )}
+
                     {attachments.length > 0 && (
                       <div className='mb-1.5 flex flex-wrap gap-1.5'>
                         {attachments.map((att) => (
                           <div
                             key={att.id}
-                            className='inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs text-slate-700'
+                            className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${
+                              att.status === 'error'
+                                ? 'border-rose-200 bg-rose-50 text-rose-800'
+                                : 'border-slate-200 bg-slate-50 text-slate-700'
+                            }`}
                           >
                             <FileText className='size-3.5 shrink-0 text-slate-500' />
                             <span className='max-w-[160px] truncate font-medium'>
                               {att.name}
+                              {att.duplicateIndex
+                                ? ` #${att.duplicateIndex}`
+                                : ''}
                             </span>
                             <span className='text-[11px] text-slate-400'>
                               {att.sizeLabel}
@@ -876,13 +1050,28 @@ export function AiopsChatPage() {
                               variant='outline'
                               className='border-slate-200 bg-white px-1 py-0 text-[10px] text-slate-500'
                             >
-                              {IS_ROUND_A_MOCK
-                                ? 'Staging-Mock'
-                                : import.meta.env.VITE_ENABLE_LIVE_UPLOAD ===
-                                    'true'
-                                  ? 'Sẵn sàng'
-                                  : 'Chỉ tên tệp'}
+                              {att.status === 'uploading'
+                                ? 'Đang upload'
+                                : att.status === 'uploaded'
+                                  ? 'Đã tải lên'
+                                  : att.status === 'error'
+                                    ? 'Lỗi upload'
+                                    : IS_ROUND_A_MOCK
+                                      ? 'Đã chọn (Mock)'
+                                      : import.meta.env
+                                            .VITE_ENABLE_LIVE_UPLOAD === 'true'
+                                        ? 'Chờ upload'
+                                        : 'Chỉ tên tệp'}
                             </Badge>
+                            {att.status === 'error' && (
+                              <button
+                                type='button'
+                                className='font-medium text-rose-700 underline hover:text-rose-900'
+                                onClick={() => retryAttachment(att.id)}
+                              >
+                                Thử lại
+                              </button>
+                            )}
                             <button
                               type='button'
                               aria-label={`Gỡ tệp ${att.name}`}
@@ -954,6 +1143,38 @@ export function AiopsChatPage() {
                           updateMentionFromCaret(val, caret)
                           if (val === '/') {
                             setSlashOpen(true)
+                          }
+                        }}
+                        onPaste={(e) => {
+                          const pastedFiles: File[] = []
+                          const items = e.clipboardData?.items
+                          if (items) {
+                            for (const item of Array.from(items)) {
+                              if (item.kind === 'file') {
+                                const f = item.getAsFile()
+                                if (f) {
+                                  const ext =
+                                    f.type === 'image/jpeg'
+                                      ? 'jpg'
+                                      : f.type === 'image/webp'
+                                        ? 'webp'
+                                        : 'png'
+                                  const named =
+                                    f.name && f.name !== 'image.png'
+                                      ? f
+                                      : new File(
+                                          [f],
+                                          `clipboard-${Date.now()}.${ext}`,
+                                          { type: f.type || 'image/png' }
+                                        )
+                                  pastedFiles.push(named)
+                                }
+                              }
+                            }
+                          }
+                          if (pastedFiles.length > 0) {
+                            e.preventDefault()
+                            addFiles(pastedFiles)
                           }
                         }}
                         onKeyDown={(e) => {
@@ -1087,6 +1308,13 @@ export function AiopsChatPage() {
                         <Button
                           type='button'
                           size='sm'
+                          title={
+                            isBusyLock
+                              ? 'Tạm khóa gửi vì trạng thái hệ thống chưa sẵn sàng'
+                              : !draftText.trim() && attachments.length === 0
+                                ? 'Nhập nội dung hoặc đính kèm tệp để gửi'
+                                : 'Gửi yêu cầu'
+                          }
                           className={`h-7 gap-1.5 px-3 text-xs ${
                             (draftText.trim() || attachments.length > 0) &&
                             !isBusyLock
