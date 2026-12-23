@@ -1,0 +1,27 @@
+{
+  "infra": {
+    "docker_bluegreen_parity_checker.py": "READ_ONLY_AUDIT",
+    "haproxy_nginx_log_forensics.py": "READ_ONLY_FORENSICS",
+    "http11_chunked_gzip_inspector.py": "READ_ONLY_PROBE_BOUNDED_2MB_4MB",
+    "linux_storage_and_port_auditor.py": "READ_ONLY_AUDIT",
+    "safe_scanner_blocklist_and_dlp.py": "DLP_HELPER_ALLOWLIST_HARDENED",
+    "flock_safe_cron_wrapper.sh": "ADMIN_EXEC_WRAPPER_NOT_READONLY",
+    "test_all_scripts.py": "SYNTHETIC_UNIT_TEST"
+  },
+  "sqlserver": {
+    "01_diag_ro_instance_vitals_and_waits.sql": "DIAG_RO_AST_SAFE",
+    "02_diag_ro_blocking_tree_with_sleeping_root.sql": "DIAG_RO_AST_SAFE_SENSITIVE_TEXT_WARNING",
+    "03_diag_ro_top_resource_procedures_and_functions_24h.sql": "DIAG_RO_AST_SAFE_CACHED_CUMULATIVE",
+    "04_diag_ro_statement_hotspot_and_memory_grants.sql": "DIAG_RO_AST_SAFE",
+    "05_diag_ro_storage_files_vlf_and_log_reuse.sql": "DIAG_RO_AST_SAFE_SERVER_PERF_STATE",
+    "06_diag_ro_alwayson_ag_health_and_non_ag_drift.sql": "DIAG_RO_AST_SAFE",
+    "07_diag_ro_backup_coverage_and_gap_audit.sql": "DIAG_RO_REQUIRES_MSDB_SCOPE_BLOCKED_DEFAULT",
+    "08_diag_ro_table_lob_footprint_and_index_asymmetry.sql": "DIAG_RO_AST_SAFE",
+    "09_diag_batch_health_monitor_full.sql": "ADMIN_BATCH_MULTI_STMT_NO_DB_READ",
+    "10_diag_batch_predeploy_4step_equivalence_harness.sql": "ADMIN_BATCH_MULTI_STMT_NO_DB_READ",
+    "11_diag_batch_gam_extent_xray_noscan.sql": "ADMIN_BATCH_DBCC_NO_DB_READ",
+    "12_change_template_safe_hadr_backup_proc.sql": "CHANGE_TEMPLATE_ASK_ONLY",
+    "13_change_template_online_gzip_compress_view_migration.sql": "CHANGE_TEMPLATE_ASK_ONLY",
+    "14_change_template_safe_stepped_lob_shrink_and_vlf_wrap.sql": "CHANGE_TEMPLATE_ASK_ONLY"
+  }
+}

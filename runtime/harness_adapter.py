@@ -100,6 +100,17 @@ def build_opencode_agents_md(staging_dir: Path, inventory: InventoryStore | None
             f"Khi gặp tác vụ mới hoặc sự cố phức tạp, có thể chủ động đọc `{lib_idx}` "
             "(và các file `EXPERIENCE.md` liên quan) bằng công cụ `read` trước khi thực thi."
         )
+    teacher_idx = staging_dir.parent / "knowledge_teacher" / "candidate_experiences" / "INDEX.md"
+    if teacher_idx.is_file():
+        parts.append(
+            "# TEACHER CANDIDATE EXPERIENCES (ON-DEMAND, PROVENANCE=teacher_candidate)\n"
+            f"Tham khảo thêm hồ sơ thực chiến ứng viên tại `{teacher_idx}` bằng công cụ `read` khi cần đối chiếu sự cố phức tạp."
+        )
+    if (staging_dir / "memory").is_dir():
+        parts.append(
+            "# ON-DEMAND MEMORY MODULES\n"
+            "Các module quy tắc chi tiết nằm trong thư mục `memory/` (`universal_*.md`, `scoped_enterprise_ha_patterns.md`) — chỉ đọc bằng `read` khi tác vụ liên quan."
+        )
     if meta:
         cli_hint = (
             "Truy cập danh mục và kết nối qua tài khoản mã hóa (không lộ mật khẩu):\n"

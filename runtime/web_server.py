@@ -29,6 +29,7 @@ from .file_library import (
 )
 from .harness_adapter import extract_opencode_errors, extract_opencode_text, run_opencode_native, run_propose_probe_compose
 from .inventory import InventoryStore
+from .knowledge_sync import list_skills_in_dir
 from .strata_client import DEFAULT_STRATA_URL, get_active_model, stream_chat
 from .strata_substrate import STRATA_SURFACE
 
@@ -203,6 +204,63 @@ def enrich_session_details(sid: str) -> dict[str, Any]:
             for tr in (m.get("tool_traces") or []):
                 tool_calls.append(tr)
 
+    has_native_parts = len(parts_out) > 0 or any(
+        isinstance(m.get("tool_traces"), list) and len(m.get("tool_traces") or []) > 0
+        for m in (messages or [])
+    )
+    retrieval_status = "measured" if (telemetry_synced and has_native_parts) else "unknown"
+
+    skill_calls_out: list[dict[str, Any]] = []
+    exp_reads_out: list[dict[str, Any]] = []
+    mem_reads_out: list[dict[str, Any]] = []
+    for tc in tool_calls:
+        tname = str(tc.get("tool") or tc.get("name") or "").lower()
+        tinp = tc.get("input") or tc.get("args") or {}
+        if not isinstance(tinp, dict):
+            continue
+        raw_st = str(tc.get("status") or "").strip().lower()
+        st = raw_st if raw_st in ("completed", "error", "running") else "unknown"
+        tc_id = str(tc.get("id") or tc.get("callID") or "")
+        err = tc.get("error")
+        if tname == "skill":
+            skill_calls_out.append({
+                "name": str(tinp.get("name") or ""),
+                "status": st,
+                "tool_call_id": tc_id,
+                "error": err,
+            })
+        elif tname == "read":
+            fp = str(tinp.get("filePath") or tinp.get("path") or "")
+            if "candidate_experiences" in fp or "EXPERIENCE.md" in fp or "harness_library" in fp:
+                exp_reads_out.append({
+                    "path": fp,
+                    "status": st,
+                    "tool_call_id": tc_id,
+                    "error": err,
+                })
+            elif "LongTermMEMORY.md" in fp or "/memory/" in fp.replace("\\", "/"):
+                mem_reads_out.append({
+                    "path": fp,
+                    "status": st,
+                    "tool_call_id": tc_id,
+                    "error": err,
+                })
+
+    knowledge_usage: dict[str, Any] = {
+        "measured": retrieval_status == "measured",
+        "retrieval_status": retrieval_status,
+        "application_status": "not_evaluated_by_telemetry",
+        "skill_calls": skill_calls_out,
+        "experience_reads": exp_reads_out,
+        "memory_reads": mem_reads_out,
+        "completed_skill_calls": [x["name"] for x in skill_calls_out if x["status"] == "completed"],
+        "completed_experience_reads": [x["path"] for x in exp_reads_out if x["status"] == "completed"],
+        "completed_memory_reads": [x["path"] for x in mem_reads_out if x["status"] == "completed"],
+        "failed_or_pending_calls": sum(
+            1 for x in (skill_calls_out + exp_reads_out + mem_reads_out) if x["status"] != "completed"
+        ),
+    }
+
     return {
         "session_id": sid,
         "oc_session_id": oc_sid,
@@ -210,6 +268,7 @@ def enrich_session_details(sid: str) -> dict[str, Any]:
         "tokens": tokens,
         "tool_calls": tool_calls,
         "parts": parts_out,
+        "knowledge_usage": knowledge_usage,
         "messages": messages,
     }
 
@@ -666,7 +725,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, enrich_session_details(sid))
             return
         if path == "/api/harness":
-            tree = ensure_default_harness(DEFAULT_DATA_DIR / "harness_active", DEFAULT_DATA_DIR / "workspace")
+            h_active = DEFAULT_DATA_DIR / "harness_active"
+            portal_ws = DEFAULT_DATA_DIR / "workspace" / "portal_live"
+            tree = ensure_default_harness(h_active, DEFAULT_DATA_DIR / "workspace")
             lib = Library(DEFAULT_DATA_DIR / "harness_library", "aiops", STRATA_SURFACE)
             idx_txt = lib.index.read_text(encoding="utf-8", errors="replace") if lib.exists() else ""
             ws_files = sorted(
@@ -674,19 +735,95 @@ class Handler(BaseHTTPRequestHandler):
                 for p in (DEFAULT_DATA_DIR / "workspace").rglob("*")
                 if p.is_file() and ".tool_outputs" not in p.parts
             )[:100]
+
+            installed_skills = list_skills_in_dir(h_active / "skills")
+            staged_skills = list_skills_in_dir(portal_ws / ".opencode" / "skills")
+            ltm_active = h_active / "LongTermMEMORY.md"
+            ltm_live = portal_ws / "LongTermMEMORY.md"
+            active_sha = hashlib.sha256(ltm_active.read_bytes()).hexdigest() if ltm_active.is_file() else None
+            live_sha = hashlib.sha256(ltm_live.read_bytes()).hexdigest() if ltm_live.is_file() else None
+            mem_modules = sorted(p.name for p in (h_active / "memory").glob("*.md")) if (h_active / "memory").is_dir() else []
+
+            teacher_root = DEFAULT_DATA_DIR / "knowledge_teacher" / "candidate_experiences"
+            teacher_entries: list[dict[str, Any]] = []
+            if teacher_root.is_dir():
+                for p in sorted(teacher_root.rglob("EXP-*.md")):
+                    rel = str(p.relative_to(teacher_root)).replace("\\", "/")
+                    domain = "infrastructure" if rel.startswith("infrastructure/") else ("sqlserver" if rel.startswith("sqlserver/") else "other")
+                    teacher_entries.append({
+                        "id": p.stem,
+                        "domain": domain,
+                        "rel_path": f"teacher_experiences/{rel}",
+                        "provenance": "teacher_candidate",
+                        "bytes": p.stat().st_size,
+                    })
+
+            local_entry_ids: list[str] = []
+            local_experience_entries: list[dict[str, Any]] = []
+            if lib.exists():
+                for ent in lib.entries():
+                    sid_ent = str(ent)
+                    local_entry_ids.append(sid_ent)
+                    exp_p = DEFAULT_DATA_DIR / "harness_library" / "aiops" / "harnesses" / sid_ent / "EXPERIENCE.md"
+                    local_experience_entries.append({
+                        "session_id": sid_ent,
+                        "rel_path": f"harnesses/{sid_ent}/EXPERIENCE.md",
+                        "provenance": "local_learned",
+                        "bytes": exp_p.stat().st_size if exp_p.is_file() else 0,
+                    })
+
             self._send_json(
                 200,
                 {
                     "files": list(tree.keys()),
                     "library_index": idx_txt,
-                    "library_entries": lib.entries() if lib.exists() else [],
+                    "library_entries": local_entry_ids,
+                    "local_experience_entries": local_experience_entries,
                     "workspace_files": ws_files,
                     "ppc_state": PPC_STATE,
+                    "active_workspace": str(portal_ws),
+                    "skills": {
+                        "installed_count": len(installed_skills),
+                        "workspace_staged_count": len(staged_skills),
+                        "installed": installed_skills,
+                        "workspace_staged": staged_skills,
+                        "runtime_discovery": {
+                            "status": "unknown",
+                            "count": None,
+                            "names": [],
+                            "reason": "opencode_runtime_discovery_not_directly_queried",
+                        },
+                    },
+                    "memory": {
+                        "primary_source": "harness_active/LongTermMEMORY.md",
+                        "rel_path": "LongTermMEMORY.md",
+                        "bytes": ltm_active.stat().st_size if ltm_active.is_file() else None,
+                        "sha256": active_sha,
+                        "in_sync_with_live": (active_sha == live_sha) if (active_sha and live_sha) else None,
+                        "on_demand_modules": mem_modules,
+                    },
+                    "teacher_experiences": {
+                        "count": len(teacher_entries),
+                        "provenance": "teacher_candidate",
+                        "index_path": "teacher_experiences/INDEX.md" if (teacher_root / "INDEX.md").is_file() else None,
+                        "entries": teacher_entries,
+                    },
+                    "reflection_status": {
+                        "live_session_reflect": "unavailable",
+                        "http_status": 501,
+                        "reason": "upstream_task_scoped_only",
+                        "ppc_endpoint": "/api/harness/improve",
+                    },
                 },
             )
             return
         if path in ("/api/harness/file", "/api/harness/library/file"):
             lib_root = DEFAULT_DATA_DIR / "harness_library" / "aiops"
+            teacher_root = DEFAULT_DATA_DIR / "knowledge_teacher" / "candidate_experiences"
+            h_active = DEFAULT_DATA_DIR / "harness_active"
+            mem_root = h_active / "memory"
+            skills_root = h_active / "skills"
+            portal_skills_root = DEFAULT_DATA_DIR / "workspace" / "portal_live" / ".opencode" / "skills"
             sid_q = (qs.get("session_id") or [""])[0].strip()
             rel_q = (qs.get("rel_path") or qs.get("path") or [""])[0].strip()
             if sid_q:
@@ -698,13 +835,31 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(400, {"ok": False, "error": "missing_session_id_or_rel_path"})
                 return
             rel_norm = urllib.parse.unquote(rel_q).replace("\\", "/").lstrip("/")
-            for prefix in ("harness_library/aiops/", "aiops/"):
-                if rel_norm.startswith(prefix):
-                    rel_norm = rel_norm[len(prefix):]
             if ".." in Path(rel_norm).parts or not rel_norm.endswith(".md"):
                 self._send_json(403, {"ok": False, "error": "forbidden_path"})
                 return
-            target = _safe_contained_file(lib_root, rel_norm)
+            target: Path | None = None
+            provenance = "local_learned"
+            if rel_norm.startswith("teacher_experiences/"):
+                provenance = "teacher_candidate"
+                target = _safe_contained_file(teacher_root, rel_norm[len("teacher_experiences/"):])
+            elif rel_norm.startswith("memory/"):
+                provenance = "memory_module"
+                target = _safe_contained_file(mem_root, rel_norm[len("memory/"):])
+            elif rel_norm.startswith("skills/"):
+                provenance = "admitted_skill"
+                sub_rel = rel_norm[len("skills/"):]
+                target = _safe_contained_file(skills_root, sub_rel)
+                if target is None:
+                    target = _safe_contained_file(portal_skills_root, sub_rel)
+            elif rel_norm in ("LongTermMEMORY.md", "harness_active/LongTermMEMORY.md"):
+                provenance = "primary_memory"
+                target = _safe_contained_file(h_active, "LongTermMEMORY.md")
+            else:
+                for prefix in ("harness_library/aiops/", "aiops/"):
+                    if rel_norm.startswith(prefix):
+                        rel_norm = rel_norm[len(prefix):]
+                target = _safe_contained_file(lib_root, rel_norm)
             if target is None:
                 self._send_json(404, {"ok": False, "error": "file_not_found"})
                 return
@@ -714,6 +869,7 @@ class Handler(BaseHTTPRequestHandler):
                 {
                     "ok": True,
                     "rel_path": rel_norm,
+                    "provenance": provenance,
                     "content": raw_bytes.decode("utf-8", errors="replace"),
                     "bytes": len(raw_bytes),
                     "sha256": hashlib.sha256(raw_bytes).hexdigest(),
