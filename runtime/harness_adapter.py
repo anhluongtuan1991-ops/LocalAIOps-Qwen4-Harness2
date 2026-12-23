@@ -147,6 +147,58 @@ def _sync_opencode_config(oc_cfg_path: Path, steps: int) -> None:
         oc_cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+def configure_portal_opencode_permissions(ws_dir: Path, data_dir: Path) -> Path:
+    """Apply narrowly scoped external_directory read-allow for authorized Knowledge & protect shared knowledge from ordinary edits."""
+    oc_cfg_path = ws_dir / "opencode.json"
+    cfg: dict[str, Any] = {}
+    if oc_cfg_path.is_file():
+        try:
+            loaded = json.loads(oc_cfg_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                cfg = loaded
+        except (OSError, json.JSONDecodeError):
+            cfg = {}
+    perm = cfg.get("permission")
+    if not isinstance(perm, dict):
+        perm = {}
+        cfg["permission"] = perm
+
+    lib_root = str((data_dir / "harness_library" / "aiops").resolve()).replace("\\", "/")
+    teacher_root = str((data_dir / "knowledge_teacher" / "candidate_experiences").resolve()).replace("\\", "/")
+    perm["external_directory"] = {
+        "*": "ask",
+        f"{lib_root}/*": "allow",
+        f"{lib_root}/harnesses/*/*": "allow",
+        f"{lib_root}/**": "allow",
+        f"{teacher_root}/*": "allow",
+        f"{teacher_root}/*/*": "allow",
+        f"{teacher_root}/**": "allow",
+    }
+
+    edit_rules = perm.get("edit")
+    if not isinstance(edit_rules, dict):
+        edit_rules = {"*": "ask"}
+    for protected in (
+        "references/*", "references/**",
+        "memory/*", "memory/**",
+        ".opencode/skills/*", ".opencode/skills/**",
+        "skills/*", "skills/**",
+        "LongTermMEMORY.md", "AGENTS.md",
+    ):
+        edit_rules[protected] = "deny"
+    ws_str = str(ws_dir).replace("\\", "/").lstrip("/")
+    for scratch_pat in (
+        "scratch/*", "scratch/**",
+        f"{ws_str}/scratch/*", f"{ws_str}/scratch/**",
+        f"/{ws_str}/scratch/*", f"/{ws_str}/scratch/**",
+    ):
+        edit_rules[scratch_pat] = "allow"
+    perm["edit"] = edit_rules
+    perm.setdefault("db_read", "allow")
+    oc_cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return oc_cfg_path
+
+
 def _kill_process_tree(proc: subprocess.Popen[str], *, force_group: bool = False) -> None:
     """Terminate only the process tree belonging to this subprocess run."""
     if not force_group and proc.poll() is not None:

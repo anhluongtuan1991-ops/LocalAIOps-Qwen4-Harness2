@@ -49,19 +49,23 @@ _DDL_EXPR_TYPES = (
     exp.TruncateTable,
 )
 
-_ADMIN_OR_OTHER_UNSAFE_TYPES = (
-    exp.Command,
-    exp.Execute,
-    exp.Set,
-    exp.Transaction,
-    exp.Commit,
-    exp.Rollback,
-    exp.Grant,
-    exp.Revoke,
-    exp.Use,
-    exp.Lock,
-    exp.Into,
-    exp.Returning,
+_ADMIN_OR_OTHER_UNSAFE_TYPES = tuple(
+    t for t in (
+        exp.Command,
+        exp.Execute,
+        exp.Set,
+        exp.Transaction,
+        exp.Commit,
+        exp.Rollback,
+        exp.Grant,
+        exp.Revoke,
+        exp.Use,
+        exp.Lock,
+        exp.Into,
+        exp.Returning,
+        getattr(exp, "Copy", None),
+    )
+    if t is not None
 )
 
 

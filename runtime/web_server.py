@@ -399,12 +399,41 @@ def collect_admin_status(headers: Any = None) -> dict[str, Any]:
         pass
     owner_verified = bool(headers is not None and _is_admin_mutation_allowed(headers)[0])
     rt_cfg = _detect_strata_runtime_config()
+    portal_ws = str(DEFAULT_DATA_DIR / "workspace" / "portal_live")
+    q_ws = urllib.parse.quote(portal_ws, safe="")
+    pending_perms: list[dict[str, Any]] = []
+    busy_sessions: list[str] = []
+    if oc_up:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:4096/permission?directory={q_ws}", timeout=2) as r:
+                raw_p = json.loads(r.read().decode("utf-8"))
+                if isinstance(raw_p, list):
+                    for p in raw_p:
+                        if isinstance(p, dict):
+                            pending_perms.append({
+                                "id": p.get("id"),
+                                "session_id": p.get("sessionID"),
+                                "permission": p.get("permission"),
+                                "patterns": p.get("patterns") or [],
+                                "tool": p.get("tool"),
+                            })
+        except Exception:
+            pass
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:4096/session/status?directory={q_ws}", timeout=2) as r:
+                raw_s = json.loads(r.read().decode("utf-8"))
+                if isinstance(raw_s, dict):
+                    busy_sessions = sorted(raw_s.keys())
+        except Exception:
+            pass
     return {
         "mode": "chat_live_exclusive" if exclusive else "normal",
         "chat_live_exclusive": exclusive,
         "parallel": rt_cfg.get("parallel") or 1,
         "opencode_serve_port": 4096,
         "opencode_serve_up": oc_up,
+        "opencode_pending_permissions": {"count": len(pending_perms), "items": pending_perms},
+        "opencode_busy_sessions": busy_sessions,
         "strata_up": strata_up,
         "ppc_running": PPC_STATE["running"],
         "owner_ingress_verified": owner_verified,
@@ -908,6 +937,28 @@ class Handler(BaseHTTPRequestHandler):
                             **meta,
                         })
 
+            rt_disc: dict[str, Any] = {
+                "status": "unknown",
+                "count": None,
+                "names": [],
+                "reason": "opencode_serve_unreachable",
+            }
+            try:
+                q_ws = urllib.parse.quote(str(portal_ws), safe="")
+                with urllib.request.urlopen(f"http://127.0.0.1:4096/skill?directory={q_ws}", timeout=2) as r_sk:
+                    if r_sk.status == 200:
+                        sk_list = json.loads(r_sk.read().decode("utf-8"))
+                        if isinstance(sk_list, list):
+                            names = sorted(str(s.get("name")) for s in sk_list if isinstance(s, dict) and s.get("name"))
+                            rt_disc = {
+                                "status": "measured",
+                                "count": len(names),
+                                "names": names,
+                                "reason": "queried_from_opencode_serve",
+                            }
+            except Exception:
+                pass
+
             self._send_json(
                 200,
                 {
@@ -926,12 +977,7 @@ class Handler(BaseHTTPRequestHandler):
                         "workspace_staged_count": len(staged_skills),
                         "installed": installed_skills,
                         "workspace_staged": staged_skills,
-                        "runtime_discovery": {
-                            "status": "unknown",
-                            "count": None,
-                            "names": [],
-                            "reason": "opencode_runtime_discovery_not_directly_queried",
-                        },
+                        "runtime_discovery": rt_disc,
                     },
                     "memory": {
                         "primary_source": "harness_active/LongTermMEMORY.md",
@@ -1343,13 +1389,13 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
             if path.startswith("/api/harness/candidates/") and (path.endswith("/accept") or path.endswith("/reject")):
+                body = self._read_json()
                 parts_c = path.strip("/").split("/")
                 if len(parts_c) != 5 or not is_valid_task_id(parts_c[3]):
                     self._send_json(400, {"ok": False, "error_code": "INVALID_TASK_ID", "error": "Invalid candidate task_id"})
                     return
                 cand_tid = parts_c[3]
                 action_c = parts_c[4]
-                body = self._read_json()
                 expected_sha = str(
                     body.get("expected_sha256") or body.get("sha256") or body.get("version") or ""
                 ).strip().lower()

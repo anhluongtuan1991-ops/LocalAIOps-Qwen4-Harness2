@@ -661,10 +661,26 @@ class InventoryStore:
                     "risk": scope.get("risk") or cls.get("risk"),
                 }
         else:
-            scope = {"ok": False}
-            cls = {"is_safe_read": False, "operation_category": "UNSAFE_OR_UNKNOWN", "reason": pol.get("reason"), "risk": "Unsupported SQL protocol"}
+            return {
+                "ok": True,
+                "is_sql_endpoint": False,
+                "endpoint_id": eid,
+                "endpoint_name": pol.get("display_name") or pol.get("system_name") or eid,
+                "system_name": pol.get("system_name") or "",
+                "database": pol.get("database_name") or "",
+                "protocol": proto,
+                "allowed_databases": list(pol.get("allowed_databases") or []),
+                "db_scope_ok": False,
+                "enabled": bool(pol.get("enabled")),
+                "read_allowed": bool(pol.get("read_allowed")),
+                "is_safe_read": False,
+                "operation_category": "NON_SQL_COMMAND",
+                "reason": None,
+                "risk": f"Non-SQL {proto} endpoint command; governed by native bash/{proto} permission.",
+            }
         return {
             "ok": True,
+            "is_sql_endpoint": True,
             "endpoint_id": eid,
             "endpoint_name": pol.get("display_name") or pol.get("system_name") or eid,
             "system_name": pol.get("system_name") or "",
@@ -870,21 +886,24 @@ class InventoryStore:
                         ),
                         ext="json",
                     )
-                return {
+                pg_out: dict[str, Any] = {
                     "ok": True,
                     "protocol": proto,
                     "read_only_enforced": not allow_write,
+                    "ast_read_only_enforced": not allow_write,
+                    "engine_read_only_enforced": not allow_write,
                     "plan_mode": pmode,
                     "columns": cols,
                     "rows": all_rows[:200],
                     "row_count": len(all_rows),
                     "truncated": len(all_rows) > 200,
-                    "result_sets": [rs_entry] if cols else [],
+                    "result_set_count": 1 if cols else 0,
                     "info_messages": info_messages,
                     "plan_json": plan_json,
                     "raw_output_path": raw_path,
                     "elapsed_s": round(time.monotonic() - t0, 3),
                 }
+                return pg_out
             finally:
                 if not allow_write:
                     try:
@@ -1024,18 +1043,19 @@ class InventoryStore:
                             ext="json",
                         )
 
-                    return {
+                    ms_out: dict[str, Any] = {
                         "ok": True,
                         "protocol": proto,
                         "read_only_enforced": False,
-                        "note": "SQL Server engine-level read-only is not enforced on privileged logins; native OpenCode ASK gate governs execution.",
+                        "ast_read_only_enforced": not allow_write,
+                        "engine_read_only_enforced": False,
+                        "note": "SQL Server engine-level read-only is not enforced on privileged logins; AST validation (db_read) and native OpenCode ASK gate govern execution.",
                         "plan_mode": pmode,
                         "stats_io_time": bool(stats_io_time),
                         "columns": first_rs["columns"],
                         "rows": first_rs["rows"],
                         "row_count": first_rs["row_count"],
                         "truncated": first_rs["truncated"],
-                        "result_sets": result_sets_preview,
                         "result_set_count": len(result_sets_preview),
                         "info_messages": info_messages,
                         "has_plan_xml": bool(plan_xml),
@@ -1047,6 +1067,9 @@ class InventoryStore:
                         "raw_output_path": raw_path,
                         "elapsed_s": round(time.monotonic() - t0, 3),
                     }
+                    if len(result_sets_preview) > 1:
+                        ms_out["result_sets"] = result_sets_preview
+                    return ms_out
 
         if proto in ("HTTP", "HTTPS"):
             method_u = http_method.upper()
