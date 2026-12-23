@@ -751,9 +751,17 @@ function extractInjectedReadToolLogs(input: string): {
   let cleanText = input
 
   // Strip OpenCode injected "Called the Read tool with the following input: ... </content>" blocks
-  const readToolRe =
+  const readToolWithContentRe =
     /Called the Read tool with the following input:\s*\{[\s\S]*?<\/content>\s*/g
-  cleanText = cleanText.replace(readToolRe, (match) => {
+  cleanText = cleanText.replace(readToolWithContentRe, (match) => {
+    toolLogs.push(match.trim())
+    return ''
+  })
+
+  // Also strip standalone "Called the Read tool with the following input: {...}" when OpenCode splits it into a separate part
+  const standaloneReadRe =
+    /Called the Read tool with the following input:\s*\{[^\n]*\}\s*/g
+  cleanText = cleanText.replace(standaloneReadRe, (match) => {
     toolLogs.push(match.trim())
     return ''
   })

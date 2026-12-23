@@ -66,7 +66,7 @@ function SidebarThreadItem({ onSelect }: { onSelect: () => void }) {
           type='button'
           variant='ghost'
           size='icon'
-          className='size-6 shrink-0 text-slate-400 opacity-0 group-hover:opacity-100 hover:text-slate-700'
+          className='hidden size-6 shrink-0 text-slate-400 group-hover:inline-flex hover:text-slate-700'
           aria-label='Xóa phiên hội thoại'
         >
           <Trash2 className='size-3' />
