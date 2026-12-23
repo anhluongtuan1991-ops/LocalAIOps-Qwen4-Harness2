@@ -33,7 +33,11 @@ import {
 } from '@/components/ui/popover'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
-import { adminApi } from '@/lib/admin-api'
+import {
+  adminApi,
+  computeEffectiveContextLimit,
+  fetchOpenCodeProviderContextLimit,
+} from '@/lib/admin-api'
 import { fileLibraryApi } from '@/lib/file-library-api'
 import {
   IS_ROUND_A_MOCK,
@@ -447,6 +451,28 @@ export function AiopsChatPage() {
     queryKey: ['admin-telemetry'],
     queryFn: () => adminApi.getTelemetry(),
   })
+
+  const { data: monitorTelemetry } = useQuery({
+    queryKey: ['admin-monitor-telemetry'],
+    queryFn: () => adminApi.getMonitorTelemetry(),
+    staleTime: 30_000,
+  })
+
+  const { data: providerContextTokens } = useQuery({
+    queryKey: ['opencode-provider-context'],
+    enabled: !IS_ROUND_A_MOCK,
+    queryFn: () => fetchOpenCodeProviderContextLimit(opencodeClient),
+    staleTime: 60_000,
+  })
+
+  const effectiveContext = useMemo(
+    () =>
+      computeEffectiveContextLimit({
+        providerContext: providerContextTokens ?? null,
+        strataContext: monitorTelemetry?.context_max_tokens ?? null,
+      }),
+    [providerContextTokens, monitorTelemetry?.context_max_tokens]
+  )
 
   const { data: inventory } = useQuery({
     queryKey: ['admin-inventory'],
@@ -1288,9 +1314,30 @@ export function AiopsChatPage() {
 
                         <Badge
                           variant='outline'
-                          className='border-slate-200 bg-slate-50 px-1.5 py-0 font-mono text-[10px] font-normal text-slate-500'
+                          title={
+                            effectiveContext.effectiveTokens
+                              ? `Context hiệu lực: ${effectiveContext.effectiveTokens.toLocaleString('vi-VN')} tokens${
+                                  effectiveContext.providerTokens
+                                    ? ` (Provider: ${effectiveContext.providerTokens.toLocaleString('vi-VN')})`
+                                    : ''
+                                }${
+                                  effectiveContext.strataTokens
+                                    ? ` (Strata: ${effectiveContext.strataTokens.toLocaleString('vi-VN')})`
+                                    : ''
+                                }`
+                              : 'Chưa có dữ liệu context window từ runtime'
+                          }
+                          className={`px-1.5 py-0 font-mono text-[10px] font-normal ${
+                            effectiveContext.isProviderCapped
+                              ? 'border-amber-200 bg-amber-50 text-amber-800'
+                              : 'border-slate-200 bg-slate-50 text-slate-500'
+                          }`}
                         >
-                          Qwen4-35B
+                          {monitorTelemetry?.model || telemetry?.active_model || 'Qwen4-35B'}
+                          {effectiveContext.effectiveTokens
+                            ? ` · ${Math.round(effectiveContext.effectiveTokens / 1024)}K`
+                            : ''}
+                          {effectiveContext.isProviderCapped ? ' (giới hạn provider)' : ''}
                         </Badge>
                       </div>
 

@@ -211,6 +211,82 @@ async function postAdminJson<T>(path: string, body: unknown): Promise<T> {
   return (parsed ?? {}) as T
 }
 
+export function computeEffectiveContextLimit(params: {
+  providerContext?: number | null
+  strataContext?: number | null
+}): {
+  effectiveTokens: number | null
+  providerTokens: number | null
+  strataTokens: number | null
+  isProviderCapped: boolean
+} {
+  const providerTokens =
+    typeof params.providerContext === 'number' &&
+    Number.isFinite(params.providerContext) &&
+    params.providerContext > 0
+      ? params.providerContext
+      : null
+  const strataTokens =
+    typeof params.strataContext === 'number' &&
+    Number.isFinite(params.strataContext) &&
+    params.strataContext > 0
+      ? params.strataContext
+      : null
+  const effectiveTokens =
+    providerTokens !== null && strataTokens !== null
+      ? Math.min(providerTokens, strataTokens)
+      : providerTokens ?? strataTokens
+  const isProviderCapped = Boolean(
+    providerTokens !== null &&
+      strataTokens !== null &&
+      providerTokens < strataTokens
+  )
+  return {
+    effectiveTokens,
+    providerTokens,
+    strataTokens,
+    isProviderCapped,
+  }
+}
+
+export async function fetchOpenCodeProviderContextLimit(
+  opencodeClient: {
+    config: {
+      providers: () => Promise<{ data?: unknown }>
+    }
+  }
+): Promise<number | null> {
+  try {
+    const res = await opencodeClient.config.providers()
+    const payload = res?.data as
+      | {
+          providers?: Array<{
+            id?: string
+            models?: Record<string, { id?: string; limit?: { context?: number } }>
+          }>
+          default?: Record<string, string>
+        }
+      | undefined
+    const providers = Array.isArray(payload?.providers) ? payload.providers : []
+    const defaultEntries = Object.entries(payload?.default ?? {})
+    for (const [provId, modelId] of defaultEntries) {
+      const prov = providers.find((p) => p.id === provId)
+      const ctx = prov?.models?.[modelId]?.limit?.context
+      if (typeof ctx === 'number' && ctx > 0) return ctx
+    }
+    for (const prov of providers) {
+      if (prov.id === 'opencode') continue
+      for (const model of Object.values(prov.models ?? {})) {
+        const ctx = model?.limit?.context
+        if (typeof ctx === 'number' && ctx > 0) return ctx
+      }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
 export const adminApi = {
   async getStatus(): Promise<AdminStatus> {
     if (!IS_ROUND_A_MOCK) {

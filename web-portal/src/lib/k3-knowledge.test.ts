@@ -10,7 +10,7 @@ vi.mock('./opencode-client', () => ({
   OPENCODE_DIRECTORY: '/data/aiops-qwen4/workspace/portal_live',
 }))
 
-import { adminApi } from './admin-api'
+import { adminApi, computeEffectiveContextLimit } from './admin-api'
 import {
   mergeReadCalls,
   mergeSkillCalls,
@@ -528,5 +528,43 @@ describe('K3-FINAL-UI Knowledge API Contract & Status Regression (TEST ONLY)', (
         sha256: validSha,
       })
     ).rejects.toThrow('stale checksum')
+  })
+
+  it('DEF-01: computeEffectiveContextLimit reflects real provider cap (e.g. 64K vs Strata 256K) without hardcoding', () => {
+    expect(
+      computeEffectiveContextLimit({
+        providerContext: 65536,
+        strataContext: 262144,
+      })
+    ).toEqual({
+      effectiveTokens: 65536,
+      providerTokens: 65536,
+      strataTokens: 262144,
+      isProviderCapped: true,
+    })
+
+    expect(
+      computeEffectiveContextLimit({
+        providerContext: 262144,
+        strataContext: 262144,
+      })
+    ).toEqual({
+      effectiveTokens: 262144,
+      providerTokens: 262144,
+      strataTokens: 262144,
+      isProviderCapped: false,
+    })
+
+    expect(
+      computeEffectiveContextLimit({
+        providerContext: null,
+        strataContext: null,
+      })
+    ).toEqual({
+      effectiveTokens: null,
+      providerTokens: null,
+      strataTokens: null,
+      isProviderCapped: false,
+    })
   })
 })

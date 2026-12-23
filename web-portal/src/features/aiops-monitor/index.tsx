@@ -15,7 +15,13 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
-import { adminApi, type MonitorTelemetryData } from '@/lib/admin-api'
+import {
+  adminApi,
+  computeEffectiveContextLimit,
+  fetchOpenCodeProviderContextLimit,
+  type MonitorTelemetryData,
+} from '@/lib/admin-api'
+import { IS_ROUND_A_MOCK, opencodeClient } from '@/lib/opencode-client'
 
 interface SamplePoint {
   at: string
@@ -225,6 +231,26 @@ export function AiopsMonitorPage() {
     }
   }, [pollOnce, errorCount])
 
+  const [providerContextTokens, setProviderContextTokens] = useState<
+    number | null
+  >(null)
+
+  useEffect(() => {
+    if (IS_ROUND_A_MOCK) return
+    let active = true
+    void fetchOpenCodeProviderContextLimit(opencodeClient).then((val) => {
+      if (active) setProviderContextTokens(val)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const effectiveContext = computeEffectiveContextLimit({
+    providerContext: providerContextTokens,
+    strataContext: data?.context_max_tokens ?? null,
+  })
+
   const badge = statusBadgeMeta(
     data?.connection_state ?? 'stale',
     data?.live_state ?? null
@@ -381,7 +407,13 @@ export function AiopsMonitorPage() {
                     {fmtVal(data?.kv_dtype)}
                   </div>
                   <div className='mt-1 text-xs text-slate-500'>
-                    Context Max: {fmtVal(data?.context_max_tokens, 'tok')} ·{' '}
+                    Context hiệu lực:{' '}
+                    {fmtVal(effectiveContext.effectiveTokens, 'tok')}
+                    {effectiveContext.isProviderCapped &&
+                    effectiveContext.strataTokens !== null
+                      ? ` (Strata ${effectiveContext.strataTokens.toLocaleString('vi-VN')} tok)`
+                      : ''}{' '}
+                    ·{' '}
                     {data?.parallel !== null && data?.parallel !== undefined
                       ? `--parallel ${data.parallel}`
                       : 'Parallel: Không có dữ liệu'}
