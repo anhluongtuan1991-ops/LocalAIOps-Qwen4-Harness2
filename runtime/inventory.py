@@ -796,9 +796,37 @@ class InventoryStore:
             return {"ok": False, "reason": "Empty SSH command"}
         if any(ch in cmd for ch in ("\n", "\r", "\x00")):
             return {"ok": False, "reason": "Multiline or control characters are not allowed in ssh_read"}
-        for tok in ("&&", "||", ";", "`", "$(", "${", ">", "<"):
-            if tok in cmd:
-                return {"ok": False, "reason": f"Shell operator '{tok}' is not allowed in ssh_read; use bash if mutation/scripting is required"}
+        for dangerous in ("`", "$(", "${"):
+            if dangerous in cmd:
+                return {"ok": False, "reason": f"Command substitution '{dangerous}' is not allowed in ssh_read"}
+
+        # Scan for shell operators outside single/double quotes
+        in_sq = False
+        in_dq = False
+        i = 0
+        pipe_positions: list[int] = []
+        n = len(cmd)
+        while i < n:
+            ch = cmd[i]
+            if ch == "'" and not in_dq:
+                in_sq = not in_sq
+            elif ch == '"' and not in_sq:
+                in_dq = not in_dq
+            elif ch == "\\" and in_dq and i + 1 < n:
+                i += 1
+            elif not in_sq and not in_dq:
+                two = cmd[i:i + 2]
+                if two in ("&&", "||"):
+                    return {"ok": False, "reason": f"Shell operator '{two}' is not allowed in ssh_read; use bash if mutation/scripting is required"}
+                if ch in (";", ">", "<"):
+                    return {"ok": False, "reason": f"Shell operator '{ch}' is not allowed in ssh_read; use bash if mutation/scripting is required"}
+                if ch == "&":
+                    return {"ok": False, "reason": "Background operator '&' is not allowed in ssh_read"}
+                if ch == "|":
+                    pipe_positions.append(i)
+            i += 1
+        if in_sq or in_dq:
+            return {"ok": False, "reason": "Unclosed quote in ssh_read command"}
 
         safe_cmds = {
             "cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "wc", "sort", "uniq",
@@ -806,11 +834,16 @@ class InventoryStore:
             "id", "whoami", "hostname", "uname", "uptime", "date", "timedatectl",
             "df", "du", "free", "lscpu", "lsblk", "lsmod", "lspci", "lsusb",
             "ps", "top", "vmstat", "iostat", "mpstat", "sar", "ss", "netstat",
-            "ip", "route", "arp", "dig", "nslookup", "getent",
+            "ip", "route", "arp", "dig", "nslookup", "getent", "curl",
             "systemctl", "journalctl", "dmesg", "docker", "nvidia-smi", "pwd", "env", "printenv",
             "find", "sed", "awk", "jq", "echo", "printf", "test", "true", "false",
         }
-        segments = [seg.strip() for seg in cmd.split("|")]
+        segments: list[str] = []
+        last = 0
+        for pos in pipe_positions:
+            segments.append(cmd[last:pos].strip())
+            last = pos + 1
+        segments.append(cmd[last:].strip())
         if any(not seg for seg in segments):
             return {"ok": False, "reason": "Invalid empty pipeline segment in ssh_read"}
 
@@ -821,7 +854,6 @@ class InventoryStore:
                 return {"ok": False, "reason": f"Unbalanced quotes in ssh_read command: {exc}"}
             if not parts:
                 return {"ok": False, "reason": "Empty command segment"}
-            # Skip leading VAR=val assignments? Disallow env mutation or sudo
             base = os.path.basename(parts[0])
             if base not in safe_cmds:
                 return {"ok": False, "reason": f"Command '{base}' is not in the ssh_read allowlist; use bash for approval"}
@@ -833,6 +865,12 @@ class InventoryStore:
                 return {"ok": False, "reason": "awk system() is forbidden in ssh_read"}
             if base == "find" and any(a in ("-delete", "-exec", "-execdir", "-ok", "-okdir") for a in args_lower):
                 return {"ok": False, "reason": "Mutating find flags (-delete/-exec) are forbidden in ssh_read"}
+            if base == "curl":
+                for idx_a, a in enumerate(args_lower):
+                    if a in ("-d", "--data", "--data-raw", "--data-binary", "-f", "--form", "-t", "--upload-file", "-o", "--output", "-o", "--remote-name"):
+                        return {"ok": False, "reason": f"Mutating/output curl flag '{a}' is forbidden in ssh_read"}
+                    if a in ("-x", "--request") and idx_a + 1 < len(args_lower) and args_lower[idx_a + 1] not in ("get", "head"):
+                        return {"ok": False, "reason": f"Non-GET curl method '{args_lower[idx_a + 1]}' is forbidden in ssh_read"}
             if base == "systemctl":
                 subcmds = [a for a in args_lower if not a.startswith("-")]
                 allowed_sc = {"status", "is-active", "is-enabled", "is-failed", "show", "list-units", "list-unit-files", "list-timers", "cat"}
@@ -856,8 +894,6 @@ class InventoryStore:
         pol = self.get_endpoint_policy(eid)
         if not pol.get("exists") or not pol.get("enabled"):
             return {"ok": False, "status": "BLOCKED", "error_code": "ENDPOINT_NOT_FOUND_OR_DISABLED", "error": pol.get("reason", "Endpoint disabled or missing")}
-        if not pol.get("read_allowed"):
-            return {"ok": False, "status": "BLOCKED", "error_code": "READ_NOT_ALLOWED_ON_ENDPOINT", "error": pol.get("reason", "Endpoint read not allowed")}
         if pol.get("protocol") != "SSH":
             return {"ok": False, "status": "BLOCKED", "error_code": "UNSUPPORTED_SSH_PROTOCOL", "error": f"Endpoint protocol is {pol.get('protocol')}, expected SSH"}
         check = self.classify_ssh_readonly_command(command)

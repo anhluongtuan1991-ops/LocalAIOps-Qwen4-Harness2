@@ -35,6 +35,7 @@ def test_def02_ssh_readonly_classifier_allow_and_block() -> None:
         "docker ps --format '{{.Names}}'",
         "cat /etc/nginx/nginx.conf | grep -n proxy_pass",
         "free -m",
+        "curl -s 'http://127.0.0.1:18404/stats;csv;norefresh'",
     ):
         res = InventoryStore.classify_ssh_readonly_command(ok_cmd)
         assert res["ok"] is True, f"Expected allow for {ok_cmd}: {res}"
@@ -50,6 +51,7 @@ def test_def02_ssh_readonly_classifier_allow_and_block() -> None:
         "find /tmp -delete",
         "docker rm -f lab-infra",
         "ip addr add 10.0.0.1/24 dev eth0",
+        "curl -X POST http://127.0.0.1:8080/x -d '{}'",
     ):
         res = InventoryStore.classify_ssh_readonly_command(bad_cmd)
         assert res["ok"] is False, f"Expected block for {bad_cmd}: {res}"
