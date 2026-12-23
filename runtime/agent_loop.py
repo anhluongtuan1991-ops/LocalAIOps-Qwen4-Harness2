@@ -46,7 +46,7 @@ def ensure_default_harness(harness_dir: Path, workspace: Path) -> Tree:
             encoding="utf-8",
         )
         (harness_dir / "tool_descriptions" / "tool_guidance.md").write_text(
-            "Ưu tiên inventory_get/endpoint_exec khi làm việc trên target trong danh mục; bash/read_file/write_file cho thao tác cục bộ và đọc tài liệu/kinh nghiệm; web_fetch cho tra cứu.",
+            "Đọc SQL an toàn dùng native tool `db_read(endpoint_id, sql)` (hoặc CLI `python3 -m runtime.inventory exec-ro <endpoint_id> \"<SQL>\"`); ghi/DDL dùng `python3 -m runtime.inventory exec-rw`; danh mục/SSH/HTTP dùng `python3 -m runtime.inventory list|get|test|exec`; thao tác cục bộ dùng `bash`/`read`/`write`.",
             encoding="utf-8",
         )
         (harness_dir / "LongTermMEMORY.md").write_text("", encoding="utf-8")

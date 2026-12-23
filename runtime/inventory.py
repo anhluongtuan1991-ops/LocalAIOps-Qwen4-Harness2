@@ -1219,7 +1219,7 @@ class InventoryStore:
         systems = self.list_systems(enabled_only=True)
         if not systems:
             return "Danh mục hệ thống: chưa có target nào được bật."
-        lines = [f"Danh mục hệ thống được cấu hình ({len(systems)} hệ thống; dùng inventory_list / inventory_get / endpoint_test / endpoint_exec để tra cứu & thực thi):"]
+        lines = [f"Danh mục hệ thống được cấu hình ({len(systems)} hệ thống; dùng `python3 -m runtime.inventory list|get|test|exec-ro|exec-rw` hoặc native tool `db_read` để tra cứu & thực thi):"]
         for s in systems[:30]:
             eps = ", ".join(
                 f"{e['id']}({e['display_name']}: {e['protocol']} {e['address']}:{e['port']}" + (f" db={e['database_name']}" if e["database_name"] else "") + ")"
@@ -1227,7 +1227,7 @@ class InventoryStore:
             )
             lines.append(f"- [{s['group_name']}] {s['display_name']} (id={s['id']}, host={s['hostname']}, aliases={s['aliases']}): {eps}")
         if len(systems) > 30:
-            lines.append(f"... còn {len(systems) - 30} hệ thống khác; hãy gọi `inventory_list` để xem đầy đủ.")
+            lines.append(f"... còn {len(systems) - 30} hệ thống khác; hãy gọi `python3 -m runtime.inventory list` để xem đầy đủ.")
         return "\n".join(lines)
 
     # ---------------- Idempotent 3-Lab + AI Server Seeder ----------------

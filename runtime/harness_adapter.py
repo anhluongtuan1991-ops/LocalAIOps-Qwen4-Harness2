@@ -114,7 +114,7 @@ def build_opencode_agents_md(staging_dir: Path, inventory: InventoryStore | None
     if meta:
         cli_hint = (
             "Truy cập danh mục và kết nối qua tài khoản mã hóa (không lộ mật khẩu):\n"
-            "- Đọc SQL an toàn (SELECT/CTE/DMV, không popup): dùng tool `db_read(endpoint_id, sql)`\n"
+            "- Đọc SQL an toàn (SELECT/CTE/DMV, không popup): dùng native tool `db_read(endpoint_id, sql)` hoặc CLI `python3 -m runtime.inventory exec-ro <endpoint_id> \"<SQL>\"` (LƯU Ý: `db_read` KHÔNG phải subcommand của `runtime.inventory`)\n"
             "- Ghi/DDL SQL (cần Owner duyệt): `python3 -m runtime.inventory exec-rw <endpoint_id> \"<SQL>\"`\n"
             "- Danh mục / kiểm tra / SSH / HTTP: `python3 -m runtime.inventory list|get|test|exec`"
         )
