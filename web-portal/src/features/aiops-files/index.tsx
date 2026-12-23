@@ -40,7 +40,10 @@ import {
   formatFileSize,
   stageReuseFileForChat,
 } from '@/features/aiops-chat/hooks/use-chat-attachments'
-import { fileLibraryApi } from '@/lib/file-library-api'
+import {
+  downloadAssetOriginalBytes,
+  fileLibraryApi,
+} from '@/lib/file-library-api'
 import { IS_ROUND_A_MOCK } from '@/lib/opencode-client'
 import type { FileAssetRecord } from '@/mocks/file-library-fixtures'
 
@@ -289,39 +292,35 @@ export function AiopsFilesPage() {
                           <span>Xem</span>
                         </Button>
                         {item.raw_bytes_text && (
-                          <>
-                            <Button
-                              type='button'
-                              size='icon'
-                              variant='ghost'
-                              className='size-7 text-slate-500'
-                              aria-label={`Copy ${item.filename}`}
-                              onClick={async () => {
-                                await navigator.clipboard?.writeText(
-                                  item.raw_bytes_text ?? ''
-                                )
-                                toast.success(`Đã sao chép ${item.filename}`)
-                              }}
-                            >
-                              <Copy className='size-3.5' />
-                            </Button>
-                            <Button
-                              type='button'
-                              size='icon'
-                              variant='ghost'
-                              className='size-7 text-slate-500'
-                              aria-label={`Tải ${item.filename}`}
-                              onClick={() =>
-                                downloadTextAsOriginalFile(
-                                  item.filename,
-                                  item.raw_bytes_text ?? '',
-                                  item.mime_type
-                                )
-                              }
-                            >
-                              <Download className='size-3.5' />
-                            </Button>
-                          </>
+                          <Button
+                            type='button'
+                            size='icon'
+                            variant='ghost'
+                            className='size-7 text-slate-500'
+                            aria-label={`Copy ${item.filename}`}
+                            onClick={async () => {
+                              await navigator.clipboard?.writeText(
+                                item.raw_bytes_text ?? ''
+                              )
+                              toast.success(`Đã sao chép ${item.filename}`)
+                            }}
+                          >
+                            <Copy className='size-3.5' />
+                          </Button>
+                        )}
+                        {(item.download_url ||
+                          item.raw_bytes_base64 ||
+                          item.raw_bytes_text) && (
+                          <Button
+                            type='button'
+                            size='icon'
+                            variant='ghost'
+                            className='size-7 text-slate-500'
+                            aria-label={`Tải ${item.filename}`}
+                            onClick={() => void downloadAssetOriginalBytes(item)}
+                          >
+                            <Download className='size-3.5' />
+                          </Button>
                         )}
                         <Button
                           type='button'

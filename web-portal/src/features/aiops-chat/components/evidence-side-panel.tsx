@@ -37,9 +37,15 @@ import {
   downloadTextAsOriginalFile,
   FilePreviewDialog,
 } from '@/components/file-preview-dialog'
-import { ExecutionPlanCompareView } from '@/components/execution-plan-viewer'
+import {
+  ExecutionPlanCompareView,
+  ExecutionPlanViewer,
+} from '@/components/execution-plan-viewer'
 import { formatFileSize } from '@/features/aiops-chat/hooks/use-chat-attachments'
-import { fileLibraryApi } from '@/lib/file-library-api'
+import {
+  downloadAssetOriginalBytes,
+  fileLibraryApi,
+} from '@/lib/file-library-api'
 import { IS_ROUND_A_MOCK, opencodeClient } from '@/lib/opencode-client'
 import type { AdminStatus, TelemetrySnapshot } from '@/mocks/admin-fixtures'
 import {
@@ -300,13 +306,56 @@ function PanelInner({
   const { data: sessionFilesResp } = useQuery({
     queryKey: ['session-files', sessionId, refreshTick],
     queryFn: () => fileLibraryApi.listFiles(sessionId || undefined),
-    enabled: activeTab.kind === 'files',
+    enabled: activeTab.kind === 'files' || activeTab.kind === 'report',
   })
   const sessionFiles = sessionFilesResp?.items ?? []
   const inputSessionFiles = sessionFiles.filter((f) => f.direction === 'input')
   const outputSessionFiles = sessionFiles.filter(
     (f) => f.direction === 'output'
   )
+
+  const planFileAssets = useMemo(
+    () =>
+      sessionFiles.filter(
+        (f) =>
+          f.extension.toLowerCase() === '.sqlplan' ||
+          f.extension.toLowerCase() === '.xml' ||
+          (f.extension.toLowerCase() === '.json' &&
+            f.filename.toLowerCase().includes('plan'))
+      ),
+    [sessionFiles]
+  )
+
+  const { data: livePlanCandidates = [], isLoading: isLivePlansLoading } =
+    useQuery({
+      queryKey: [
+        'live-plan-candidates',
+        sessionId,
+        planFileAssets.map((f) => f.id).join(','),
+      ],
+      queryFn: async () => {
+        const out: Array<{ id: string; label: string; rawText: string }> = []
+        for (const f of planFileAssets.slice(0, 6)) {
+          try {
+            const p = await fileLibraryApi.fetchPreview(f.id, 0, 262144)
+            if (p.content) {
+              out.push({
+                id: f.id,
+                label: `${f.filename} (${f.direction === 'input' ? 'Đầu vào' : 'Đầu ra AI'})`,
+                rawText: p.content,
+              })
+            }
+          } catch {
+            // ignore unreadable individual plan preview
+          }
+        }
+        return out
+      },
+      enabled:
+        !IS_ROUND_A_MOCK &&
+        activeTab.kind === 'report' &&
+        planFileAssets.length > 0,
+    })
 
   const {
     data: sessionDiffs = [],
@@ -866,39 +915,35 @@ function PanelInner({
                           <Eye className='size-3.5' />
                         </Button>
                         {f.raw_bytes_text && (
-                          <>
-                            <Button
-                              type='button'
-                              size='icon'
-                              variant='ghost'
-                              className='size-7 text-slate-500'
-                              aria-label={`Copy ${f.filename}`}
-                              onClick={async () => {
-                                await navigator.clipboard?.writeText(
-                                  f.raw_bytes_text ?? ''
-                                )
-                                toast.success(`Đã sao chép ${f.filename}`)
-                              }}
-                            >
-                              <Copy className='size-3.5' />
-                            </Button>
-                            <Button
-                              type='button'
-                              size='icon'
-                              variant='ghost'
-                              className='size-7 text-slate-500'
-                              aria-label={`Tải ${f.filename}`}
-                              onClick={() =>
-                                downloadTextAsOriginalFile(
-                                  f.filename,
-                                  f.raw_bytes_text ?? '',
-                                  f.mime_type
-                                )
-                              }
-                            >
-                              <Download className='size-3.5' />
-                            </Button>
-                          </>
+                          <Button
+                            type='button'
+                            size='icon'
+                            variant='ghost'
+                            className='size-7 text-slate-500'
+                            aria-label={`Copy ${f.filename}`}
+                            onClick={async () => {
+                              await navigator.clipboard?.writeText(
+                                f.raw_bytes_text ?? ''
+                              )
+                              toast.success(`Đã sao chép ${f.filename}`)
+                            }}
+                          >
+                            <Copy className='size-3.5' />
+                          </Button>
+                        )}
+                        {(f.download_url ||
+                          f.raw_bytes_base64 ||
+                          f.raw_bytes_text) && (
+                          <Button
+                            type='button'
+                            size='icon'
+                            variant='ghost'
+                            className='size-7 text-slate-500'
+                            aria-label={`Tải ${f.filename}`}
+                            onClick={() => void downloadAssetOriginalBytes(f)}
+                          >
+                            <Download className='size-3.5' />
+                          </Button>
                         )}
                       </div>
                     </div>
@@ -912,16 +957,66 @@ function PanelInner({
         {activeTab.kind === 'report' && (
           <div className='space-y-4'>
             {!IS_ROUND_A_MOCK ? (
-              <div className='rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900'>
-                <div className='font-medium'>
-                  Chờ hợp đồng Core (WAIT_CORE_CONTRACT)
+              <div className='space-y-4'>
+                <div className='flex flex-wrap items-center justify-between gap-2'>
+                  <h4 className='text-sm font-semibold text-slate-900'>
+                    Đối chiếu Execution Plan &amp; Tệp bằng chứng (Live)
+                  </h4>
+                  <Badge
+                    variant='outline'
+                    className='border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                  >
+                    {sessionFilesResp?.core_contract_ready
+                      ? 'Core C0 v1.0.0'
+                      : 'Chưa có dữ liệu phiên'}
+                  </Badge>
                 </div>
-                <p className='mt-1 text-amber-800'>
-                  Chế độ Live không tự sinh số liệu hay báo cáo tối ưu giả.
-                  Khi Core trả về tệp `.sqlplan` và báo cáo kỹ thuật qua artifact
-                  hội thoại, trình so sánh Execution Plan và bảng đối chứng sẽ
-                  hiển thị tại đây.
-                </p>
+
+                {isLivePlansLoading ? (
+                  <div className='rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-500'>
+                    Đang tải Execution Plan từ Core...
+                  </div>
+                ) : livePlanCandidates.length >= 2 ? (
+                  <ExecutionPlanCompareView
+                    beforeXml={livePlanCandidates[0].rawText}
+                    afterXml={livePlanCandidates[1].rawText}
+                    beforeLabel={livePlanCandidates[0].label}
+                    afterLabel={livePlanCandidates[1].label}
+                    availablePlans={livePlanCandidates}
+                  />
+                ) : livePlanCandidates.length === 1 ? (
+                  <ExecutionPlanViewer
+                    rawText={livePlanCandidates[0].rawText}
+                    title={livePlanCandidates[0].label}
+                  />
+                ) : (
+                  <div className='rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600'>
+                    Phiên hiện tại chưa có tệp `.sqlplan` hoặc JSON EXPLAIN để
+                    so sánh. Báo cáo phân tích và kết luận do AI sinh nằm trực
+                    tiếp trong luồng hội thoại và các tệp đính kèm bên dưới.
+                  </div>
+                )}
+
+                {sessionFiles.length > 0 && (
+                  <div className='space-y-1.5'>
+                    <div className='text-xs font-medium text-slate-700'>
+                      Tệp chứng minh trong phiên ({sessionFiles.length})
+                    </div>
+                    <div className='flex flex-wrap gap-1.5'>
+                      {sessionFiles.map((f) => (
+                        <button
+                          key={f.id}
+                          type='button'
+                          onClick={() => setPreviewFile(f)}
+                          className='inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 font-mono text-[11px] text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                        >
+                          <Eye className='size-3 text-slate-500' />
+                          <span>{f.filename}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             ) : (
               <>
@@ -947,6 +1042,18 @@ function PanelInner({
                   afterXml={SYNTHETIC_SQLPLAN_AFTER_TEXT}
                   beforeLabel='sp_GetPatientOrders.sqlplan (Before)'
                   afterLabel='sp_GetPatientOrders_after.sqlplan (After)'
+                  availablePlans={[
+                    {
+                      id: 'att_input_sqlplan_02',
+                      label: 'sp_GetPatientOrders.sqlplan (Before)',
+                      rawText: SYNTHETIC_SQLPLAN_TEXT,
+                    },
+                    {
+                      id: 'art_output_sqlplan_after',
+                      label: 'sp_GetPatientOrders_after.sqlplan (After)',
+                      rawText: SYNTHETIC_SQLPLAN_AFTER_TEXT,
+                    },
+                  ]}
                 />
 
                 <div className='space-y-1.5'>

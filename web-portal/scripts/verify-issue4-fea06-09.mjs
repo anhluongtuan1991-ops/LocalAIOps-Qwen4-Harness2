@@ -59,11 +59,11 @@ try {
     .getByRole('button', { name: 'Xem' })
     .click()
   await page.waitForSelector('text=Sơ đồ Plan', { timeout: 5000 })
-  await page.waitForSelector('text=Quét toàn bộ bảng (Clustered Index Scan)', { timeout: 5000 })
-  await page.waitForSelector('text=Đọc bổ sung cột từ bảng gốc (Key Lookup)', { timeout: 5000 })
+  await page.waitForSelector('text=Quét chỉ mục cụm (Clustered Index Scan)', { timeout: 5000 })
+  await page.waitForSelector('text=Đọc thêm cột từ bảng gốc (Key Lookup)', { timeout: 5000 })
 
   // Select Key Lookup node and verify detail panel
-  await page.locator('button:has-text("Đọc bổ sung cột từ bảng gốc (Key Lookup)")').first().click()
+  await page.locator('button:has-text("Đọc thêm cột từ bảng gốc (Key Lookup)")').first().click()
   await page.waitForSelector('text=Chi tiết toán tử', { timeout: 5000 })
   await page.screenshot({
     path: path.join(SCREENSHOT_DIR, 'desktop-fea06-sqlplan-viewer.png'),
@@ -104,7 +104,7 @@ try {
     .locator('button:has-text("sp_GetPatientOrders_after.sqlplan")')
     .first()
     .click()
-  await page.waitForSelector('text=Tìm trực tiếp theo chỉ mục (Index Seek)', {
+  await page.waitForSelector('text=Tìm theo chỉ mục (Index Seek)', {
     timeout: 5000,
   })
   await page.keyboard.press('Escape')

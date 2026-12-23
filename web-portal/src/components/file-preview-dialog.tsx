@@ -11,7 +11,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { formatFileSize } from '@/features/aiops-chat/hooks/use-chat-attachments'
-import { computeSha256Hex } from '@/lib/file-library-api'
+import {
+  computeSha256Hex,
+  downloadAssetOriginalBytes,
+  fileLibraryApi,
+  getOriginalAssetBytes,
+} from '@/lib/file-library-api'
+import { IS_ROUND_A_MOCK } from '@/lib/opencode-client'
 import type { FileAssetRecord } from '@/mocks/file-library-fixtures'
 import { ExecutionPlanViewer } from './execution-plan-viewer'
 
@@ -44,27 +50,71 @@ export function FilePreviewDialog({
   const [visibleLines, setVisibleLines] = useState(PREVIEW_PAGE_LINES)
   const [computedSha, setComputedSha] = useState<string | null>(null)
   const [planViewMode, setPlanViewMode] = useState<'visual' | 'raw'>('visual')
+  const [remoteContent, setRemoteContent] = useState<string | null>(null)
+  const [remoteIsDerivative, setRemoteIsDerivative] = useState(false)
+  const [remoteLoading, setRemoteLoading] = useState(false)
+  const [remoteError, setRemoteError] = useState<string | null>(null)
 
   useEffect(() => {
     setVisibleLines(PREVIEW_PAGE_LINES)
     setCopied(false)
     setComputedSha(null)
     setPlanViewMode('visual')
-    if (file?.raw_bytes_text && !file.sha256) {
+    setRemoteContent(null)
+    setRemoteIsDerivative(false)
+    setRemoteError(null)
+
+    const origBytes = file ? getOriginalAssetBytes(file) : null
+    if (origBytes && !file?.sha256) {
       let active = true
-      void computeSha256Hex(file.raw_bytes_text).then((hex) => {
+      void computeSha256Hex(origBytes).then((hex) => {
         if (active) setComputedSha(hex)
       })
       return () => {
         active = false
       }
     }
+
+    if (
+      file &&
+      !IS_ROUND_A_MOCK &&
+      !file.raw_bytes_text &&
+      file.id &&
+      (file.preview_kind === 'text' || file.preview_url)
+    ) {
+      let active = true
+      setRemoteLoading(true)
+      void fileLibraryApi
+        .fetchPreview(file.id, 0, 65536)
+        .then((res) => {
+          if (!active) return
+          if (typeof res.content === 'string') {
+            setRemoteContent(res.content)
+            setRemoteIsDerivative(Boolean(res.is_derivative))
+          }
+          if (res.sha256) setComputedSha(res.sha256)
+        })
+        .catch((err) => {
+          if (!active) return
+          setRemoteError(
+            err instanceof Error ? err.message : 'Không thể tải preview'
+          )
+        })
+        .finally(() => {
+          if (active) setRemoteLoading(false)
+        })
+      return () => {
+        active = false
+      }
+    }
   }, [file])
 
+  const effectiveText = file?.raw_bytes_text ?? remoteContent ?? undefined
+
   const allLines = useMemo(() => {
-    if (!file?.raw_bytes_text) return []
-    return file.raw_bytes_text.split('\n')
-  }, [file?.raw_bytes_text])
+    if (!effectiveText) return []
+    return effectiveText.split('\n')
+  }, [effectiveText])
 
   if (!file) return null
 
@@ -75,7 +125,7 @@ export function FilePreviewDialog({
   const isSqlPlan =
     file.extension.toLowerCase() === '.sqlplan' ||
     (file.mime_type.includes('xml') &&
-      (file.raw_bytes_text?.includes('ShowPlanXML') ?? false))
+      (effectiveText?.includes('ShowPlanXML') ?? false))
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -115,7 +165,7 @@ export function FilePreviewDialog({
               : 'Metadata tệp'}
           </span>
           <div className='flex items-center gap-1.5'>
-            {isSqlPlan && file.raw_bytes_text && (
+            {isSqlPlan && effectiveText && (
               <div className='mr-1 flex items-center rounded-md border border-slate-200 bg-white p-0.5'>
                 <button
                   type='button'
@@ -141,62 +191,68 @@ export function FilePreviewDialog({
                 </button>
               </div>
             )}
-            {file.raw_bytes_text && (
-              <>
-                <Button
-                  type='button'
-                  size='sm'
-                  variant='outline'
-                  className='h-7 gap-1 bg-white px-2 text-xs'
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard?.writeText(
-                        file.raw_bytes_text ?? ''
-                      )
-                      setCopied(true)
-                      toast.success('Đã sao chép toàn bộ nội dung gốc')
-                      setTimeout(() => setCopied(false), 1500)
-                    } catch {
-                      toast.error('Không thể sao chép trong ngữ cảnh hiện tại')
-                    }
-                  }}
-                >
-                  {copied ? (
-                    <Check className='size-3 text-emerald-600' />
-                  ) : (
-                    <Copy className='size-3' />
-                  )}
-                  <span>{copied ? 'Đã copy' : 'Copy gốc'}</span>
-                </Button>
-                <Button
-                  type='button'
-                  size='sm'
-                  variant='outline'
-                  className='h-7 gap-1 bg-white px-2 text-xs'
-                  onClick={() =>
-                    downloadTextAsOriginalFile(
-                      file.filename,
-                      file.raw_bytes_text ?? '',
-                      file.mime_type
-                    )
+            {effectiveText && (
+              <Button
+                type='button'
+                size='sm'
+                variant='outline'
+                className='h-7 gap-1 bg-white px-2 text-xs'
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard?.writeText(effectiveText)
+                    setCopied(true)
+                    toast.success('Đã sao chép toàn bộ nội dung văn bản')
+                    setTimeout(() => setCopied(false), 1500)
+                  } catch {
+                    toast.error('Không thể sao chép trong ngữ cảnh hiện tại')
                   }
-                >
-                  <Download className='size-3' />
-                  <span>Tải về</span>
-                </Button>
-              </>
+                }}
+              >
+                {copied ? (
+                  <Check className='size-3 text-emerald-600' />
+                ) : (
+                  <Copy className='size-3' />
+                )}
+                <span>{copied ? 'Đã copy' : 'Copy gốc'}</span>
+              </Button>
+            )}
+            {(file.download_url ||
+              file.raw_bytes_base64 ||
+              file.raw_bytes_text) && (
+              <Button
+                type='button'
+                size='sm'
+                variant='outline'
+                className='h-7 gap-1 bg-white px-2 text-xs'
+                onClick={() => void downloadAssetOriginalBytes(file)}
+              >
+                <Download className='size-3' />
+                <span>Tải về</span>
+              </Button>
             )}
           </div>
         </div>
 
         <div className='min-h-0 flex-1 overflow-auto rounded-md border border-slate-200 bg-slate-50 p-2'>
-          {isSqlPlan && file.raw_bytes_text && planViewMode === 'visual' ? (
+          {remoteLoading ? (
+            <div className='p-6 text-center text-xs text-slate-500'>
+              Đang tải preview từ Core...
+            </div>
+          ) : remoteError ? (
+            <div className='p-4 text-xs text-rose-700'>{remoteError}</div>
+          ) : isSqlPlan && effectiveText && planViewMode === 'visual' ? (
             <ExecutionPlanViewer
-              rawText={file.raw_bytes_text}
+              rawText={effectiveText}
               title={file.filename}
             />
-          ) : file.preview_kind === 'text' && file.raw_bytes_text ? (
+          ) : effectiveText ? (
             <div className='font-mono text-xs'>
+              {remoteIsDerivative && (
+                <div className='mb-2 rounded border border-sky-200 bg-sky-50 px-2.5 py-1 font-sans text-[11px] text-sky-800'>
+                  Bản trích xuất văn bản (derivative) từ tệp gốc — bấm Tải về để
+                  nhận nguyên bytes gốc.
+                </div>
+              )}
               <table className='w-full border-collapse'>
                 <tbody>
                   {shownLines.map((line, idx) => (

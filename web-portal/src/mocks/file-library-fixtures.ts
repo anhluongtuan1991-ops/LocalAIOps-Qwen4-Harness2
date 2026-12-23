@@ -26,8 +26,14 @@ export interface FileAssetRecord {
   status: FileAssetStatus
   created_at: string
   preview_kind: FilePreviewKind
-  /** Nội dung văn bản/bytes gốc trong test fixture (FE-A dev/staging only) */
+  /** Nội dung văn bản trong test fixture (FE-A dev/staging only) */
   raw_bytes_text?: string
+  /** Bytes gốc dạng base64 (bảo toàn UTF-16 BOM / nhị phân) */
+  raw_bytes_base64?: string | null
+  /** URL tải nguyên bytes từ Core (chế độ Live) */
+  download_url?: string | null
+  preview_url?: string | null
+  workspace_ref?: string | null
   note?: string
 }
 

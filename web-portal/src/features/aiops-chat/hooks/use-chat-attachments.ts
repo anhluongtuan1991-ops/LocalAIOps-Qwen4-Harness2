@@ -1,5 +1,6 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { getOriginalAssetBytes } from '@/lib/file-library-api'
 import { IS_ROUND_A_MOCK } from '@/lib/opencode-client'
 import type { FileAssetRecord } from '@/mocks/file-library-fixtures'
 
@@ -36,7 +37,7 @@ export type AttachmentUploadStatus =
 
 export interface ChatAttachmentItem {
   id: string
-  file: File
+  file: File | null
   name: string
   size: number
   sizeLabel: string
@@ -44,6 +45,10 @@ export interface ChatAttachmentItem {
   errorMessage?: string
   duplicateIndex?: number
   reusedFromId?: string
+  uploadedAssetId?: string
+  sha256?: string | null
+  workspaceRef?: string | null
+  downloadUrl?: string | null
 }
 
 export function formatFileSize(bytes: number): string {
@@ -98,6 +103,7 @@ export function consumeStagedReuseFiles(): FileAssetRecord[] {
 export function useChatAttachments() {
   const [attachments, setAttachments] = useState<ChatAttachmentItem[]>([])
   const [rejectedFiles, setRejectedFiles] = useState<string[]>([])
+  const controllersRef = useRef<Map<string, AbortController>>(new Map())
 
   const addFiles = useCallback((fileList: FileList | File[]) => {
     const incoming = Array.from(fileList)
@@ -132,25 +138,49 @@ export function useChatAttachments() {
   }, [])
 
   const addReusedRecord = useCallback((record: FileAssetRecord) => {
-    const content = record.raw_bytes_text ?? ''
-    const file = new File([content], record.filename, {
-      type: record.mime_type || 'text/plain',
-    })
+    const origBytes = getOriginalAssetBytes(record)
+    let file: File | null = null
+    if (origBytes) {
+      const copy = new Uint8Array(origBytes.byteLength)
+      copy.set(origBytes)
+      file = new File([copy.buffer], record.filename, {
+        type: record.mime_type || 'application/octet-stream',
+      })
+    }
+    const effectiveSize = file?.size || record.size_bytes
     const item: ChatAttachmentItem = {
       id: `att_reuse_${record.id}_${Date.now().toString(36)}`,
       file,
       name: record.filename,
-      size: file.size || record.size_bytes,
-      sizeLabel: formatFileSize(file.size || record.size_bytes),
-      status: 'selected',
+      size: effectiveSize,
+      sizeLabel: formatFileSize(effectiveSize),
+      status: file ? 'selected' : 'uploaded',
       reusedFromId: record.id,
+      uploadedAssetId: record.id,
+      sha256: record.sha256,
+      workspaceRef: record.workspace_ref ?? null,
+      downloadUrl: record.download_url ?? null,
     }
     setAttachments((prev) => withDuplicateIndices([...prev, item]))
   }, [])
 
   const removeAttachment = useCallback((id: string) => {
+    controllersRef.current.get(id)?.abort()
+    controllersRef.current.delete(id)
     setAttachments((prev) =>
       withDuplicateIndices(prev.filter((item) => item.id !== id))
+    )
+  }, [])
+
+  const cancelAttachment = useCallback((id: string) => {
+    controllersRef.current.get(id)?.abort()
+    controllersRef.current.delete(id)
+    setAttachments((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? { ...item, status: 'error', errorMessage: 'Đã hủy tải lên' }
+          : item
+      )
     )
   }, [])
 
@@ -180,47 +210,167 @@ export function useChatAttachments() {
     [setAttachmentStatus]
   )
 
-  const preparePayloadContext = useCallback(async () => {
-    if (attachments.length === 0) return ''
-    if (!IS_ROUND_A_MOCK && import.meta.env.VITE_ENABLE_LIVE_UPLOAD === 'true') {
-      for (const item of attachments) {
-        setAttachmentStatus(item.id, 'uploading')
-      }
-      try {
-        const form = new FormData()
-        for (const item of attachments) {
-          form.append('files', item.file)
+  const preparePayloadContext = useCallback(
+    async (sessionId?: string, sessionTitle?: string) => {
+      if (attachments.length === 0) return ''
+      const resolvedMeta = new Map<
+        string,
+        {
+          assetId?: string
+          sha256?: string | null
+          workspaceRef?: string | null
+          downloadUrl?: string | null
         }
-        const res = await fetch('/api/admin/upload', {
-          method: 'POST',
-          body: form,
+      >()
+
+      if (!IS_ROUND_A_MOCK && import.meta.env.VITE_ENABLE_LIVE_UPLOAD === 'true') {
+        for (const item of attachments) {
+          if (item.reusedFromId && !item.uploadedAssetId && sessionId) {
+            setAttachmentStatus(item.id, 'uploading')
+            try {
+              const reuseRes = await fetch('/api/library/reuse', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  asset_id: item.reusedFromId,
+                  session_id: sessionId,
+                  session_title: sessionTitle,
+                }),
+              })
+              if (!reuseRes.ok) {
+                throw new Error(`Không thể tái sử dụng tệp (HTTP ${reuseRes.status})`)
+              }
+              const reuseJson = (await reuseRes.json()) as {
+                item?: {
+                  id?: string
+                  sha256?: string
+                  workspace_path?: string
+                  download_url?: string
+                }
+              }
+              const linked = reuseJson.item
+              resolvedMeta.set(item.id, {
+                assetId: linked?.id ?? item.reusedFromId,
+                sha256: linked?.sha256 ?? item.sha256 ?? null,
+                workspaceRef: linked?.workspace_path ?? item.workspaceRef ?? null,
+                downloadUrl: linked?.download_url ?? item.downloadUrl ?? null,
+              })
+              setAttachmentStatus(item.id, 'uploaded')
+            } catch (err) {
+              const msg =
+                err instanceof Error ? err.message : 'Tái sử dụng tệp thất bại'
+              setAttachmentStatus(item.id, 'error', msg)
+              throw err
+            }
+            continue
+          }
+
+          if (item.uploadedAssetId) {
+            resolvedMeta.set(item.id, {
+              assetId: item.uploadedAssetId,
+              sha256: item.sha256,
+              workspaceRef: item.workspaceRef,
+              downloadUrl: item.downloadUrl,
+            })
+            setAttachmentStatus(item.id, 'uploaded')
+            continue
+          }
+
+          if (!item.file) {
+            setAttachmentStatus(item.id, 'error', 'Thiếu dữ liệu tệp gốc')
+            throw new Error(`Thiếu dữ liệu tệp gốc: ${item.name}`)
+          }
+
+          const ctrl = new AbortController()
+          controllersRef.current.set(item.id, ctrl)
+          setAttachmentStatus(item.id, 'uploading')
+          try {
+            const form = new FormData()
+            form.append('files', item.file)
+            if (sessionId) form.append('session_id', sessionId)
+            if (sessionTitle) form.append('session_title', sessionTitle)
+
+            const res = await fetch('/api/admin/upload', {
+              method: 'POST',
+              body: form,
+              signal: ctrl.signal,
+            })
+            const json = (await res.json().catch(() => ({}))) as {
+              ok?: boolean
+              items?: Array<{
+                id?: string
+                sha256?: string
+                workspace_path?: string
+                download_url?: string
+              }>
+              errors?: Array<{ filename?: string; error?: string; message?: string }>
+            }
+            if (!res.ok || (json.errors && json.errors.length > 0 && !json.items?.length)) {
+              const errDetail =
+                json.errors?.[0]?.message ||
+                json.errors?.[0]?.error ||
+                `Upload thất bại (HTTP ${res.status})`
+              throw new Error(errDetail)
+            }
+            const first = json.items?.[0]
+            if (!first?.id) {
+              throw new Error('Phản hồi upload thiếu asset ID theo hợp đồng C0')
+            }
+            resolvedMeta.set(item.id, {
+              assetId: first.id,
+              sha256: first.sha256 ?? null,
+              workspaceRef: first.workspace_path ?? null,
+              downloadUrl: first.download_url ?? null,
+            })
+            setAttachments((prev) =>
+              prev.map((p) =>
+                p.id === item.id
+                  ? {
+                      ...p,
+                      status: 'uploaded',
+                      uploadedAssetId: first.id,
+                      sha256: first.sha256 ?? null,
+                      workspaceRef: first.workspace_path ?? null,
+                      downloadUrl: first.download_url ?? null,
+                    }
+                  : p
+              )
+            )
+          } catch (err) {
+            const msg =
+              err instanceof Error ? err.message : 'Upload thất bại'
+            setAttachmentStatus(item.id, 'error', msg)
+            controllersRef.current.delete(item.id)
+            throw err
+          } finally {
+            controllersRef.current.delete(item.id)
+          }
+        }
+      }
+
+      const summary = attachments
+        .map((a) => {
+          const meta = resolvedMeta.get(a.id)
+          const idPart = meta?.assetId ?? a.uploadedAssetId
+          const wsPart = meta?.workspaceRef ?? a.workspaceRef
+          const extras = [
+            a.sizeLabel,
+            idPart ? `id=${idPart}` : null,
+            wsPart ? `workspace=${wsPart}` : null,
+          ]
+            .filter(Boolean)
+            .join(', ')
+          return `${a.name}${a.duplicateIndex ? ` #${a.duplicateIndex}` : ''} (${extras})`
         })
-        if (!res.ok) {
-          throw new Error(`Upload thất bại (HTTP ${res.status})`)
-        }
-        for (const item of attachments) {
-          setAttachmentStatus(item.id, 'uploaded')
-        }
-      } catch (err) {
-        const msg =
-          err instanceof Error ? err.message : 'Upload thất bại'
-        for (const item of attachments) {
-          setAttachmentStatus(item.id, 'error', msg)
-        }
-        throw err
+        .join(', ')
+
+      if (!IS_ROUND_A_MOCK) {
+        return `[Tệp đính kèm: ${summary}] `
       }
-    }
-    const summary = attachments
-      .map(
-        (a) =>
-          `${a.name}${a.duplicateIndex ? ` #${a.duplicateIndex}` : ''} (${a.sizeLabel})`
-      )
-      .join(', ')
-    if (!IS_ROUND_A_MOCK) {
-      return `[Tệp đính kèm: ${summary}] `
-    }
-    return `[Tệp đính kèm (Staging-Mock): ${summary}] `
-  }, [attachments, setAttachmentStatus])
+      return `[Tệp đính kèm (Staging-Mock): ${summary}] `
+    },
+    [attachments, setAttachmentStatus]
+  )
 
   return {
     attachments,
@@ -228,6 +378,7 @@ export function useChatAttachments() {
     addFiles,
     addReusedRecord,
     removeAttachment,
+    cancelAttachment,
     clearAttachments,
     clearRejectedFiles,
     setAttachmentStatus,

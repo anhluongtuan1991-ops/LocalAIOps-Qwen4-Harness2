@@ -592,7 +592,7 @@ export function AiopsChatPage() {
         : ''
     let filePrefix = ''
     try {
-      filePrefix = await preparePayloadContext()
+      filePrefix = await preparePayloadContext(activeSessionId)
     } catch (err) {
       toast.error(
         err instanceof Error
@@ -617,6 +617,7 @@ export function AiopsChatPage() {
     setMentionIndex(0)
     clearAttachments()
   }, [
+    activeSessionId,
     attachments.length,
     aui,
     clearAttachments,
