@@ -197,25 +197,62 @@ def enrich_session_details(sid: str) -> dict[str, Any]:
             for tr in (m.get("tool_traces") or []):
                 tool_calls.append(tr)
 
-    knowledge_usage: dict[str, Any] = {
-        "measured": telemetry_synced,
-        "skill_calls": [],
-        "experience_reads": [],
-        "memory_reads": [],
-    }
+    has_native_parts = len(parts_out) > 0 or any(
+        isinstance(m.get("tool_traces"), list) and len(m.get("tool_traces") or []) > 0
+        for m in (messages or [])
+    )
+    retrieval_status = "measured" if (telemetry_synced and has_native_parts) else "unknown"
+
+    skill_calls_out: list[dict[str, Any]] = []
+    exp_reads_out: list[dict[str, Any]] = []
+    mem_reads_out: list[dict[str, Any]] = []
     for tc in tool_calls:
         tname = str(tc.get("tool") or tc.get("name") or "").lower()
         tinp = tc.get("input") or tc.get("args") or {}
         if not isinstance(tinp, dict):
             continue
+        raw_st = str(tc.get("status") or "").strip().lower()
+        st = raw_st if raw_st in ("completed", "error", "running") else "unknown"
+        tc_id = str(tc.get("id") or tc.get("callID") or "")
+        err = tc.get("error")
         if tname == "skill":
-            knowledge_usage["skill_calls"].append(str(tinp.get("name") or ""))
+            skill_calls_out.append({
+                "name": str(tinp.get("name") or ""),
+                "status": st,
+                "tool_call_id": tc_id,
+                "error": err,
+            })
         elif tname == "read":
             fp = str(tinp.get("filePath") or tinp.get("path") or "")
             if "candidate_experiences" in fp or "EXPERIENCE.md" in fp or "harness_library" in fp:
-                knowledge_usage["experience_reads"].append(fp)
+                exp_reads_out.append({
+                    "path": fp,
+                    "status": st,
+                    "tool_call_id": tc_id,
+                    "error": err,
+                })
             elif "LongTermMEMORY.md" in fp or "/memory/" in fp.replace("\\", "/"):
-                knowledge_usage["memory_reads"].append(fp)
+                mem_reads_out.append({
+                    "path": fp,
+                    "status": st,
+                    "tool_call_id": tc_id,
+                    "error": err,
+                })
+
+    knowledge_usage: dict[str, Any] = {
+        "measured": retrieval_status == "measured",
+        "retrieval_status": retrieval_status,
+        "application_status": "not_evaluated_by_telemetry",
+        "skill_calls": skill_calls_out,
+        "experience_reads": exp_reads_out,
+        "memory_reads": mem_reads_out,
+        "completed_skill_calls": [x["name"] for x in skill_calls_out if x["status"] == "completed"],
+        "completed_experience_reads": [x["path"] for x in exp_reads_out if x["status"] == "completed"],
+        "completed_memory_reads": [x["path"] for x in mem_reads_out if x["status"] == "completed"],
+        "failed_or_pending_calls": sum(
+            1 for x in (skill_calls_out + exp_reads_out + mem_reads_out) if x["status"] != "completed"
+        ),
+    }
 
     return {
         "session_id": sid,
@@ -546,7 +583,7 @@ class Handler(BaseHTTPRequestHandler):
             )[:100]
 
             installed_skills = list_skills_in_dir(h_active / "skills")
-            discovered_skills = list_skills_in_dir(portal_ws / ".opencode" / "skills")
+            staged_skills = list_skills_in_dir(portal_ws / ".opencode" / "skills")
             ltm_active = h_active / "LongTermMEMORY.md"
             ltm_live = portal_ws / "LongTermMEMORY.md"
             active_sha = hashlib.sha256(ltm_active.read_bytes()).hexdigest() if ltm_active.is_file() else None
@@ -567,28 +604,45 @@ class Handler(BaseHTTPRequestHandler):
                         "bytes": p.stat().st_size,
                     })
 
-            local_entries = []
+            local_entry_ids: list[str] = []
+            local_experience_entries: list[dict[str, Any]] = []
             if lib.exists():
                 for ent in lib.entries():
-                    local_entries.append({**ent, "provenance": "local_learned"})
+                    sid_ent = str(ent)
+                    local_entry_ids.append(sid_ent)
+                    exp_p = DEFAULT_DATA_DIR / "harness_library" / "aiops" / "harnesses" / sid_ent / "EXPERIENCE.md"
+                    local_experience_entries.append({
+                        "session_id": sid_ent,
+                        "rel_path": f"harnesses/{sid_ent}/EXPERIENCE.md",
+                        "provenance": "local_learned",
+                        "bytes": exp_p.stat().st_size if exp_p.is_file() else 0,
+                    })
 
             self._send_json(
                 200,
                 {
                     "files": list(tree.keys()),
                     "library_index": idx_txt,
-                    "library_entries": local_entries,
+                    "library_entries": local_entry_ids,
+                    "local_experience_entries": local_experience_entries,
                     "workspace_files": ws_files,
                     "ppc_state": PPC_STATE,
                     "active_workspace": str(portal_ws),
                     "skills": {
                         "installed_count": len(installed_skills),
-                        "discovered_count": len(discovered_skills),
+                        "workspace_staged_count": len(staged_skills),
                         "installed": installed_skills,
-                        "discovered": discovered_skills,
+                        "workspace_staged": staged_skills,
+                        "runtime_discovery": {
+                            "status": "unknown",
+                            "count": None,
+                            "names": [],
+                            "reason": "opencode_runtime_discovery_not_directly_queried",
+                        },
                     },
                     "memory": {
                         "primary_source": "harness_active/LongTermMEMORY.md",
+                        "rel_path": "LongTermMEMORY.md",
                         "bytes": ltm_active.stat().st_size if ltm_active.is_file() else None,
                         "sha256": active_sha,
                         "in_sync_with_live": (active_sha == live_sha) if (active_sha and live_sha) else None,
@@ -612,7 +666,10 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/api/harness/file", "/api/harness/library/file"):
             lib_root = DEFAULT_DATA_DIR / "harness_library" / "aiops"
             teacher_root = DEFAULT_DATA_DIR / "knowledge_teacher" / "candidate_experiences"
-            mem_root = DEFAULT_DATA_DIR / "harness_active" / "memory"
+            h_active = DEFAULT_DATA_DIR / "harness_active"
+            mem_root = h_active / "memory"
+            skills_root = h_active / "skills"
+            portal_skills_root = DEFAULT_DATA_DIR / "workspace" / "portal_live" / ".opencode" / "skills"
             sid_q = (qs.get("session_id") or [""])[0].strip()
             rel_q = (qs.get("rel_path") or qs.get("path") or [""])[0].strip()
             if sid_q:
@@ -635,6 +692,15 @@ class Handler(BaseHTTPRequestHandler):
             elif rel_norm.startswith("memory/"):
                 provenance = "memory_module"
                 target = _safe_contained_file(mem_root, rel_norm[len("memory/"):])
+            elif rel_norm.startswith("skills/"):
+                provenance = "admitted_skill"
+                sub_rel = rel_norm[len("skills/"):]
+                target = _safe_contained_file(skills_root, sub_rel)
+                if target is None:
+                    target = _safe_contained_file(portal_skills_root, sub_rel)
+            elif rel_norm in ("LongTermMEMORY.md", "harness_active/LongTermMEMORY.md"):
+                provenance = "primary_memory"
+                target = _safe_contained_file(h_active, "LongTermMEMORY.md")
             else:
                 for prefix in ("harness_library/aiops/", "aiops/"):
                     if rel_norm.startswith(prefix):
