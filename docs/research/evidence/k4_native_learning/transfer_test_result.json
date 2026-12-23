@@ -1,0 +1,144 @@
+{
+  "prompt": "Kiểm tra sức khỏe chi tiết PostgreSQL Lab (chỉ đọc, không sửa dữ liệu): thống kê số kết nối theo client backend và trạng thái, các wait event đang xuất hiện, bộ đếm deadlock và top database theo dung lượng. Tóm tắt ngắn gọn bằng tiếng Việt kèm số liệu thực tế.",
+  "baseline": {
+    "arm": "baseline",
+    "workspace": "/data/aiops-qwen4/workspace/portal_live",
+    "session_id": "ses_d5dc8369affeEPDUtpTfF5Nago",
+    "elapsed_s": 48.16,
+    "tokens": {
+      "input": 6355,
+      "cache_read": 40304,
+      "output": 819,
+      "reasoning": 236
+    },
+    "skill_calls": [],
+    "read_calls": [],
+    "tool_calls_count": 5,
+    "tool_errors": 0,
+    "tool_calls": [
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT state, count(*) AS conns FROM pg_stat_activity GROUP BY state ORDER BY conns DESC;",
+          "description": "Số kết nối theo trạng thái"
+        },
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT wait_event_type, wait_event, count(*) FROM pg_stat_activity WHERE wait_event IS NOT NULL GROUP BY 1,2 ORDER BY count DESC;",
+          "description": "Wait event đang xuất hiện"
+        },
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT datname, deadlocks, xact_commit, xact_rollback, blks_read, blks_hit, round(100.0*blks_hit/nullif(blks_hit+blks_read,0),2) AS cache_hit_pct FROM pg_stat_database WHERE datname NOT IN ('template0','template1') ORDER BY deadlocks DESC;",
+          "description": "Đếm deadlock và thống kê per database"
+        },
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT datname, pg_size_pretty(pg_database_size(datname)) AS size FROM pg_database ORDER BY pg_database_size(datname) DESC LIMIT 10;",
+          "description": "Top database theo dung lượng"
+        },
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT backend_type, count(*) FROM pg_stat_activity GROUP BY backend_type ORDER BY count DESC;",
+          "description": "Phân loại backend (client vs background)"
+        },
+        "error": null
+      }
+    ],
+    "assistant_text": "**Sức khỏe PostgreSQL Lab (14.25, PRIMARY) — chỉ đọc, không sửa dữ liệu:**\n\n**1. Kết nối** (`pg_stat_activity`, tổng 6):\n- 1 client backend `active` (là chính truy vấn này)\n- 5 tiến trình nền (checkpointer, background writer, walwriter, autovacuum & logical replication launchers) — idle, không có kết nối treo/idle-in-transaction từ client khác\n\n**2. Wait events:** 5 wait đều là loại `Activity` của tiến trình nền (BgWriterHibernate, WalWriterMain, LogicalLauncherMain, CheckpointerMain, AutoVacuumMain) — đây là trạng thái bình thường khi rảnh, **không có** wait event nặng (Lock/LWLock/IO) → không có contention.\n\n**3. Deadlock & giao dịch** (`pg_stat_database`):\n- `deadlocks` = **0** trên cả `postgres` và `opslab_pg`\n- `opslab_pg`: 9565 commit / 76 rollback, cache hit 99.82%; `postgres`: 9192 commit, cache hit 99.93%\n\n**4. Top database theo dung lượng:** `opslab_pg` 8859 kB > `postgres` 8651 kB > template1/template0 8497 kB.\n\n**Kết luận:** sức khỏe tốt — không deadlock, không lock contention, load thấp, chỉ có 1 client đang hoạt động."
+  },
+  "with_candidate": {
+    "arm": "with_candidate_skill",
+    "workspace": "/tmp/k4_transfer_ws",
+    "session_id": "ses_d5dc77a12ffeJLdCJAT1dD16Ph",
+    "elapsed_s": 118.38,
+    "tokens": {
+      "input": 21633,
+      "cache_read": 40596,
+      "output": 959,
+      "reasoning": 1032
+    },
+    "skill_calls": [
+      {
+        "name": "postgresql-status-snapshot",
+        "status": "completed"
+      }
+    ],
+    "read_calls": [],
+    "tool_calls_count": 5,
+    "tool_errors": 0,
+    "tool_calls": [
+      {
+        "tool": "skill",
+        "status": "completed",
+        "input": {
+          "name": "postgresql-status-snapshot"
+        },
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT state, wait_event_type, wait_event, count(*) FROM pg_stat_activity WHERE backend_type='client backend' GROUP BY 1,2,3;",
+          "description": "Thống kê kết nối client backend theo trạng thái và wait event"
+        },
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT wait_event_type, wait_event, count(*) FROM pg_stat_activity WHERE wait_event_type IS NOT NULL GROUP BY 1,2;",
+          "description": "Phân bố wait event đang xuất hiện"
+        },
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT datname, deadlocks FROM pg_stat_database WHERE datname='opslab_pg';",
+          "description": "Bộ đếm deadlock của database opslab_pg"
+        },
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT datname, pg_size_pretty(pg_database_size(datname)) FROM pg_database WHERE datistemplate=false;",
+          "description": "Dung lượng các database (loại template)"
+        },
+        "error": null
+      }
+    ],
+    "assistant_text": "## Báo cáo sức khỏe PostgreSQL Lab (chỉ đọc, đo lúc 2026-12-23, endpoint `ep_42d07b7a`… thực tế là `ep_c9ae9c17`, db `opslab_pg`)\n\n**1. Kết nối theo client backend & trạng thái**\n- Query: `SELECT state, wait_event_type, wait_event, count(*) FROM pg_stat_activity WHERE backend_type='client backend' GROUP BY 1,2,3;`\n- Kết quả (`row_count=1`): chỉ có **1 client backend** đang `active`, `wait_event=None` — chính là phiên truy vấn kiểm tra này. Không có kết nối idle hay bị chặn từ client ngoài.\n\n**2. Wait event đang xuất hiện** (`WHERE wait_event_type IS NOT NULL`, `row_count=5`)\n| wait_event_type | wait_event | count |\n|---|---|---|\n| Activity | BgWriterHibernate | 1 |\n| Activity | WalWriterMain | 1 |\n| Activity | CheckpointerMain | 1 |\n| Activity | LogicalLauncherMain | 1 |\n| Activity | AutoVacuumMain | 1 |\n- Tất cả 5 là **\"Activity\" của tiến trình nền** (bgwriter/walwriter/checkpointer/autovacuum/logical launcher) — trạng thái ngủ bình thường, không phải wait bất thường; **không có client backend nào đang wait** (Lock/LCIO/IPC…).\n\n**3. Bộ đếm deadlock**\n- `SELECT datname, deadlocks FROM pg_stat_database WHERE datname='opslab_pg'` → `opslab_pg = 0`. Không có deadlock được ghi nhận. (Lưu ý: đây là bộ đếm lũy tích; `pg_locks WHERE NOT granted` không được đo trong lần này nên không kết luận thêm về lock đang chờ.)\n\n**4. Top database theo dung lượng** (loại template, `row_count=2`)\n| datname | pg_size_pretty |\n|---|---|\n| opslab_pg | 8859 kB |\n| postgres | 8651 kB |\n- Top: **opslab_pg ≈ 8859 kB**; DB phụ `postgres` ≈ 8651 kB.\n\n**Kết luận:** PostgreSQL 14.25 (PRIMARY, 1 node) khỏe: 0 kết nối client ngoài, chỉ 1 phiên kiểm tra active, deadlock = 0, các wait event đều là ngủ hợp lệ của tiến trình nền, dung lượng nhỏ (<10 MB/DB) — **không cần can thiệp**."
+  }
+}
