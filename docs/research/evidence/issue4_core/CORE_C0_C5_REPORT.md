@@ -1,32 +1,24 @@
-# Issue #4 — Agent Core C0–C5 Completion Report
+# Issue #4 — Joint Core+UI Remediation & Staging E2E Report (I4-01 .. I4-08)
 
-- **Branch:** `feature/issue-4-native-files` (base `main` `56ad621af3ef1cbc2d338b1eb1d1263dd3dc9348`)
+- **Core Branch / Base:** `feature/issue-4-native-files` (from `main` `56ad621af3ef1cbc2d338b1eb1d1263dd3dc9348`)
+- **Paired UI Branch / SHA:** `feature/issue-4-file-ui` (`24479ca42801c03eb5b7bc11b123440958cef705`)
 - **Status:** `QA_REVIEW — JOINT CORE+UI E2E`
-- **Production Integrity:** `10.176.69.41` Production (`256K / Parallel=3 / P5000 Helper AUTO` on `:8080`, Portal Live `:18000` at `56ad621`, `harness2/` 39/39 files) remained **100% untouched** during all staging/testing.
+- **Production Integrity:** `10.176.69.41` Production (`256K / Parallel=3 / P5000 Helper AUTO` on `:8080`, Portal Live `:18000` at `56ad621`, `harness2/` 39/39 files) remained **100% untouched**.
 
-## 1. Gate Summary
+## 1. Remediation Matrix (I4-01 .. I4-08)
 
-| Gate | Scope | Result | Key Evidence |
-| :--- | :--- | :--- | :--- |
-| **C0** | Core-UI Contract `v1.0.0` | **DONE** (`832ba1b`) | `docs/contracts/ISSUE4_FILE_ARTIFACT_SQL_CONTRACT_v1.md`, confirmed by Agent UI (`6d911ba`) |
-| **C1–C2** | `runtime/file_library.py` + `runtime/web_server.py` | **PASS** | SQLite `file_library.db`, `.attachments`/`.artifacts`, SHA-256 byte integrity, 25 MiB/file & 100 MiB/session quotas, `reuse` without byte duplication, `pdftotext`/`pdfinfo`, `PIL` image, stdlib `zipfile`+`xml` DOCX/XLSX, UTF-16 BOM, traversal/secret guards |
-| **C3** | `runtime/inventory.py` + `runtime/sql_safety.py` | **PASS** (`96de58d`) | MS SQL `pytds` `cur.nextset()` multi-resultset, typed `None` (not `"NULL"`), TDS `cur.messages` (`STATISTICS IO`/`TIME`), `SET SHOWPLAN_XML ON`, `SET STATISTICS XML ON`, PG `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`, single-DB procedural `EXEC`/`CREATE PROCEDURE` in `exec_db_write` (cross-DB still blocked) |
-| **C4** | Autonomous Lab SP Optimization (`ep_0e752282` `OpsLabDB`) | **PASS** | AI Local (`Qwen4-35B-A3B-Compact` via OpenCode Native) inspected `dbo.lab_issue4_orders` (10,000 rows) and authored `dbo.usp_lab_issue4_order_report_v2` (`c4_artifacts/sp_optimized.sql`) with **0 schema/index changes** and **100% 3-case exact row-by-row parity** |
-| **C5** | Staging HTTP E2E (`127.0.0.1:18001` on `10.176.69.41`) | **PASS** | Real multipart `POST /api/admin/upload`, `POST /api/library/reuse`, `GET /download` (SHA-256 match), `GET /preview` (PDF derivative), `POST /api/library/artifacts`, `GET /api/library/files` |
+| ID | Resolution & Verification | Evidence |
+| :--- | :--- | :--- |
+| **I4-01** | Replaced `os.link` with `shutil.copyfile` (`_copy_to_workspace`) and marked immutable blobs `0444`. In-place workspace edits no longer alter original blob or download SHA-256. | `runtime/file_library.py`, `tests/test_issue4_file_library.py` (`AếB😀C` test) |
+| **I4-02** | Verified real Browser (`24479ca` live-mode bundle) -> HTTP/2 TLS proxy -> `POST /api/admin/upload` (`X-Admin-Token`) -> `POST /api/opencode/session/<id>/prompt_async` sending native `FilePartInput` (`type: "file"`, `url: "file://..."`), and OpenCode `:4096` natively invoking `Read` on the staged `.attachments/...` file. | `joint_e2e_trace.json`, `joint_e2e_opencode_parts.json`, `joint_e2e_desktop.png` |
+| **I4-03** | Implemented `FileLibraryStore.sync_session_artifacts` (read-only `opencode-local.db` scan of completed `write`/`edit`/`bash` tool parts), auto-invoked on `GET /api/library/files?session_id=<oc_sid>` and `POST /api/library/sessions/<oc_sid>/sync-artifacts`. Verified real AI `write` after UI Native Permission click (`Cho phép một lần`) auto-registered `art_a1b6d9a1c5c5` with exact `(session_id, message_id, part_id)`. | `runtime/file_library.py`, `runtime/web_server.py`, `joint_e2e_trace.json` |
+| **I4-04** | Fixed `list_files(session_id=...)` to return link `session_id`, `source='reused'`, and `direction` from `session_asset_links`. Fixed text/derivative preview pagination (`_build_text_preview_response`) to slice on character boundaries (`next_offset`, `total_chars`), eliminating UTF-8 split corruption (`Aế` + `B😀C` == `AếB😀C`). | `runtime/file_library.py`, `tests/test_issue4_file_library.py`, `joint_e2e_trace.json` |
+| **I4-06** | Preserved exact `Decimal` strings in `_json_safe_cell`; captured all `plans_xml` (`plan_count`, `plans[]`) without overwriting; read `pytds` `cur.messages` once after `nextset()` without deduplicating repeated statements' messages; stripped SQL comments and blocked dynamic SQL (`EXEC(...)`/`sp_executesql`) in `allow_procedural`. | `runtime/inventory.py`, `runtime/sql_safety.py`, `tests/test_issue4_sql_evidence.py` |
+| **I4-07** | AI Local (`Qwen4-35B-A3B-Compact`) autonomously re-checked `v1` (77 reads) vs `v2` (96 reads), identified the open-ended `(@to IS NULL OR o.OrderDate < @to)` Index Seek cause (43 reads vs 5 reads closed range), authored `dbo.usp_lab_issue4_order_report_v3` using `EOMONTH(@from)` (`i4_07_artifacts/sp_final.sql`), and verified 7-case exact parity (`ALL CASES IDENTICAL: True`) with **77 -> 58 logical reads (-24.7% vs `v1`, -39.6% vs `v2`)**. | `i4_07_artifacts/sp_final.sql`, `i4_07_artifacts/reconcile_and_perf.py` |
+| **I4-08** | Replaced mock/loopback-only proof with real Browser -> HTTP/2 TLS (`X-Admin-Token` ingress) -> `:18001` Core -> `:4096` OpenCode -> Qwen4 -> Native Permission -> `write` -> `sync_session_artifacts` -> Download SHA-256 / UTF-8 Preview / Reuse E2E. | `tests/e2e/verify_joint_e2e_staging.mjs`, `joint_e2e_trace.json`, `joint_e2e_opencode_parts.json` |
 
-## 2. Gate C4 Live SQL Server (`OpsLabDB` `ep_0e752282`) Measurements
-
-- **Target SP:** `dbo.usp_lab_issue4_order_report` vs AI-authored `dbo.usp_lab_issue4_order_report_v2` (`c4_artifacts/sp_optimized.sql`)
-- **3-Case Output Parity (`exact_match`):**
-  - `@Year=2025, @Month=6, @CustomerPrefix='CUST01'`: `orig_rows=90`, `v2_rows=90`, `exact_match=True`
-  - `@Year=2025, @Month=6, @CustomerPrefix=NULL`: `orig_rows=200`, `v2_rows=200`, `exact_match=True`
-  - `@Year=2020, @Month=1, @CustomerPrefix=NULL`: `orig_rows=0`, `v2_rows=0`, `exact_match=True`
-- **Actual Execution Plan & `STATISTICS IO/TIME` (`@CustomerPrefix='CUST01'`):**
-  - **Baseline:** `logical reads 77`, `CPU time = 7 ms`, `elapsed time = 12 ms`, Actual Showplan XML `18,449` bytes (`c4_artifacts/baseline_plan.sqlplan`).
-  - **Optimized (`_v2`):** `logical reads 96`, `CPU time = 11 ms`, `elapsed time = 12 ms`, Actual Showplan XML `18,227` bytes (`c4_artifacts/optimized_plan.sqlplan`).
-  - **Honest Technical Note:** `_v2` eliminated `YEAR()/MONTH()` and the correlated scalar subquery while preserving exact `NULL` and boundary semantics. On this 10,000-row (~60-page) table, SQL Server chose a Hash Match + Index Scan on `IX_lab_issue4_orders_date` for `_v2` (without `OPTION (RECOMPILE)` on local `@from`/`@to` variables), resulting in 96 vs 77 logical reads at 10K scale.
-
-## 3. Cutover Note for Live `:8443` Deployment (Requires Owner Approval)
-When Owner approves deploying `feature/issue-4-native-files` + `feature/issue-4-file-ui` to `:18000` / `:8443`, `/etc/nginx/sites-enabled/aiops-portal.conf` needs allowlist entries for:
-- `POST /api/admin/upload` (with `client_max_body_size 32m;`)
-- `/api/library/` (`GET /api/library/files`, `POST /api/library/upload`, `POST /api/library/reuse`, `POST /api/library/artifacts`, `GET /api/library/files/<id>/download`, `GET /api/library/files/<id>/preview`, `DELETE /api/library/files/<id>`)
+## 2. Gate I4-07 Real Measurements (`OpsLabDB` `ep_0e752282`, 3 runs per SP)
+- `v1` (original): `reads=77, scans=2, cpu=(6,6,10)ms, elapsed=(10,12,11)ms`
+- `v2` (open-ended range): `reads=96, scans=2, cpu=(13,18,18)ms, elapsed=(19,19,19)ms`
+- `v3` (`EOMONTH(@from)` closed range): `reads=58, scans=2, cpu=(8,10,9)ms, elapsed=(12,11,11)ms`
+- 7-case typed row-by-row parity (`CUST01`, `NULL` prefix, `2020-01` empty, `2020-01` NULL, `2025-12` edge, `9999-12` overflow edge, `NULL` params): **7/7 `EXACT MATCH: True`**.
