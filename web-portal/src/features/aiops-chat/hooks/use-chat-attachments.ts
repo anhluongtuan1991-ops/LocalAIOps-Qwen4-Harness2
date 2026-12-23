@@ -77,6 +77,20 @@ export function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
+function isNativeFilePartSupportedMime(mime: string): boolean {
+  const m = mime.toLowerCase().split(';')[0].trim()
+  if (!m) return false
+  if (m.startsWith('text/')) return true
+  if (m.startsWith('image/')) return true
+  return (
+    m === 'application/pdf' ||
+    m === 'application/json' ||
+    m === 'application/xml' ||
+    m === 'application/sql' ||
+    m === 'application/javascript'
+  )
+}
+
 function isAllowedFileName(name: string): boolean {
   const lower = name.toLowerCase()
   return ALLOWED_ATTACHMENT_EXTENSIONS.some((ext) => lower.endsWith(ext))
@@ -393,12 +407,16 @@ export function useChatAttachments() {
         .map((a) => {
           const meta = resolvedMeta.get(a.id)
           const fp = meta?.opencodeFilePart ?? a.opencodeFilePart
-          if (fp?.url) {
+          const fpMime = fp?.mime || 'application/octet-stream'
+          const canSendNativePart = Boolean(
+            fp?.url && isNativeFilePartSupportedMime(fpMime)
+          )
+          if (fp?.url && canSendNativePart) {
             fileParts.push({
               type: 'file',
               sourceType: 'id',
               data: fp.url,
-              mimeType: fp.mime || 'application/octet-stream',
+              mimeType: fpMime,
               filename: fp.filename || a.name,
             })
           }
@@ -409,6 +427,9 @@ export function useChatAttachments() {
             a.sizeLabel,
             idPart ? `id=${idPart}` : null,
             wsPart ? `workspace=${wsPart}` : null,
+            fp?.url && !canSendNativePart
+              ? 'đọc qua bash/python từ workspace'
+              : null,
           ]
             .filter(Boolean)
             .join(', ')
