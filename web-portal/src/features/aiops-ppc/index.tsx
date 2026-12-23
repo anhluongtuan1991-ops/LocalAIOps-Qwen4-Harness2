@@ -408,7 +408,7 @@ export function AiopsPpcPage() {
         </div>
       </Header>
 
-      <Main fluid className='space-y-4 bg-slate-50'>
+      <Main fluid className='min-w-0 space-y-4 overflow-x-hidden bg-slate-50'>
         {/* 3 thẻ chỉ số gọn nhẹ */}
         <div className='grid grid-cols-1 gap-3 md:grid-cols-3'>
           <div className='flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3'>
@@ -579,9 +579,37 @@ export function AiopsPpcPage() {
                         <div className='min-w-0 flex-1 space-y-1'>
                           <div className='flex flex-wrap items-center gap-2'>
                             <BookOpen className='size-4 shrink-0 text-slate-400' />
-                            <span className='font-mono text-sm font-medium text-slate-900'>
+                            <span className='break-all font-mono text-sm font-medium text-slate-900'>
                               {exp.title}
                             </span>
+                            {exp.admission_status && (
+                              <Badge
+                                variant='outline'
+                                className={
+                                  exp.admission_status === 'admitted'
+                                    ? 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                                    : exp.admission_status === 'rejected'
+                                      ? 'border-rose-200 bg-rose-50 text-[10px] text-rose-700'
+                                      : 'border-amber-200 bg-amber-50 text-[10px] text-amber-800'
+                                }
+                              >
+                                {exp.admission_status === 'admitted'
+                                  ? 'Đã tiếp nhận'
+                                  : exp.admission_status === 'pending_review'
+                                    ? 'Chờ duyệt'
+                                    : exp.admission_status === 'rejected'
+                                      ? 'Từ chối'
+                                      : 'Candidate'}
+                              </Badge>
+                            )}
+                            {exp.confidence !== undefined && (
+                              <Badge
+                                variant='outline'
+                                className='border-slate-200 bg-slate-50 text-[10px] text-slate-600'
+                              >
+                                Độ tin cậy: {String(exp.confidence)}
+                              </Badge>
+                            )}
                             {exp.always_on_chars && (
                               <span className='text-[11px] text-slate-500'>
                                 · {exp.always_on_chars}
@@ -591,12 +619,53 @@ export function AiopsPpcPage() {
                           <p className='text-xs leading-relaxed text-slate-700'>
                             {exp.summary}
                           </p>
+                          {(exp.lesson ||
+                            exp.evidence ||
+                            exp.applicable_conditions) && (
+                            <div className='space-y-0.5 rounded border border-slate-100 bg-slate-50/80 px-2.5 py-1.5 text-[11px] text-slate-600'>
+                              {exp.lesson && (
+                                <div>
+                                  <strong>Bài học:</strong> {exp.lesson}
+                                </div>
+                              )}
+                              {exp.applicable_conditions && (
+                                <div>
+                                  <strong>Điều kiện áp dụng:</strong>{' '}
+                                  {exp.applicable_conditions}
+                                </div>
+                              )}
+                              {exp.evidence && (
+                                <div>
+                                  <strong>Bằng chứng:</strong> {exp.evidence}
+                                </div>
+                              )}
+                            </div>
+                          )}
                           <div className='flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500'>
                             <span>Nhóm: {exp.category}</span>
+                            {exp.source_task_id && (
+                              <span>
+                                Task:{' '}
+                                <code className='break-all font-mono'>
+                                  {exp.source_task_id}
+                                </code>
+                              </span>
+                            )}
+                            {exp.run_id && (
+                              <span>
+                                Run:{' '}
+                                <code className='break-all font-mono'>
+                                  {exp.run_id}
+                                </code>
+                              </span>
+                            )}
+                            {exp.updated_at && (
+                              <span>Cập nhật: {exp.updated_at}</span>
+                            )}
                             {exp.harness_path && (
                               <span>
                                 Harness:{' '}
-                                <code className='font-mono'>
+                                <code className='break-all font-mono'>
                                   {exp.harness_path}
                                 </code>
                               </span>
@@ -604,7 +673,7 @@ export function AiopsPpcPage() {
                             {exp.why_path && (
                               <span>
                                 Chi tiết:{' '}
-                                <code className='font-mono'>
+                                <code className='break-all font-mono'>
                                   {exp.why_path}
                                 </code>
                               </span>

@@ -1731,6 +1731,13 @@ function KnowledgeTraceTabView({
         Chỉ hiển thị bằng chứng truy xuất thật từ OpenCode tool trace và{' '}
         <code className='font-mono'>knowledge_usage</code>.{' '}
         <strong>Đã truy xuất (Retrieved) ≠ Đã vận dụng (Applied)</strong>.
+        {coreUsage?.application_status && (
+          <div className='mt-1 font-mono text-[10px] text-slate-500'>
+            application_status: {coreUsage.application_status}
+            {typeof coreUsage.failed_or_pending_calls === 'number' &&
+              ` · failed_or_pending: ${coreUsage.failed_or_pending_calls}`}
+          </div>
+        )}
       </div>
 
       {isError && (
@@ -1894,7 +1901,7 @@ function KnowledgeTraceTabView({
         </div>
         <div className='text-[11px] text-slate-500'>
           {reflectionStatus?.reason
-            ? `Lý do: ${reflectionStatus.reason}`
+            ? `Lý do: ${reflectionStatus.reason} — không hỗ trợ rút kinh nghiệm tự động từ phiên chat đã đóng; không replay hội thoại cũ.`
             : 'Core chưa bật rút kinh nghiệm tự động theo phiên live.'}
         </div>
       </div>

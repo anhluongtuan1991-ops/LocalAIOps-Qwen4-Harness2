@@ -77,8 +77,16 @@ export interface ExperienceEntry {
   source_session: string
   mode: 'SEQ' | 'AGG' | 'Selector'
   status: 'native_fixture' | 'mock_preview'
+  provenance?: 'local_learned' | 'teacher_candidate' | 'ppc_candidate'
+  admission_status?: 'candidate' | 'pending_review' | 'admitted' | 'rejected'
   updated_at: string
   summary: string
+  lesson?: string
+  evidence?: string
+  confidence?: string | number
+  applicable_conditions?: string
+  source_task_id?: string
+  run_id?: string
   harness_path?: string
   why_path?: string
   always_on_chars?: string
