@@ -178,12 +178,22 @@ def configure_portal_opencode_permissions(ws_dir: Path, data_dir: Path) -> Path:
     edit_rules = perm.get("edit")
     if not isinstance(edit_rules, dict):
         edit_rules = {"*": "ask"}
+    ws_abs = "/" + str(ws_dir).replace("\\", "/").lstrip("/")
+    data_abs = "/" + str(data_dir).replace("\\", "/").lstrip("/")
     for protected in (
         "references/*", "references/**",
         "memory/*", "memory/**",
         ".opencode/skills/*", ".opencode/skills/**",
         "skills/*", "skills/**",
         "LongTermMEMORY.md", "AGENTS.md",
+        f"{ws_abs}/references/*", f"{ws_abs}/references/**",
+        f"{ws_abs}/memory/*", f"{ws_abs}/memory/**",
+        f"{ws_abs}/.opencode/skills/*", f"{ws_abs}/.opencode/skills/**",
+        f"{ws_abs}/skills/*", f"{ws_abs}/skills/**",
+        f"{ws_abs}/LongTermMEMORY.md", f"{ws_abs}/AGENTS.md",
+        f"{data_abs}/harness_active/*", f"{data_abs}/harness_active/**",
+        f"{data_abs}/harness_library/*", f"{data_abs}/harness_library/**",
+        f"{data_abs}/knowledge_teacher/*", f"{data_abs}/knowledge_teacher/**",
     ):
         edit_rules[protected] = "deny"
     ws_str = str(ws_dir).replace("\\", "/").lstrip("/")

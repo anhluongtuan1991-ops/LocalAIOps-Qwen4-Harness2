@@ -402,12 +402,16 @@ def collect_admin_status(headers: Any = None) -> dict[str, Any]:
     portal_ws = str(DEFAULT_DATA_DIR / "workspace" / "portal_live")
     q_ws = urllib.parse.quote(portal_ws, safe="")
     pending_perms: list[dict[str, Any]] = []
+    perms_status = "unknown"
     busy_sessions: list[str] = []
+    session_statuses: dict[str, str] = {}
+    sess_status_state = "unknown"
     if oc_up:
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:4096/permission?directory={q_ws}", timeout=2) as r:
                 raw_p = json.loads(r.read().decode("utf-8"))
                 if isinstance(raw_p, list):
+                    perms_status = "measured"
                     for p in raw_p:
                         if isinstance(p, dict):
                             pending_perms.append({
@@ -418,22 +422,36 @@ def collect_admin_status(headers: Any = None) -> dict[str, Any]:
                                 "tool": p.get("tool"),
                             })
         except Exception:
-            pass
+            perms_status = "unknown"
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:4096/session/status?directory={q_ws}", timeout=2) as r:
                 raw_s = json.loads(r.read().decode("utf-8"))
                 if isinstance(raw_s, dict):
-                    busy_sessions = sorted(raw_s.keys())
+                    sess_status_state = "measured"
+                    for sid_k, st_v in sorted(raw_s.items()):
+                        st_type = str((st_v or {}).get("type") or "unknown") if isinstance(st_v, dict) else "unknown"
+                        session_statuses[sid_k] = st_type
+                        if st_type in ("busy", "retry"):
+                            busy_sessions.append(sid_k)
         except Exception:
-            pass
+            sess_status_state = "unknown"
     return {
         "mode": "chat_live_exclusive" if exclusive else "normal",
         "chat_live_exclusive": exclusive,
         "parallel": rt_cfg.get("parallel") or 1,
         "opencode_serve_port": 4096,
         "opencode_serve_up": oc_up,
-        "opencode_pending_permissions": {"count": len(pending_perms), "items": pending_perms},
+        "opencode_pending_permissions": {
+            "status": perms_status,
+            "count": len(pending_perms) if perms_status == "measured" else None,
+            "items": pending_perms,
+        },
         "opencode_busy_sessions": busy_sessions,
+        "opencode_session_statuses": {
+            "status": sess_status_state,
+            "count": len(session_statuses) if sess_status_state == "measured" else None,
+            "sessions": session_statuses,
+        },
         "strata_up": strata_up,
         "ppc_running": PPC_STATE["running"],
         "owner_ingress_verified": owner_verified,
