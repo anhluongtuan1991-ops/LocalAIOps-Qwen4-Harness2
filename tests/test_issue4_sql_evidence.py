@@ -158,3 +158,55 @@ def test_postgres_explain_analyze_json(tmp_path: Path, monkeypatch: pytest.Monke
     assert any(s.startswith("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ") for s in executed_sql)
     assert res["plan_json"][0]["Plan"]["Node Type"] == "Seq Scan"
     assert res["info_messages"] == ["NOTICE: test notice"]
+
+
+def test_procedural_sql_scope_allows_single_db_exec_in_write_and_blocks_cross_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store, eid = _setup_store(tmp_path, "SQL Server", monkeypatch)
+
+    class FakeCursor:
+        description = [("ok", int)]
+        messages = []
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, sql: str) -> None:
+            pass
+
+        def fetchall(self):
+            return [(1,)]
+
+        def nextset(self) -> bool:
+            return False
+
+    class FakeConn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def cursor(self):
+            return FakeCursor()
+
+    monkeypatch.setitem(sys.modules, "pytds", types.SimpleNamespace(connect=lambda **kwargs: FakeConn()))
+
+    # db_read still blocks EXEC
+    r_ro = store.exec_db_read(eid, "EXEC dbo.usp_test @Year=2025")
+    assert r_ro["ok"] is False
+
+    # db_write allows single-DB EXEC and CREATE OR ALTER PROCEDURE
+    r_exec = store.exec_db_write(eid, "EXEC dbo.usp_test @Year=2025, @Month=6")
+    assert r_exec["ok"] is True
+    r_proc = store.exec_db_write(eid, "CREATE OR ALTER PROCEDURE dbo.usp_test AS BEGIN DECLARE @x INT = 1; SELECT @x; END")
+    assert r_proc["ok"] is True
+
+    # db_write still blocks cross-DB EXEC / USE / OPENROWSET
+    r_cross = store.exec_db_write(eid, "EXEC OtherDB.dbo.usp_test")
+    assert r_cross["ok"] is False and r_cross["error_code"] == "CROSS_DATABASE_BLOCKED"
+    r_use = store.exec_db_write(eid, "USE master; EXEC dbo.usp_test")
+    assert r_use["ok"] is False and r_use["error_code"] == "CROSS_DATABASE_BLOCKED"
+

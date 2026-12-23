@@ -1,6 +1,7 @@
 """AST-based SQL read/write classifier using sqlglot (T-SQL & PostgreSQL dialects)."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import sqlglot
@@ -87,6 +88,7 @@ def verify_sql_database_scope(
     protocol: str,
     *,
     allowed_databases: list[str] | set[str] | None = None,
+    allow_procedural: bool = False,
 ) -> dict[str, Any]:
     """Independently verify that all SQL statements stay within allowed_databases; fail closed on any ambiguity."""
     if not isinstance(sql, str) or not sql.strip():
@@ -111,16 +113,20 @@ def verify_sql_database_scope(
     try:
         trees = sqlglot.parse(sql, read=dialect, error_level=sqlglot.ErrorLevel.RAISE)
     except Exception as exc:
-        return {
-            "ok": False,
-            "error_code": "DB_SCOPE_UNVERIFIED",
-            "reason": f"SQL AST parse error ({type(exc).__name__}): {str(exc)[:160]}",
-            "risk": "Unparsed SQL cannot be verified to stay within allowed databases.",
-            "dialect": dialect,
-        }
+        if not allow_procedural:
+            return {
+                "ok": False,
+                "error_code": "DB_SCOPE_UNVERIFIED",
+                "reason": f"SQL AST parse error ({type(exc).__name__}): {str(exc)[:160]}",
+                "risk": "Unparsed SQL cannot be verified to stay within allowed databases.",
+                "dialect": dialect,
+            }
+        # In exec_db_write (after native ASK), T-SQL procedural DDL/EXEC (e.g. DECLARE/CREATE PROCEDURE)
+        # may not be fully supported by sqlglot; still enforce strict cross-DB / dangerous func checks.
+        trees = []
 
     trees = [t for t in trees if t is not None]
-    if not trees:
+    if not trees and not allow_procedural:
         return {
             "ok": False,
             "error_code": "DB_SCOPE_UNVERIFIED",
@@ -129,16 +135,59 @@ def verify_sql_database_scope(
             "dialect": dialect,
         }
 
+    if allow_procedural:
+        # Lexical cross-database & dangerous-function guard for procedural T-SQL/PLpgSQL
+        stripped = re.sub(r"'[^']*'", "''", sql)
+        for m in re.finditer(r"\bUSE\s+(\[[^\]]+\]|\"[^\"]+\"|[A-Za-z_][A-Za-z0-9_@#$]*)", stripped, flags=re.IGNORECASE):
+            tgt = _norm_ident(m.group(1))
+            if tgt and tgt not in allowed_norm:
+                return {
+                    "ok": False,
+                    "error_code": "CROSS_DATABASE_BLOCKED",
+                    "reason": f"USE database blocked ({tgt}); allowed={sorted(allowed_norm)}",
+                    "risk": "Switching database context outside approved scope is forbidden.",
+                    "dialect": dialect,
+                }
+        if re.search(r"\b(?:CREATE|ALTER|DROP)\s+DATABASE\b", stripped, flags=re.IGNORECASE):
+            return {
+                "ok": False,
+                "error_code": "CROSS_DATABASE_BLOCKED",
+                "reason": "Database-level DDL blocked",
+                "risk": "Creating, altering, or dropping databases is outside single-database scope.",
+                "dialect": dialect,
+            }
+        for fn in _CROSS_BOUNDARY_FUNCS:
+            if re.search(rf"\b{re.escape(fn)}\b", stripped, flags=re.IGNORECASE):
+                return {
+                    "ok": False,
+                    "error_code": "CROSS_DATABASE_BLOCKED",
+                    "reason": f"Cross-database/remote function blocked ({fn})",
+                    "risk": "Remote or cross-database functions bypass database scope.",
+                    "dialect": dialect,
+                }
+        for m in re.finditer(r"(?:\[[^\]]+\]|[A-Za-z_][A-Za-z0-9_@#$]*)\s*\.\s*(?:\[[^\]]+\]|[A-Za-z_][A-Za-z0-9_@#$]*)\s*\.\s*(?:\[[^\]]+\]|[A-Za-z_][A-Za-z0-9_@#$]*)", stripped):
+            first_part = _norm_ident(m.group(0).split(".")[0])
+            if first_part and first_part not in allowed_norm:
+                return {
+                    "ok": False,
+                    "error_code": "CROSS_DATABASE_BLOCKED",
+                    "reason": f"Cross-database reference blocked ({first_part}); allowed={sorted(allowed_norm)}",
+                    "risk": "Query targets a database outside the endpoint's approved database scope.",
+                    "dialect": dialect,
+                }
+
     for tree in trees:
         for node in tree.walk():
             if isinstance(node, (exp.Command, exp.Execute)):
-                return {
-                    "ok": False,
-                    "error_code": "DB_SCOPE_UNVERIFIED",
-                    "reason": f"Unverified procedural/command statement ({type(node).__name__}) cannot guarantee database scope",
-                    "risk": "Procedural or unparsed commands may switch or access other databases.",
-                    "dialect": dialect,
-                }
+                if not allow_procedural:
+                    return {
+                        "ok": False,
+                        "error_code": "DB_SCOPE_UNVERIFIED",
+                        "reason": f"Unverified procedural/command statement ({type(node).__name__}) cannot guarantee database scope",
+                        "risk": "Procedural or unparsed commands may switch or access other databases.",
+                        "dialect": dialect,
+                    }
+                continue
             if isinstance(node, exp.Use):
                 target_db = _norm_ident(node.this.name if hasattr(node.this, "name") else node.this)
                 if target_db not in allowed_norm:

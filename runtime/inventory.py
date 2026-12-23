@@ -748,7 +748,7 @@ class InventoryStore:
         if proto not in ("SQL Server", "PostgreSQL"):
             return {"ok": False, "status": "BLOCKED", "error_code": "UNSUPPORTED_SQL_PROTOCOL", "error": f"Unsupported SQL protocol: {proto}"}
         cls = classify_sql_statement(sql, proto, allowed_databases=pol.get("allowed_databases"))
-        scope = verify_sql_database_scope(sql, proto, allowed_databases=pol.get("allowed_databases"))
+        scope = verify_sql_database_scope(sql, proto, allowed_databases=pol.get("allowed_databases"), allow_procedural=True)
         if not scope.get("ok"):
             return {
                 "ok": False,
