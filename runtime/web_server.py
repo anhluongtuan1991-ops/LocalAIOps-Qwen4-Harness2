@@ -29,7 +29,15 @@ from .file_library import (
     FileLibraryStore,
     parse_multipart_form_data,
 )
-from .harness_adapter import extract_opencode_errors, extract_opencode_text, run_opencode_native, run_propose_probe_compose
+from .harness_adapter import (
+    ALLOWED_DOMAINS,
+    extract_opencode_errors,
+    extract_opencode_text,
+    is_valid_task_id,
+    run_opencode_native,
+    run_propose_probe_compose,
+    validate_candidate_experience,
+)
 from .inventory import InventoryStore
 from .knowledge_sync import list_skills_in_dir
 from .strata_client import DEFAULT_STRATA_URL, get_active_model, stream_chat
@@ -43,45 +51,65 @@ CHAT_LIVE_FLAG = DEFAULT_DATA_DIR / "data" / "chat_live_exclusive.flag"
 STORE = SessionStore(DB_PATH)
 INVENTORY = InventoryStore(DB_PATH)
 FILE_LIBRARY = FileLibraryStore(DEFAULT_DATA_DIR)
-PPC_STATE: dict[str, Any] = {"running": False, "last_result": None}
+PPC_STATE: dict[str, Any] = {"running": False, "active_task_id": None, "last_result": None}
 PPC_LOCK = threading.Lock()
+REVIEW_LOCK = threading.Lock()
 
 
-def _current_strata_slots() -> tuple[int, int]:
-    """Return (parallel_slots, busy_or_queued_slots) from live Strata telemetry."""
+class CorruptReviewMetadataError(RuntimeError):
+    """Raised when candidate_reviews.json exists but cannot be parsed as a JSON dict."""
+
+
+def _query_strata_slot_status() -> dict[str, Any]:
+    """Return real Strata slot counts from native telemetry; never infer generating=1 or exception=idle."""
     try:
         tel = collect_telemetry()
-        p = tel.get("parallel")
-        if p is None:
-            rt = _detect_strata_runtime_config()
-            p = rt.get("parallel") or 1
-        live = tel.get("live") or {}
-        q = int(tel.get("queue_depth") or 0)
-        busy = 1 if (isinstance(live, dict) and str(live.get("state") or "").lower() == "generating") else 0
-        return int(p), busy + q
     except Exception:
-        return 1, 0
-
-
-def _current_strata_parallel() -> int:
-    return _current_strata_slots()[0]
+        return {"status": "unknown", "parallel": None, "running": None, "queued": None, "available": None}
+    if not isinstance(tel, dict) or not tel.get("metrics_available"):
+        return {"status": "unknown", "parallel": None, "running": None, "queued": None, "available": None}
+    live = tel.get("live")
+    if not isinstance(live, dict):
+        return {"status": "unknown", "parallel": None, "running": None, "queued": None, "available": None}
+    par = live.get("parallel") if live.get("parallel") is not None else tel.get("parallel")
+    run_n = live.get("running")
+    q_n = live.get("queued")
+    if par is None or run_n is None:
+        return {
+            "status": "unknown",
+            "parallel": int(par) if par is not None else None,
+            "running": int(run_n) if run_n is not None else None,
+            "queued": int(q_n) if q_n is not None else None,
+            "available": None,
+        }
+    par_i = int(par)
+    run_i = int(run_n)
+    q_i = int(q_n) if q_n is not None else 0
+    return {
+        "status": "measured",
+        "parallel": par_i,
+        "running": run_i,
+        "queued": q_i,
+        "available": max(0, par_i - run_i),
+    }
 
 
 def _load_candidate_reviews(cand_base: Path) -> dict[str, dict[str, Any]]:
     rev_file = cand_base / "candidate_reviews.json"
-    if rev_file.is_file():
-        try:
-            data = json.loads(rev_file.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                return data
-        except (OSError, json.JSONDecodeError):
-            pass
-    return {}
+    if not rev_file.is_file():
+        return {}
+    try:
+        data = json.loads(rev_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CorruptReviewMetadataError(f"Corrupt candidate_reviews.json: {exc}") from exc
+    if not isinstance(data, dict):
+        raise CorruptReviewMetadataError("Corrupt candidate_reviews.json: root must be a JSON object")
+    return data
 
 
 def _save_candidate_reviews(cand_base: Path, reviews: dict[str, dict[str, Any]]) -> None:
     cand_base.mkdir(parents=True, exist_ok=True)
-    tmp = cand_base / ".candidate_reviews.json.tmp"
+    tmp = cand_base / f".candidate_reviews.json.tmp.{os.getpid()}.{threading.get_ident()}"
     tmp.write_text(json.dumps(reviews, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     tmp.replace(cand_base / "candidate_reviews.json")
 
@@ -95,24 +123,32 @@ def _parse_candidate_experience_meta(exp_path: Path) -> dict[str, Any]:
         "evidence": None,
         "confidence": None,
         "conditions": None,
+        "applicable_conditions": None,
         "sha256": None,
+        "version": None,
         "bytes": 0,
     }
     if not exp_path.is_file():
         return meta
     raw = exp_path.read_bytes()
+    sha = hashlib.sha256(raw).hexdigest()
     meta["bytes"] = len(raw)
-    meta["sha256"] = hashlib.sha256(raw).hexdigest()
+    meta["sha256"] = sha
+    meta["version"] = sha
     txt = raw.decode("utf-8", errors="replace")
     for line in txt.splitlines():
         s = line.strip()
         if s.startswith("- adopted:") and "(run `" in s:
             meta["run_id"] = s.split("(run `", 1)[1].split("`", 1)[0]
-        for field in ("cue", "lesson", "evidence", "confidence", "conditions"):
+        for field in ("cue", "lesson", "evidence", "confidence", "conditions", "applicable_conditions"):
             prefix = f"- **{field}**:"
             if s.startswith(prefix):
                 val = s[len(prefix):].strip()
                 meta[field] = val if val else None
+    if meta["conditions"] is None and meta["applicable_conditions"] is not None:
+        meta["conditions"] = meta["applicable_conditions"]
+    elif meta["applicable_conditions"] is None and meta["conditions"] is not None:
+        meta["applicable_conditions"] = meta["conditions"]
     return meta
 
 
@@ -401,7 +437,7 @@ _STRATA_ENGINE_FIELDS = (
     "prefill_cap", "drafting",
 )
 _STRATA_LIVE_FIELDS = (
-    "state", "queued", "phase", "prompt_tokens", "prompt_read", "prompt_total",
+    "state", "queued", "phase", "parallel", "running", "prompt_tokens", "prompt_read", "prompt_total",
     "generated", "max_tokens", "elapsed_s", "tok_s", "tok_s_mean",
     "prefill_tok_s_mean", "reused", "tok_s_window_s",
 )
@@ -846,19 +882,25 @@ class Handler(BaseHTTPRequestHandler):
 
             cand_base = DEFAULT_DATA_DIR / "harness_library_candidates" / "aiops"
             cand_root = cand_base / "harnesses"
-            reviews = _load_candidate_reviews(cand_base)
+            rev_corrupt = False
+            try:
+                reviews = _load_candidate_reviews(cand_base)
+            except CorruptReviewMetadataError:
+                reviews = {}
+                rev_corrupt = True
             candidate_entries: list[dict[str, Any]] = []
             if cand_root.is_dir():
                 for d in sorted(cand_root.iterdir()):
                     if d.is_dir():
                         exp_c = d / "EXPERIENCE.md"
                         meta = _parse_candidate_experience_meta(exp_c)
+                        valid_exp, _ = validate_candidate_experience(exp_c)
                         rev = reviews.get(d.name) or {}
                         candidate_entries.append({
                             "task_id": d.name,
                             "rel_path": f"candidate_experiences/{d.name}/EXPERIENCE.md",
                             "provenance": "ppc_candidate",
-                            "status": rev.get("status") or ("pending_review" if exp_c.is_file() else "incomplete"),
+                            "status": rev.get("status") or ("pending_review" if valid_exp else "incomplete"),
                             "reviewed_at": rev.get("reviewed_at"),
                             "review_note": rev.get("review_note"),
                             "promoted_rel_path": rev.get("promoted_rel_path"),
@@ -873,6 +915,8 @@ class Handler(BaseHTTPRequestHandler):
                     "library_entries": local_entry_ids,
                     "local_experience_entries": local_experience_entries,
                     "candidate_experience_entries": candidate_entries,
+                    "review_metadata_corrupt": rev_corrupt,
+                    "strata_slots": _query_strata_slot_status(),
                     "workspace_files": ws_files,
                     "ppc_state": PPC_STATE,
                     "active_workspace": str(portal_ws),
@@ -1204,34 +1248,45 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/harness/improve":
-                par_slots, busy_slots = _current_strata_slots()
-                if is_chat_live_exclusive() and par_slots < 2:
+                slot_st = _query_strata_slot_status()
+                par_slots = slot_st.get("parallel")
+                avail_slots = slot_st.get("available")
+                queued_slots = slot_st.get("queued") or 0
+                if is_chat_live_exclusive() and (par_slots is None or par_slots < 2):
                     self._send_json(
                         409,
                         {
                             "ok": False,
                             "status": "HOLD",
                             "error_code": "CHAT_LIVE_EXCLUSIVE",
-                            "error": "PPC (/api/harness/improve) is temporarily on HOLD while Chat Live holds exclusive --parallel 1 access.",
+                            "strata_slots": slot_st,
+                            "error": "PPC (/api/harness/improve) is on HOLD while Chat Live holds exclusive --parallel 1 access or slot count is unknown.",
                         },
                     )
                     return
-                if busy_slots >= par_slots and par_slots > 0:
+                if avail_slots is not None and (avail_slots <= 0 or queued_slots > 0):
                     self._send_json(
                         409,
                         {
                             "ok": False,
                             "status": "SLOTS_BUSY",
                             "error_code": "SLOTS_BUSY",
-                            "error": f"All {par_slots} Strata slots are currently busy/queued ({busy_slots}); deferring PPC to avoid interrupting user chat.",
+                            "strata_slots": slot_st,
+                            "error": f"No free Strata slots (available={avail_slots}, queued={queued_slots}); deferring PPC to avoid interrupting user chat.",
                         },
                     )
                     return
                 body = self._read_json()
                 tid = str(body.get("task_id") or f"ppc_{int(time.time())}").strip()
                 prompt = str(body.get("prompt") or "").strip()
-                domain = str(body.get("domain") or "aiops")
+                domain = str(body.get("domain") or "aiops").strip()
                 exp_art = str(body.get("expected_artifact") or "").strip()
+                if not is_valid_task_id(tid):
+                    self._send_json(400, {"ok": False, "error_code": "INVALID_TASK_ID", "error": "Invalid task_id"})
+                    return
+                if domain not in ALLOWED_DOMAINS:
+                    self._send_json(400, {"ok": False, "error_code": "INVALID_DOMAIN", "error": f"Unsupported domain '{domain}'"})
+                    return
                 if body.get("candidate_only") is False:
                     self._send_json(
                         403,
@@ -1253,11 +1308,13 @@ class Handler(BaseHTTPRequestHandler):
                             "ok": False,
                             "status": "BUSY",
                             "error_code": "PPC_ALREADY_RUNNING",
+                            "active_task_id": PPC_STATE.get("active_task_id"),
                             "error": "Another task-scoped PPC run is already active.",
                         },
                     )
                     return
                 PPC_STATE["running"] = True
+                PPC_STATE["active_task_id"] = tid
                 try:
                     res = run_propose_probe_compose(
                         tid,
@@ -1272,9 +1329,10 @@ class Handler(BaseHTTPRequestHandler):
                     PPC_STATE["last_result"] = res
                 finally:
                     PPC_STATE["running"] = False
+                    PPC_STATE["active_task_id"] = None
                     PPC_LOCK.release()
                 code = 200 if res.get("ok") else (
-                    400 if res.get("error_code") == "INVALID_TASK_ID" else (
+                    400 if res.get("error_code") in ("INVALID_TASK_ID", "INVALID_DOMAIN") else (
                         409 if res.get("error_code") == "DUPLICATE_TASK_ID" else (
                             501 if res.get("error_code") == "NATIVE_INCOMPATIBLE" else 500
                         )
@@ -1285,66 +1343,161 @@ class Handler(BaseHTTPRequestHandler):
 
             if path.startswith("/api/harness/candidates/") and (path.endswith("/accept") or path.endswith("/reject")):
                 parts_c = path.strip("/").split("/")
-                if len(parts_c) != 5 or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", parts_c[3]):
+                if len(parts_c) != 5 or not is_valid_task_id(parts_c[3]):
                     self._send_json(400, {"ok": False, "error_code": "INVALID_TASK_ID", "error": "Invalid candidate task_id"})
                     return
                 cand_tid = parts_c[3]
                 action_c = parts_c[4]
                 body = self._read_json()
-                cand_base = DEFAULT_DATA_DIR / "harness_library_candidates" / "aiops"
-                cand_exp = cand_base / "harnesses" / cand_tid / "EXPERIENCE.md"
-                if not cand_exp.is_file():
-                    self._send_json(404, {"ok": False, "error_code": "CANDIDATE_NOT_FOUND", "task_id": cand_tid})
-                    return
-                reviews = _load_candidate_reviews(cand_base)
-                now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-                if action_c == "reject":
-                    reason = str(body.get("reason") or body.get("review_note") or "Rejected by Owner review").strip()
-                    reviews[cand_tid] = {
-                        "status": "rejected",
-                        "reviewed_at": now_iso,
-                        "review_note": reason,
-                        "sha256": hashlib.sha256(cand_exp.read_bytes()).hexdigest(),
-                        "promoted_rel_path": None,
-                    }
-                    _save_candidate_reviews(cand_base, reviews)
-                    self._send_json(200, {"ok": True, "task_id": cand_tid, **reviews[cand_tid]})
-                    return
-                # accept: selectively promote ONLY EXPERIENCE.md (never adopt incomplete generated tree)
-                live_lib_root = DEFAULT_DATA_DIR / "harness_library" / "aiops"
-                live_entry_dir = live_lib_root / "harnesses" / cand_tid
-                if (live_entry_dir / "EXPERIENCE.md").is_file():
+                expected_sha = str(
+                    body.get("expected_sha256") or body.get("sha256") or body.get("version") or ""
+                ).strip().lower()
+                if not expected_sha:
                     self._send_json(
-                        409,
-                        {
-                            "ok": False,
-                            "error_code": "DUPLICATE_LIVE_ENTRY",
-                            "task_id": cand_tid,
-                            "error": f"Live library already contains '{cand_tid}'; refusing to overwrite.",
-                        },
+                        400,
+                        {"ok": False, "error_code": "MISSING_CHECKSUM", "error": "expected_sha256 is required for review decisions"},
                     )
                     return
-                ts_bak = time.strftime("%Y%m%d_%H%M%S", time.gmtime())
-                bak_dir = DEFAULT_DATA_DIR / "backups" / f"k4_promote_{cand_tid}_{ts_bak}"
-                bak_dir.mkdir(parents=True, exist_ok=True)
-                if (live_lib_root / "INDEX.md").is_file():
-                    shutil.copy2(live_lib_root / "INDEX.md", bak_dir / "INDEX.md.bak")
-                live_entry_dir.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(cand_exp, live_entry_dir / "EXPERIENCE.md")
-                lib_obj = Library(DEFAULT_DATA_DIR / "harness_library", "aiops", STRATA_SURFACE)
-                lib_obj.rebuild_index()
-                exp_sha = hashlib.sha256((live_entry_dir / "EXPERIENCE.md").read_bytes()).hexdigest()
-                reviews[cand_tid] = {
-                    "status": "accepted",
-                    "reviewed_at": now_iso,
-                    "review_note": str(body.get("review_note") or "Approved by Owner review").strip(),
-                    "sha256": exp_sha,
-                    "promoted_rel_path": f"harnesses/{cand_tid}/EXPERIENCE.md",
-                    "backup_dir": str(bak_dir),
-                }
-                _save_candidate_reviews(cand_base, reviews)
-                self._send_json(200, {"ok": True, "task_id": cand_tid, **reviews[cand_tid]})
-                return
+                if not re.fullmatch(r"[0-9a-f]{64}", expected_sha):
+                    self._send_json(
+                        400,
+                        {"ok": False, "error_code": "INVALID_CHECKSUM", "error": "expected_sha256 must be 64 lowercase hex characters"},
+                    )
+                    return
+
+                with REVIEW_LOCK:
+                    cand_base = DEFAULT_DATA_DIR / "harness_library_candidates" / "aiops"
+                    cand_exp = cand_base / "harnesses" / cand_tid / "EXPERIENCE.md"
+                    if not cand_exp.is_file():
+                        self._send_json(404, {"ok": False, "error_code": "CANDIDATE_NOT_FOUND", "task_id": cand_tid})
+                        return
+                    # Single snapshot read to prevent TOCTOU
+                    snapshot_bytes = cand_exp.read_bytes()
+                    actual_sha = hashlib.sha256(snapshot_bytes).hexdigest()
+                    if actual_sha != expected_sha:
+                        self._send_json(
+                            409,
+                            {
+                                "ok": False,
+                                "error_code": "STALE_CHECKSUM",
+                                "task_id": cand_tid,
+                                "expected_sha256": expected_sha,
+                                "actual_sha256": actual_sha,
+                                "error": "Candidate EXPERIENCE.md changed since viewed; refresh before reviewing.",
+                            },
+                        )
+                        return
+                    try:
+                        reviews = _load_candidate_reviews(cand_base)
+                    except CorruptReviewMetadataError as exc:
+                        self._send_json(
+                            500,
+                            {"ok": False, "error_code": "CORRUPT_REVIEW_METADATA", "error": str(exc)},
+                        )
+                        return
+
+                    existing_rev = reviews.get(cand_tid) or {}
+                    cur_status = existing_rev.get("status")
+                    if cur_status == "accepted":
+                        err_code = "ALREADY_ACCEPTED" if action_c == "accept" else "REVIEW_CONFLICT"
+                        self._send_json(409, {"ok": False, "error_code": err_code, "task_id": cand_tid, "status": cur_status})
+                        return
+                    if cur_status == "rejected":
+                        err_code = "ALREADY_REJECTED" if action_c == "reject" else "REVIEW_CONFLICT"
+                        self._send_json(409, {"ok": False, "error_code": err_code, "task_id": cand_tid, "status": cur_status})
+                        return
+
+                    now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                    if action_c == "reject":
+                        reason = str(body.get("reason") or body.get("review_note") or "Rejected by Owner review").strip()
+                        reviews[cand_tid] = {
+                            "status": "rejected",
+                            "reviewed_at": now_iso,
+                            "review_note": reason,
+                            "sha256": actual_sha,
+                            "version": actual_sha,
+                            "promoted_rel_path": None,
+                        }
+                        _save_candidate_reviews(cand_base, reviews)
+                        self._send_json(200, {"ok": True, "task_id": cand_tid, **reviews[cand_tid]})
+                        return
+
+                    # accept: validate lesson/provenance, then atomic selective promote + rollback on failure
+                    valid_exp, exp_reason = validate_candidate_experience(cand_exp)
+                    if not valid_exp:
+                        self._send_json(
+                            422,
+                            {
+                                "ok": False,
+                                "error_code": "INVALID_CANDIDATE_EXPERIENCE",
+                                "task_id": cand_tid,
+                                "error": exp_reason,
+                            },
+                        )
+                        return
+                    live_lib_root = DEFAULT_DATA_DIR / "harness_library" / "aiops"
+                    live_entry_dir = live_lib_root / "harnesses" / cand_tid
+                    if (live_entry_dir / "EXPERIENCE.md").is_file():
+                        self._send_json(
+                            409,
+                            {
+                                "ok": False,
+                                "error_code": "DUPLICATE_LIVE_ENTRY",
+                                "task_id": cand_tid,
+                                "error": f"Live library already contains '{cand_tid}'; refusing to overwrite.",
+                            },
+                        )
+                        return
+
+                    ts_bak = time.strftime("%Y%m%d_%H%M%S", time.gmtime())
+                    bak_dir = DEFAULT_DATA_DIR / "backups" / f"k4_promote_{cand_tid}_{ts_bak}"
+                    bak_dir.mkdir(parents=True, exist_ok=True)
+                    idx_file = live_lib_root / "INDEX.md"
+                    had_idx = idx_file.is_file()
+                    if had_idx:
+                        shutil.copy2(idx_file, bak_dir / "INDEX.md.bak")
+                    created_entry_dir = not live_entry_dir.exists()
+                    try:
+                        live_entry_dir.mkdir(parents=True, exist_ok=True)
+                        tmp_exp = live_entry_dir / f".EXPERIENCE.md.tmp.{os.getpid()}.{threading.get_ident()}"
+                        tmp_exp.write_bytes(snapshot_bytes)
+                        tmp_exp.replace(live_entry_dir / "EXPERIENCE.md")
+                        lib_obj = Library(DEFAULT_DATA_DIR / "harness_library", "aiops", STRATA_SURFACE)
+                        lib_obj.rebuild_index()
+                        reviews[cand_tid] = {
+                            "status": "accepted",
+                            "reviewed_at": now_iso,
+                            "review_note": str(body.get("review_note") or "Approved by Owner review").strip(),
+                            "sha256": actual_sha,
+                            "version": actual_sha,
+                            "promoted_rel_path": f"harnesses/{cand_tid}/EXPERIENCE.md",
+                            "backup_dir": str(bak_dir),
+                        }
+                        _save_candidate_reviews(cand_base, reviews)
+                    except Exception as exc:
+                        # Full rollback on partial failure
+                        exp_dst = live_entry_dir / "EXPERIENCE.md"
+                        if exp_dst.is_file():
+                            exp_dst.unlink()
+                        if created_entry_dir and live_entry_dir.is_dir():
+                            shutil.rmtree(live_entry_dir, ignore_errors=True)
+                        if had_idx and (bak_dir / "INDEX.md.bak").is_file():
+                            shutil.copy2(bak_dir / "INDEX.md.bak", idx_file)
+                        elif not had_idx and idx_file.is_file():
+                            idx_file.unlink()
+                        self._send_json(
+                            500,
+                            {
+                                "ok": False,
+                                "error_code": "PROMOTION_ROLLBACK",
+                                "task_id": cand_tid,
+                                "rolled_back": True,
+                                "error": f"{type(exc).__name__}: {exc}",
+                            },
+                        )
+                        return
+                    self._send_json(200, {"ok": True, "task_id": cand_tid, **reviews[cand_tid]})
+                    return
 
             if path.startswith("/api/sessions/") and path.endswith("/reflect"):
                 self._read_json()

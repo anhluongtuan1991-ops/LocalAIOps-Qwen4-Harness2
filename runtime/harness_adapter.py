@@ -505,6 +505,39 @@ class NativeHarnessAdapter:
         return None
 
 
+ALLOWED_DOMAINS = ("aiops",)
+
+
+def is_valid_task_id(task_id: str) -> bool:
+    """Validate task_id strictly: no '.', '..', slashes, or leading punctuation."""
+    import re as _re
+
+    tid = str(task_id or "")
+    return bool(_re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", tid)) and ".." not in tid
+
+
+def validate_candidate_experience(exp_path: Path) -> tuple[bool, str | None]:
+    """Verify EXPERIENCE.md exists and contains a non-empty lesson and provenance."""
+    if not exp_path.is_file():
+        return False, "EXPERIENCE.md not created"
+    txt = exp_path.read_text(encoding="utf-8", errors="replace")
+    has_lesson = False
+    has_prov = False
+    for line in txt.splitlines():
+        s = line.strip()
+        if s.startswith("- **lesson**:") and s[len("- **lesson**:"):].strip():
+            has_lesson = True
+        if s.startswith("- adopted:") or (s.startswith("- **cue**:") and s[len("- **cue**:"):].strip()) or (
+            s.startswith("- **evidence**:") and s[len("- **evidence**:"):].strip()
+        ):
+            has_prov = True
+    if not has_lesson:
+        return False, "EXPERIENCE.md missing non-empty lesson"
+    if not has_prov:
+        return False, "EXPERIENCE.md missing provenance (adopted/cue/evidence)"
+    return True, None
+
+
 def run_propose_probe_compose(
     task_id: str,
     prompt: str,
@@ -519,15 +552,23 @@ def run_propose_probe_compose(
 ) -> dict:
     """Invoke upstream harness2.core.schedule.run_task with native OpenCode + Strata."""
     del expected_artifact
-    import re as _re
 
-    if not _re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", str(task_id or "")):
+    if not is_valid_task_id(task_id):
         return {
             "ok": False,
             "status": "INVALID",
             "error_code": "INVALID_TASK_ID",
             "task_id": task_id,
-            "error": "task_id must match [A-Za-z0-9_.-]{1,64}",
+            "error": "task_id must match ^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$ without '..'",
+        }
+    if domain not in ALLOWED_DOMAINS:
+        return {
+            "ok": False,
+            "status": "INVALID",
+            "error_code": "INVALID_DOMAIN",
+            "task_id": task_id,
+            "domain": domain,
+            "error": f"Unsupported domain '{domain}'; allowed: {list(ALLOWED_DOMAINS)}",
         }
     t0 = time.monotonic()
     lib_base = data_dir / ("harness_library_candidates" if candidate_only else "harness_library")
@@ -558,11 +599,28 @@ def run_propose_probe_compose(
             library=lib,
         )
         exp_file = lib.entry_dir(task_id) / "EXPERIENCE.md"
+        valid_exp, exp_reason = validate_candidate_experience(exp_file)
         exp_rel = f"candidate_experiences/{task_id}/EXPERIENCE.md" if (candidate_only and exp_file.is_file()) else (
             f"harnesses/{task_id}/EXPERIENCE.md" if exp_file.is_file() else None
         )
+        if res.status == "ok" and not valid_exp:
+            return {
+                "ok": False,
+                "status": "INCOMPLETE",
+                "error_code": "MISSING_CANDIDATE_ARTIFACT",
+                "task_id": task_id,
+                "candidate_only": candidate_only,
+                "k": k,
+                "modes": ["seq"],
+                "library_root": str(lib.dir),
+                "experience_rel_path": exp_rel,
+                "error": exp_reason or "Candidate EXPERIENCE.md missing or incomplete",
+                "errors": list(res.errors) + [exp_reason or "missing_candidate_artifact"],
+                "result": res.to_dict(),
+                "elapsed_s": round(time.monotonic() - t0, 2),
+            }
         return {
-            "ok": res.status == "ok",
+            "ok": res.status == "ok" and valid_exp,
             "status": res.status,
             "task_id": task_id,
             "candidate_only": candidate_only,
