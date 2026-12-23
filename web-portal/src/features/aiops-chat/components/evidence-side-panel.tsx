@@ -33,10 +33,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import {
-  downloadTextAsOriginalFile,
-  FilePreviewDialog,
-} from '@/components/file-preview-dialog'
+import { FilePreviewDialog } from '@/components/file-preview-dialog'
 import {
   ExecutionPlanCompareView,
   ExecutionPlanViewer,

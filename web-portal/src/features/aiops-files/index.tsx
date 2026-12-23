@@ -32,10 +32,7 @@ import {
 } from '@/components/ui/table'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
-import {
-  downloadTextAsOriginalFile,
-  FilePreviewDialog,
-} from '@/components/file-preview-dialog'
+import { FilePreviewDialog } from '@/components/file-preview-dialog'
 import {
   formatFileSize,
   stageReuseFileForChat,

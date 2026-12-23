@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   useOpenCodePermissions,
   useOpenCodeQuestions,
@@ -10,7 +11,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { IS_ROUND_A_MOCK } from '@/lib/opencode-client'
+import { IS_ROUND_A_MOCK, opencodeClient } from '@/lib/opencode-client'
 
 type SqlInspectResult = {
   ok?: boolean
@@ -56,16 +57,86 @@ function formatPermissionCommand(perm: {
   return ''
 }
 
+type OpenCodePermissionItem = ReturnType<typeof useOpenCodePermissions>['pending'][number]
+type OpenCodeQuestionItem = ReturnType<typeof useOpenCodeQuestions>[number]
+
+export function normalizePolledPermission(
+  value: unknown
+): OpenCodePermissionItem | null {
+  if (!value || typeof value !== 'object') return null
+  const v = value as Record<string, unknown>
+  if (
+    typeof v.id !== 'string' ||
+    typeof v.sessionID !== 'string' ||
+    typeof v.permission !== 'string'
+  ) {
+    return null
+  }
+  const metadata =
+    v.metadata && typeof v.metadata === 'object'
+      ? (v.metadata as Record<string, unknown>)
+      : {}
+  const titleVal = metadata.title ?? metadata.message ?? metadata.prompt
+  const toolNameVal =
+    metadata.toolName ?? metadata.tool ?? metadata.name ?? metadata.permission
+  const toolInputVal =
+    metadata.toolInput ?? metadata.input ?? metadata.args ?? metadata.arguments
+  return {
+    id: v.id,
+    sessionId: v.sessionID,
+    permission: v.permission,
+    patterns: Array.isArray(v.patterns)
+      ? v.patterns.filter((x): x is string => typeof x === 'string')
+      : [],
+    metadata,
+    always: Array.isArray(v.always)
+      ? v.always.filter((x): x is string => typeof x === 'string')
+      : [],
+    tool: v.tool as OpenCodePermissionItem['tool'],
+    toolName: typeof toolNameVal === 'string' ? toolNameVal : v.permission,
+    toolInput: toolInputVal,
+    title: typeof titleVal === 'string' ? titleVal : undefined,
+    askedAt: Date.now(),
+    raw: v as unknown as OpenCodePermissionItem['raw'],
+  }
+}
+
+export function normalizePolledQuestion(
+  value: unknown
+): OpenCodeQuestionItem | null {
+  if (!value || typeof value !== 'object') return null
+  const v = value as Record<string, unknown>
+  if (
+    typeof v.id !== 'string' ||
+    typeof v.sessionID !== 'string' ||
+    !Array.isArray(v.questions)
+  ) {
+    return null
+  }
+  return {
+    ...(v as unknown as OpenCodeQuestionItem),
+    askedAt: Date.now(),
+  }
+}
+
 export function OpenCodeInteractionsBar({
   ownerIngressVerified: _ownerIngressVerified = true,
+  activeSessionId: propSessionId,
+  hasRunningTool = false,
+  onReplied,
 }: {
   ownerIngressVerified?: boolean
+  activeSessionId?: string
+  hasRunningTool?: boolean
+  onReplied?: () => void
 }) {
+  const queryClient = useQueryClient()
   const { pending: allPermissions, reply: replyPermission } =
     useOpenCodePermissions()
   const session = useOpenCodeSession()
-  const questions = useOpenCodeQuestions()
+  const rawQuestions = useOpenCodeQuestions()
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [settledIds, setSettledIds] = useState<Record<string, true>>({})
   const [errorById, setErrorById] = useState<Record<string, string>>({})
   const [inspectedById, setInspectedById] = useState<
     Record<string, SqlInspectResult>
@@ -76,10 +147,65 @@ export function OpenCodeInteractionsBar({
   const inFlightRef = useRef<Set<string>>(new Set())
   const inspectedAttemptedRef = useRef<Set<string>>(new Set())
 
-  const activeSessionId = session?.id
-  const permissions = activeSessionId
-    ? allPermissions.filter((p) => p.sessionId === activeSessionId)
-    : []
+  const activeSessionId = session?.id ?? propSessionId
+
+  const { data: polledPermissions = [] } = useQuery({
+    queryKey: ['opencode-pending-permissions', activeSessionId ?? ''],
+    enabled: !IS_ROUND_A_MOCK && Boolean(activeSessionId),
+    queryFn: async () => {
+      const res = await opencodeClient.permission.list()
+      const items = Array.isArray(res.data) ? res.data : []
+      return items
+        .map(normalizePolledPermission)
+        .filter((x): x is OpenCodePermissionItem => x !== null)
+    },
+    refetchInterval: hasRunningTool || allPermissions.length > 0 ? 2000 : 4000,
+  })
+
+  const { data: polledQuestions = [] } = useQuery({
+    queryKey: ['opencode-pending-questions', activeSessionId ?? ''],
+    enabled: !IS_ROUND_A_MOCK && Boolean(activeSessionId),
+    queryFn: async () => {
+      const res = await opencodeClient.question.list()
+      const items = Array.isArray(res.data) ? res.data : []
+      return items
+        .map(normalizePolledQuestion)
+        .filter((x): x is OpenCodeQuestionItem => x !== null)
+    },
+    refetchInterval: hasRunningTool || rawQuestions.length > 0 ? 2000 : 4000,
+  })
+
+  const permissions = useMemo(() => {
+    if (!activeSessionId) return []
+    const byId = new Map<string, OpenCodePermissionItem>()
+    for (const p of allPermissions) {
+      if (p.sessionId === activeSessionId && !settledIds[p.id]) {
+        byId.set(p.id, p)
+      }
+    }
+    for (const p of polledPermissions) {
+      if (p.sessionId === activeSessionId && !settledIds[p.id] && !byId.has(p.id)) {
+        byId.set(p.id, p)
+      }
+    }
+    return Array.from(byId.values())
+  }, [activeSessionId, allPermissions, polledPermissions, settledIds])
+
+  const questions = useMemo(() => {
+    if (!activeSessionId) return []
+    const byId = new Map<string, OpenCodeQuestionItem>()
+    for (const q of rawQuestions) {
+      if (q.sessionID === activeSessionId && !settledIds[q.id]) {
+        byId.set(q.id, q)
+      }
+    }
+    for (const q of polledQuestions) {
+      if (q.sessionID === activeSessionId && !settledIds[q.id] && !byId.has(q.id)) {
+        byId.set(q.id, q)
+      }
+    }
+    return Array.from(byId.values())
+  }, [activeSessionId, rawQuestions, polledQuestions, settledIds])
 
   const runSqlInspect = useCallback(async (permId: string, cmd: string) => {
     setInspectErrorById((prev) => {
@@ -144,7 +270,30 @@ export function OpenCodeInteractionsBar({
       return next
     })
     try {
-      await replyPermission(permId, decision)
+      const inRuntime = allPermissions.some((p) => p.id === permId)
+      if (inRuntime) {
+        try {
+          await replyPermission(permId, decision)
+        } catch {
+          await opencodeClient.permission.reply({
+            requestID: permId,
+            reply: decision,
+          })
+        }
+      } else {
+        await opencodeClient.permission.reply({
+          requestID: permId,
+          reply: decision,
+        })
+      }
+      setSettledIds((prev) => ({ ...prev, [permId]: true }))
+      void queryClient.invalidateQueries({
+        queryKey: ['opencode-pending-permissions'],
+      })
+      void queryClient.invalidateQueries({
+        queryKey: ['opencode-session-status'],
+      })
+      onReplied?.()
     } catch (err) {
       const msg =
         err instanceof Error && err.message
@@ -300,15 +449,34 @@ export function OpenCodeInteractionsBar({
         )
       })}
 
-      {questions.length > 0 && <QuestionList questions={questions} />}
+      {questions.length > 0 && (
+        <QuestionList
+          questions={questions}
+          runtimeQuestions={rawQuestions}
+          onSettled={(qstId) => {
+            setSettledIds((prev) => ({ ...prev, [qstId]: true }))
+            void queryClient.invalidateQueries({
+              queryKey: ['opencode-pending-questions'],
+            })
+            void queryClient.invalidateQueries({
+              queryKey: ['opencode-session-status'],
+            })
+            onReplied?.()
+          }}
+        />
+      )}
     </div>
   )
 }
 
 function QuestionList({
   questions,
+  runtimeQuestions,
+  onSettled,
 }: {
   questions: ReturnType<typeof useOpenCodeQuestions>
+  runtimeQuestions: ReturnType<typeof useOpenCodeQuestions>
+  onSettled: (qstId: string) => void
 }) {
   const extras = useOpenCodeRuntimeExtras()
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -425,7 +593,25 @@ function QuestionList({
                       const payload = qst.questions.map(
                         (_, idx) => qstAnswersMap[idx] ?? []
                       )
-                      await extras.replyToQuestion(qst.id, payload)
+                      const inRuntime = runtimeQuestions.some(
+                        (q) => q.id === qst.id
+                      )
+                      if (inRuntime) {
+                        try {
+                          await extras.replyToQuestion(qst.id, payload)
+                        } catch {
+                          await opencodeClient.question.reply({
+                            requestID: qst.id,
+                            answers: payload,
+                          })
+                        }
+                      } else {
+                        await opencodeClient.question.reply({
+                          requestID: qst.id,
+                          answers: payload,
+                        })
+                      }
+                      onSettled(qst.id)
                     } catch (err) {
                       setErrorById((prev) => ({
                         ...prev,
@@ -454,7 +640,23 @@ function QuestionList({
                       return next
                     })
                     try {
-                      await extras.rejectQuestion(qst.id)
+                      const inRuntime = runtimeQuestions.some(
+                        (q) => q.id === qst.id
+                      )
+                      if (inRuntime) {
+                        try {
+                          await extras.rejectQuestion(qst.id)
+                        } catch {
+                          await opencodeClient.question.reject({
+                            requestID: qst.id,
+                          })
+                        }
+                      } else {
+                        await opencodeClient.question.reject({
+                          requestID: qst.id,
+                        })
+                      }
+                      onSettled(qst.id)
                     } catch (err) {
                       setErrorById((prev) => ({
                         ...prev,

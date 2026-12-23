@@ -35,7 +35,11 @@ import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
 import { adminApi } from '@/lib/admin-api'
 import { fileLibraryApi } from '@/lib/file-library-api'
-import { IS_ROUND_A_MOCK, OPENCODE_DIRECTORY } from '@/lib/opencode-client'
+import {
+  IS_ROUND_A_MOCK,
+  OPENCODE_DIRECTORY,
+  opencodeClient,
+} from '@/lib/opencode-client'
 import { mockOpenCodeServer } from '@/mocks/opencode-mock-fetch'
 import {
   CATALOG_TABS,
@@ -51,7 +55,11 @@ import {
   OpenSidePanelContext,
   UserMessageView,
 } from './components/message-parts'
-import { OpenCodeInteractionsBar } from './components/opencode-interactions'
+import {
+  normalizePolledPermission,
+  normalizePolledQuestion,
+  OpenCodeInteractionsBar,
+} from './components/opencode-interactions'
 import {
   buildTargetOptions,
   InlineMentionPopover,
@@ -405,20 +413,85 @@ export function AiopsChatPage() {
   const isStreaming =
     isRunning || threadState.runState.type === 'streaming'
 
-  const activeSessionPermissions = useMemo(
-    () =>
-      activeSessionId
-        ? allPermissions.filter((p) => p.sessionId === activeSessionId)
-        : [],
-    [activeSessionId, allPermissions]
+  const lastThreadMsgId =
+    threadState.messageOrder[threadState.messageOrder.length - 1]
+  const lastThreadMsg = lastThreadMsgId
+    ? threadState.messagesById[lastThreadMsgId]
+    : undefined
+  const hasRunningToolInThread = Boolean(
+    lastThreadMsg?.parts?.some(
+      (p) =>
+        p.type === 'tool' &&
+        (p.state?.status === 'running' || p.state?.status === 'pending')
+    )
   )
-  const activeSessionQuestions = useMemo(
-    () =>
-      activeSessionId
-        ? allQuestions.filter((q) => q.sessionID === activeSessionId)
-        : [],
-    [activeSessionId, allQuestions]
+
+  const { data: polledPermissions = [] } = useQuery({
+    queryKey: ['opencode-pending-permissions', activeSessionId ?? ''],
+    enabled: !IS_ROUND_A_MOCK && Boolean(activeSessionId),
+    queryFn: async () => {
+      const res = await opencodeClient.permission.list()
+      const items = Array.isArray(res.data) ? res.data : []
+      return items
+        .map(normalizePolledPermission)
+        .filter((x): x is NonNullable<typeof x> => x !== null)
+    },
+    refetchInterval:
+      hasRunningToolInThread || allPermissions.length > 0 ? 2000 : 4000,
+  })
+
+  const { data: polledQuestions = [] } = useQuery({
+    queryKey: ['opencode-pending-questions', activeSessionId ?? ''],
+    enabled: !IS_ROUND_A_MOCK && Boolean(activeSessionId),
+    queryFn: async () => {
+      const res = await opencodeClient.question.list()
+      const items = Array.isArray(res.data) ? res.data : []
+      return items
+        .map(normalizePolledQuestion)
+        .filter((x): x is NonNullable<typeof x> => x !== null)
+    },
+    refetchInterval:
+      hasRunningToolInThread || allQuestions.length > 0 ? 2000 : 4000,
+  })
+
+  const { data: sessionStatusMap } = useQuery({
+    queryKey: ['opencode-session-status', activeSessionId ?? ''],
+    enabled: !IS_ROUND_A_MOCK && Boolean(activeSessionId),
+    queryFn: async () => {
+      const res = await opencodeClient.session.status()
+      return (res.data ?? {}) as Record<string, { type?: string }>
+    },
+    refetchInterval:
+      hasRunningToolInThread || isStreaming ? 2000 : 5000,
+  })
+
+  const isSessionBusyOnServer = Boolean(
+    activeSessionId && sessionStatusMap?.[activeSessionId]?.type === 'busy'
   )
+
+  const activeSessionPermissions = useMemo(() => {
+    if (!activeSessionId) return []
+    const byId = new Map<string, (typeof allPermissions)[number]>()
+    for (const p of allPermissions) {
+      if (p.sessionId === activeSessionId) byId.set(p.id, p)
+    }
+    for (const p of polledPermissions) {
+      if (p.sessionId === activeSessionId && !byId.has(p.id)) byId.set(p.id, p)
+    }
+    return Array.from(byId.values())
+  }, [activeSessionId, allPermissions, polledPermissions])
+
+  const activeSessionQuestions = useMemo(() => {
+    if (!activeSessionId) return []
+    const byId = new Map<string, (typeof allQuestions)[number]>()
+    for (const q of allQuestions) {
+      if (q.sessionID === activeSessionId) byId.set(q.id, q)
+    }
+    for (const q of polledQuestions) {
+      if (q.sessionID === activeSessionId && !byId.has(q.id)) byId.set(q.id, q)
+    }
+    return Array.from(byId.values())
+  }, [activeSessionId, allQuestions, polledQuestions])
 
   const aiStateBadge = useMemo(() => {
     if (activeSessionPermissions.length > 0) {
@@ -435,7 +508,7 @@ export function AiopsChatPage() {
     }
     const lastId = threadState.messageOrder[threadState.messageOrder.length - 1]
     const lastMsg = lastId ? threadState.messagesById[lastId] : undefined
-    if (isStreaming) {
+    if (isStreaming || isSessionBusyOnServer) {
       const parts = lastMsg?.parts ?? []
       const hasRunningTool = parts.some(
         (p) =>
@@ -480,6 +553,7 @@ export function AiopsChatPage() {
   }, [
     activeSessionPermissions.length,
     activeSessionQuestions.length,
+    isSessionBusyOnServer,
     isStreaming,
     threadState.messageOrder,
     threadState.messagesById,
@@ -755,6 +829,8 @@ export function AiopsChatPage() {
                     IS_ROUND_A_MOCK ||
                     statusData?.owner_ingress_verified === true
                   }
+                  activeSessionId={activeSessionId}
+                  hasRunningTool={hasRunningToolInThread}
                 />
               </div>
 
