@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  AlertCircle,
   BookOpen,
   Brain,
   Check,
@@ -10,19 +11,37 @@ import {
   Cpu,
   Database,
   FileCode2,
+  FlaskConical,
   FolderOpen,
   Layers,
+  Loader2,
+  Play,
   Search,
   Sparkles,
   Wrench,
+  X,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Textarea } from '@/components/ui/textarea'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
 import { adminApi } from '@/lib/admin-api'
-import type { ExperienceEntry } from '@/mocks/admin-fixtures'
+import type {
+  ExperienceEntry,
+  PpcCandidateEntry,
+} from '@/mocks/admin-fixtures'
 
 function renderInlineMarkdown(text: string): ReactNode[] {
   const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g)
@@ -308,10 +327,27 @@ function PpcModeBadge({ mode }: { mode: ExperienceEntry['mode'] }) {
 }
 
 export function AiopsPpcPage() {
+  const queryClient = useQueryClient()
   const [modeFilter, setModeFilter] = useState<
     'ALL' | 'SEQ' | 'AGG' | 'Selector'
   >('ALL')
   const [expandedExpId, setExpandedExpId] = useState<string | null>(null)
+  const [expandedCandidateId, setExpandedCandidateId] = useState<string | null>(
+    null
+  )
+  const [reviewTarget, setReviewTarget] = useState<{
+    candidate: PpcCandidateEntry
+    decision: 'accept' | 'reject'
+  } | null>(null)
+  const [reviewBusy, setReviewBusy] = useState(false)
+  const [reviewError, setReviewError] = useState<string | null>(null)
+
+  const [ppcTaskId, setPpcTaskId] = useState('')
+  const [ppcPrompt, setPpcPrompt] = useState('')
+  const [ppcSubmitting, setPpcSubmitting] = useState(false)
+  const [ppcRunError, setPpcRunError] = useState<string | null>(null)
+  const [ppcRunNotice, setPpcRunNotice] = useState<string | null>(null)
+
   const [skillSearch, setSkillSearch] = useState('')
   const [expandedSkillPath, setExpandedSkillPath] = useState<string | null>(null)
   const [expandedMemoryMod, setExpandedMemoryMod] = useState<string | null>(null)
@@ -330,7 +366,69 @@ export function AiopsPpcPage() {
     queryKey: ['admin-harness'],
     queryFn: () => adminApi.getHarnessState(),
     retry: false,
+    refetchInterval: (q) => (q.state.data?.ppc_state?.running ? 3000 : false),
   })
+
+  const candidateList = data?.candidate_experiences ?? []
+  const isPpcRunning = data?.ppc_state?.running === true || ppcSubmitting
+
+  const handleRunManualPpc = async () => {
+    const taskId = ppcTaskId.trim()
+    const prompt = ppcPrompt.trim()
+    if (!taskId || !prompt || isPpcRunning) return
+    setPpcSubmitting(true)
+    setPpcRunError(null)
+    setPpcRunNotice(null)
+    try {
+      const res = await adminApi.runManualPpc({
+        task_id: taskId,
+        prompt,
+        k: 1,
+      })
+      setPpcRunNotice(
+        `Đã gửi tác vụ PPC "${res.task_id ?? taskId}" (${res.status ?? 'đang xử lý'}).`
+      )
+      await queryClient.invalidateQueries({ queryKey: ['admin-harness'] })
+    } catch (err) {
+      setPpcRunError(
+        err instanceof Error
+          ? err.message
+          : 'Không thể khởi chạy PPC thủ công.'
+      )
+      await queryClient.invalidateQueries({ queryKey: ['admin-harness'] })
+    } finally {
+      setPpcSubmitting(false)
+    }
+  }
+
+  const handleConfirmReview = async () => {
+    if (!reviewTarget || reviewBusy) return
+    setReviewBusy(true)
+    setReviewError(null)
+    try {
+      const res = await adminApi.reviewPpcCandidate({
+        task_id: reviewTarget.candidate.task_id,
+        decision: reviewTarget.decision,
+        version: reviewTarget.candidate.version,
+        sha256: reviewTarget.candidate.sha256,
+      })
+      toast.success(
+        reviewTarget.decision === 'accept'
+          ? `Đã tiếp nhận "${res.task_id ?? reviewTarget.candidate.task_id}" (${res.status ?? 'OK'})`
+          : `Đã từ chối "${res.task_id ?? reviewTarget.candidate.task_id}" (${res.status ?? 'OK'})`
+      )
+      setReviewTarget(null)
+      await queryClient.invalidateQueries({ queryKey: ['admin-harness'] })
+    } catch (err) {
+      setReviewError(
+        err instanceof Error
+          ? err.message
+          : 'Thao tác xem xét ứng viên thất bại.'
+      )
+    } finally {
+      setReviewBusy(false)
+    }
+  }
 
   const filteredExp = (data?.experiences ?? []).filter(
     (e) => modeFilter === 'ALL' || e.mode === modeFilter
@@ -500,10 +598,11 @@ export function AiopsPpcPage() {
         </div>
 
         <Tabs defaultValue='library' className='w-full'>
-          <TabsList className='h-auto w-fit flex-wrap justify-start'>
-            <TabsTrigger value='library'>
+          <TabsList className='h-auto w-fit max-w-full flex-wrap justify-start'>
+            <TabsTrigger value='library' className='max-w-full whitespace-normal text-left'>
               Experience Library (
-              {data ? data.experiences.length : '—'}
+              {data ? `${data.experiences.length} Local` : '—'}
+              {data ? ` · ${candidateList.length} Ứng viên` : ''}
               {typeof data?.teacher_experiences?.count === 'number'
                 ? ` · ${data.teacher_experiences.count} Teacher`
                 : ''}
@@ -710,6 +809,315 @@ export function AiopsPpcPage() {
                 })}
               </div>
             )}
+
+            {/* Kiến thức ứng viên AI mới tạo (PPC Candidates) & Chạy PPC thủ công */}
+            <div className='mt-4 space-y-3 rounded-lg border border-slate-200 bg-white p-4'>
+              <div className='flex flex-wrap items-center justify-between gap-2'>
+                <div className='flex items-center gap-2'>
+                  <FlaskConical className='size-4 shrink-0 text-amber-600' />
+                  <h2 className='text-sm font-semibold text-slate-900'>
+                    Kiến thức ứng viên AI mới tạo (PPC Candidates)
+                  </h2>
+                  <Badge
+                    variant='outline'
+                    className='border-amber-200 bg-amber-50 text-[11px] text-amber-800'
+                  >
+                    provenance: ppc_candidate
+                  </Badge>
+                </div>
+                <span className='text-xs text-slate-500'>
+                  Số lượng:{' '}
+                  <strong>{data ? candidateList.length : 'Chưa có dữ liệu kiểm chứng'}</strong>
+                </span>
+              </div>
+
+              <div className='rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] text-slate-600'>
+                Ứng viên do tác vụ PPC riêng tạo ra (chưa cộng vào kho Local đã
+                tiếp nhận). Chỉ được đưa vào kho sử dụng sau khi Owner xem nội
+                dung và xác nhận tiếp nhận.
+              </div>
+
+              {candidateList.length === 0 ? (
+                <div className='rounded-md border border-dashed border-slate-200 px-3 py-3 text-center text-xs text-slate-500'>
+                  {data
+                    ? 'Chưa có ứng viên PPC nào.'
+                    : 'Chưa có dữ liệu kiểm chứng từ Core.'}
+                </div>
+              ) : (
+                <div className='divide-y divide-slate-200 rounded-md border border-slate-200'>
+                  {candidateList.map((cand) => {
+                    const isOpen = expandedCandidateId === cand.task_id
+                    const isLowConf =
+                      typeof cand.confidence === 'string' &&
+                      cand.confidence.toLowerCase() === 'low'
+                    return (
+                      <div key={cand.task_id} className='px-3 py-3'>
+                        <div className='flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between'>
+                          <div className='min-w-0 flex-1 space-y-1'>
+                            <div className='flex flex-wrap items-center gap-1.5'>
+                              <span className='break-all font-mono text-xs font-semibold text-slate-900'>
+                                {cand.task_id}
+                              </span>
+                              <Badge
+                                variant='outline'
+                                className={
+                                  cand.review_status === 'accepted' ||
+                                  cand.review_status === 'admitted'
+                                    ? 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                                    : cand.review_status === 'rejected'
+                                      ? 'border-rose-200 bg-rose-50 text-[10px] text-rose-700'
+                                      : 'border-amber-200 bg-amber-50 text-[10px] text-amber-800'
+                                }
+                              >
+                                {cand.review_status === 'accepted' ||
+                                cand.review_status === 'admitted'
+                                  ? 'Đã tiếp nhận'
+                                  : cand.review_status === 'rejected'
+                                    ? 'Đã từ chối'
+                                    : cand.review_status === 'pending_review'
+                                      ? 'Chờ duyệt'
+                                      : 'Ứng viên (Chưa duyệt)'}
+                              </Badge>
+                              {cand.confidence !== null &&
+                                cand.confidence !== undefined && (
+                                  <Badge
+                                    variant='outline'
+                                    className={
+                                      isLowConf
+                                        ? 'border-rose-200 bg-rose-50 text-[10px] text-rose-700'
+                                        : 'border-slate-200 bg-slate-50 text-[10px] text-slate-600'
+                                    }
+                                  >
+                                    Độ tin cậy: {String(cand.confidence)}
+                                  </Badge>
+                                )}
+                              {typeof cand.bytes === 'number' && (
+                                <span className='text-[11px] text-slate-400'>
+                                  {cand.bytes.toLocaleString('vi-VN')} B
+                                </span>
+                              )}
+                            </div>
+
+                            {cand.cue && (
+                              <p className='text-xs text-slate-700'>
+                                <strong>Cue:</strong> {cand.cue}
+                              </p>
+                            )}
+                            {cand.lesson && (
+                              <p className='text-xs text-slate-700'>
+                                <strong>Bài học:</strong> {cand.lesson}
+                              </p>
+                            )}
+                            {cand.applicable_conditions && (
+                              <p className='text-[11px] text-slate-600'>
+                                <strong>Điều kiện áp dụng:</strong>{' '}
+                                {cand.applicable_conditions}
+                              </p>
+                            )}
+                            {cand.limitations && (
+                              <p className='text-[11px] text-slate-600'>
+                                <strong>Hạn chế:</strong> {cand.limitations}
+                              </p>
+                            )}
+                            {cand.evidence && (
+                              <p className='text-[11px] text-slate-600'>
+                                <strong>Bằng chứng:</strong> {cand.evidence}
+                              </p>
+                            )}
+
+                            <div className='flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[11px] text-slate-400'>
+                              <span className='break-all'>{cand.rel_path}</span>
+                              {cand.sha256 && (
+                                <span>sha256: {cand.sha256.slice(0, 12)}</span>
+                              )}
+                              {cand.version && <span>v: {cand.version}</span>}
+                              {cand.run_id && <span>run: {cand.run_id}</span>}
+                            </div>
+                          </div>
+
+                          <div className='flex shrink-0 flex-wrap items-center gap-1.5'>
+                            <button
+                              type='button'
+                              onClick={() =>
+                                setExpandedCandidateId(
+                                  isOpen ? null : cand.task_id
+                                )
+                              }
+                              className='inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-100'
+                            >
+                              {isOpen ? (
+                                <ChevronDown className='size-3' />
+                              ) : (
+                                <ChevronRight className='size-3' />
+                              )}
+                              <span>EXPERIENCE.md</span>
+                            </button>
+                            <Button
+                              type='button'
+                              size='sm'
+                              variant='outline'
+                              className='h-7 border-emerald-200 bg-emerald-50 px-2 text-[11px] text-emerald-700 hover:bg-emerald-100'
+                              disabled={
+                                cand.review_status === 'accepted' ||
+                                cand.review_status === 'admitted' ||
+                                reviewBusy
+                              }
+                              onClick={() => {
+                                setReviewError(null)
+                                setReviewTarget({
+                                  candidate: cand,
+                                  decision: 'accept',
+                                })
+                              }}
+                            >
+                              <Check className='mr-1 size-3' />
+                              Tiếp nhận
+                            </Button>
+                            <Button
+                              type='button'
+                              size='sm'
+                              variant='outline'
+                              className='h-7 border-rose-200 bg-rose-50 px-2 text-[11px] text-rose-700 hover:bg-rose-100'
+                              disabled={
+                                cand.review_status === 'rejected' || reviewBusy
+                              }
+                              onClick={() => {
+                                setReviewError(null)
+                                setReviewTarget({
+                                  candidate: cand,
+                                  decision: 'reject',
+                                })
+                              }}
+                            >
+                              <X className='mr-1 size-3' />
+                              Từ chối
+                            </Button>
+                          </div>
+                        </div>
+
+                        {isOpen && (
+                          <HarnessFileMarkdownPanel
+                            relPath={cand.rel_path}
+                            label={cand.rel_path}
+                          />
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+
+              {/* Chạy PPC thủ công theo task riêng (candidate_only, không replay chat) */}
+              <div className='mt-3 space-y-2 rounded-md border border-slate-200 bg-slate-50/70 p-3'>
+                <div className='flex flex-wrap items-center justify-between gap-2'>
+                  <div className='flex items-center gap-1.5 text-xs font-semibold text-slate-800'>
+                    <Play className='size-3.5 text-sky-600' />
+                    <span>Chạy PPC thủ công theo tác vụ riêng (Candidate-only · k=1)</span>
+                  </div>
+                  <Badge
+                    variant='outline'
+                    className={
+                      data?.ppc_state?.running
+                        ? 'border-sky-200 bg-sky-50 text-[10px] text-sky-700'
+                        : 'border-slate-200 bg-white text-[10px] text-slate-600'
+                    }
+                  >
+                    {data?.ppc_state?.running
+                      ? `Đang chạy${data.ppc_state.active_task_id ? `: ${data.ppc_state.active_task_id}` : ''}`
+                      : engineMode}
+                  </Badge>
+                </div>
+
+                <p className='text-[11px] text-slate-500'>
+                  {data?.reflection_status?.live_session_reflect === 'unavailable'
+                    ? `Lưu ý: Chat OpenCode hiện không hỗ trợ rút kinh nghiệm hồi cứu (${data.reflection_status.http_status ?? 501} ${data.reflection_status.reason ?? 'NATIVE_INCOMPATIBLE'}). Manual PPC chỉ chạy tác vụ Lab độc lập để sinh ứng viên, không replay hội thoại cũ.`
+                    : 'Manual PPC chạy tác vụ Lab độc lập để sinh ứng viên, không tự động tiếp nhận vào kho Live.'}
+                </p>
+
+                {data?.ppc_state?.last_result && (
+                  <div
+                    className={`rounded border px-2.5 py-1.5 text-[11px] ${
+                      data.ppc_state.last_result.ok
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                        : 'border-amber-200 bg-amber-50 text-amber-900'
+                    }`}
+                  >
+                    <div className='font-medium'>
+                      Kết quả PPC gần nhất:{' '}
+                      {data.ppc_state.last_result.status ||
+                        (data.ppc_state.last_result.ok ? 'OK' : 'FAILED')}
+                      {data.ppc_state.last_result.task_id
+                        ? ` · ${data.ppc_state.last_result.task_id}`
+                        : ''}
+                      {data.ppc_state.last_result.error_code
+                        ? ` (${data.ppc_state.last_result.error_code})`
+                        : ''}
+                    </div>
+                    {(data.ppc_state.last_result.error ||
+                      data.ppc_state.last_result.summary) && (
+                      <div className='mt-0.5 font-mono text-[10px]'>
+                        {data.ppc_state.last_result.error ||
+                          data.ppc_state.last_result.summary}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className='grid grid-cols-1 gap-2 sm:grid-cols-[220px_1fr]'>
+                  <Input
+                    value={ppcTaskId}
+                    onChange={(e) => setPpcTaskId(e.target.value)}
+                    placeholder='Mã task (vd: lab_pg_check_01)'
+                    disabled={isPpcRunning}
+                    className='h-8 bg-white font-mono text-xs'
+                  />
+                  <Textarea
+                    value={ppcPrompt}
+                    onChange={(e) => setPpcPrompt(e.target.value)}
+                    placeholder='Mô tả nhiệm vụ Lab mới cho PPC tạo ứng viên...'
+                    disabled={isPpcRunning}
+                    rows={2}
+                    className='min-h-8 bg-white text-xs'
+                  />
+                </div>
+
+                {ppcRunError && (
+                  <div className='flex items-start gap-1.5 rounded border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-700'>
+                    <AlertCircle className='mt-0.5 size-3.5 shrink-0' />
+                    <span>{ppcRunError}</span>
+                  </div>
+                )}
+                {ppcRunNotice && (
+                  <div className='rounded border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[11px] text-sky-800'>
+                    {ppcRunNotice}
+                  </div>
+                )}
+
+                <div className='flex justify-end'>
+                  <Button
+                    type='button'
+                    size='sm'
+                    disabled={
+                      isPpcRunning || !ppcTaskId.trim() || !ppcPrompt.trim()
+                    }
+                    onClick={() => void handleRunManualPpc()}
+                    className='h-8 text-xs'
+                  >
+                    {isPpcRunning ? (
+                      <>
+                        <Loader2 className='mr-1.5 size-3.5 animate-spin' />
+                        Đang chạy PPC...
+                      </>
+                    ) : (
+                      <>
+                        <Play className='mr-1.5 size-3.5' />
+                        Chạy PPC tạo ứng viên
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </div>
+            </div>
 
             {/* Tách biệt rạch ròi Teacher Candidate Dossiers (K1) với Native Local Learned */}
             <div className='mt-4 space-y-3 rounded-lg border border-slate-200 bg-white p-4'>
@@ -1334,6 +1742,114 @@ export function AiopsPpcPage() {
             </div>
           </TabsContent>
         </Tabs>
+      <Dialog
+        open={Boolean(reviewTarget)}
+        onOpenChange={(open) => {
+          if (!open && !reviewBusy) {
+            setReviewTarget(null)
+            setReviewError(null)
+          }
+        }}
+      >
+        <DialogContent className='sm:max-w-lg'>
+          <DialogHeader>
+            <DialogTitle>
+              {reviewTarget?.decision === 'accept'
+                ? 'Xác nhận tiếp nhận kiến thức ứng viên'
+                : 'Xác nhận từ chối kiến thức ứng viên'}
+            </DialogTitle>
+            <DialogDescription>
+              {reviewTarget?.decision === 'accept'
+                ? 'Kiến thức chỉ được đưa vào sử dụng sau khi Owner đối soát mã, đường dẫn và phiên bản/hash bên dưới.'
+                : 'Từ chối sẽ giữ nguyên tệp bằng chứng gốc và không nạp kiến thức vào kho Live.'}
+            </DialogDescription>
+          </DialogHeader>
+
+          {reviewTarget && (
+            <div className='space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs'>
+              <div>
+                <span className='text-slate-500'>Task ID: </span>
+                <strong className='font-mono text-slate-900'>
+                  {reviewTarget.candidate.task_id}
+                </strong>
+              </div>
+              <div className='break-all'>
+                <span className='text-slate-500'>Đường dẫn: </span>
+                <code className='font-mono text-slate-800'>
+                  {reviewTarget.candidate.rel_path}
+                </code>
+              </div>
+              <div className='flex flex-wrap gap-3'>
+                <span>
+                  Độ tin cậy:{' '}
+                  <strong>
+                    {reviewTarget.candidate.confidence !== null &&
+                    reviewTarget.candidate.confidence !== undefined
+                      ? String(reviewTarget.candidate.confidence)
+                      : 'Chưa có dữ liệu kiểm chứng'}
+                  </strong>
+                </span>
+                {reviewTarget.candidate.version && (
+                  <span>
+                    Version:{' '}
+                    <code className='font-mono'>
+                      {reviewTarget.candidate.version}
+                    </code>
+                  </span>
+                )}
+                {reviewTarget.candidate.sha256 && (
+                  <span>
+                    SHA-256:{' '}
+                    <code className='font-mono'>
+                      {reviewTarget.candidate.sha256.slice(0, 16)}
+                    </code>
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {reviewError && (
+            <div className='flex items-start gap-1.5 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700'>
+              <AlertCircle className='mt-0.5 size-4 shrink-0' />
+              <span>{reviewError}</span>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              type='button'
+              variant='outline'
+              disabled={reviewBusy}
+              onClick={() => {
+                setReviewTarget(null)
+                setReviewError(null)
+              }}
+            >
+              Hủy
+            </Button>
+            <Button
+              type='button'
+              variant={
+                reviewTarget?.decision === 'reject' ? 'destructive' : 'default'
+              }
+              disabled={reviewBusy}
+              onClick={() => void handleConfirmReview()}
+            >
+              {reviewBusy ? (
+                <>
+                  <Loader2 className='mr-1.5 size-3.5 animate-spin' />
+                  Đang gửi...
+                </>
+              ) : reviewTarget?.decision === 'accept' ? (
+                'Xác nhận tiếp nhận'
+              ) : (
+                'Xác nhận từ chối'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       </Main>
     </>
   )

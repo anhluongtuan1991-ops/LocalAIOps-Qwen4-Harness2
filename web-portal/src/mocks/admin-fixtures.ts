@@ -121,6 +121,35 @@ export interface MemoryStatusInfo {
   on_demand_modules: string[]
 }
 
+export interface PpcCandidateEntry {
+  task_id: string
+  rel_path: string
+  provenance: 'ppc_candidate'
+  bytes?: number | null
+  sha256?: string | null
+  version?: string | null
+  review_status?: 'candidate' | 'pending_review' | 'admitted' | 'rejected' | string
+  cue?: string
+  lesson?: string
+  evidence?: string
+  confidence?: string | number | null
+  applicable_conditions?: string
+  limitations?: string
+  run_id?: string
+  updated_at?: string
+}
+
+export interface PpcLastResult {
+  ok?: boolean
+  status?: string
+  error_code?: string
+  task_id?: string
+  candidate_id?: string
+  error?: string
+  timestamp?: string
+  summary?: string
+}
+
 export interface TeacherExperienceMeta {
   id: string
   domain?: string
@@ -195,6 +224,7 @@ export interface HarnessState {
     index_path: string | null
     entries: TeacherExperienceMeta[]
   } | null
+  candidate_experiences?: PpcCandidateEntry[]
   reflection_status?: ReflectionStatusInfo | null
   last_manifest?: {
     id?: string
@@ -204,7 +234,10 @@ export interface HarnessState {
   } | null
   ppc_state: {
     mode: 'SEQ' | 'AGG' | 'IDLE'
+    running?: boolean
     active_job: string | null
+    active_task_id?: string | null
+    last_result?: PpcLastResult | null
     selector_strategy: string
     last_run_at: string
     note: string

@@ -220,4 +220,118 @@ describe('K3-FINAL-UI Knowledge API Contract & Status Regression (TEST ONLY)', (
       adminApi.getHarnessFile({ relPath: '../etc/passwd' })
     ).rejects.toThrow('HTTP 403')
   })
+
+  it('maps candidate_experience_entries separately from Local & Teacher and preserves ppc_state conflict', async () => {
+    const payload = {
+      files: ['LongTermMEMORY.md'],
+      library_index: '',
+      library_entries: ['ses_051a9acd7181'],
+      local_experience_entries: [
+        { session_id: 'ses_051a9acd7181', rel_path: 'harnesses/ses_051a9acd7181/EXPERIENCE.md', provenance: 'local_learned', bytes: 1200 },
+      ],
+      candidate_experience_entries: [
+        {
+          task_id: 'k4_lab_pg_locks_v1',
+          rel_path: 'candidate_experiences/k4_lab_pg_locks_v1/EXPERIENCE.md',
+          provenance: 'ppc_candidate',
+          bytes: 9303,
+          confidence: 'low',
+          review_status: 'candidate',
+        },
+      ],
+      teacher_experiences: { count: 34, provenance: 'teacher_candidate', index_path: 'teacher_experiences/INDEX.md', entries: [] },
+      ppc_state: {
+        running: false,
+        last_result: {
+          ok: false,
+          status: 'CONFLICT',
+          error_code: 'DUPLICATE_TASK_ID',
+          task_id: 'k4_lab_pg_locks_v1',
+          error: "Task ID 'k4_lab_pg_locks_v1' already exists",
+        },
+      },
+    }
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    )
+
+    const state = await adminApi.getHarnessState()
+    expect(state?.experiences).toHaveLength(1)
+    expect(state?.candidate_experiences).toHaveLength(1)
+    expect(state?.candidate_experiences?.[0]).toMatchObject({
+      task_id: 'k4_lab_pg_locks_v1',
+      provenance: 'ppc_candidate',
+      confidence: 'low',
+      bytes: 9303,
+    })
+    expect(state?.ppc_state.last_result?.error_code).toBe('DUPLICATE_TASK_ID')
+  })
+
+  it('runManualPpc sends candidate_only=true (never owner_approved_promote) and surfaces conflict errors', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: false,
+            status: 'CONFLICT',
+            error_code: 'DUPLICATE_TASK_ID',
+            error: 'Task ID already exists',
+          }),
+          { status: 409, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+
+    await expect(
+      adminApi.runManualPpc({ task_id: 'k4_lab_pg_locks_v1', prompt: 'test' })
+    ).rejects.toThrow('Task ID already exists')
+
+    const sentBody = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))
+    expect(sentBody.candidate_only).toBe(true)
+    expect(sentBody.owner_approved_promote).toBeUndefined()
+  })
+
+  it('reviewPpcCandidate sends version/sha256 and rejects backend failures without fake success', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, status: 'admitted', task_id: 'k4_test' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: false, error: 'STALE_SHA256' }), {
+          status: 409,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+
+    const ok = await adminApi.reviewPpcCandidate({
+      task_id: 'k4_test',
+      decision: 'accept',
+      version: 'v1',
+      sha256: 'abc123',
+    })
+    expect(ok.status).toBe('admitted')
+    expect(fetchSpy.mock.calls[0][0]).toBe(
+      '/api/admin/harness/candidates/k4_test/accept'
+    )
+    const sent = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))
+    expect(sent).toMatchObject({
+      version: 'v1',
+      sha256: 'abc123',
+    })
+
+    await expect(
+      adminApi.reviewPpcCandidate({ task_id: 'k4_test', decision: 'reject' })
+    ).rejects.toThrow('STALE_SHA256')
+    expect(fetchSpy.mock.calls[1][0]).toBe(
+      '/api/admin/harness/candidates/k4_test/reject'
+    )
+  })
 })

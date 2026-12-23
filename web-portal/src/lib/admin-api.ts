@@ -16,6 +16,8 @@ import {
   type InventorySystem,
   type KnowledgeUsageInfo,
   type MemoryStatusInfo,
+  type PpcCandidateEntry,
+  type PpcLastResult,
   type ReflectionStatusInfo,
   type SkillMeta,
   type TeacherExperienceMeta,
@@ -1197,6 +1199,15 @@ export const adminApi = {
           cue?: string
           summary?: string
         }>
+        candidate_experience_entries?: Array<
+          Partial<PpcCandidateEntry> & {
+            id?: string
+            session_id?: string
+            status?: string
+            reviewed_at?: string
+            review_note?: string
+          }
+        >
         memory?: MemoryStatusInfo | null
         teacher_experiences?: {
           count?: number | null
@@ -1496,14 +1507,69 @@ export const adminApi = {
                 : [],
             }
           : null,
+        candidate_experiences: Array.isArray(data.candidate_experience_entries)
+          ? data.candidate_experience_entries
+              .map((c): PpcCandidateEntry | null => {
+                const taskId = String(
+                  c.task_id ?? c.id ?? c.session_id ?? ''
+                ).trim()
+                if (!taskId) return null
+                return {
+                  task_id: taskId,
+                  rel_path: String(
+                    c.rel_path ?? `candidate_experiences/${taskId}/EXPERIENCE.md`
+                  ),
+                  provenance: 'ppc_candidate',
+                  bytes: typeof c.bytes === 'number' ? c.bytes : null,
+                  sha256: typeof c.sha256 === 'string' ? c.sha256 : null,
+                  version: typeof c.version === 'string' ? c.version : null,
+                  review_status:
+                    typeof c.status === 'string'
+                      ? c.status
+                      : typeof c.review_status === 'string'
+                        ? c.review_status
+                        : 'pending_review',
+                  cue: typeof c.cue === 'string' ? c.cue : undefined,
+                  lesson: typeof c.lesson === 'string' ? c.lesson : undefined,
+                  evidence:
+                    typeof c.evidence === 'string' ? c.evidence : undefined,
+                  confidence:
+                    c.confidence !== undefined ? c.confidence : null,
+                  applicable_conditions:
+                    typeof c.applicable_conditions === 'string'
+                      ? c.applicable_conditions
+                      : undefined,
+                  limitations:
+                    typeof c.limitations === 'string'
+                      ? c.limitations
+                      : undefined,
+                  run_id: typeof c.run_id === 'string' ? c.run_id : undefined,
+                  updated_at:
+                    typeof c.reviewed_at === 'string'
+                      ? c.reviewed_at
+                      : typeof c.updated_at === 'string'
+                        ? c.updated_at
+                        : undefined,
+                }
+              })
+              .filter((x): x is PpcCandidateEntry => x !== null)
+          : [],
         reflection_status: data.reflection_status ?? null,
         last_manifest: lastManifest,
         ppc_state: {
           mode,
+          running,
           active_job:
             typeof data.ppc_state?.active_job === 'string'
               ? data.ppc_state.active_job
               : null,
+          active_task_id:
+            typeof data.ppc_state?.active_task_id === 'string'
+              ? data.ppc_state.active_task_id
+              : null,
+          last_result: lastResult
+            ? (lastResult as PpcLastResult)
+            : null,
           selector_strategy: String(
             data.ppc_state?.selector_strategy ?? 'native-harness2'
           ),
@@ -1515,6 +1581,106 @@ export const adminApi = {
       }
     }
     return structuredClone(store.harness)
+  },
+
+  async runManualPpc(payload: {
+    task_id: string
+    prompt: string
+    k?: number
+  }): Promise<{
+    ok: boolean
+    status?: string
+    task_id?: string
+    candidate_id?: string
+    error?: string
+    error_code?: string
+  }> {
+    if (IS_ROUND_A_MOCK) {
+      throw new Error('Không hỗ trợ chạy PPC trong chế độ Mock.')
+    }
+    const res = await fetch('/api/admin/harness/improve', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        task_id: payload.task_id.trim(),
+        prompt: payload.prompt.trim(),
+        k: payload.k ?? 1,
+        candidate_only: true,
+      }),
+    })
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean
+      status?: string
+      task_id?: string
+      candidate_id?: string
+      error?: string
+      error_code?: string
+    }
+    if (!res.ok || data.ok === false) {
+      throw new Error(
+        data.error ||
+          `Không thể khởi chạy PPC (HTTP ${res.status}${data.error_code ? ` · ${data.error_code}` : ''})`
+      )
+    }
+    return {
+      ok: true,
+      status: data.status,
+      task_id: data.task_id ?? payload.task_id,
+      candidate_id: data.candidate_id,
+    }
+  },
+
+  async reviewPpcCandidate(payload: {
+    task_id: string
+    decision: 'accept' | 'reject'
+    version?: string | null
+    sha256?: string | null
+    reason?: string
+  }): Promise<{
+    ok: boolean
+    status?: string
+    task_id?: string
+    error?: string
+  }> {
+    if (IS_ROUND_A_MOCK) {
+      throw new Error('Không hỗ trợ tiếp nhận/từ chối trong chế độ Mock.')
+    }
+    const action = payload.decision === 'accept' ? 'accept' : 'reject'
+    const res = await fetch(
+      `/api/admin/harness/candidates/${encodeURIComponent(payload.task_id)}/${action}`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          ...(payload.version ? { version: payload.version } : {}),
+          ...(payload.sha256 ? { sha256: payload.sha256 } : {}),
+          ...(payload.reason ? { reason: payload.reason } : {}),
+        }),
+      }
+    )
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean
+      status?: string
+      task_id?: string
+      error?: string
+    }
+    if (!res.ok || data.ok === false) {
+      throw new Error(
+        data.error ||
+          `Thao tác ${payload.decision === 'accept' ? 'tiếp nhận' : 'từ chối'} thất bại (HTTP ${res.status})`
+      )
+    }
+    return {
+      ok: true,
+      status: data.status,
+      task_id: data.task_id ?? payload.task_id,
+    }
   },
 
   async getHarnessFile(params: {
