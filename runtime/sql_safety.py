@@ -18,10 +18,25 @@ _SAFE_ANONYMOUS_FUNCS = frozenset({
     "rank", "dense_rank", "ntile", "count", "sum", "avg", "min", "max",
     "pg_is_in_recovery", "pg_database_size", "pg_total_relation_size",
     "pg_relation_size", "pg_indexes_size", "pg_size_pretty",
-    "pg_postmaster_start_time", "current_database", "current_user", "session_user",
+    "pg_postmaster_start_time", "pg_blocking_pids", "pg_backend_pid",
+    "current_database", "current_user", "session_user",
     "version", "now", "age", "date_trunc", "extract",
     "dm_exec_sql_text", "dm_exec_query_plan", "dm_exec_text_query_plan",
+    "dm_os_volume_stats",
 })
+
+_SAFE_MSDB_BACKUP_TABLES = frozenset({
+    "backupset", "backupmediafamily", "backupmediaset",
+})
+
+
+def _is_safe_msdb_backup_table(node: Any, dialect: str) -> bool:
+    if dialect != "tsql" or not isinstance(node, exp.Table):
+        return False
+    cat = _norm_ident(node.catalog)
+    db = _norm_ident(node.db or "dbo")
+    tbl = _norm_ident(node.name)
+    return cat == "msdb" and db in ("", "dbo") and tbl in _SAFE_MSDB_BACKUP_TABLES
 
 _UNSAFE_FUNC_NAMES = frozenset({
     "openrowset", "opendatasource", "openquery", "xp_cmdshell", "sp_oacreate",
@@ -233,7 +248,7 @@ def verify_sql_database_scope(
                     }
                 if node.catalog:
                     cat_norm = _norm_ident(node.catalog)
-                    if cat_norm not in allowed_norm:
+                    if cat_norm not in allowed_norm and not (not allow_procedural and _is_safe_msdb_backup_table(node, dialect)):
                         return {
                             "ok": False,
                             "error_code": "CROSS_DATABASE_BLOCKED",
@@ -337,7 +352,7 @@ def classify_sql_statement(
             if node.catalog:
                 cat_norm = str(node.catalog).strip("[]\"` ").lower()
                 allowed_norm = {str(d).strip("[]\"` ").lower() for d in (allowed_databases or ()) if str(d).strip()}
-                if cat_norm not in allowed_norm:
+                if cat_norm not in allowed_norm and not _is_safe_msdb_backup_table(node, dialect):
                     return {
                         "is_safe_read": False,
                         "operation_category": "EXEC_OR_ADMIN",

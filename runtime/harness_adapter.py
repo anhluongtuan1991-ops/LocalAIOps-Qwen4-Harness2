@@ -205,6 +205,26 @@ def configure_portal_opencode_permissions(ws_dir: Path, data_dir: Path) -> Path:
         edit_rules[scratch_pat] = "allow"
     perm["edit"] = edit_rules
     perm.setdefault("db_read", "allow")
+    perm.setdefault("ssh_read", "allow")
+    cfg["permission"] = perm
+    # DEF-01: Override OpenCode 65536 default context limit at project level to match Strata 256K
+    provider = cfg.get("provider")
+    if not isinstance(provider, dict):
+        provider = {}
+    strata_prov = provider.get("strata")
+    if not isinstance(strata_prov, dict):
+        strata_prov = {}
+    strata_models = strata_prov.get("models")
+    if not isinstance(strata_models, dict):
+        strata_models = {}
+    qwen_model = strata_models.get("qwen4-35b-a3b-compact")
+    if not isinstance(qwen_model, dict):
+        qwen_model = {}
+    qwen_model["limit"] = {"context": 262144, "output": 16384}
+    strata_models["qwen4-35b-a3b-compact"] = qwen_model
+    strata_prov["models"] = strata_models
+    provider["strata"] = strata_prov
+    cfg["provider"] = provider
     oc_cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return oc_cfg_path
 

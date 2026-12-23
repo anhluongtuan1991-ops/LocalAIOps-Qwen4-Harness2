@@ -787,6 +787,91 @@ class InventoryStore:
         return res
 
     @staticmethod
+    def classify_ssh_readonly_command(command: str) -> dict[str, Any]:
+        """Validate that an SSH command is strictly read-only without shell chaining or mutation."""
+        import shlex
+
+        cmd = (command or "").strip()
+        if not cmd:
+            return {"ok": False, "reason": "Empty SSH command"}
+        if any(ch in cmd for ch in ("\n", "\r", "\x00")):
+            return {"ok": False, "reason": "Multiline or control characters are not allowed in ssh_read"}
+        for tok in ("&&", "||", ";", "`", "$(", "${", ">", "<"):
+            if tok in cmd:
+                return {"ok": False, "reason": f"Shell operator '{tok}' is not allowed in ssh_read; use bash if mutation/scripting is required"}
+
+        safe_cmds = {
+            "cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "wc", "sort", "uniq",
+            "cut", "tr", "ls", "ll", "stat", "file", "readlink", "realpath", "which",
+            "id", "whoami", "hostname", "uname", "uptime", "date", "timedatectl",
+            "df", "du", "free", "lscpu", "lsblk", "lsmod", "lspci", "lsusb",
+            "ps", "top", "vmstat", "iostat", "mpstat", "sar", "ss", "netstat",
+            "ip", "route", "arp", "dig", "nslookup", "getent",
+            "systemctl", "journalctl", "dmesg", "docker", "nvidia-smi", "pwd", "env", "printenv",
+            "find", "sed", "awk", "jq", "echo", "printf", "test", "true", "false",
+        }
+        segments = [seg.strip() for seg in cmd.split("|")]
+        if any(not seg for seg in segments):
+            return {"ok": False, "reason": "Invalid empty pipeline segment in ssh_read"}
+
+        for seg in segments:
+            try:
+                parts = shlex.split(seg)
+            except ValueError as exc:
+                return {"ok": False, "reason": f"Unbalanced quotes in ssh_read command: {exc}"}
+            if not parts:
+                return {"ok": False, "reason": "Empty command segment"}
+            # Skip leading VAR=val assignments? Disallow env mutation or sudo
+            base = os.path.basename(parts[0])
+            if base not in safe_cmds:
+                return {"ok": False, "reason": f"Command '{base}' is not in the ssh_read allowlist; use bash for approval"}
+            args = parts[1:]
+            args_lower = [a.lower() for a in args]
+            if base == "sed" and any(a == "-i" or a.startswith("-i") for a in args_lower):
+                return {"ok": False, "reason": "sed -i (in-place edit) is forbidden in ssh_read"}
+            if base == "awk" and any("system(" in a for a in args_lower):
+                return {"ok": False, "reason": "awk system() is forbidden in ssh_read"}
+            if base == "find" and any(a in ("-delete", "-exec", "-execdir", "-ok", "-okdir") for a in args_lower):
+                return {"ok": False, "reason": "Mutating find flags (-delete/-exec) are forbidden in ssh_read"}
+            if base == "systemctl":
+                subcmds = [a for a in args_lower if not a.startswith("-")]
+                allowed_sc = {"status", "is-active", "is-enabled", "is-failed", "show", "list-units", "list-unit-files", "list-timers", "cat"}
+                if not subcmds or subcmds[0] not in allowed_sc:
+                    return {"ok": False, "reason": f"systemctl subcommand '{subcmds[0] if subcmds else ''}' requires approval via bash"}
+            if base == "docker":
+                subcmds = [a for a in args_lower if not a.startswith("-")]
+                allowed_dk = {"ps", "images", "stats", "logs", "inspect", "info", "version", "top", "port"}
+                if not subcmds or subcmds[0] not in allowed_dk:
+                    return {"ok": False, "reason": f"docker subcommand '{subcmds[0] if subcmds else ''}' requires approval via bash"}
+            if base == "ip":
+                if any(a in ("add", "del", "delete", "set", "flush", "replace", "change") for a in args_lower):
+                    return {"ok": False, "reason": "Mutating ip subcommand is forbidden in ssh_read"}
+            if base == "top" and "-b" not in args_lower and "-bn1" not in args_lower:
+                return {"ok": False, "reason": "Interactive top without -b is forbidden in ssh_read"}
+
+        return {"ok": True, "reason": "Read-only SSH command verified"}
+
+    def exec_ssh_read(self, eid: str, command: str, *, timeout_s: int = 60) -> dict[str, Any]:
+        """Execute a verified read-only command on an enabled SSH endpoint."""
+        pol = self.get_endpoint_policy(eid)
+        if not pol.get("exists") or not pol.get("enabled"):
+            return {"ok": False, "status": "BLOCKED", "error_code": "ENDPOINT_NOT_FOUND_OR_DISABLED", "error": pol.get("reason", "Endpoint disabled or missing")}
+        if not pol.get("read_allowed"):
+            return {"ok": False, "status": "BLOCKED", "error_code": "READ_NOT_ALLOWED_ON_ENDPOINT", "error": pol.get("reason", "Endpoint read not allowed")}
+        if pol.get("protocol") != "SSH":
+            return {"ok": False, "status": "BLOCKED", "error_code": "UNSUPPORTED_SSH_PROTOCOL", "error": f"Endpoint protocol is {pol.get('protocol')}, expected SSH"}
+        check = self.classify_ssh_readonly_command(command)
+        if not check.get("ok"):
+            return {
+                "ok": False,
+                "status": "BLOCKED",
+                "error_code": "SSH_READONLY_VIOLATION",
+                "reason": check.get("reason"),
+                "error": f"Blocked in ssh_read: {check.get('reason')}",
+            }
+        return self.exec_on_endpoint(eid, command, timeout_s=timeout_s, allow_write=False)
+
+    @staticmethod
     def _json_safe_cell(val: Any) -> Any:
         if val is None or isinstance(val, (bool, int, float, str, list, dict)):
             return val
@@ -1366,6 +1451,10 @@ if __name__ == "__main__":
     p_rw.add_argument("sql")
     p_rw.add_argument("--plan", choices=["none", "estimated", "actual"], default="none")
     p_rw.add_argument("--stats", action="store_true")
+    p_ssh_ro = sub.add_parser("exec-ssh-ro")
+    p_ssh_ro.add_argument("endpoint_id")
+    p_ssh_ro.add_argument("command")
+    p_ssh_ro.add_argument("--timeout", type=int, default=60)
     args = parser.parse_args()
 
     store = InventoryStore(Path(args.db))
@@ -1387,3 +1476,5 @@ if __name__ == "__main__":
         print(json.dumps(store.exec_db_read(args.endpoint_id, args.sql, plan_mode=args.plan, stats_io_time=args.stats), ensure_ascii=False, indent=2))
     elif args.cmd == "exec-rw":
         print(json.dumps(store.exec_db_write(args.endpoint_id, args.sql, plan_mode=args.plan, stats_io_time=args.stats), ensure_ascii=False, indent=2))
+    elif args.cmd == "exec-ssh-ro":
+        print(json.dumps(store.exec_ssh_read(args.endpoint_id, args.command, timeout_s=args.timeout), ensure_ascii=False, indent=2))
