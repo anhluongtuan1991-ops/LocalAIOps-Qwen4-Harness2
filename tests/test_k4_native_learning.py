@@ -246,7 +246,7 @@ def test_k4_06_07_validation_missing_artifact_and_symlink(tmp_path: Path, monkey
         for bad_tid in (".", "..", "../evil", "a..b"):
             c, b = _req(f"http://127.0.0.1:{port}/api/harness/improve", method="POST", body={"task_id": bad_tid, "prompt": "check"})
             assert c == 400 and b["error_code"] == "INVALID_TASK_ID"
-            ca, ba = _req(f"http://127.0.0.1:{port}/api/harness/candidates/{_up.quote(bad_tid, safe='')}/accept", method="POST", body={"expected_sha256": "a" * 64})
+            ca, ba = _req(f"http://127.0.0.1:{port}/api/harness/candidates/{_up.quote(bad_tid, safe='').replace('.', '%2e')}/accept", method="POST", body={"expected_sha256": "a" * 64})
             assert ca == 400 and ba["error_code"] == "INVALID_TASK_ID"
 
         cd, bd = _req(
@@ -289,3 +289,92 @@ def test_k4_06_07_validation_missing_artifact_and_symlink(tmp_path: Path, monkey
     assert res_inc["ok"] is False
     assert res_inc["status"] == "INCOMPLETE"
     assert res_inc["error_code"] == "MISSING_CANDIDATE_ARTIFACT"
+
+
+def test_k4_04_concurrent_different_ids_and_granular_rollback_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify concurrent different-ID reviews, failure at EXPERIENCE/INDEX/metadata, retry, and Library readability."""
+    data_dir = tmp_path / "k4_gran"
+    (data_dir / "workspace" / "portal_live").mkdir(parents=True, exist_ok=True)
+    live_root = data_dir / "harness_library" / "aiops"
+    (live_root / "harnesses" / "ses_base_1").mkdir(parents=True, exist_ok=True)
+    (live_root / "harnesses" / "ses_base_1" / "EXPERIENCE.md").write_text("# ses_base_1\n- **cue**: c\n- **lesson**: l\n", encoding="utf-8")
+    from harness2.core.library import Library
+    from runtime.strata_substrate import STRATA_SURFACE
+    lib = Library(data_dir / "harness_library", "aiops", STRATA_SURFACE)
+    lib.rebuild_index()
+    idx_sha_before = hashlib.sha256((live_root / "INDEX.md").read_bytes()).hexdigest()
+
+    sha_d1 = _write_cand(data_dir, "cand_diff_1", "# cand_diff_1\n- **cue**: c1\n- **lesson**: l1\n")
+    sha_d2 = _write_cand(data_dir, "cand_diff_2", "# cand_diff_2\n- **cue**: c2\n- **lesson**: l2\n")
+    sha_f1 = _write_cand(data_dir, "cand_fail_exp", "# cand_fail_exp\n- **cue**: f1\n- **lesson**: l1\n")
+    sha_f2 = _write_cand(data_dir, "cand_fail_meta", "# cand_fail_meta\n- **cue**: f2\n- **lesson**: l2\n")
+
+    server, port, _ = _start_server(data_dir, monkeypatch)
+    try:
+        # 1) Concurrent review of DIFFERENT candidate IDs -> both succeed, zero lost update
+        res_diff: list[tuple[int, dict]] = []
+        def _acc(tid: str, sha: str):
+            res_diff.append(_req(f"http://127.0.0.1:{port}/api/harness/candidates/{tid}/accept", method="POST", body={"expected_sha256": sha}))
+        t1 = threading.Thread(target=_acc, args=("cand_diff_1", sha_d1))
+        t2 = threading.Thread(target=_acc, args=("cand_diff_2", sha_d2))
+        t1.start(); t2.start(); t1.join(); t2.join()
+        assert [c for c, _ in res_diff] == [200, 200]
+        rev_data = json.loads((data_dir / "harness_library_candidates" / "aiops" / "candidate_reviews.json").read_text(encoding="utf-8"))
+        assert rev_data["cand_diff_1"]["status"] == "accepted"
+        assert rev_data["cand_diff_2"]["status"] == "accepted"
+        idx_sha_mid = hashlib.sha256((live_root / "INDEX.md").read_bytes()).hexdigest()
+        assert idx_sha_mid != idx_sha_before
+
+        # 2) Failure when writing EXPERIENCE.md (Path.replace on .EXPERIENCE.md.tmp) -> rollback & retry
+        orig_replace = Path.replace
+        def _fail_exp_replace(self: Path, target: Path):
+            if ".EXPERIENCE.md.tmp." in self.name:
+                raise OSError("disk full writing EXPERIENCE.md")
+            return orig_replace(self, target)
+        monkeypatch.setattr(Path, "replace", _fail_exp_replace)
+        cf1, bf1 = _req(f"http://127.0.0.1:{port}/api/harness/candidates/cand_fail_exp/accept", method="POST", body={"expected_sha256": sha_f1})
+        assert cf1 == 500 and bf1["error_code"] == "PROMOTION_ROLLBACK"
+        assert hashlib.sha256((live_root / "INDEX.md").read_bytes()).hexdigest() == idx_sha_mid
+        assert not (live_root / "harnesses" / "cand_fail_exp").exists()
+        monkeypatch.setattr(Path, "replace", orig_replace)
+        assert _req(f"http://127.0.0.1:{port}/api/harness/candidates/cand_fail_exp/accept", method="POST", body={"expected_sha256": sha_f1})[0] == 200
+        idx_sha_after_f1 = hashlib.sha256((live_root / "INDEX.md").read_bytes()).hexdigest()
+
+        # 3) Failure when writing review metadata (_save_candidate_reviews) -> rollback EXPERIENCE + INDEX, then retry
+        orig_save = web_server._save_candidate_reviews
+        def _fail_save(*a, **kw):
+            raise OSError("io error writing candidate_reviews.json")
+        monkeypatch.setattr(web_server, "_save_candidate_reviews", _fail_save)
+        cf2, bf2 = _req(f"http://127.0.0.1:{port}/api/harness/candidates/cand_fail_meta/accept", method="POST", body={"expected_sha256": sha_f2})
+        assert cf2 == 500 and bf2["error_code"] == "PROMOTION_ROLLBACK"
+        assert hashlib.sha256((live_root / "INDEX.md").read_bytes()).hexdigest() == idx_sha_after_f1
+        assert not (live_root / "harnesses" / "cand_fail_meta").exists()
+        monkeypatch.setattr(web_server, "_save_candidate_reviews", orig_save)
+        assert _req(f"http://127.0.0.1:{port}/api/harness/candidates/cand_fail_meta/accept", method="POST", body={"expected_sha256": sha_f2})[0] == 200
+
+        # 4) Native Library reads all entries cleanly after recovery
+        entries = lib.entries()
+        assert entries == ["cand_diff_1", "cand_diff_2", "cand_fail_exp", "cand_fail_meta", "ses_base_1"]
+        assert "cand_fail_meta" in lib.index.read_text(encoding="utf-8")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_k4_06_ppc_incomplete_when_lesson_empty(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    data_dir = tmp_path / "k4_empty_lesson"
+    monkeypatch.setattr(harness_adapter, "get_active_model", lambda *a, **kw: "qwen4-35b-a3b-compact")
+    monkeypatch.setattr(harness_adapter.OpencodeSubstrate, "preflight", lambda self: None)
+
+    def _fake_run_task(tid, k, **kw):
+        lib = kw["library"]
+        d = lib.entry_dir(tid)
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "EXPERIENCE.md").write_text(f"# {tid}\n- adopted: `c1`\n- **cue**: c\n- **lesson**: \n", encoding="utf-8")
+        return SimpleNamespace(status="ok", errors=[], to_dict=lambda: {"status": "ok"})
+
+    monkeypatch.setattr(harness_adapter.schedule, "run_task", _fake_run_task)
+    res = harness_adapter.run_propose_probe_compose("k4_empty_l", "check", data_dir=data_dir, candidate_only=True, k=1)
+    assert res["ok"] is False and res["status"] == "INCOMPLETE" and res["error_code"] == "MISSING_CANDIDATE_ARTIFACT"
