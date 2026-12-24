@@ -193,13 +193,13 @@ class Qwen4BPETokenizer:
     def count_chat_messages(self, messages: list[dict[str, Any]]) -> int:
         # Qwen4 ChatML framing + Jinja template tokens:
         # <|im_start|>role\ncontent<|im_end|>\n per message (~5 tokens) + <|im_start|>assistant\n<think>\n (~6)
-        # Plus conservative 2% + 12 token safety margin so preflight never under-counts vs Strata runtime.
+        # Plus conservative 4% + 16 token safety margin so preflight never under-counts vs Strata runtime.
         total = 0
         for msg in messages:
             role = str(msg.get("role") or "user")
             content = str(msg.get("content") or "")
             total += 5 + self.count_text_tokens(role) + self.count_text_tokens(content)
-        total += 14 + max(0, total // 50)
+        total += 16 + max(0, total // 25)
         return total
 
 
