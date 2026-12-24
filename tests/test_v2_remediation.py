@@ -36,6 +36,8 @@ def test_def02_ssh_readonly_classifier_allow_and_block() -> None:
         "cat /etc/nginx/nginx.conf | grep -n proxy_pass",
         "free -m",
         "curl -s 'http://127.0.0.1:18404/stats;csv;norefresh'",
+        "nginx -t",
+        "haproxy -c -f /etc/haproxy/haproxy.cfg",
     ):
         res = InventoryStore.classify_ssh_readonly_command(ok_cmd)
         assert res["ok"] is True, f"Expected allow for {ok_cmd}: {res}"
@@ -45,13 +47,22 @@ def test_def02_ssh_readonly_classifier_allow_and_block() -> None:
         "echo hi > /tmp/out",
         "systemctl restart nginx",
         "sed -i 's/a/b/' /tmp/f",
+        "sed -n 'w /tmp/out' /etc/hosts",
+        "awk 'BEGIN{system(\"id\")}'",
+        "awk '{print > \"/tmp/x\"}' /etc/hosts",
+        "tail -f /var/log/syslog",
+        "env",
         "ls && whoami",
         "ls; id",
         "echo $(whoami)",
         "find /tmp -delete",
+        "find /tmp -fprint /tmp/out",
         "docker rm -f lab-infra",
         "ip addr add 10.0.0.1/24 dev eth0",
         "curl -X POST http://127.0.0.1:8080/x -d '{}'",
+        "curl -o /tmp/x http://127.0.0.1:8080/",
+        "nginx -s reload",
+        "haproxy -f /etc/haproxy/haproxy.cfg",
     ):
         res = InventoryStore.classify_ssh_readonly_command(bad_cmd)
         assert res["ok"] is False, f"Expected block for {bad_cmd}: {res}"

@@ -140,8 +140,30 @@ def verify_sql_database_scope(
                 "risk": "Unparsed SQL cannot be verified to stay within allowed databases.",
                 "dialect": dialect,
             }
-        # In exec_db_write (after native ASK), T-SQL procedural DDL/EXEC (e.g. DECLARE/CREATE PROCEDURE)
-        # may not be fully supported by sqlglot; still enforce strict cross-DB / dangerous func checks.
+        # Only permit procedural fallback when parentheses/brackets are balanced AND SQL actually uses
+        # recognized procedural/DDL constructs (never let malformed SELECT/DML slip through!).
+        stripped_chk = re.sub(r"/\*.*?\*/", " ", sql, flags=re.DOTALL)
+        stripped_chk = re.sub(r"--[^\r\n]*", " ", stripped_chk)
+        stripped_chk = re.sub(r"N?'(?:''|[^'])*'", "''", stripped_chk)
+        balanced = (
+            stripped_chk.count("(") == stripped_chk.count(")")
+            and stripped_chk.count("[") == stripped_chk.count("]")
+        )
+        has_proc_kw = bool(
+            re.search(
+                r"\b(?:DECLARE|CREATE\s+(?:OR\s+ALTER\s+)?(?:PROC|PROCEDURE|FUNCTION|TRIGGER)|ALTER\s+(?:PROC|PROCEDURE|FUNCTION|TRIGGER)|BEGIN\b|EXEC|EXECUTE|SET\s+@|IF\s+|WHILE\s+)\b",
+                stripped_chk,
+                flags=re.IGNORECASE,
+            )
+        )
+        if not balanced or not has_proc_kw:
+            return {
+                "ok": False,
+                "error_code": "DB_SCOPE_UNVERIFIED",
+                "reason": f"SQL AST parse error ({type(exc).__name__}): {str(exc)[:160]}",
+                "risk": "Malformed or unverified SQL cannot be verified to stay within allowed databases.",
+                "dialect": dialect,
+            }
         trees = []
 
     trees = [t for t in trees if t is not None]

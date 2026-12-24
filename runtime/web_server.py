@@ -52,8 +52,11 @@ STORE = SessionStore(DB_PATH)
 INVENTORY = InventoryStore(DB_PATH)
 FILE_LIBRARY = FileLibraryStore(DEFAULT_DATA_DIR)
 PPC_STATE: dict[str, Any] = {"running": False, "active_task_id": None, "last_result": None}
+from runtime.auto_learning import AutoLearningStore, collect_opencode_retrieval_evidence
+
 PPC_LOCK = threading.Lock()
 REVIEW_LOCK = threading.Lock()
+AUTO_LEARNING_STORE = AutoLearningStore(DEFAULT_DATA_DIR)
 
 
 class CorruptReviewMetadataError(RuntimeError):
@@ -1087,6 +1090,20 @@ class Handler(BaseHTTPRequestHandler):
                 },
             )
             return
+        if path == "/api/learning/status":
+            enabled = os.environ.get("AIOPS_AUTO_LEARNING_REFLECTION", "1") != "0"
+            self._send_json(200, {"ok": True, **AUTO_LEARNING_STORE.status_summary(auto_reflection_enabled=enabled)})
+            return
+        if path == "/api/learning/candidates":
+            qs = urllib.parse.parse_qs(parsed.query)
+            st_filter = (qs.get("status") or [None])[0]
+            self._send_json(200, {"ok": True, "candidates": AUTO_LEARNING_STORE.list_candidates(status=st_filter)})
+            return
+        if path == "/api/learning/retrieval-evidence":
+            oc_url = os.environ.get("OPENCODE_SERVE_URL", "http://127.0.0.1:4096")
+            ws_dir = str(DEFAULT_DATA_DIR / "workspace" / "portal_live")
+            self._send_json(200, {"ok": True, "items": collect_opencode_retrieval_evidence(oc_url, ws_dir)})
+            return
         if path.startswith("/api/files/"):
             target = _safe_contained_file(DEFAULT_DATA_DIR / "workspace", path[len("/api/files/"):])
             if target is None:
@@ -1727,6 +1744,48 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.flush()
                 return
 
+            if path.startswith("/api/learning/sessions/") and path.endswith("/reflect-candidate"):
+                body = self._read_json()
+                sid = path.split("/")[4]
+                oc_url = os.environ.get("OPENCODE_SERVE_URL", "http://127.0.0.1:4096").rstrip("/")
+                ws_dir = str(DEFAULT_DATA_DIR / "workspace" / "portal_live")
+                qdir = urllib.parse.quote(ws_dir, safe="")
+                msgs = body.get("messages")
+                title = str(body.get("session_title") or "")
+                if not isinstance(msgs, list):
+                    import urllib.request as _ur
+                    with _ur.urlopen(f"{oc_url}/session/{urllib.parse.quote(sid, safe='')}/message?directory={qdir}", timeout=10) as r:
+                        msgs = json.loads(r.read().decode("utf-8", errors="replace"))
+                    if not title:
+                        try:
+                            with _ur.urlopen(f"{oc_url}/session/{urllib.parse.quote(sid, safe='')}?directory={qdir}", timeout=5) as r2:
+                                sinfo = json.loads(r2.read().decode("utf-8", errors="replace"))
+                                title = str((sinfo or {}).get("title") or "")
+                        except Exception:
+                            pass
+                res = AUTO_LEARNING_STORE.record_from_session(sid, msgs or [], session_title=title)
+                self._send_json(200 if res.get("ok") else 422, res)
+                return
+
+            if path.startswith("/api/learning/candidates/") and path.endswith("/review"):
+                allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
+                if not allowed:
+                    self._send_json(code, err_body)
+                    return
+                body = self._read_json()
+                cid = path.split("/")[4]
+                action = str(body.get("action") or "").strip().lower()
+                expected_sha = str(body.get("expected_sha256") or "").strip()
+                note = str(body.get("review_note") or "").strip()
+                res = AUTO_LEARNING_STORE.review_candidate(
+                    cid,
+                    action=action,
+                    expected_sha256=expected_sha,
+                    review_note=note,
+                )
+                self._send_json(200 if res.get("ok") else 409, res)
+                return
+
             self._send_json(404, {"error": "not_found", "message": f"Route not found: {path}"})
         except Exception as exc:
             self._send_json(400, {"ok": False, "error": f"{type(exc).__name__}: {exc}", "message": str(exc)})
@@ -1761,9 +1820,39 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json(404, {"error": "not_found"})
 
 
+def _auto_learning_watcher() -> None:
+    """Background watcher: extract candidates from newly completed portal_live sessions (never auto-promotes)."""
+    import urllib.request as _ur
+
+    oc_url = os.environ.get("OPENCODE_SERVE_URL", "http://127.0.0.1:4096").rstrip("/")
+    ws_dir = str(DEFAULT_DATA_DIR / "workspace" / "portal_live")
+    qdir = urllib.parse.quote(ws_dir, safe="")
+    while True:
+        try:
+            with _ur.urlopen(f"{oc_url}/session/status?directory={qdir}", timeout=4) as rs:
+                statuses = json.loads(rs.read().decode("utf-8", errors="replace")) or {}
+            with _ur.urlopen(f"{oc_url}/session?directory={qdir}", timeout=4) as r:
+                sessions = json.loads(r.read().decode("utf-8", errors="replace")) or []
+            for s in sessions[:15]:
+                sid = str(s.get("id") or "")
+                if not sid or AUTO_LEARNING_STORE.has_reflected_session(sid):
+                    continue
+                st_type = (statuses.get(sid) or {}).get("type", "idle") if isinstance(statuses, dict) else "idle"
+                if st_type == "busy":
+                    continue
+                with _ur.urlopen(f"{oc_url}/session/{urllib.parse.quote(sid, safe='')}/message?directory={qdir}", timeout=5) as rm:
+                    msgs = json.loads(rm.read().decode("utf-8", errors="replace")) or []
+                AUTO_LEARNING_STORE.record_from_session(sid, msgs, session_title=str(s.get("title") or ""))
+        except Exception:
+            pass
+        time.sleep(20)
+
+
 def main() -> None:
     INVENTORY.seed_default_labs(DEFAULT_ENV_CONFIG)
     ensure_default_harness(DEFAULT_DATA_DIR / "harness_active", DEFAULT_DATA_DIR / "workspace")
+    if os.environ.get("AIOPS_AUTO_LEARNING_REFLECTION", "1") != "0":
+        threading.Thread(target=_auto_learning_watcher, daemon=True, name="auto-learning-watcher").start()
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     print(f"LocalAIOps-Qwen4-Harness2 Web UI listening on http://0.0.0.0:{PORT}", flush=True)
     srv.serve_forever()

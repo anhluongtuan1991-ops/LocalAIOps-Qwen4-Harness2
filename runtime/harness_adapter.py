@@ -207,7 +207,24 @@ def configure_portal_opencode_permissions(ws_dir: Path, data_dir: Path) -> Path:
     perm.setdefault("db_read", "allow")
     perm.setdefault("ssh_read", "allow")
     cfg["permission"] = perm
-    # DEF-01: Override OpenCode 65536 default context limit at project level to match Strata 256K
+    # A03: Resolve context window from approved Strata runtime config (env / live Strata / existing config)
+    resolved_ctx = 0
+    env_ctx = os.environ.get("AIOPS_STRATA_CONTEXT", "").strip()
+    if env_ctx.isdigit() and int(env_ctx) > 0:
+        resolved_ctx = int(env_ctx)
+    if not resolved_ctx:
+        try:
+            import urllib.request
+            with urllib.request.urlopen("http://127.0.0.1:8080/v1/models", timeout=1.5) as r:
+                mdata = json.loads(r.read().decode("utf-8", errors="replace"))
+                for item in (mdata.get("data") or []):
+                    meta = item.get("meta") or {}
+                    ctx_val = item.get("max_context") or meta.get("n_ctx_train") or meta.get("max_context")
+                    if isinstance(ctx_val, int) and ctx_val > 0:
+                        resolved_ctx = ctx_val
+                        break
+        except Exception:
+            pass
     provider = cfg.get("provider")
     if not isinstance(provider, dict):
         provider = {}
@@ -220,7 +237,10 @@ def configure_portal_opencode_permissions(ws_dir: Path, data_dir: Path) -> Path:
     qwen_model = strata_models.get("qwen4-35b-a3b-compact")
     if not isinstance(qwen_model, dict):
         qwen_model = {}
-    qwen_model["limit"] = {"context": 262144, "output": 16384}
+    existing_ctx = ((qwen_model.get("limit") or {}).get("context")) if isinstance(qwen_model.get("limit"), dict) else None
+    if not resolved_ctx:
+        resolved_ctx = int(existing_ctx) if isinstance(existing_ctx, int) and existing_ctx > 65536 else 262144
+    qwen_model["limit"] = {"context": resolved_ctx, "output": 16384}
     strata_models["qwen4-35b-a3b-compact"] = qwen_model
     strata_prov["models"] = strata_models
     provider["strata"] = strata_prov

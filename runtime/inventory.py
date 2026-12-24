@@ -599,7 +599,19 @@ class InventoryStore:
         enabled = bool(ep["enabled"]) and bool(ep["system_enabled"])
         proto = ep["protocol"]
         if proto not in ("SQL Server", "PostgreSQL"):
-            return {**ep, "exists": True, "enabled": enabled, "read_allowed": False, "write_allowed": False, "allowed_databases": [], "reason": f"Protocol {proto} is not a SQL endpoint"}
+            return {
+                **ep,
+                "exists": True,
+                "enabled": enabled,
+                "read_allowed": enabled and proto in ("SSH", "HTTP", "HTTPS"),
+                "write_allowed": False,
+                "allowed_databases": [],
+                "reason": (
+                    f"Read-only allowed for enabled {proto} endpoint; writes require explicit approval"
+                    if (enabled and proto in ("SSH", "HTTP", "HTTPS"))
+                    else f"Protocol {proto} disabled or unsupported for auto-read"
+                ),
+            }
         policy = self._load_sql_pilot_policy()
         env_norm = str(ep.get("group_env") or "").strip().upper()
         deny_envs = {str(x).strip().upper() for x in (policy.get("deny_environments") or ["PRODUCTION", "PROD"])}
@@ -835,7 +847,8 @@ class InventoryStore:
             "df", "du", "free", "lscpu", "lsblk", "lsmod", "lspci", "lsusb",
             "ps", "top", "vmstat", "iostat", "mpstat", "sar", "ss", "netstat",
             "ip", "route", "arp", "dig", "nslookup", "getent", "curl",
-            "systemctl", "journalctl", "dmesg", "docker", "nvidia-smi", "pwd", "env", "printenv",
+            "systemctl", "journalctl", "dmesg", "docker", "nvidia-smi", "pwd",
+            "nginx", "haproxy",
             "find", "sed", "awk", "jq", "echo", "printf", "test", "true", "false",
         }
         segments: list[str] = []
@@ -859,16 +872,26 @@ class InventoryStore:
                 return {"ok": False, "reason": f"Command '{base}' is not in the ssh_read allowlist; use bash for approval"}
             args = parts[1:]
             args_lower = [a.lower() for a in args]
-            if base == "sed" and any(a == "-i" or a.startswith("-i") for a in args_lower):
-                return {"ok": False, "reason": "sed -i (in-place edit) is forbidden in ssh_read"}
-            if base == "awk" and any("system(" in a for a in args_lower):
-                return {"ok": False, "reason": "awk system() is forbidden in ssh_read"}
-            if base == "find" and any(a in ("-delete", "-exec", "-execdir", "-ok", "-okdir") for a in args_lower):
-                return {"ok": False, "reason": "Mutating find flags (-delete/-exec) are forbidden in ssh_read"}
+            if base == "tail" and any(a in ("-f", "--follow") or a.startswith("--follow=") or (a.startswith("-") and not a.startswith("--") and "f" in a[1:]) for a in args_lower):
+                return {"ok": False, "reason": "tail -f/--follow (streaming block) is forbidden in ssh_read"}
+            if base == "sed":
+                if any(a == "-i" or a.startswith("-i") or a in ("-f", "--file") or a.startswith("--file=") for a in args_lower):
+                    return {"ok": False, "reason": "sed -i/-f is forbidden in ssh_read"}
+                if any(re.search(r"(?:^|[;/])w\s+\S", a) for a in args):
+                    return {"ok": False, "reason": "sed write command ('w') is forbidden in ssh_read"}
+            if base == "awk":
+                if any("system(" in a or "getline" in a or ">" in a for a in args_lower):
+                    return {"ok": False, "reason": "awk system()/getline/redirection is forbidden in ssh_read"}
+            if base == "find" and any(a in ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls") for a in args_lower):
+                return {"ok": False, "reason": "Mutating/output find flags (-delete/-exec/-fprint) are forbidden in ssh_read"}
+            if base == "nginx" and not any(a in ("-t", "-T", "-v", "-V") for a in args):
+                return {"ok": False, "reason": "nginx in ssh_read only allows -t/-T/-v/-V config/version checks"}
+            if base == "haproxy" and not any(a in ("-c", "-v", "-vv") for a in args_lower):
+                return {"ok": False, "reason": "haproxy in ssh_read only allows -c/-v/-vv config/version checks"}
             if base == "curl":
                 for idx_a, a in enumerate(args_lower):
-                    if a in ("-d", "--data", "--data-raw", "--data-binary", "-f", "--form", "-t", "--upload-file", "-o", "--output", "-o", "--remote-name"):
-                        return {"ok": False, "reason": f"Mutating/output curl flag '{a}' is forbidden in ssh_read"}
+                    if a in ("-d", "--data", "--data-raw", "--data-binary", "--data-urlencode", "-f", "--form", "-t", "--upload-file", "-o", "--output", "-k", "--config", "--trace", "--trace-ascii", "--dump-header") or a.startswith(("--data=", "--output=", "--config=", "--trace")):
+                        return {"ok": False, "reason": f"Mutating/output/config curl flag '{a}' is forbidden in ssh_read"}
                     if a in ("-x", "--request") and idx_a + 1 < len(args_lower) and args_lower[idx_a + 1] not in ("get", "head"):
                         return {"ok": False, "reason": f"Non-GET curl method '{args_lower[idx_a + 1]}' is forbidden in ssh_read"}
             if base == "systemctl":
@@ -894,6 +917,8 @@ class InventoryStore:
         pol = self.get_endpoint_policy(eid)
         if not pol.get("exists") or not pol.get("enabled"):
             return {"ok": False, "status": "BLOCKED", "error_code": "ENDPOINT_NOT_FOUND_OR_DISABLED", "error": pol.get("reason", "Endpoint disabled or missing")}
+        if not pol.get("read_allowed"):
+            return {"ok": False, "status": "BLOCKED", "error_code": "READ_NOT_ALLOWED_ON_ENDPOINT", "error": pol.get("reason", "Endpoint read not allowed")}
         if pol.get("protocol") != "SSH":
             return {"ok": False, "status": "BLOCKED", "error_code": "UNSUPPORTED_SSH_PROTOCOL", "error": f"Endpoint protocol is {pol.get('protocol')}, expected SSH"}
         check = self.classify_ssh_readonly_command(command)

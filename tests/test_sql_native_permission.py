@@ -106,6 +106,7 @@ class TestSqlNativePermission(unittest.TestCase):
             fake_cur = mock.MagicMock()
             fake_cur.description = [("x",)]
             fake_cur.fetchall.return_value = [(1,)]
+            fake_cur.nextset.return_value = False
             fake_conn = mock.MagicMock()
             fake_conn.__enter__.return_value = fake_conn
             fake_conn.cursor.return_value.__enter__.return_value = fake_cur
