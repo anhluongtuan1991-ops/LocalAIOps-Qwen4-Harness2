@@ -207,13 +207,28 @@ def configure_portal_opencode_permissions(ws_dir: Path, data_dir: Path) -> Path:
     perm.setdefault("db_read", "allow")
     perm.setdefault("ssh_read", "allow")
     cfg["permission"] = perm
-    # A03: Resolve actual runtime-allocated context for the active model (never hardcode or use n_ctx_train)
+    # A03: Resolve actual runtime-allocated context bound to the active Strata provider port & model
     resolved_ctx: int | None = None
     env_ctx = os.environ.get("AIOPS_STRATA_CONTEXT", "").strip()
     if env_ctx.isdigit() and int(env_ctx) > 0:
         resolved_ctx = int(env_ctx)
+    provider = cfg.get("provider")
+    if not isinstance(provider, dict):
+        provider = {}
+    strata_prov = provider.get("strata")
+    if not isinstance(strata_prov, dict):
+        strata_prov = {}
+    base_url = str(((strata_prov.get("options") or {}).get("baseURL")) or "http://127.0.0.1:8080/v1")
+    target_port = "8080"
+    try:
+        from urllib.parse import urlparse
+        parsed_u = urlparse(base_url)
+        if parsed_u.port:
+            target_port = str(parsed_u.port)
+    except Exception:
+        pass
+    target_model_id = "qwen4-35b-a3b-compact"
     if resolved_ctx is None:
-        # Inspect running Strata process --max-context or launch config matching active model
         try:
             proc_root = Path("/proc")
             if proc_root.is_dir():
@@ -226,47 +241,47 @@ def configure_portal_opencode_permissions(ws_dir: Path, data_dir: Path) -> Path:
                         continue
                     args = [a for a in raw_cmd.decode("utf-8", errors="replace").split("\x00") if a]
                     joined = " ".join(args)
-                    if "strata" in joined and ("--serve" in args or "serve.server" in joined):
-                        if "--max-context" in args:
-                            idx_mc = args.index("--max-context")
-                            if idx_mc + 1 < len(args) and args[idx_mc + 1].isdigit():
-                                resolved_ctx = int(args[idx_mc + 1])
+                    if "strata" not in joined or ("--serve" not in args and "serve.server" not in joined):
+                        continue
+                    # Match port & model pack when present in cmdline
+                    port_match = ("--port" not in args) or (args.index("--port") + 1 < len(args) and args[args.index("--port") + 1] == target_port)
+                    model_match = ("qwen4-35b-a3b" in joined.lower()) or (target_model_id in joined.lower())
+                    if not (port_match and model_match):
+                        continue
+                    if "--max-context" in args:
+                        idx_mc = args.index("--max-context")
+                        if idx_mc + 1 < len(args) and args[idx_mc + 1].isdigit():
+                            resolved_ctx = int(args[idx_mc + 1])
+                            break
+                    if "--config" in args:
+                        idx_cfg = args.index("--config")
+                        if idx_cfg + 1 < len(args) and Path(args[idx_cfg + 1]).is_file():
+                            lcfg = json.loads(Path(args[idx_cfg + 1]).read_text(encoding="utf-8"))
+                            mc = lcfg.get("max_context") or lcfg.get("context")
+                            if isinstance(mc, int) and mc > 0:
+                                resolved_ctx = mc
                                 break
-                        if "--config" in args:
-                            idx_cfg = args.index("--config")
-                            if idx_cfg + 1 < len(args) and Path(args[idx_cfg + 1]).is_file():
-                                lcfg = json.loads(Path(args[idx_cfg + 1]).read_text(encoding="utf-8"))
-                                mc = lcfg.get("max_context") or lcfg.get("context")
-                                if isinstance(mc, int) and mc > 0:
-                                    resolved_ctx = mc
-                                    break
         except Exception:
             pass
     if resolved_ctx is None:
         try:
             import urllib.request
-            with urllib.request.urlopen("http://127.0.0.1:8080/props", timeout=1.5) as r:
+            with urllib.request.urlopen(f"http://127.0.0.1:{target_port}/props", timeout=1.5) as r:
                 pdata = json.loads(r.read().decode("utf-8", errors="replace"))
                 n_ctx = (pdata.get("default_generation_settings") or {}).get("n_ctx")
                 if isinstance(n_ctx, int) and n_ctx > 0:
                     resolved_ctx = n_ctx
         except Exception:
             pass
-    provider = cfg.get("provider")
-    if not isinstance(provider, dict):
-        provider = {}
-    strata_prov = provider.get("strata")
-    if not isinstance(strata_prov, dict):
-        strata_prov = {}
     strata_models = strata_prov.get("models")
     if not isinstance(strata_models, dict):
         strata_models = {}
-    qwen_model = strata_models.get("qwen4-35b-a3b-compact")
+    qwen_model = strata_models.get(target_model_id)
     if not isinstance(qwen_model, dict):
         qwen_model = {}
     if resolved_ctx is not None:
         qwen_model["limit"] = {"context": resolved_ctx, "output": 16384}
-        strata_models["qwen4-35b-a3b-compact"] = qwen_model
+        strata_models[target_model_id] = qwen_model
         strata_prov["models"] = strata_models
         provider["strata"] = strata_prov
         cfg["provider"] = provider

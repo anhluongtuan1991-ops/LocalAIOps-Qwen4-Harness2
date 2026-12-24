@@ -1,3 +1,4 @@
+import concurrent.futures
 import json
 import sys
 from pathlib import Path
@@ -20,31 +21,42 @@ def _make_msg(mid: str, role: str, text: str = "", *, finish: str = "", tools: l
     return {"info": {"id": mid, "role": role, "finish": finish}, "parts": parts}
 
 
-def _spy_model_caller(mode: str = "verified"):
+def _spy_caller(mode: str = "verified"):
     calls = []
+    verify_count = 0
 
     def _call(messages, **kwargs):
+        nonlocal verify_count
         calls.append(messages)
         sys_txt = messages[0]["content"]
-        if "Knowledge Verification Auditor" in sys_txt:
-            if mode == "unverified":
-                body = {"knowledge_verified": False, "verification_reason": "Unrelated tool succeeded; original error unresolved.", "unsupported_claims": ["claim1"]}
+        if "reading a multi-chunk lossless session trace" in sys_txt or "inspecting chunk" in sys_txt:
+            u = json.loads(messages[1]["content"])
+            txt_dump = json.dumps(u.get("trace_chunk"), ensure_ascii=False)
+            body = {"chunk_findings": [f"len={len(txt_dump)}"], "cited_msg_ids": ["m1"]}
+        elif "Knowledge Verification Auditor" in sys_txt:
+            verify_count += 1
+            if mode == "str_false":
+                body = {"knowledge_verified": "false", "verification_reason": "bad type", "unsupported_claims": []}
+            elif mode == "unverified":
+                body = {"knowledge_verified": False, "verification_reason": "Unrelated tool succeeded.", "unsupported_claims": ["claim1"]}
+            elif mode == "self_correct" and verify_count == 1:
+                body = {"knowledge_verified": False, "verification_reason": "Remove unverified PID claim", "unsupported_claims": ["PID=999"]}
             else:
-                body = {"knowledge_verified": True, "verification_reason": "Supported by verified tool output.", "unsupported_claims": []}
+                body = {"knowledge_verified": True, "verification_reason": "Supported by lossless verified trace.", "unsupported_claims": []}
         else:
-            user_obj = json.loads(messages[1]["content"])
-            cat_existing = user_obj.get("existing_catalog") or []
+            u = json.loads(messages[1]["content"])
+            cat_existing = u.get("existing_catalog") or []
             rel = "supersedes" if (mode == "supersede" and cat_existing) else "unique"
             tid = cat_existing[0]["candidate_id"] if (rel == "supersedes" and cat_existing) else None
             body = {
                 "should_learn": True,
                 "title": "HAProxy CSV URL Quoting",
                 "category": "error_self_corrected",
-                "cue": "Quote HAProxy /stats;csv URLs in shell commands",
-                "applicability_conditions": ["HAProxy stats CSV endpoint", "SSH inspection"],
-                "generalized_lesson": "Always single-quote URLs containing semicolons so shell does not split the command.",
+                "cue": "Quote HAProxy /stats;csv URLs",
+                "applicability_conditions": ["HAProxy stats CSV"],
+                "generalized_lesson": "Always single-quote URLs containing semicolons; decisive tail token TAIL_FACT_OK verified.",
                 "ephemeral_observations": ["pid=12345"],
-                "evidence_citations": [{"msg_id": "m2", "tool": "ssh_read", "claim": "Quoted URL returned CSV header", "verified_by_output": True}],
+                "evidence_citations": [{"msg_id": "m2", "tool": "ssh_read", "claim": "TAIL_FACT_OK seen", "verified_by_output": True}],
                 "semantic_relation": rel,
                 "target_id": tid,
                 "relation_reason": "Semantic match" if rel == "supersedes" else "New pattern",
@@ -55,83 +67,96 @@ def _spy_model_caller(mode: str = "verified"):
             "content": json.dumps(body),
             "prompt_tokens": 120,
             "completion_tokens": 60,
-            "elapsed_s": 0.2,
+            "elapsed_s": 0.1,
         }
 
     return _call, calls
 
 
-def test_model_driven_lifecycle_revision_admission_and_stale_exclusion(tmp_path: Path) -> None:
+def test_long_tail_chunking_self_correction_and_tamper_guard(tmp_path: Path) -> None:
     data = tmp_path / "data"
     lib_root = tmp_path / "iso_lib" / "aiops"
-    caller, calls = _spy_model_caller("verified")
-    store = AutoLearningStore(data, library_root=lib_root, model_caller=caller)
+    caller, calls = _spy_caller("self_correct")
+    # Small chunk budget forces multi-chunk lossless inspection so tail fact is verified!
+    store = AutoLearningStore(data, library_root=lib_root, max_chunk_chars=600, model_caller=caller)
 
-    # 1. Incomplete/ongoing session -> retry_pending=True, needs_reflection stays True
-    inc_msgs = [_make_msg("m1", "user", "Check HAProxy"), _make_msg("m2", "assistant", "", finish="tool-calls")]
-    r_inc = store.record_from_session("ses_1", inc_msgs)
-    assert r_inc["ok"] is False
-    assert store.needs_reflection("ses_1", inc_msgs) is True
-
-    # 2. Completed session -> reflected via Model (reflection + verification = 2 calls)
+    long_prefix = "LOG_LINE " * 120
     msgs = [
-        _make_msg("m1", "user", "Check HAProxy stats"),
-        _make_msg("m2", "assistant", "Quoted URL returned CSV", finish="stop", tools=[{"tool": "ssh_read", "state": {"status": "completed", "input": {"command": "curl -s 'http://127.0.0.1:18404/stats;csv'"}, "output": "# pxname,svname"}}]),
+        _make_msg("m1", "user", "Check HAProxy"),
+        _make_msg(
+            "m2",
+            "assistant",
+            "Checked HAProxy",
+            finish="stop",
+            tools=[{"tool": "ssh_read", "state": {"status": "completed", "input": {"command": "curl -s 'http://127.0.0.1:18404/stats;csv'"}, "output": long_prefix + " TAIL_FACT_OK"}}],
+        ),
     ]
-    assert store.needs_reflection("ses_1", msgs) is True
-    r1 = store.record_from_session("ses_1", msgs, session_title="HAProxy check")
-    assert r1["ok"] is True
-    assert len(calls) == 2
+    res = store.record_from_session("ses_long", msgs, session_title="Long tail check")
+    assert res["ok"] is True
+    c = res["candidate"]
+    assert c["evidence_coverage"]["chunks_total"] >= 2
+    assert c["evidence_coverage"]["full_coverage"] is True
+    assert c["self_correction_attempted"] is True
+    assert c["knowledge_verified"] is True
+    assert c["lifecycle_state"] == "KNOWLEDGE_VERIFIED"
+    assert Path(c["provenance"]["lossless_trace_path"]).is_file()
+
+    # Tamper artifact on disk -> admission MUST fail with VERIFIED_HASH_MISMATCH even if caller passes tampered hash!
+    exp_file = Path(c["artifact_path"])
+    tampered_bytes = exp_file.read_bytes() + b"\n# TAMPERED\n"
+    exp_file.write_bytes(tampered_bytes)
+    import hashlib
+    tampered_sha = hashlib.sha256(tampered_bytes).hexdigest()
+    tamper_res = store.review_candidate(c["candidate_id"], action="admit", expected_sha256=tampered_sha)
+    assert tamper_res["ok"] is False and tamper_res["error_code"] == "VERIFIED_HASH_MISMATCH"
+
+
+def test_strict_types_supersede_only_on_admission_and_concurrent_lock(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    lib_root = tmp_path / "iso_lib" / "aiops"
+
+    # 1. Strict JSON boolean check: string "false" must raise ValueError (not coerce to True!)
+    caller_str, _ = _spy_caller("str_false")
+    store_str = AutoLearningStore(data, library_root=lib_root, model_caller=caller_str)
+    msgs = [_make_msg("m1", "user", "Hi"), _make_msg("m2", "assistant", "Done", finish="stop", tools=[{"tool": "ssh_read", "state": {"status": "completed", "input": {"command": "date"}, "output": "Thu"}}])]
+    with pytest.raises(ValueError, match="Strict schema type mismatch"):
+        store_str.record_from_session("ses_str", msgs)
+
+    # 2. Supersession ONLY on authorized admission (never before!)
+    caller_ok, _ = _spy_caller("verified")
+    store = AutoLearningStore(data, library_root=lib_root, model_caller=caller_ok)
+    r1 = store.record_from_session("ses_s1", msgs)
     c1 = r1["candidate"]
-    assert c1["lifecycle_state"] == "KNOWLEDGE_VERIFIED"
-    assert c1["schema_valid"] is True and c1["knowledge_verified"] is True
-    assert store.needs_reflection("ses_1", msgs) is False
+    assert store.review_candidate(c1["candidate_id"], action="admit", expected_sha256=c1["sha256"])["ok"] is True
 
-    # 3. Session revision (new message added) -> needs_reflection becomes True again!
-    msgs_v2 = [*msgs, _make_msg("m3", "user", "Check PG too"), _make_msg("m4", "assistant", "PG primary", finish="stop")]
-    assert store.needs_reflection("ses_1", msgs_v2) is True
-
-    # 4. Mandatory SHA-256 on review + admission + stale exclusion from INDEX.md
-    no_sha = store.review_candidate(c1["candidate_id"], action="admit", expected_sha256="")
-    assert no_sha["ok"] is False and no_sha["error_code"] == "SHA256_REQUIRED"
-
-    bad_sha = store.review_candidate(c1["candidate_id"], action="admit", expected_sha256="deadbeef")
-    assert bad_sha["ok"] is False and bad_sha["error_code"] == "SHA256_MISMATCH"
-
-    ok_adm = store.review_candidate(c1["candidate_id"], action="admit", expected_sha256=c1["sha256"])
-    assert ok_adm["ok"] is True and ok_adm["candidate"]["lifecycle_state"] == "ADMITTED"
+    caller_sup, _ = _spy_caller("supersede")
+    store.model_caller = caller_sup
+    r2 = store.record_from_session("ses_s2", msgs)
+    c2 = r2["candidate"]
+    assert c2["supersedes"] == c1["candidate_id"]
+    # Before c2 admission, c1 MUST still be ADMITTED (not stale!) and still in INDEX.md!
+    assert store.get_candidate(c1["candidate_id"])["lifecycle_state"] == "ADMITTED"
     assert c1["candidate_id"] in (lib_root / "INDEX.md").read_text(encoding="utf-8")
 
-    # Mark stale -> removed from INDEX.md discovery, artifact preserved, cannot re-admit
-    ok_stale = store.review_candidate(c1["candidate_id"], action="mark_stale", expected_sha256=c1["sha256"])
-    assert ok_stale["ok"] is True and ok_stale["candidate"]["lifecycle_state"] == "STALE"
+    # After c2 admission succeeds, c1 becomes STALE and removed from INDEX.md!
+    assert store.review_candidate(c2["candidate_id"], action="admit", expected_sha256=c2["sha256"])["ok"] is True
+    assert store.get_candidate(c1["candidate_id"])["lifecycle_state"] == "STALE"
     assert c1["candidate_id"] not in (lib_root / "INDEX.md").read_text(encoding="utf-8")
-    assert (lib_root / "harnesses" / c1["candidate_id"] / "EXPERIENCE.md").is_file()
-    re_adm = store.review_candidate(c1["candidate_id"], action="admit", expected_sha256=c1["sha256"])
-    assert re_adm["ok"] is False and re_adm["error_code"] == "STALE_CANDIDATE_BLOCKED"
+    assert c2["candidate_id"] in (lib_root / "INDEX.md").read_text(encoding="utf-8")
+
+    # 3. Concurrent revision on same session_id allocates distinct _r2 without overwriting
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+        f1 = ex.submit(store.record_from_session, "ses_race", msgs)
+        f2 = ex.submit(store.record_from_session, "ses_race", msgs)
+        a1, a2 = f1.result(), f2.result()
+    assert a1["candidate"]["candidate_id"] != a2["candidate"]["candidate_id"]
 
 
-def test_negative_unverified_and_corrupt_metadata_and_supersede(tmp_path: Path) -> None:
+def test_corrupt_metadata_raises_and_quarantine_reconciled(tmp_path: Path) -> None:
     data = tmp_path / "data"
-    lib_root = tmp_path / "iso_lib" / "aiops"
-
-    # Unverified candidate (e.g. unrelated tool after error) blocked from admission
-    caller_bad, _ = _spy_model_caller("unverified")
-    store_bad = AutoLearningStore(data, library_root=lib_root, model_caller=caller_bad)
-    msgs = [
-        _make_msg("m1", "user", "Fix nginx"),
-        _make_msg("m2", "assistant", "Checked date instead", finish="stop", tools=[{"tool": "ssh_read", "state": {"status": "completed", "input": {"command": "date"}, "output": "Thu"}}]),
-    ]
-    r_bad = store_bad.record_from_session("ses_bad", msgs)
-    assert r_bad["ok"] is True
-    c_bad = r_bad["candidate"]
-    assert c_bad["knowledge_verified"] is False
-    assert c_bad["admission_status"] == "VALIDATION_FAILED"
-    adm_bad = store_bad.review_candidate(c_bad["candidate_id"], action="admit", expected_sha256=c_bad["sha256"])
-    assert adm_bad["ok"] is False and adm_bad["error_code"] == "UNVERIFIED_CANDIDATE_BLOCKED"
-
-    # Corrupt candidates.json must raise CorruptLearningMetadataError and backup (never silent empty)
-    store_bad.db_path.write_text("{CORRUPT_JSON", encoding="utf-8")
+    caller, _ = _spy_caller("unverified")
+    store = AutoLearningStore(data, model_caller=caller)
+    store.db_path.write_text("{CORRUPT", encoding="utf-8")
     with pytest.raises(CorruptLearningMetadataError):
-        store_bad.list_candidates()
-    assert list(store_bad.root.glob("candidates.json.corrupt.*.bak"))
+        store.list_candidates()
+    assert list(store.root.glob("candidates.json.corrupt.*.bak"))

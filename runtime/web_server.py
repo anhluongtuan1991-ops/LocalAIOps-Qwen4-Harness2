@@ -1093,7 +1093,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/learning/status":
             enabled = os.environ.get("AIOPS_AUTO_LEARNING_REFLECTION", "1") != "0"
             try:
-                summary = AUTO_LEARNING_STORE.status_summary(auto_reflection_enabled=enabled, last_watcher_error=LAST_LEARNING_WATCHER_ERROR)
+                summary = AUTO_LEARNING_STORE.status_summary(
+                    auto_reflection_enabled=enabled,
+                    last_watcher_error=LAST_LEARNING_WATCHER_ERROR,
+                    per_session_errors=LEARNING_PER_SESSION_ERRORS,
+                )
                 self._send_json(200, {"ok": True, **summary})
             except Exception as exc:
                 self._send_json(500, {"ok": False, "error_code": "LEARNING_METADATA_CORRUPT", "error": str(exc)})
@@ -1826,10 +1830,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 LAST_LEARNING_WATCHER_ERROR: str | None = None
+LEARNING_PER_SESSION_ERRORS: dict[str, str] = {}
 
 
 def _auto_learning_watcher() -> None:
-    """Background watcher: reflect revised/completed portal_live sessions (never auto-promotes, no 15-session cap)."""
+    """Background watcher: yields to active chat/Strata slots, isolates per-session errors, uses revision checkpoints."""
     global LAST_LEARNING_WATCHER_ERROR
     import urllib.request as _ur
 
@@ -1838,8 +1843,16 @@ def _auto_learning_watcher() -> None:
     qdir = urllib.parse.quote(ws_dir, safe="")
     while True:
         try:
+            # MD-07: Prioritize active user chat & 3-session parallel workloads
+            slot_st = _query_strata_slot_status()
+            if slot_st.get("status") != "measured" or (slot_st.get("running") or 0) > 0:
+                time.sleep(10)
+                continue
             with _ur.urlopen(f"{oc_url}/session/status?directory={qdir}", timeout=4) as rs:
                 statuses = json.loads(rs.read().decode("utf-8", errors="replace")) or {}
+            if isinstance(statuses, dict) and any((v or {}).get("type") == "busy" for v in statuses.values()):
+                time.sleep(10)
+                continue
             with _ur.urlopen(f"{oc_url}/session?directory={qdir}", timeout=6) as r:
                 sessions = json.loads(r.read().decode("utf-8", errors="replace")) or []
             if isinstance(sessions, list):
@@ -1848,13 +1861,18 @@ def _auto_learning_watcher() -> None:
                 sid = str(s.get("id") or "")
                 if not sid:
                     continue
-                st_type = (statuses.get(sid) or {}).get("type", "idle") if isinstance(statuses, dict) else "idle"
-                if st_type == "busy":
-                    continue
-                with _ur.urlopen(f"{oc_url}/session/{urllib.parse.quote(sid, safe='')}/message?directory={qdir}", timeout=6) as rm:
-                    msgs = json.loads(rm.read().decode("utf-8", errors="replace")) or []
-                if AUTO_LEARNING_STORE.needs_reflection(sid, msgs):
-                    AUTO_LEARNING_STORE.record_from_session(sid, msgs, session_title=str(s.get("title") or ""))
+                # Re-check chat priority before reflecting each session
+                slot_now = _query_strata_slot_status()
+                if (slot_now.get("running") or 0) > 0:
+                    break
+                try:
+                    with _ur.urlopen(f"{oc_url}/session/{urllib.parse.quote(sid, safe='')}/message?directory={qdir}", timeout=6) as rm:
+                        msgs = json.loads(rm.read().decode("utf-8", errors="replace")) or []
+                    if AUTO_LEARNING_STORE.needs_reflection(sid, msgs):
+                        AUTO_LEARNING_STORE.record_from_session(sid, msgs, session_title=str(s.get("title") or ""))
+                    LEARNING_PER_SESSION_ERRORS.pop(sid, None)
+                except Exception as sess_exc:
+                    LEARNING_PER_SESSION_ERRORS[sid] = f"{type(sess_exc).__name__}: {sess_exc}"
             LAST_LEARNING_WATCHER_ERROR = None
         except Exception as exc:
             LAST_LEARNING_WATCHER_ERROR = f"{type(exc).__name__}: {exc}"

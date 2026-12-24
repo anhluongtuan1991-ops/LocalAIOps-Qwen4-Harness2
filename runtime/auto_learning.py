@@ -1,11 +1,13 @@
 """Model-Driven Automatic Learning & Knowledge Lifecycle (compatible with Harness² 39/39).
 
-Zero rule-based/regex/keyword semantic classification, zero line-slicing, zero
-lexical-only dedup. All semantic analysis, category identification, knowledge
-generalization, semantic deduplication, and independent-evidence verification
-are performed by the LLM (`qwen4-35b-a3b-compact`) against authoritative
-OpenCode session traces, while Python enforces schemas, SHA-256 integrity,
-revision checkpoints, quarantine, and controlled Owner admission.
+Implements MD-01 through MD-08 and the Content Integrity Mandate:
+- Lossless raw trace storage + chunked Model inspection (zero silent slicing).
+- Strict JSON type checking for all Model outputs.
+- Independent Model Knowledge Verification + bounded Self-Correction loop.
+- Full relevant catalog semantic deduplication (no arbitrary last-20 cutoff).
+- Supersession ONLY upon successful authorized Owner admission with rollback.
+- Exact artifact SHA-256 & source revision binding on admission.
+- Per-session locking, revision checkpoints, and chat-priority watcher yielding.
 """
 from __future__ import annotations
 
@@ -13,6 +15,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import threading
 import time
 import urllib.error
@@ -33,6 +36,7 @@ LEARNING_CATEGORIES = (
 
 DEFAULT_STRATA_CHAT_URL = os.environ.get("AIOPS_STRATA_CHAT_URL", "http://127.0.0.1:8080/v1/chat/completions")
 DEFAULT_MODEL_ID = os.environ.get("AIOPS_LEARNING_MODEL", "qwen4-35b-a3b-compact")
+DEFAULT_TRACE_CHUNK_CHARS = int(os.environ.get("AIOPS_LEARNING_CHUNK_CHARS", "120000"))
 
 
 class CorruptLearningMetadataError(RuntimeError):
@@ -49,6 +53,29 @@ def _sha256_bytes(data: bytes) -> str:
 
 def _sha256_text(text: str) -> str:
     return _sha256_bytes(text.encode("utf-8"))
+
+
+def _require_bool(obj: dict[str, Any], key: str) -> bool:
+    val = obj.get(key)
+    if not isinstance(val, bool):
+        raise ValueError(f"Strict schema type mismatch: '{key}' must be boolean, got {type(val).__name__} ({val!r})")
+    return val
+
+
+def _require_str(obj: dict[str, Any], key: str, *, allow_empty: bool = False) -> str:
+    val = obj.get(key)
+    if not isinstance(val, str):
+        raise ValueError(f"Strict schema type mismatch: '{key}' must be string, got {type(val).__name__}")
+    if not allow_empty and not val.strip():
+        raise ValueError(f"Strict schema error: '{key}' must be non-empty string")
+    return val.strip()
+
+
+def _require_str_list(obj: dict[str, Any], key: str) -> list[str]:
+    val = obj.get(key)
+    if not isinstance(val, list) or not all(isinstance(x, str) for x in val):
+        raise ValueError(f"Strict schema type mismatch: '{key}' must be list[str]")
+    return [x.strip() for x in val if x.strip()]
 
 
 def _extract_json_object(raw_text: str) -> dict[str, Any]:
@@ -114,13 +141,21 @@ def default_strata_model_caller(
     }
 
 
-def _compact_authoritative_trace(messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], set[str]]:
-    """Build deterministic compact representation of authoritative OpenCode messages with real IDs."""
-    compact: list[dict[str, Any]] = []
+def _build_lossless_trace(messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], set[str], bool]:
+    """Build a 100% lossless trace (zero character/line truncation) with authoritative message IDs."""
+    trace_out: list[dict[str, Any]] = []
     valid_msg_ids: set[str] = set()
+    all_authoritative_ids = True
     for idx, msg in enumerate(messages):
         info = msg.get("info") or {}
-        mid = str(info.get("id") or f"msg_{idx}")
+        raw_mid = info.get("id")
+        if isinstance(raw_mid, str) and raw_mid.strip():
+            mid = raw_mid.strip()
+            auth_id = True
+        else:
+            mid = f"unindexed_msg_{idx}"
+            auth_id = False
+            all_authoritative_ids = False
         valid_msg_ids.add(mid)
         role = str(info.get("role") or "")
         finish = str(info.get("finish") or "")
@@ -128,9 +163,9 @@ def _compact_authoritative_trace(messages: list[dict[str, Any]]) -> tuple[list[d
         for part in (msg.get("parts") or []):
             ptype = part.get("type")
             if ptype == "text":
-                txt = str(part.get("text") or "").strip()
-                if txt:
-                    parts_out.append({"type": "text", "text": txt[:1500]})
+                txt = str(part.get("text") or "")
+                if txt.strip():
+                    parts_out.append({"type": "text", "text": txt})
             elif ptype == "tool":
                 st = part.get("state") or {}
                 parts_out.append(
@@ -139,11 +174,60 @@ def _compact_authoritative_trace(messages: list[dict[str, Any]]) -> tuple[list[d
                         "tool": str(part.get("tool") or ""),
                         "status": str(st.get("status") or ""),
                         "input": st.get("input"),
-                        "output": str(st.get("output") or st.get("error") or "")[:800],
+                        "output": str(st.get("output") or ""),
+                        "error": str(st.get("error") or ""),
                     }
                 )
-        compact.append({"msg_id": mid, "role": role, "finish": finish, "parts": parts_out})
-    return compact, valid_msg_ids
+        trace_out.append(
+            {
+                "msg_id": mid,
+                "authoritative_id_present": auth_id,
+                "role": role,
+                "finish": finish,
+                "parts": parts_out,
+            }
+        )
+    return trace_out, valid_msg_ids, all_authoritative_ids
+
+
+def _chunk_lossless_trace(full_trace: list[dict[str, Any]], max_chunk_chars: int) -> list[list[dict[str, Any]]]:
+    """Split lossless trace into sequential chunks without dropping any message or field."""
+    if max_chunk_chars <= 0:
+        max_chunk_chars = DEFAULT_TRACE_CHUNK_CHARS
+    chunks: list[list[dict[str, Any]]] = []
+    cur_chunk: list[dict[str, Any]] = []
+    cur_chars = 0
+    for msg in full_trace:
+        msg_json = json.dumps(msg, ensure_ascii=False)
+        mlen = len(msg_json)
+        if cur_chunk and (cur_chars + mlen > max_chunk_chars):
+            chunks.append(cur_chunk)
+            cur_chunk = []
+            cur_chars = 0
+        # If a single message itself exceeds max_chunk_chars, split its parts or keep intact in its own chunk
+        if mlen > max_chunk_chars and len(msg.get("parts") or []) > 1:
+            for p_idx, part in enumerate(msg["parts"]):
+                part_slice = {
+                    "msg_id": msg["msg_id"],
+                    "authoritative_id_present": msg["authoritative_id_present"],
+                    "part_slice": f"{p_idx + 1}/{len(msg['parts'])}",
+                    "role": msg["role"],
+                    "finish": msg["finish"],
+                    "parts": [part],
+                }
+                plen = len(json.dumps(part_slice, ensure_ascii=False))
+                if cur_chunk and (cur_chars + plen > max_chunk_chars):
+                    chunks.append(cur_chunk)
+                    cur_chunk = []
+                    cur_chars = 0
+                cur_chunk.append(part_slice)
+                cur_chars += plen
+        else:
+            cur_chunk.append(msg)
+            cur_chars += mlen
+    if cur_chunk:
+        chunks.append(cur_chunk)
+    return chunks or [[]]
 
 
 def is_session_complete(messages: list[dict[str, Any]]) -> tuple[bool, str]:
@@ -159,75 +243,152 @@ def is_session_complete(messages: list[dict[str, Any]]) -> tuple[bool, str]:
     return True, "complete"
 
 
+def _build_full_catalog_view(existing_catalog: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Return full relevant catalog (no arbitrary last-20 cutoff, no lesson slicing)."""
+    out: list[dict[str, Any]] = []
+    for c in (existing_catalog or []):
+        st = str(c.get("admission_status") or "")
+        if st in ("REJECTED", "VALIDATION_FAILED") or c.get("stale_flag"):
+            continue
+        out.append(
+            {
+                "candidate_id": c.get("candidate_id"),
+                "category": c.get("category"),
+                "title": c.get("session_title"),
+                "cue": c.get("cue"),
+                "applicability_conditions": c.get("applicability_conditions"),
+                "generalized_lesson": c.get("generalized_lesson"),
+                "admission_status": st,
+            }
+        )
+    return out
+
+
 def model_reflect_session(
     session_id: str,
     messages: list[dict[str, Any]],
     *,
     session_title: str = "",
     existing_catalog: list[dict[str, Any]] | None = None,
+    correction_feedback: dict[str, Any] | None = None,
+    max_chunk_chars: int = DEFAULT_TRACE_CHUNK_CHARS,
     model_caller: Callable[..., dict[str, Any]] = default_strata_model_caller,
 ) -> dict[str, Any]:
-    """Ask the LLM to analyze an authoritative completed session, generalize knowledge, and check semantic dedup."""
+    """Lossless chunked Model reflection, semantic dedup across full catalog, and optional self-correction."""
     complete, comp_reason = is_session_complete(messages)
     if not complete:
         return {"eligible": False, "retry_pending": True, "reason": comp_reason}
 
-    compact_trace, valid_msg_ids = _compact_authoritative_trace(messages)
-    raw_trace_sha = _sha256_text(json.dumps(messages, sort_keys=True, ensure_ascii=False))
-    last_msg_id = compact_trace[-1]["msg_id"]
-    catalog_view = [
-        {
-            "candidate_id": c.get("candidate_id"),
-            "category": c.get("category"),
-            "title": c.get("session_title"),
-            "cue": c.get("cue"),
-            "generalized_lesson": str(c.get("generalized_lesson") or "")[:400],
-            "admission_status": c.get("admission_status"),
-        }
-        for c in (existing_catalog or [])[-20:]
-        if c.get("admission_status") not in ("REJECTED", "VALIDATION_FAILED")
-    ]
+    full_trace, valid_msg_ids, all_auth_ids = _build_lossless_trace(messages)
+    raw_trace_bytes = json.dumps(messages, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    raw_trace_sha = _sha256_bytes(raw_trace_bytes)
+    full_trace_chars = len(json.dumps(full_trace, ensure_ascii=False))
+    last_msg_id = full_trace[-1]["msg_id"]
 
-    sys_msg = (
-        "You are an AIOps Knowledge Reflection & Semantic Deduplication analyst. "
-        "Analyze the authoritative conversation trace and return ONLY a single valid JSON object (no markdown outside JSON). "
-        "Rules: "
-        "1) Decide `should_learn` (false for trivial greetings, simple math, or unresolved/unverified attempts). "
-        "2) Classify `category` semantically into one of: "
-        f"{', '.join(LEARNING_CATEGORIES)}. "
-        "3) Separate reusable generalized methodology (`generalized_lesson`, `applicability_conditions`, `cue`) from volatile/ephemeral runtime observations (`ephemeral_observations` like PIDs, timestamps, current disk counts). "
-        "4) Distinguish hypotheses and rejected operations from verified facts. "
-        "5) Cite exact `msg_id` values from the trace in `evidence_citations`: [{\"msg_id\": \"...\", \"tool\": \"...\", \"claim\": \"...\", \"verified_by_output\": true/false}]. "
-        "6) Compare semantically against `existing_catalog` (`semantic_relation`: \"unique\"|\"duplicate\"|\"supersedes\"|\"contradicts\", `target_id`: string|null, `relation_reason`: string)."
-    )
-    user_payload = json.dumps(
-        {
+    chunks = _chunk_lossless_trace(full_trace, max_chunk_chars)
+    catalog_view = _build_full_catalog_view(existing_catalog)
+
+    prior_notes: list[dict[str, Any]] = []
+    invocations: list[dict[str, Any]] = []
+    viewed_chars = 0
+    chunks_viewed = 0
+    final_parsed: dict[str, Any] = {}
+
+    for c_idx, chunk in enumerate(chunks):
+        chunk_str = json.dumps(chunk, ensure_ascii=False)
+        viewed_chars += len(chunk_str)
+        chunks_viewed += 1
+        is_last = (c_idx == len(chunks) - 1)
+
+        if not is_last:
+            sys_chunk = (
+                "You are an AIOps Knowledge Reflection analyst reading a multi-chunk lossless session trace. "
+                "Extract key facts, tool errors, fixes, verified outputs, and exact `msg_id`s from this chunk. "
+                "Return ONLY JSON: {\"chunk_findings\": [\"...\"], \"cited_msg_ids\": [\"...\"]}."
+            )
+            u_chunk = json.dumps(
+                {
+                    "session_id": session_id,
+                    "chunk": f"{c_idx + 1}/{len(chunks)}",
+                    "trace_chunk": chunk,
+                    "prior_chunk_findings": prior_notes,
+                },
+                ensure_ascii=False,
+            )
+            inv = model_caller([{"role": "system", "content": sys_chunk}, {"role": "user", "content": u_chunk}])
+            invocations.append(
+                {
+                    "stage": f"reflection_chunk_{c_idx + 1}",
+                    "request_id": inv.get("request_id"),
+                    "model": inv.get("model"),
+                    "input_sha256": _sha256_text(u_chunk),
+                    "prompt_tokens": inv.get("prompt_tokens", 0),
+                    "completion_tokens": inv.get("completion_tokens", 0),
+                    "elapsed_s": inv.get("elapsed_s", 0.0),
+                }
+            )
+            note_obj = _extract_json_object(inv.get("content") or "")
+            prior_notes.append(note_obj)
+            continue
+
+        sys_msg = (
+            "You are an AIOps Knowledge Reflection & Semantic Deduplication analyst. "
+            "Analyze the complete lossless conversation trace (and any prior chunk findings) and return ONLY a single valid JSON object. "
+            "Strict types required: "
+            "`should_learn` (boolean true/false, NEVER string), "
+            "`category` (one of: " + ", ".join(LEARNING_CATEGORIES) + "), "
+            "`title` (string), `cue` (string), "
+            "`applicability_conditions` (array of strings), "
+            "`generalized_lesson` (string), "
+            "`ephemeral_observations` (array of strings for volatile PIDs/timestamps/counts), "
+            "`evidence_citations` (array of {\"msg_id\": string, \"tool\": string, \"claim\": string, \"verified_by_output\": boolean}), "
+            "`semantic_relation` (\"unique\"|\"duplicate\"|\"supersedes\"|\"contradicts\"), "
+            "`target_id` (string or null), `relation_reason` (string). "
+            "If `correction_feedback` is provided, revise the lesson to remove or fix any unsupported claims using ONLY facts proven in the trace."
+        )
+        u_payload_obj: dict[str, Any] = {
             "session_id": session_id,
             "session_title": session_title,
-            "trace": compact_trace,
+            "chunk": f"{c_idx + 1}/{len(chunks)}",
+            "prior_chunk_findings": prior_notes,
+            "trace_chunk": chunk,
             "existing_catalog": catalog_view,
-        },
-        ensure_ascii=False,
-    )
-    inv_res = model_caller(
-        [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_payload}]
-    )
-    parsed = _extract_json_object(inv_res.get("content") or "")
-    reflection_invocation = {
-        "request_id": inv_res.get("request_id"),
-        "model": inv_res.get("model"),
-        "input_trace_sha256": raw_trace_sha,
-        "prompt_tokens": inv_res.get("prompt_tokens", 0),
-        "completion_tokens": inv_res.get("completion_tokens", 0),
-        "elapsed_s": inv_res.get("elapsed_s", 0.0),
-    }
+        }
+        if correction_feedback:
+            u_payload_obj["correction_feedback"] = correction_feedback
+        u_payload = json.dumps(u_payload_obj, ensure_ascii=False)
+        inv = model_caller([{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}])
+        invocations.append(
+            {
+                "stage": "reflection_final" if not correction_feedback else "reflection_self_correction",
+                "request_id": inv.get("request_id"),
+                "model": inv.get("model"),
+                "input_sha256": _sha256_text(u_payload),
+                "prompt_tokens": inv.get("prompt_tokens", 0),
+                "completion_tokens": inv.get("completion_tokens", 0),
+                "elapsed_s": inv.get("elapsed_s", 0.0),
+            }
+        )
+        final_parsed = _extract_json_object(inv.get("content") or "")
 
-    if not parsed.get("should_learn"):
+    coverage = {
+        "total_chars": full_trace_chars,
+        "viewed_chars": viewed_chars,
+        "chunks_total": len(chunks),
+        "chunks_viewed": chunks_viewed,
+        "full_coverage": chunks_viewed == len(chunks),
+        "authoritative_msg_ids_complete": all_auth_ids,
+    }
+    primary_inv = invocations[-1] if invocations else {}
+    should_learn = _require_bool(final_parsed, "should_learn")
+    if not should_learn:
         return {
             "eligible": False,
             "retry_pending": False,
-            "reason": str(parsed.get("skip_reason") or "model_determined_not_reusable"),
-            "model_invocation": reflection_invocation,
+            "reason": str(final_parsed.get("skip_reason") or "model_determined_not_reusable"),
+            "model_invocation": primary_inv,
+            "invocations": invocations,
+            "evidence_coverage": coverage,
             "checkpoint": {
                 "message_count": len(messages),
                 "last_message_id": last_msg_id,
@@ -235,21 +396,47 @@ def model_reflect_session(
             },
         }
 
+    category = _require_str(final_parsed, "category")
+    if category not in LEARNING_CATEGORIES:
+        raise ValueError(f"Strict schema error: invalid category '{category}'")
+    title = _require_str(final_parsed, "title")
+    cue = _require_str(final_parsed, "cue")
+    applicability = _require_str_list(final_parsed, "applicability_conditions")
+    generalized_lesson = _require_str(final_parsed, "generalized_lesson")
+    ephemeral_obs = _require_str_list(final_parsed, "ephemeral_observations") if "ephemeral_observations" in final_parsed else []
+    cites = final_parsed.get("evidence_citations")
+    if not isinstance(cites, list) or not cites:
+        raise ValueError("Strict schema error: 'evidence_citations' must be a non-empty list")
+    for c_item in cites:
+        if not isinstance(c_item, dict):
+            raise ValueError("Strict schema error: each citation must be an object")
+        _require_str(c_item, "msg_id")
+        _require_str(c_item, "claim")
+        _require_bool(c_item, "verified_by_output")
+
+    sem_rel = _require_str(final_parsed, "semantic_relation").lower()
+    if sem_rel not in ("unique", "duplicate", "supersedes", "contradicts"):
+        raise ValueError(f"Strict schema error: invalid semantic_relation '{sem_rel}'")
+    target_id = final_parsed.get("target_id")
+    if target_id is not None and not isinstance(target_id, str):
+        raise ValueError("Strict schema type mismatch: 'target_id' must be string or null")
+
     return {
         "eligible": True,
         "session_id": session_id,
-        "session_title": str(parsed.get("title") or session_title or "Learned Experience").strip()[:200],
-        "category": str(parsed.get("category") or "").strip(),
-        "cue": str(parsed.get("cue") or "").strip()[:240],
-        "applicability_conditions": [str(x).strip() for x in (parsed.get("applicability_conditions") or []) if str(x).strip()],
-        "generalized_lesson": str(parsed.get("generalized_lesson") or "").strip(),
-        "ephemeral_observations": [str(x).strip() for x in (parsed.get("ephemeral_observations") or []) if str(x).strip()],
-        "evidence_citations": parsed.get("evidence_citations") if isinstance(parsed.get("evidence_citations"), list) else [],
+        "session_title": title[:200],
+        "category": category,
+        "cue": cue[:240],
+        "applicability_conditions": applicability,
+        "generalized_lesson": generalized_lesson,
+        "ephemeral_observations": ephemeral_obs,
+        "evidence_citations": cites,
         "semantic_relation": {
-            "relation": str(parsed.get("semantic_relation") or "unique").strip().lower(),
-            "target_id": parsed.get("target_id"),
-            "reason": str(parsed.get("relation_reason") or "").strip(),
+            "relation": sem_rel,
+            "target_id": target_id,
+            "reason": str(final_parsed.get("relation_reason") or "").strip(),
         },
+        "evidence_coverage": coverage,
         "provenance": {
             "source_type": "model_driven_session_reflection",
             "session_id": session_id,
@@ -258,7 +445,8 @@ def model_reflect_session(
             "last_message_id": last_msg_id,
             "extracted_at": _now_iso(),
             "auto_promoted": False,
-            "model_invocation": reflection_invocation,
+            "model_invocation": primary_inv,
+            "invocations": invocations,
         },
         "valid_msg_ids": sorted(valid_msg_ids),
     }
@@ -282,10 +470,11 @@ def validate_candidate_schema(cand: dict[str, Any], valid_msg_ids: set[str] | No
     cites = cand.get("evidence_citations")
     if not isinstance(cites, list) or not cites:
         return False, "Missing evidence_citations"
-    if valid_msg_ids is not None:
-        for c in cites:
-            if not isinstance(c, dict) or str(c.get("msg_id") or "") not in valid_msg_ids:
-                return False, f"Citation msg_id not found in authoritative session trace: {c}"
+    for c in cites:
+        if not isinstance(c, dict) or not isinstance(c.get("verified_by_output"), bool):
+            return False, "Invalid citation format or verified_by_output not boolean"
+        if valid_msg_ids is not None and str(c.get("msg_id") or "") not in valid_msg_ids:
+            return False, f"Citation msg_id not found in authoritative session trace: {c.get('msg_id')}"
     return True, "Schema and provenance anchors valid"
 
 
@@ -293,50 +482,90 @@ def model_verify_knowledge(
     cand: dict[str, Any],
     messages: list[dict[str, Any]],
     *,
+    max_chunk_chars: int = DEFAULT_TRACE_CHUNK_CHARS,
     model_caller: Callable[..., dict[str, Any]] = default_strata_model_caller,
 ) -> dict[str, Any]:
-    """Independent Model-driven verification against actual authoritative session outputs."""
-    compact_trace, _ = _compact_authoritative_trace(messages)
-    sys_msg = (
-        "You are an independent Knowledge Verification Auditor. "
-        "Verify whether the candidate lesson is genuinely supported by independent verified tool outputs or verified facts in the trace. "
-        "Reject if: (a) an error occurred and an unrelated tool succeeded without fixing the original error, "
-        "(b) claims contradict tool outputs, or (c) claims are unverified assertions without supporting evidence. "
-        "Return ONLY JSON: {\"knowledge_verified\": true/false, \"verification_reason\": \"...\", \"unsupported_claims\": [...]}."
-    )
-    user_payload = json.dumps(
-        {
-            "candidate": {
-                "category": cand.get("category"),
-                "generalized_lesson": cand.get("generalized_lesson"),
-                "applicability_conditions": cand.get("applicability_conditions"),
-                "evidence_citations": cand.get("evidence_citations"),
+    """Independent Model-driven verification against lossless authoritative session chunks."""
+    full_trace, _, _ = _build_lossless_trace(messages)
+    chunks = _chunk_lossless_trace(full_trace, max_chunk_chars)
+    coverage = cand.get("evidence_coverage") or {}
+    if coverage and not coverage.get("full_coverage"):
+        return {
+            "knowledge_verified": False,
+            "verification_reason": "Incomplete evidence coverage during reflection; cannot claim full verification.",
+            "unsupported_claims": ["incomplete_evidence_coverage"],
+            "verification_invocation": None,
+        }
+
+    # For multi-chunk traces, inspect all chunks in verification too (never truncate)
+    prior_ver_notes: list[dict[str, Any]] = []
+    ver_invocations: list[dict[str, Any]] = []
+    parsed: dict[str, Any] = {}
+    for c_idx, chunk in enumerate(chunks):
+        is_last = (c_idx == len(chunks) - 1)
+        if not is_last:
+            sys_c = (
+                "You are an independent Knowledge Verification Auditor inspecting chunk "
+                f"{c_idx + 1}/{len(chunks)} of a lossless trace. Record any errors, unresolved issues, or verified outputs relevant to the candidate. "
+                "Return ONLY JSON: {\"chunk_observations\": [\"...\"]}."
+            )
+            u_c = json.dumps({"candidate_lesson": cand.get("generalized_lesson"), "trace_chunk": chunk}, ensure_ascii=False)
+            inv = model_caller([{"role": "system", "content": sys_c}, {"role": "user", "content": u_c}])
+            ver_invocations.append({"stage": f"verify_chunk_{c_idx + 1}", "request_id": inv.get("request_id"), "model": inv.get("model"), "input_sha256": _sha256_text(u_c)})
+            prior_ver_notes.append(_extract_json_object(inv.get("content") or ""))
+            continue
+
+        sys_msg = (
+            "You are an independent Knowledge Verification Auditor. "
+            "Verify whether the candidate lesson is genuinely supported by independent verified tool outputs or verified facts in the trace. "
+            "Reject if: (a) an error occurred and an unrelated tool succeeded without fixing the original error, "
+            "(b) claims contradict tool outputs, or (c) claims are unverified assertions without supporting evidence. "
+            "Return ONLY JSON with strict types: "
+            "{\"knowledge_verified\": boolean (true/false), \"verification_reason\": string, \"unsupported_claims\": array of strings}."
+        )
+        u_payload = json.dumps(
+            {
+                "candidate": {
+                    "category": cand.get("category"),
+                    "generalized_lesson": cand.get("generalized_lesson"),
+                    "applicability_conditions": cand.get("applicability_conditions"),
+                    "evidence_citations": cand.get("evidence_citations"),
+                },
+                "prior_chunk_observations": prior_ver_notes,
+                "authoritative_trace_chunk": chunk,
             },
-            "authoritative_trace": compact_trace,
-        },
-        ensure_ascii=False,
-    )
-    inv_res = model_caller(
-        [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_payload}]
-    )
-    parsed = _extract_json_object(inv_res.get("content") or "")
+            ensure_ascii=False,
+        )
+        inv = model_caller([{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}])
+        ver_invocations.append(
+            {
+                "stage": "verify_final",
+                "request_id": inv.get("request_id"),
+                "model": inv.get("model"),
+                "input_sha256": _sha256_text(u_payload),
+                "prompt_tokens": inv.get("prompt_tokens", 0),
+                "completion_tokens": inv.get("completion_tokens", 0),
+                "elapsed_s": inv.get("elapsed_s", 0.0),
+            }
+        )
+        parsed = _extract_json_object(inv.get("content") or "")
+
+    k_verified = _require_bool(parsed, "knowledge_verified")
+    v_reason = _require_str(parsed, "verification_reason")
+    unsup = _require_str_list(parsed, "unsupported_claims") if "unsupported_claims" in parsed else []
     return {
-        "knowledge_verified": bool(parsed.get("knowledge_verified")),
-        "verification_reason": str(parsed.get("verification_reason") or "").strip(),
-        "unsupported_claims": parsed.get("unsupported_claims") if isinstance(parsed.get("unsupported_claims"), list) else [],
-        "verification_invocation": {
-            "request_id": inv_res.get("request_id"),
-            "model": inv_res.get("model"),
-            "prompt_tokens": inv_res.get("prompt_tokens", 0),
-            "completion_tokens": inv_res.get("completion_tokens", 0),
-            "elapsed_s": inv_res.get("elapsed_s", 0.0),
-        },
+        "knowledge_verified": k_verified,
+        "verification_reason": v_reason,
+        "unsupported_claims": unsup,
+        "verification_invocation": ver_invocations[-1] if ver_invocations else None,
+        "verification_invocations": ver_invocations,
     }
 
 
 def render_candidate_experience_md(cand: dict[str, Any]) -> str:
     prov = cand.get("provenance") or {}
     inv = prov.get("model_invocation") or {}
+    cov = cand.get("evidence_coverage") or {}
     lines = [
         f"# Experience Candidate — {cand['candidate_id']}",
         "",
@@ -345,6 +574,7 @@ def render_candidate_experience_md(cand: dict[str, Any]) -> str:
         f"- **Cue:** {cand.get('cue', '')}",
         f"- **Source Session:** `{cand.get('session_id', '')}` (msg_count={prov.get('message_count', 0)}, last_msg={prov.get('last_message_id', '')})",
         f"- **Raw Trace SHA-256:** `{prov.get('raw_trace_sha256', '')}`",
+        f"- **Evidence Coverage:** `chunks={cov.get('chunks_viewed', 1)}/{cov.get('chunks_total', 1)}`, `full_coverage={cov.get('full_coverage', True)}`",
         f"- **Reflection Request ID:** `{inv.get('request_id', '')}` (`{inv.get('model', '')}`)",
         f"- **Schema Valid:** `{cand.get('schema_valid', False)}` | **Knowledge Verified:** `{cand.get('knowledge_verified', False)}`",
         f"- **Applicability:** {', '.join(cand.get('applicability_conditions') or [])}",
@@ -368,38 +598,50 @@ def _compute_lifecycle_state(cand: dict[str, Any]) -> str:
     st = str(cand.get("admission_status") or "")
     if st == "REJECTED":
         return "REJECTED"
+    if st == "VALIDATION_FAILED":
+        return "FAILED_UNKNOWN"
     if cand.get("stale_flag"):
         return "STALE"
     if st == "ADMITTED":
         return "ADMITTED"
-    if cand.get("knowledge_verified"):
+    if cand.get("knowledge_verified") is True:
         return "KNOWLEDGE_VERIFIED"
-    if cand.get("schema_valid"):
+    if cand.get("schema_valid") is True:
         return "SCHEMA_VALID"
-    if st == "VALIDATION_FAILED":
-        return "FAILED_UNKNOWN"
     return "CANDIDATE_PENDING"
 
 
 class AutoLearningStore:
-    """Thread-safe lifecycle store with revision checkpoints, corrupt-metadata safety, and controlled admission."""
+    """Thread-safe lifecycle store with lossless traces, per-session locks, and SHA-256 bound admission."""
 
     def __init__(
         self,
         data_dir: Path,
         *,
         library_root: Path | None = None,
+        max_chunk_chars: int = DEFAULT_TRACE_CHUNK_CHARS,
         model_caller: Callable[..., dict[str, Any]] = default_strata_model_caller,
     ) -> None:
         self.data_dir = Path(data_dir)
         self.root = self.data_dir / "auto_learning"
         self.cand_dir = self.root / "candidates"
+        self.trace_dir = self.root / "traces"
         self.db_path = self.root / "candidates.json"
         self.library_root = Path(library_root) if library_root else (self.data_dir / "harness_library" / "aiops")
+        self.max_chunk_chars = max_chunk_chars
         self.model_caller = model_caller
         self._lock = threading.RLock()
+        self._session_locks_guard = threading.Lock()
+        self._session_locks: dict[str, threading.Lock] = {}
         self.root.mkdir(parents=True, exist_ok=True)
         self.cand_dir.mkdir(parents=True, exist_ok=True)
+        self.trace_dir.mkdir(parents=True, exist_ok=True)
+
+    def _get_session_lock(self, session_id: str) -> threading.Lock:
+        with self._session_locks_guard:
+            if session_id not in self._session_locks:
+                self._session_locks[session_id] = threading.Lock()
+            return self._session_locks[session_id]
 
     def _load(self) -> dict[str, Any]:
         if not self.db_path.is_file():
@@ -456,110 +698,170 @@ class AutoLearningStore:
                 c["lifecycle_state"] = _compute_lifecycle_state(c)
             return c
 
-    def record_from_session(self, session_id: str, messages: list[dict[str, Any]], *, session_title: str = "") -> dict[str, Any]:
-        """Run Model-driven reflection + semantic dedup + independent-evidence verification."""
-        with self._lock:
-            state = self._load()
-            existing_catalog = list((state.get("candidates") or {}).values())
+    def _allocate_candidate_id(self, cands: dict[str, Any], session_id: str, raw_sha: str) -> str:
+        """Allocate unique candidate_id without ever overwriting quarantined or distinct-revision history."""
+        base_id = f"auto_{_sha256_text(f'{session_id}:{raw_sha}')[:10]}"
+        if base_id not in cands:
+            return base_id
+        rev = 2
+        while f"{base_id}_r{rev}" in cands:
+            rev += 1
+        return f"{base_id}_r{rev}"
 
-        reflection = model_reflect_session(
-            session_id,
-            messages,
-            session_title=session_title,
-            existing_catalog=existing_catalog,
-            model_caller=self.model_caller,
-        )
-        if not reflection.get("eligible"):
+    def record_from_session(self, session_id: str, messages: list[dict[str, Any]], *, session_title: str = "") -> dict[str, Any]:
+        """Run lossless Model reflection -> verification -> bounded self-correction -> re-verification."""
+        sess_lock = self._get_session_lock(session_id)
+        with sess_lock:
             with self._lock:
                 state = self._load()
-                cp = reflection.get("checkpoint") or {}
+                existing_catalog = list((state.get("candidates") or {}).values())
+
+            # Persist full lossless authoritative trace first
+            raw_bytes = json.dumps(messages, sort_keys=True, ensure_ascii=False).encode("utf-8")
+            raw_sha = _sha256_bytes(raw_bytes)
+            trace_path = self.trace_dir / f"{session_id}_{raw_sha[:12]}.json"
+            if not trace_path.is_file():
+                tmp_tr = trace_path.with_suffix(".tmp")
+                tmp_tr.write_bytes(raw_bytes)
+                tmp_tr.replace(trace_path)
+
+            reflection = model_reflect_session(
+                session_id,
+                messages,
+                session_title=session_title,
+                existing_catalog=existing_catalog,
+                max_chunk_chars=self.max_chunk_chars,
+                model_caller=self.model_caller,
+            )
+            if not reflection.get("eligible"):
+                with self._lock:
+                    state = self._load()
+                    cp = reflection.get("checkpoint") or {}
+                    state["reflected_sessions"][session_id] = {
+                        "eligible": False,
+                        "retry_pending": bool(reflection.get("retry_pending")),
+                        "reason": reflection.get("reason"),
+                        "message_count": cp.get("message_count", len(messages)),
+                        "last_message_id": cp.get("last_message_id"),
+                        "raw_trace_sha256": cp.get("raw_trace_sha256", raw_sha),
+                        "lossless_trace_path": str(trace_path),
+                        "checked_at": _now_iso(),
+                    }
+                    self._save(state)
+                return {"ok": False, "eligible": False, "session_id": session_id, "reason": reflection.get("reason")}
+
+            valid_msg_ids = set(reflection.pop("valid_msg_ids", []))
+            schema_ok, schema_reason = validate_candidate_schema(reflection, valid_msg_ids)
+            ver_res = (
+                model_verify_knowledge(reflection, messages, max_chunk_chars=self.max_chunk_chars, model_caller=self.model_caller)
+                if schema_ok
+                else {
+                    "knowledge_verified": False,
+                    "verification_reason": f"Skipped verification because schema invalid: {schema_reason}",
+                    "unsupported_claims": [],
+                    "verification_invocation": None,
+                }
+            )
+
+            # Bounded 1-pass Model Self-Correction -> Re-verification when verification rejects claims
+            self_correction_attempted = False
+            initial_verification = None
+            if schema_ok and not ver_res["knowledge_verified"]:
+                self_correction_attempted = True
+                initial_verification = ver_res
+                revised = model_reflect_session(
+                    session_id,
+                    messages,
+                    session_title=session_title,
+                    existing_catalog=existing_catalog,
+                    correction_feedback={
+                        "verification_reason": ver_res["verification_reason"],
+                        "unsupported_claims": ver_res["unsupported_claims"],
+                    },
+                    max_chunk_chars=self.max_chunk_chars,
+                    model_caller=self.model_caller,
+                )
+                if revised.get("eligible"):
+                    rev_msg_ids = set(revised.pop("valid_msg_ids", []))
+                    rev_schema_ok, rev_schema_reason = validate_candidate_schema(revised, rev_msg_ids)
+                    if rev_schema_ok:
+                        reflection = revised
+                        schema_ok, schema_reason = rev_schema_ok, rev_schema_reason
+                        ver_res = model_verify_knowledge(
+                            reflection, messages, max_chunk_chars=self.max_chunk_chars, model_caller=self.model_caller
+                        )
+
+            with self._lock:
+                state = self._load()
+                cands = state["candidates"]
+                prov = reflection["provenance"]
+                prov["lossless_trace_path"] = str(trace_path)
+                msg_count = prov["message_count"]
+
+                rel = reflection.get("semantic_relation") or {}
+                rel_type = rel.get("relation") or "unique"
+                target_id = rel.get("target_id")
+                version = 1
+                supersedes: str | None = None
+                if rel_type == "supersedes" and isinstance(target_id, str) and target_id in cands:
+                    version = int(cands[target_id].get("version") or 1) + 1
+                    supersedes = target_id
+
+                candidate_id = self._allocate_candidate_id(cands, session_id, raw_sha)
+                cand_entry_dir = self.cand_dir / candidate_id
+                cand_entry_dir.mkdir(parents=True, exist_ok=True)
+                exp_path = cand_entry_dir / "EXPERIENCE.md"
+
+                cand: dict[str, Any] = {
+                    "candidate_id": candidate_id,
+                    **reflection,
+                    "version": version,
+                    "supersedes": supersedes,
+                    "dedup_status": rel_type,
+                    "schema_valid": schema_ok,
+                    "schema_reason": schema_reason,
+                    "knowledge_verified": bool(ver_res["knowledge_verified"]),
+                    "verification_reason": ver_res["verification_reason"],
+                    "unsupported_claims": ver_res["unsupported_claims"],
+                    "verification_invocation": ver_res["verification_invocation"],
+                    "self_correction_attempted": self_correction_attempted,
+                    "initial_verification": initial_verification,
+                    "stale_flag": False,
+                    "stale_reason": None,
+                    "admission_status": "CANDIDATE_PENDING_REVIEW" if (schema_ok and ver_res["knowledge_verified"]) else "VALIDATION_FAILED",
+                    "created_at": _now_iso(),
+                    "artifact_path": str(exp_path),
+                }
+                cand["lifecycle_state"] = _compute_lifecycle_state(cand)
+
+                md_bytes = render_candidate_experience_md(cand).encode("utf-8")
+                tmp_md = exp_path.with_suffix(".md.tmp")
+                tmp_md.write_bytes(md_bytes)
+                tmp_md.replace(exp_path)
+                art_sha = _sha256_bytes(md_bytes)
+                cand["sha256"] = art_sha
+                # MD-04: Bind verification to exact artifact SHA-256 and source revision
+                if cand["knowledge_verified"]:
+                    cand["verified_artifact_sha256"] = art_sha
+                    cand["verified_source_revision"] = raw_sha
+                else:
+                    cand["verified_artifact_sha256"] = None
+                    cand["verified_source_revision"] = None
+
+                # MD-03: NEVER mark old knowledge stale here; supersession happens ONLY upon authorized admission!
+                cands[candidate_id] = cand
                 state["reflected_sessions"][session_id] = {
-                    "eligible": False,
-                    "retry_pending": bool(reflection.get("retry_pending")),
-                    "reason": reflection.get("reason"),
-                    "message_count": cp.get("message_count", len(messages)),
-                    "last_message_id": cp.get("last_message_id"),
-                    "raw_trace_sha256": cp.get("raw_trace_sha256"),
+                    "eligible": True,
+                    "retry_pending": False,
+                    "candidate_id": candidate_id,
+                    "message_count": msg_count,
+                    "last_message_id": prov.get("last_message_id"),
+                    "raw_trace_sha256": raw_sha,
+                    "lossless_trace_path": str(trace_path),
                     "checked_at": _now_iso(),
                 }
                 self._save(state)
-            return {"ok": False, "eligible": False, "session_id": session_id, "reason": reflection.get("reason")}
-
-        valid_msg_ids = set(reflection.pop("valid_msg_ids", []))
-        schema_ok, schema_reason = validate_candidate_schema(reflection, valid_msg_ids)
-        ver_res = model_verify_knowledge(reflection, messages, model_caller=self.model_caller) if schema_ok else {
-            "knowledge_verified": False,
-            "verification_reason": f"Skipped verification because schema invalid: {schema_reason}",
-            "unsupported_claims": [],
-            "verification_invocation": None,
-        }
-
-        with self._lock:
-            state = self._load()
-            cands = state["candidates"]
-            prov = reflection["provenance"]
-            raw_sha = prov["raw_trace_sha256"]
-            msg_count = prov["message_count"]
-
-            rel = reflection.get("semantic_relation") or {}
-            rel_type = rel.get("relation") or "unique"
-            target_id = rel.get("target_id")
-            version = 1
-            supersedes: str | None = None
-            if rel_type in ("supersedes", "duplicate") and isinstance(target_id, str) and target_id in cands:
-                version = int(cands[target_id].get("version") or 1) + 1
-                supersedes = target_id
-
-            short_hash = _sha256_text(f"{session_id}:{raw_sha}")[:10]
-            candidate_id = f"auto_{short_hash}"
-            cand_entry_dir = self.cand_dir / candidate_id
-            cand_entry_dir.mkdir(parents=True, exist_ok=True)
-            exp_path = cand_entry_dir / "EXPERIENCE.md"
-
-            cand: dict[str, Any] = {
-                "candidate_id": candidate_id,
-                **reflection,
-                "version": version,
-                "supersedes": supersedes,
-                "dedup_status": rel_type,
-                "schema_valid": schema_ok,
-                "schema_reason": schema_reason,
-                "knowledge_verified": bool(ver_res["knowledge_verified"]),
-                "verification_reason": ver_res["verification_reason"],
-                "unsupported_claims": ver_res["unsupported_claims"],
-                "verification_invocation": ver_res["verification_invocation"],
-                "stale_flag": False,
-                "stale_reason": None,
-                "admission_status": "CANDIDATE_PENDING_REVIEW" if (schema_ok and ver_res["knowledge_verified"]) else "VALIDATION_FAILED",
-                "created_at": _now_iso(),
-                "artifact_path": str(exp_path),
-            }
-            cand["lifecycle_state"] = _compute_lifecycle_state(cand)
-
-            md_bytes = render_candidate_experience_md(cand).encode("utf-8")
-            tmp_md = exp_path.with_suffix(".md.tmp")
-            tmp_md.write_bytes(md_bytes)
-            tmp_md.replace(exp_path)
-            cand["sha256"] = _sha256_bytes(md_bytes)
-
-            # Unverified candidate MUST NEVER supersede/stale verified or admitted knowledge
-            if supersedes and supersedes in cands and cand["knowledge_verified"] and rel_type == "supersedes":
-                cands[supersedes]["stale_flag"] = True
-                cands[supersedes]["stale_reason"] = f"Superseded by verified {candidate_id} (v{version})"
-                self._remove_from_index(supersedes)
-
-            cands[candidate_id] = cand
-            state["reflected_sessions"][session_id] = {
-                "eligible": True,
-                "retry_pending": False,
-                "candidate_id": candidate_id,
-                "message_count": msg_count,
-                "last_message_id": prov.get("last_message_id"),
-                "raw_trace_sha256": raw_sha,
-                "checked_at": _now_iso(),
-            }
-            self._save(state)
-            return {"ok": True, "eligible": True, "candidate": cand}
+                return {"ok": True, "eligible": True, "candidate": cand}
 
     def _remove_from_index(self, entry_id: str) -> None:
         idx_path = self.library_root / "INDEX.md"
@@ -569,8 +871,18 @@ class AutoLearningStore:
         header = f"## `harnesses/{entry_id}/`"
         if header not in idx_text:
             return
-        pattern = re.compile(rf"\n?{re.escape(header)}\n(?:- .*\n)*")
-        updated = pattern.sub("\n", idx_text).strip() + "\n"
+        out_lines: list[str] = []
+        skipping = False
+        for line in idx_text.splitlines():
+            s = line.strip()
+            if s == header:
+                skipping = True
+                continue
+            if skipping and s.startswith("## "):
+                skipping = False
+            if not skipping:
+                out_lines.append(line)
+        updated = "\n".join(out_lines).strip() + "\n"
         tmp_idx = idx_path.with_suffix(".md.tmp")
         tmp_idx.write_text(updated, encoding="utf-8")
         tmp_idx.replace(idx_path)
@@ -584,7 +896,7 @@ class AutoLearningStore:
         review_note: str = "",
         target_library_root: Path | None = None,
     ) -> dict[str, Any]:
-        """Controlled admission/rejection/staleness marking with MANDATORY expected_sha256."""
+        """Controlled admission/rejection/staleness with MANDATORY SHA-256 + verified hash binding + rollback."""
         act = (action or "").strip().lower()
         if act not in ("admit", "reject", "mark_stale"):
             return {"ok": False, "error_code": "INVALID_ACTION", "error": f"Unsupported action: {action}"}
@@ -630,7 +942,7 @@ class AutoLearningStore:
                 self._save(state)
                 return {"ok": True, "candidate": cand}
 
-            # act == "admit": strict checks
+            # act == "admit"
             if cand.get("stale_flag"):
                 return {"ok": False, "error_code": "STALE_CANDIDATE_BLOCKED", "error": "Cannot admit a stale candidate"}
             if cand.get("admission_status") == "REJECTED":
@@ -641,32 +953,68 @@ class AutoLearningStore:
                     "error_code": "UNVERIFIED_CANDIDATE_BLOCKED",
                     "error": cand.get("verification_reason") or cand.get("schema_reason") or "Candidate failed verification",
                 }
+            # MD-04: Stored verified hash + source revision check
+            if str(cand.get("verified_artifact_sha256") or "").lower() != actual_sha.lower():
+                return {
+                    "ok": False,
+                    "error_code": "VERIFIED_HASH_MISMATCH",
+                    "error": "Artifact hash does not match verified_artifact_sha256 (tampered or unverified).",
+                }
+            if (cand.get("provenance") or {}).get("raw_trace_sha256") != cand.get("verified_source_revision"):
+                return {
+                    "ok": False,
+                    "error_code": "SOURCE_REVISION_MISMATCH",
+                    "error": "Source trace revision does not match verified_source_revision.",
+                }
 
             lib_root = Path(target_library_root) if target_library_root else self.library_root
             entry_dir = lib_root / "harnesses" / candidate_id
-            entry_dir.mkdir(parents=True, exist_ok=True)
-            dst_exp = entry_dir / "EXPERIENCE.md"
-            tmp_dst = entry_dir / f".EXPERIENCE.md.tmp.{os.getpid()}"
-            tmp_dst.write_bytes(raw_bytes)
-            tmp_dst.replace(dst_exp)
-
             idx_path = lib_root / "INDEX.md"
-            idx_text = idx_path.read_text(encoding="utf-8") if idx_path.is_file() else f"# Library — {lib_root.name}\n"
-            header = f"## `harnesses/{candidate_id}/`"
-            entry_block = (
-                f"{header}\n"
-                f"- harness: `harnesses/{candidate_id}/EXPERIENCE.md` — {cand['category']} v{cand.get('version', 1)}\n"
-                f"- why:     `harnesses/{candidate_id}/EXPERIENCE.md`\n"
-                f"- cue:     {cand.get('cue', '')}\n"
-            )
-            if header in idx_text:
-                pattern = re.compile(rf"{re.escape(header)}\n(?:- .*\n)*")
-                idx_text = pattern.sub(entry_block, idx_text, count=1)
-            else:
-                idx_text = idx_text.rstrip() + "\n\n" + entry_block
-            tmp_idx = idx_path.with_suffix(".md.tmp")
-            tmp_idx.write_text(idx_text, encoding="utf-8")
-            tmp_idx.replace(idx_path)
+            had_idx = idx_path.is_file()
+            prev_idx_bytes = idx_path.read_bytes() if had_idx else None
+            created_entry_dir = not entry_dir.exists()
+
+            try:
+                entry_dir.mkdir(parents=True, exist_ok=True)
+                dst_exp = entry_dir / "EXPERIENCE.md"
+                tmp_dst = entry_dir / f".EXPERIENCE.md.tmp.{os.getpid()}"
+                tmp_dst.write_bytes(raw_bytes)
+                tmp_dst.replace(dst_exp)
+
+                idx_text = prev_idx_bytes.decode("utf-8") if prev_idx_bytes is not None else f"# Library — {lib_root.name}\n"
+                header = f"## `harnesses/{candidate_id}/`"
+                entry_block = (
+                    f"{header}\n"
+                    f"- harness: `harnesses/{candidate_id}/EXPERIENCE.md` — {cand['category']} v{cand.get('version', 1)}\n"
+                    f"- why:     `harnesses/{candidate_id}/EXPERIENCE.md`\n"
+                    f"- cue:     {cand.get('cue', '')}\n"
+                )
+                if header in idx_text:
+                    pattern = re.compile(rf"{re.escape(header)}\n(?:- .*\n)*")
+                    idx_text = pattern.sub(entry_block, idx_text, count=1)
+                else:
+                    idx_text = idx_text.rstrip() + "\n\n" + entry_block
+                tmp_idx = idx_path.with_suffix(".md.tmp")
+                tmp_idx.write_text(idx_text, encoding="utf-8")
+                tmp_idx.replace(idx_path)
+            except Exception as exc:
+                # Rollback on partial failure, preserving old INDEX.md and old superseded entry
+                if created_entry_dir and entry_dir.is_dir():
+                    shutil.rmtree(entry_dir, ignore_errors=True)
+                if prev_idx_bytes is not None:
+                    idx_path.write_bytes(prev_idx_bytes)
+                elif not had_idx and idx_path.is_file():
+                    idx_path.unlink()
+                return {"ok": False, "error_code": "ADMISSION_ROLLBACK", "error": f"{type(exc).__name__}: {exc}"}
+
+            # MD-03: Supersede old entry ONLY after new entry + INDEX.md succeeded atomically!
+            cands = state.get("candidates") or {}
+            sup_id = cand.get("supersedes")
+            if cand.get("dedup_status") == "supersedes" and isinstance(sup_id, str) and sup_id in cands:
+                cands[sup_id]["stale_flag"] = True
+                cands[sup_id]["stale_reason"] = f"Superseded by admitted {candidate_id} (v{cand.get('version', 1)})"
+                cands[sup_id]["lifecycle_state"] = _compute_lifecycle_state(cands[sup_id])
+                self._remove_from_index(sup_id)
 
             cand["admission_status"] = "ADMITTED"
             cand["admitted_at"] = _now_iso()
@@ -677,7 +1025,13 @@ class AutoLearningStore:
             self._save(state)
             return {"ok": True, "candidate": cand}
 
-    def status_summary(self, *, auto_reflection_enabled: bool = True, last_watcher_error: str | None = None) -> dict[str, Any]:
+    def status_summary(
+        self,
+        *,
+        auto_reflection_enabled: bool = True,
+        last_watcher_error: str | None = None,
+        per_session_errors: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
         with self._lock:
             state = self._load()
             cands = list((state.get("candidates") or {}).values())
@@ -688,6 +1042,7 @@ class AutoLearningStore:
             return {
                 "auto_reflection_enabled": auto_reflection_enabled,
                 "model_driven": True,
+                "lossless_chunked_trace": True,
                 "auto_promote": False,
                 "requires_owner_admission": True,
                 "live_reflect_501_preserved": True,
@@ -697,8 +1052,10 @@ class AutoLearningStore:
                 "counts_by_lifecycle_state": counts,
                 "reflected_sessions_count": len(state.get("reflected_sessions") or {}),
                 "last_watcher_error": last_watcher_error,
+                "per_session_errors": per_session_errors or {},
                 "admission_policy": {
                     "candidate_storage": str(self.cand_dir),
+                    "trace_storage": str(self.trace_dir),
                     "target_library": str(self.library_root),
                     "sha256_verification_required": True,
                     "knowledge_verification_required": True,
@@ -711,9 +1068,9 @@ def collect_opencode_retrieval_evidence(
     oc_url: str,
     workspace_dir: str,
     *,
-    limit_sessions: int = 50,
+    limit_sessions: int = 100,
 ) -> list[dict[str, Any]]:
-    """Scan OpenCode sessions for verified COMPLETED read calls to Experience INDEX.md / EXPERIENCE.md."""
+    """Scan OpenCode sessions and distinguish RETRIEVED vs APPLIED (MD-05)."""
     qdir = urllib.parse.quote(workspace_dir, safe="")
     try:
         with urllib.request.urlopen(f"{oc_url.rstrip('/')}/session?directory={qdir}", timeout=3) as r:
@@ -732,27 +1089,43 @@ def collect_opencode_retrieval_evidence(
                 msgs = json.loads(r.read().decode("utf-8", errors="replace"))
         except Exception:
             continue
+        # Flatten parts in chronological order to check subsequent action after read
+        ordered_parts: list[tuple[str, str, dict[str, Any]]] = []
         for m in (msgs or []):
             info = m.get("info") or {}
-            mid = info.get("id")
+            mid = str(info.get("id") or "")
+            finish = str(info.get("finish") or "")
             for p in (m.get("parts") or []):
-                if p.get("type") == "tool" and p.get("tool") == "read":
-                    st = p.get("state") or {}
-                    if st.get("status") != "completed":
-                        continue
-                    out_txt = str(st.get("output") or "")
-                    if not out_txt.strip():
-                        continue
-                    fp = str((st.get("input") or {}).get("filePath") or "")
-                    if ("EXPERIENCE.md" in fp) or (("harness_library" in fp or "experiences" in fp) and fp.endswith("INDEX.md")):
-                        evidence.append(
-                            {
-                                "session_id": sid,
-                                "msg_id": mid,
-                                "session_title": s.get("title"),
-                                "filePath": fp,
-                                "retrieval_status": "RETRIEVED",
-                                "output_bytes": len(out_txt.encode("utf-8")),
-                            }
-                        )
+                ordered_parts.append((mid, finish, p))
+        for idx, (mid, finish, p) in enumerate(ordered_parts):
+            if p.get("type") == "tool" and p.get("tool") == "read":
+                st = p.get("state") or {}
+                if st.get("status") != "completed":
+                    continue
+                out_txt = str(st.get("output") or "")
+                if not out_txt.strip():
+                    continue
+                fp = str((st.get("input") or {}).get("filePath") or "")
+                if ("EXPERIENCE.md" in fp) or (("harness_library" in fp or "experiences" in fp) and fp.endswith("INDEX.md")):
+                    subsequent_completed = sum(
+                        1
+                        for _, _, np in ordered_parts[idx + 1 :]
+                        if np.get("type") == "tool" and (np.get("state") or {}).get("status") == "completed" and np.get("tool") != "read"
+                    )
+                    has_final_stop = any(nf == "stop" for _, nf, _ in ordered_parts[idx:])
+                    retrieved_sha = _sha256_bytes(Path(fp).read_bytes()) if Path(fp).is_file() else None
+                    applied = subsequent_completed > 0 and has_final_stop
+                    evidence.append(
+                        {
+                            "session_id": sid,
+                            "msg_id": mid,
+                            "session_title": s.get("title"),
+                            "filePath": fp,
+                            "retrieved_sha256": retrieved_sha,
+                            "retrieval_status": "RETRIEVED",
+                            "application_status": "APPLIED" if applied else "NOT_APPLIED",
+                            "subsequent_action_tools": subsequent_completed,
+                            "output_bytes": len(out_txt.encode("utf-8")),
+                        }
+                    )
     return evidence
