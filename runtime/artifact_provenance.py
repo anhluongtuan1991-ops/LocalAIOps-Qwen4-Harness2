@@ -533,15 +533,15 @@ def compare_artifact_read_to_disk(
         snap_ranges = snapshot.get("read_ranges")
         if not isinstance(snap_ranges, list) or not snap_ranges:
             snap_valid = False
-        eff_msg_id = msg_id or snapshot.get("message_id")
-        eff_part_id = part_id or snapshot.get("part_id")
-        if not isinstance(eff_msg_id, str) or not eff_msg_id.strip():
+        snap_msg_id = snapshot.get("message_id")
+        snap_part_id = snapshot.get("part_id")
+        if not isinstance(snap_msg_id, str) or not snap_msg_id.strip():
             snap_valid = False
-        if not isinstance(eff_part_id, str) or not eff_part_id.strip():
+        if not isinstance(snap_part_id, str) or not snap_part_id.strip():
             snap_valid = False
-        if msg_id and snapshot.get("message_id") and snapshot.get("message_id") != msg_id:
+        if msg_id and snap_msg_id and snap_msg_id != msg_id:
             snap_valid = False
-        if part_id and snapshot.get("part_id") and snapshot.get("part_id") != part_id:
+        if part_id and snap_part_id and snap_part_id != part_id:
             snap_valid = False
         if session_id and snapshot.get("session_id") != session_id:
             snap_valid = False
