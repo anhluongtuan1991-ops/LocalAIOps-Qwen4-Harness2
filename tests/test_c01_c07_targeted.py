@@ -107,3 +107,53 @@ def test_c06_crlf_and_no_trailing_newline_not_flagged_changed(tmp_path: Path) ->
     assert cmp1["file_changed_since_read"] is False
     cmp2 = compare_artifact_read_to_disk(wrapped_crlf, f_no_nl, partial_read=False)
     assert cmp2["file_changed_since_read"] is False
+
+
+def test_c01_collect_opencode_retrieval_evidence_part_identity(tmp_path: Path) -> None:
+    import http.server
+    import json
+    import threading
+    from runtime.auto_learning import collect_opencode_retrieval_evidence
+
+    exp1 = tmp_path / "experiences" / "e1" / "EXPERIENCE.md"
+    exp2 = tmp_path / "experiences" / "e2" / "EXPERIENCE.md"
+    exp1.parent.mkdir(parents=True, exist_ok=True)
+    exp2.parent.mkdir(parents=True, exist_ok=True)
+    exp1.write_text("# E1\n", encoding="utf-8")
+    exp2.write_text("# E2\n", encoding="utf-8")
+
+    msgs = [
+        {
+            "info": {"id": "msg_1", "role": "assistant"},
+            "parts": [
+                {"id": "prt_1", "type": "tool", "tool": "read", "state": {"status": "completed", "input": {"filePath": str(exp1)}, "output": "# E1\n"}},
+                {"id": "prt_2", "type": "tool", "tool": "read", "state": {"status": "completed", "input": {"filePath": str(exp2)}, "output": "# E2\n"}},
+            ],
+        }
+    ]
+
+    class _Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            if self.path.startswith("/session/ses_1/message"):
+                self.wfile.write(json.dumps(msgs).encode("utf-8"))
+            else:
+                self.wfile.write(json.dumps([{"id": "ses_1"}]).encode("utf-8"))
+
+        def log_message(self, *args, **kwargs):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), _Handler)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        ev = collect_opencode_retrieval_evidence(f"http://127.0.0.1:{srv.server_address[1]}", str(tmp_path))
+        assert len(ev) == 2
+        assert ev[0]["part_id"] == "prt_1"
+        assert ev[1]["part_id"] == "prt_2"
+        assert ev[0]["assessment_key"] != ev[1]["assessment_key"]
+    finally:
+        srv.shutdown()
+        srv.server_close()

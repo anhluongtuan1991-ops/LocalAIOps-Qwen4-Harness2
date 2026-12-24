@@ -1664,7 +1664,7 @@ def collect_opencode_retrieval_evidence(
         except Exception:
             continue
         raw_sha = _sha256_text(json.dumps(msgs or [], sort_keys=True, ensure_ascii=False))
-        for m_idx, m in enumerate(messages or []):
+        for m_idx, m in enumerate(msgs or []):
             info = m.get("info") or {}
             mid = str(info.get("id") or f"unindexed_msg_{m_idx}")
             for p_idx, p in enumerate(m.get("parts") or []):
