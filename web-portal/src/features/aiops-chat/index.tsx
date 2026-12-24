@@ -540,8 +540,8 @@ export function AiopsChatPage() {
       ? busySessionsCount === null
         ? 'Chat sẵn sàng · Phiên chạy: Không rõ'
         : busySessionsCount > 0
-          ? `Engine đang xử lý · ${busySessionsCount} phiên chạy`
-          : 'Engine sẵn sàng · 0 phiên chạy'
+          ? `Chat sẵn sàng · ${busySessionsCount} phiên đang chạy`
+          : 'Chat sẵn sàng · 0 phiên đang chạy'
       : lockState === 'busy'
         ? 'Lock đang bận'
         : 'Không rõ'

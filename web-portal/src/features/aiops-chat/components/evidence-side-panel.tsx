@@ -1970,12 +1970,20 @@ function KnowledgeTraceTabView({
                         {item.output_bytes !== undefined && <span>{item.output_bytes} B</span>}
                         {readSha && (
                           <span title={readSha}>
-                            read-sha256: <code className='font-mono'>{readSha.slice(0, 12)}…</code>
+                            tool-output-sha256: <code className='font-mono'>{readSha.slice(0, 12)}…</code>
                           </span>
                         )}
-                        {item.file_changed_since_read && (
-                          <span className='text-amber-700'>file_changed_since_read: true</span>
+                        {item.current_disk_sha256 && (
+                          <span title={item.current_disk_sha256}>
+                            artifact-sha256:{' '}
+                            <code className='font-mono'>{item.current_disk_sha256.slice(0, 12)}…</code>
+                          </span>
                         )}
+                        {item.file_changed_since_read === true &&
+                          Boolean(readSha) &&
+                          Boolean(item.current_disk_sha256) && (
+                            <span className='text-amber-700'>file_changed_since_read: true</span>
+                          )}
                       </div>
                     </div>
                     <div className='flex flex-wrap items-center gap-1'>
