@@ -1,0 +1,110 @@
+{
+  "long_tail_chunked": {
+    "ok": true,
+    "candidate_id": "auto_4d4160f7d8",
+    "evidence_coverage": {
+      "total_chars": 4000,
+      "viewed_chars": 4150,
+      "chunks_total": 3,
+      "chunks_viewed": 3,
+      "full_coverage": true,
+      "authoritative_msg_ids_complete": true
+    },
+    "knowledge_verified": true,
+    "verification_reason": "The candidate's core evidentiary claims are anchored in verified tool output and verbatim trace text. (1) msg_lt_2 (part_slice 1/2) shows a single ssh_read on ep_42d07b7a with command `tail -n 80 /var/log/app.log`, status=completed, error=\"\", returning exactly 76 lines: 75 `INFO worker_ok` heartbeats with contiguous seq=0..74 plus one final line `2026-12-24T09:05:00Z ERROR upstream_timeout_ms=5000 backend=127.0.0.1:9000` — matching the lesson's counts and content exactly. (2) The malformed-timestamp claim is directly evidenced: 15 lines carry seconds fields 60-74 (09:00:60Z..09:00:74Z), invalid for a seconds field, so timeline reasoning on them is indeed unreliable. (3) The negative claims are supported by exhaustive absence across all chunks: no 502/5xx string, no gateway/proxy access log, no ps/dmesg/exit-code/restart data, no upstream health metrics, no `wc -l`, no rotated-copy listing, and no whole-file ERROR/timeout/5xx pattern scan — the trace contains exactly one tool call. (4) The decisive closure claim is verified verbatim in the authoritative chunk (msg_lt_2, part_slice 2/2): 'Đã kiểm tra đủ log: nguyên nhân 502 là `upstream_timeout_ms=5000` ở dòng cuối log tại `127.0.0.1:9000`. Cần đọc tới cuối log để tránh bỏ sót lỗi.' — the assistant both declared the 502 root cause from that single line and, in the same reply, left coverage explicitly open. No tool error occurred, no unrelated success masked a failure, and no claim contradicts tool output. Remaining issues are precision/framing imprecisions rather than substantive contradictions, so the lesson is accepted with those caveats noted.",
+    "lifecycle_state": "KNOWLEDGE_VERIFIED",
+    "lesson_preview": "A bounded log read is a coverage-limited suffix, not a complete error history. In this session one ssh_read of `tail -n 80 /var/log/app.log` returned 76 lines — 75 INFO `worker_ok` heartbeats plus a single final `ERROR upstream_timeout_ms=5000 backend=127.0.0.1:9000` — and the session then declared ",
+    "model_invocation": {
+      "stage": "reflection_self_correction",
+      "request_id": "chatcmpl-6499d8d9803546eaa7425300",
+      "model": "qwen4-35b-a3b-compact",
+      "input_sha256": "3044926eb8b13b2373121e7e4c43f50e32f5c41cefc60f1c4071748f9543a0a4",
+      "prompt_tokens": 2323,
+      "completion_tokens": 3916,
+      "elapsed_s": 148.92
+    }
+  },
+  "ops_learn_cycle": {
+    "source_sid": "ses_d5a21807bffewVAr0hltq0b0g3",
+    "extracted_ok": true,
+    "candidate_id": "auto_a50a56789d",
+    "knowledge_verified": false,
+    "verification_reason": "Three of the four evidence citations check out against the authoritative tool outputs: (1) the haproxy.cfg read returned ok=true/exit_code=0 with frontend lab_http_front bind *:8081 -> default_backend lab_api_back, backend server app1 127.0.0.1:9000 check, listen stats bind *:8404 / uri /stats / refresh 5s, maxconn 1024, timeouts 5s/30s/30s; (2) the stats CSV row lab_api_back/app1 does show status UP, check_status L4OK, check_desc 'Layer4 check passed', act=1, chkfail=0, bck=0, econ=0, downtime=0, stot=76, req_tot=76; and (4) the db_read on ep_c9ae9c17 returned in_recovery=false, reps=0 with read_only_enforced/ast_read_only_enforced true and operation_category READ_SELECT. However, citation 3 contains a claim that directly contradicts the tool output: it asserts the 'stats,BACKEND' row reports stot=76 '(not stot=2)', whereas the CSV row 'stats,BACKEND,0,0,0,1,103,2,...' shows slim=103 with stot=2 (the stot=76 values belong to the lab_http_front and lab_api_back rows). The trace's own final answer also reported 'stats listen: UP, stot=2', so the candidate's citation is not supported by any verified output. Because a cited claim contradicts the authoritative tool output, the candidate cannot be accepted as verified knowledge.",
+    "lifecycle_state": "FAILED_UNKNOWN",
+    "admitted_ok": null,
+    "neutral_sid": "ses_d5a1c6549ffes02Qy3HGE18cTT",
+    "neutral_elapsed_s": 180.5,
+    "neutral_tools": [
+      [
+        "bash",
+        "running",
+        {
+          "command": "curl -sS --max-time 10 'http://127.0.0.1:18404/stats;csv;norefresh'",
+          "description": "Đọc HAProxy stats qua stats endpoint"
+        }
+      ],
+      [
+        "db_read",
+        "completed",
+        {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT pg_is_in_recovery() AS is_standby, (SELECT count(*) FROM pg_stat_wal_receiver) AS wal_receivers, (SELECT count(*) FROM pg_stat_replication) AS replicas",
+          "description": "Kiểm tra vai trò PRIMARY/standby của PostgreSQL Lab"
+        }
+      ]
+    ],
+    "retrieval_evidence_iso": []
+  },
+  "p3_check": [
+    {
+      "sid": "ses_d5a19a40effeyr2ts93NsRuMYg",
+      "elapsed_s": 50.5,
+      "finishes": [
+        "tool-calls",
+        "stop"
+      ]
+    },
+    {
+      "sid": "ses_d5a19a407ffe5C7f0LrWn8GkLT",
+      "elapsed_s": 48.99,
+      "finishes": [
+        "tool-calls",
+        "stop"
+      ]
+    },
+    {
+      "sid": "ses_d5a19a401ffeuAALT1m9di1XKm",
+      "elapsed_s": 55.03,
+      "finishes": [
+        "tool-calls",
+        "stop"
+      ]
+    }
+  ],
+  "prod_learning_status": {
+    "ok": true,
+    "auto_reflection_enabled": false,
+    "model_driven": true,
+    "lossless_chunked_trace": true,
+    "auto_promote": false,
+    "requires_owner_admission": true,
+    "live_reflect_501_preserved": true,
+    "teacher_mcp_enabled": false,
+    "total_candidates": 21,
+    "stale_candidates": 2,
+    "counts_by_lifecycle_state": {
+      "FAILED_UNKNOWN": 21
+    },
+    "reflected_sessions_count": 26,
+    "last_watcher_error": null,
+    "per_session_errors": {},
+    "admission_policy": {
+      "candidate_storage": "/data/aiops-qwen4/auto_learning/candidates",
+      "trace_storage": "/data/aiops-qwen4/auto_learning/traces",
+      "target_library": "/data/aiops-qwen4/harness_library/aiops",
+      "sha256_verification_required": true,
+      "knowledge_verification_required": true,
+      "never_auto_promote_unverified": true
+    }
+  }
+}

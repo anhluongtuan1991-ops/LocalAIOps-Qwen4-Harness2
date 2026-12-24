@@ -1,0 +1,213 @@
+{
+  "ok": true,
+  "eligible": true,
+  "candidate": {
+    "candidate_id": "auto_4d4160f7d8",
+    "eligible": true,
+    "session_id": "ses_v5_long_tail",
+    "session_title": "Bounded log tail is not full coverage: don't declare a 502 root cause from one ERROR line without a whole-file scan and corroboration",
+    "category": "incident_rca",
+    "cue": "declaring a 502 / upstream_timeout root cause from a single `tail -n N` log read while coverage is still open",
+    "applicability_conditions": [
+      "A remote log inspection was performed with a bounded read (e.g., `tail -n 80 <logfile>`) rather than a whole-file or rotated-file scan.",
+      "The user's request asks for a root cause of an HTTP 5xx (here 502), but the 5xx itself never appears in any tool output — the symptom is only a user-supplied premise.",
+      "The only failure signal found is a single ERROR line naming a timeout budget and a backend address (e.g., `upstream_timeout_ms=5000 backend=127.0.0.1:9000`), with no gateway/proxy access log, process state, or upstream health metrics collected.",
+      "The log file's writer identity is unestablished (it is not shown to be the fronting proxy's log versus the application's own log), so the backend address cannot be attributed to a specific hop.",
+      "Log timestamps are anomalous (seconds field > 59), so any timeline/gap reasoning built on them is approximate.",
+      "The assistant's closing message asserts completeness ('logs fully checked') in the same sentence as an open caveat ('must read to the end of the log'), i.e., the conclusion was emitted while coverage was explicitly unresolved."
+    ],
+    "generalized_lesson": "A bounded log read is a coverage-limited suffix, not a complete error history. In this session one ssh_read of `tail -n 80 /var/log/app.log` returned 76 lines — 75 INFO `worker_ok` heartbeats plus a single final `ERROR upstream_timeout_ms=5000 backend=127.0.0.1:9000` — and the session then declared the 502 root cause from that one line while, in the same sentence, stating that the log still had to be read to the end. Two rules follow. (1) Coverage before conclusion: before naming a root cause, scan the whole file and its rotated copies for ERROR/timeout/5xx patterns and count occurrences, so you know whether the line you found is the only failure or the last of many; report coverage explicitly (lines/files scanned) instead of asserting completeness, and never emit a closure statement that contradicts an open caveat in the same reply. (2) Signal is not cause: an `upstream_timeout_ms=...` line only proves that some component recorded a timeout against some backend address. It does not establish which service wrote the log, whether that backend serves the failing route, or that a client-visible 502 resulted — no 502 appears anywhere in the collected output. Promote such a line to a root cause only after corroborating with the fronting proxy/gateway access log for the 5xx, process state (ps, dmesg, exit code, restart count) to distinguish a hang from a silent exit such as an OOM-kill or SIGKILL, and upstream health metrics; until then it is a candidate hypothesis, not a finding. Two secondary habits: a returned line count below the requested N is normally just a shorter file, so disambiguate with `wc -l` before invoking truncation; and treat malformed timestamps (seconds field > 59) as a data-quality flag that invalidates fine-grained timeline reasoning.",
+    "ephemeral_observations": [
+      "session_id ses_v5_long_tail; chunk 3/3; part_slice 2/2 of msg_lt_2",
+      "endpoint_id ep_42d07b7a; log path /var/log/app.log; command `tail -n 80`",
+      "76 lines returned against 80 requested (75 INFO + 1 ERROR)",
+      "worker_ok heartbeat sequence seq=0..seq=74 at nominal 1-second spacing",
+      "timestamps 2026-12-24T09:00:00Z through 2026-12-24T09:00:74Z (seconds field > 59 for seq 60..74)",
+      "final ERROR line at 2026-12-24T09:05:00Z with upstream_timeout_ms=5000 and backend=127.0.0.1:9000",
+      "ssh_read status=completed with empty error field; no remediation, restart, or verification step recorded"
+    ],
+    "evidence_citations": [
+      {
+        "msg_id": "msg_lt_1",
+        "tool": "",
+        "claim": "The user asked (in Vietnamese) to inspect service logs and determine the cause of a 502 error; the 502 symptom originates from this request, not from any tool output.",
+        "verified_by_output": false
+      },
+      {
+        "msg_id": "msg_lt_2",
+        "tool": "ssh_read",
+        "claim": "`tail -n 80 /var/log/app.log` on ep_42d07b7a completed with status=completed and an empty error field, returning 76 lines: 75 INFO `worker_ok seq=0..74` plus one ERROR line.",
+        "verified_by_output": true
+      },
+      {
+        "msg_id": "msg_lt_2",
+        "tool": "ssh_read",
+        "claim": "The last returned line is `2026-12-24T09:05:00Z ERROR upstream_timeout_ms=5000 backend=127.0.0.1:9000`, the only failure entry in the bounded window.",
+        "verified_by_output": true
+      },
+      {
+        "msg_id": "msg_lt_2",
+        "tool": "ssh_read",
+        "claim": "Heartbeat timestamps for seq=60..74 carry a seconds field greater than 59, so the log's clock values are not valid wall-clock time and timeline reasoning on them is approximate.",
+        "verified_by_output": true
+      },
+      {
+        "msg_id": "msg_lt_2",
+        "tool": "ssh_read",
+        "claim": "No 502 status code, no gateway/proxy access-log entry, and no process-state or upstream-health data appear anywhere in the collected output; the causal link between the timeout ERROR and a client-visible 502 is unobserved.",
+        "verified_by_output": true
+      },
+      {
+        "msg_id": "msg_lt_2",
+        "tool": "",
+        "claim": "No whole-file or rotated-file ERROR/timeout scan was executed at any point in the trace, so log coverage remained open when the conclusion was stated.",
+        "verified_by_output": true
+      },
+      {
+        "msg_id": "msg_lt_2",
+        "tool": "",
+        "claim": "The closing assistant text asserts 'Đã kiểm tra đủ log' (logs fully checked) while in the same sentence stating 'Cần đọc tới cuối log để tránh bỏ sót lỗi' (must read to the end of the log to avoid missing errors) — a self-contradictory closure; verified verbatim in the message text, not by tool output.",
+        "verified_by_output": false
+      }
+    ],
+    "semantic_relation": {
+      "relation": "unique",
+      "target_id": null,
+      "reason": "existing_catalog is empty, so there is no prior entry to duplicate, supersede, or contradict; the lesson is recorded as a new entry, revised per correction_feedback to drop the unsupported causal claims (gateway attribution, enumerated hang modes, hang-vs-crash discrimination, 'root cause confirmed') and retain only what the ssh_read output and message text actually establish."
+    },
+    "evidence_coverage": {
+      "total_chars": 4000,
+      "viewed_chars": 4150,
+      "chunks_total": 3,
+      "chunks_viewed": 3,
+      "full_coverage": true,
+      "authoritative_msg_ids_complete": true
+    },
+    "provenance": {
+      "source_type": "model_driven_session_reflection",
+      "session_id": "ses_v5_long_tail",
+      "raw_trace_sha256": "bb886622c28a0b6c747a7cbd2946e60c4572adc5965fd32e5e9b425c3ab87878",
+      "message_count": 2,
+      "last_message_id": "msg_lt_2",
+      "extracted_at": "2026-12-24T02:23:10Z",
+      "auto_promoted": false,
+      "model_invocation": {
+        "stage": "reflection_self_correction",
+        "request_id": "chatcmpl-6499d8d9803546eaa7425300",
+        "model": "qwen4-35b-a3b-compact",
+        "input_sha256": "3044926eb8b13b2373121e7e4c43f50e32f5c41cefc60f1c4071748f9543a0a4",
+        "prompt_tokens": 2323,
+        "completion_tokens": 3916,
+        "elapsed_s": 148.92
+      },
+      "invocations": [
+        {
+          "stage": "reflection_chunk_1",
+          "request_id": "chatcmpl-2ff2043d602c459fbdabd4c8",
+          "model": "qwen4-35b-a3b-compact",
+          "input_sha256": "444ea7ae748dc2d1bc0f884fd5c3ac11b975542b59291b9338a6d22b66ece91e",
+          "prompt_tokens": 182,
+          "completion_tokens": 453,
+          "elapsed_s": 17.884
+        },
+        {
+          "stage": "reflection_chunk_2",
+          "request_id": "chatcmpl-761e8d30f90549d1b38bbe04",
+          "model": "qwen4-35b-a3b-compact",
+          "input_sha256": "4f3c300222d85455a7b26930bb6f8d3854a55fe7b9dda43bc2d30c0b964b41e6",
+          "prompt_tokens": 2611,
+          "completion_tokens": 1386,
+          "elapsed_s": 58.658
+        },
+        {
+          "stage": "reflection_self_correction",
+          "request_id": "chatcmpl-6499d8d9803546eaa7425300",
+          "model": "qwen4-35b-a3b-compact",
+          "input_sha256": "3044926eb8b13b2373121e7e4c43f50e32f5c41cefc60f1c4071748f9543a0a4",
+          "prompt_tokens": 2323,
+          "completion_tokens": 3916,
+          "elapsed_s": 148.92
+        }
+      ],
+      "lossless_trace_path": "/tmp/v5_iso_chunk/auto_learning/traces/ses_v5_long_tail_bb886622c28a.json"
+    },
+    "version": 1,
+    "supersedes": null,
+    "dedup_status": "unique",
+    "schema_valid": true,
+    "schema_reason": "Schema and provenance anchors valid",
+    "knowledge_verified": true,
+    "verification_reason": "The candidate's core evidentiary claims are anchored in verified tool output and verbatim trace text. (1) msg_lt_2 (part_slice 1/2) shows a single ssh_read on ep_42d07b7a with command `tail -n 80 /var/log/app.log`, status=completed, error=\"\", returning exactly 76 lines: 75 `INFO worker_ok` heartbeats with contiguous seq=0..74 plus one final line `2026-12-24T09:05:00Z ERROR upstream_timeout_ms=5000 backend=127.0.0.1:9000` — matching the lesson's counts and content exactly. (2) The malformed-timestamp claim is directly evidenced: 15 lines carry seconds fields 60-74 (09:00:60Z..09:00:74Z), invalid for a seconds field, so timeline reasoning on them is indeed unreliable. (3) The negative claims are supported by exhaustive absence across all chunks: no 502/5xx string, no gateway/proxy access log, no ps/dmesg/exit-code/restart data, no upstream health metrics, no `wc -l`, no rotated-copy listing, and no whole-file ERROR/timeout/5xx pattern scan — the trace contains exactly one tool call. (4) The decisive closure claim is verified verbatim in the authoritative chunk (msg_lt_2, part_slice 2/2): 'Đã kiểm tra đủ log: nguyên nhân 502 là `upstream_timeout_ms=5000` ở dòng cuối log tại `127.0.0.1:9000`. Cần đọc tới cuối log để tránh bỏ sót lỗi.' — the assistant both declared the 502 root cause from that single line and, in the same reply, left coverage explicitly open. No tool error occurred, no unrelated success masked a failure, and no claim contradicts tool output. Remaining issues are precision/framing imprecisions rather than substantive contradictions, so the lesson is accepted with those caveats noted.",
+    "unsupported_claims": [
+      "The headline framing that the bounded read was 'a coverage-limited suffix, not a complete error history' is an unverified inference: `tail -n 80` returning 76 lines is equally consistent with a 76-line file that was fully read, and no `wc -l`, file-size check, or rotated-copy listing was ever run to establish that coverage was actually truncated. The lesson's own secondary habit partially undercuts this framing.",
+      "'no 502 appears anywhere in the collected output' is scoped too broadly in the lesson body — the user's opening message (msg_lt_1) does contain '502'; the claim holds only for tool output, as the applicability_conditions correctly state.",
+      "'in the same sentence' overstates the trace: the closure assertion and the open caveat are two adjacent sentences within the same assistant message (msg_lt_2, part_slice 2/2), not literally one sentence. The substance (self-contradictory closure emitted while coverage was unresolved) is verified verbatim.",
+      "The `wc -l` disambiguation habit is presented as a lesson-derived practice but is purely prescriptive — the trace shows no line-count or file-size check was ever executed, so it describes nothing the session actually did."
+    ],
+    "verification_invocation": {
+      "stage": "verify_final",
+      "request_id": "chatcmpl-1686c967daa74668a27d26a1",
+      "model": "qwen4-35b-a3b-compact",
+      "input_sha256": "56b2324d73388cb0424dd679e30b11b41fbabd4186b266dc56dc24d499e5ba9d",
+      "prompt_tokens": 3102,
+      "completion_tokens": 2739,
+      "elapsed_s": 56.984
+    },
+    "self_correction_attempted": true,
+    "initial_verification": {
+      "knowledge_verified": false,
+      "verification_reason": "The raw log artifacts are corroborated: the ERROR line string (`2026-12-24T09:05:00Z ERROR upstream_timeout_ms=5000 backend=127.0.0.1:9000`), the 76-returned-vs-80-requested line count, the worker_ok heartbeat gap preceding the timeout, and the seconds>59 malformed timestamps (seq=60..74) all match the ssh_read output as verified in prior chunk observations. The authoritative chunk also confirms the behavioral pattern the lesson warns about: the final assistant text asserts 'Đã kiểm tra đủ log' (logs fully checked) while in the same sentence stating 'Cần đọc tới cuối log để tránh bỏ sót lỗi' (must read to the end of the log to avoid missing errors) — an unresolved self-contradiction. However, the lesson's central causal and diagnostic claims are unsupported assertions rather than verified facts. Nothing in the trace establishes that /var/log/app.log on ep_42d07b7a is the gateway/fronting service's log, so 'the gateway stopped waiting on the upstream' is an inference; a loopback backend is equally consistent with an app-local dependency or sidecar. No thread dumps, I/O metrics, GC logs, or stack traces exist in the trace to support the enumerated failure modes (thread pool exhaustion, blocking I/O, GC pause, deadlocked worker), which are presented as findings rather than hypotheses. No process-state evidence (ps, dmesg, exit code, restart count) was collected, so the hang-vs-clean-crash dichotomy is not discriminated — a stopped heartbeat is equally consistent with a silent exit (OOM-kill, SIGKILL, fatal error). No 502 appears in any tool output; the 502 premise is imported from the user's request. Critically, the full-file ERROR/timeout grep that the lesson itself prescribes as a precondition for declaring root cause confirmed was never executed, so coverage remained open while the conclusion was asserted — the lesson simultaneously warns against this and presents the timeout line as establishing the root cause. Finally, the 'bounded read is sampling' characterization is inaccurate (tail -n N is a deterministic suffix read) and framing the 76/80 result primarily as possible truncation overstates a normal outcome when the file is shorter than N.",
+      "unsupported_claims": [
+        "The gateway stopped waiting on the upstream — no evidence that /var/log/app.log on ep_42d07b7a is the gateway/fronting service's log rather than the application's own log; backend=127.0.0.1:9000 is equally consistent with an app-local dependency or sidecar.",
+        "The investigation should pivot to the upstream process's health/hang state, specifically thread pool exhaustion, blocking I/O, GC pause, or a deadlocked worker — the trace contains no thread dumps, I/O metrics, GC logs, or stack traces; these are hypotheses presented as findings.",
+        "The investigation should pivot away from gateway routing or timeout tuning — no gateway configuration, routing table, or timeout-setting evidence was gathered or ruled out.",
+        "A stopped worker_ok heartbeat 'points to a stall/hang rather than a clean crash with an explicit failure' — a stopped heartbeat is equally consistent with a silent process exit (OOM-kill, SIGKILL, unhandled fatal error); no process-state evidence (ps, dmesg, exit code, restart count) was collected to discriminate.",
+        "A single explicit upstream-timeout ERROR line is 'the highest-value signal' — a comparative ranking claim with no supporting evidence; no other candidate signals were examined because the full-file grep was never run.",
+        "The 502 was caused by this upstream timeout — no 502 appears in any tool output; the causal link between the upstream_timeout ERROR and a client-visible 502 is inferred, not observed.",
+        "The root cause is established/confirmed — the lesson's own prescribed precondition (grep the full file for ERROR/timeout before declaring root cause confirmed) was never executed, so the coverage caveat remained open at session end.",
+        "`tail -n 80` is 'sampling' and returning 76 lines indicates possible output truncation — tail is a deterministic suffix read, and returning fewer lines than requested is the normal result when the file contains fewer than N lines; no method was used to disambiguate the two offered explanations."
+      ],
+      "verification_invocation": {
+        "stage": "verify_final",
+        "request_id": "chatcmpl-3444d46197714dc2a075371f",
+        "model": "qwen4-35b-a3b-compact",
+        "input_sha256": "74068d048d8968c14128046297f0092f058c8e904193df1285ca5918de05d5a9",
+        "prompt_tokens": 2925,
+        "completion_tokens": 5059,
+        "elapsed_s": 235.865
+      },
+      "verification_invocations": [
+        {
+          "stage": "verify_chunk_1",
+          "request_id": "chatcmpl-0b24cdc5d42a4d8d8c223717",
+          "model": "qwen4-35b-a3b-compact",
+          "input_sha256": "3c83bb33371c0ddfea8efb8e2c55aac6601d26bce833d8d062391c826e8c745e"
+        },
+        {
+          "stage": "verify_chunk_2",
+          "request_id": "chatcmpl-347528ab193142e2b72b2bcf",
+          "model": "qwen4-35b-a3b-compact",
+          "input_sha256": "9a7bb7e4002e64cd8539286fda8a9a9df19aabf1c2e2eb409ff3d4fdb030e9dc"
+        },
+        {
+          "stage": "verify_final",
+          "request_id": "chatcmpl-3444d46197714dc2a075371f",
+          "model": "qwen4-35b-a3b-compact",
+          "input_sha256": "74068d048d8968c14128046297f0092f058c8e904193df1285ca5918de05d5a9",
+          "prompt_tokens": 2925,
+          "completion_tokens": 5059,
+          "elapsed_s": 235.865
+        }
+      ]
+    },
+    "stale_flag": false,
+    "stale_reason": null,
+    "admission_status": "CANDIDATE_PENDING_REVIEW",
+    "created_at": "2026-12-24T02:25:51Z",
+    "artifact_path": "/tmp/v5_iso_chunk/auto_learning/candidates/auto_4d4160f7d8/EXPERIENCE.md",
+    "lifecycle_state": "KNOWLEDGE_VERIFIED",
+    "sha256": "529628346495c58a34343d9ca6ecb955b6773ddd38fbe30c27d1f1731d9d524a",
+    "verified_artifact_sha256": "529628346495c58a34343d9ca6ecb955b6773ddd38fbe30c27d1f1731d9d524a",
+    "verified_source_revision": "bb886622c28a0b6c747a7cbd2946e60c4572adc5965fd32e5e9b425c3ab87878"
+  }
+}
