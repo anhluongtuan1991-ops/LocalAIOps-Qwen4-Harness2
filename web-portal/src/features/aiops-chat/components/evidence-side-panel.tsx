@@ -1950,38 +1950,89 @@ function KnowledgeTraceTabView({
           </div>
         ) : (
           <div className='space-y-1.5'>
-            {learningRetrieval.items.map((item, idx) => (
-              <div
-                key={`${item.session_id}-${item.msg_id ?? idx}-${item.filePath}`}
-                className='flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px]'
-              >
-                <div className='min-w-0 flex-1'>
-                  <div className='truncate font-mono text-slate-800' title={item.filePath}>
-                    {item.filePath}
-                  </div>
-                  <div className='text-[10px] text-slate-500'>
-                    {item.msg_id ? `msg: ${item.msg_id} · ` : ''}
-                    {item.output_bytes !== undefined ? `${item.output_bytes} B` : ''}
-                  </div>
-                </div>
-                <Badge
-                  variant='outline'
-                  className={
-                    item.retrieval_status === 'APPLIED'
-                      ? 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
-                      : item.retrieval_status === 'RETRIEVED'
-                        ? 'border-sky-200 bg-sky-50 text-[10px] text-sky-700'
-                        : 'border-slate-200 bg-slate-100 text-[10px] text-slate-600'
-                  }
+            {learningRetrieval.items.map((item, idx) => {
+              const retStatus = item.retrieval_status?.trim() || 'UNKNOWN'
+              const appStatus = item.application_status?.trim() || 'UNKNOWN'
+              const readSha = item.read_content_sha256 || item.retrieved_sha256
+              return (
+                <div
+                  key={`${item.session_id}-${item.msg_id ?? idx}-${item.filePath}`}
+                  className='space-y-1.5 rounded border border-slate-200 bg-slate-50 px-2.5 py-2 text-[11px]'
                 >
-                  {item.retrieval_status === 'APPLIED'
-                    ? 'Đã vận dụng (APPLIED)'
-                    : item.retrieval_status === 'RETRIEVED'
-                      ? 'Đã truy xuất (RETRIEVED — chưa xác nhận vận dụng)'
-                      : item.retrieval_status || 'Chưa rõ (UNKNOWN)'}
-                </Badge>
-              </div>
-            ))}
+                  <div className='flex flex-wrap items-start justify-between gap-2'>
+                    <div className='min-w-0 flex-1'>
+                      <div className='truncate font-mono text-slate-800' title={item.filePath}>
+                        {item.filePath}
+                      </div>
+                      <div className='flex flex-wrap items-center gap-x-2 text-[10px] text-slate-500'>
+                        {item.discovery_status && <span>{item.discovery_status}</span>}
+                        {item.msg_id && <span>msg: {item.msg_id}</span>}
+                        {item.output_bytes !== undefined && <span>{item.output_bytes} B</span>}
+                        {readSha && (
+                          <span title={readSha}>
+                            read-sha256: <code className='font-mono'>{readSha.slice(0, 12)}…</code>
+                          </span>
+                        )}
+                        {item.file_changed_since_read && (
+                          <span className='text-amber-700'>file_changed_since_read: true</span>
+                        )}
+                      </div>
+                    </div>
+                    <div className='flex flex-wrap items-center gap-1'>
+                      <Badge
+                        variant='outline'
+                        className={
+                          retStatus === 'RETRIEVED'
+                            ? 'border-sky-200 bg-sky-50 text-[10px] text-sky-700'
+                            : 'border-slate-200 bg-slate-100 text-[10px] text-slate-600'
+                        }
+                      >
+                        Truy xuất: {retStatus}
+                      </Badge>
+                      <Badge
+                        variant='outline'
+                        className={
+                          appStatus === 'APPLIED'
+                            ? 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                            : appStatus === 'NOT_APPLIED'
+                              ? 'border-amber-200 bg-amber-50 text-[10px] text-amber-800'
+                              : 'border-slate-200 bg-slate-100 text-[10px] text-slate-600'
+                        }
+                      >
+                        Vận dụng: {appStatus}
+                      </Badge>
+                    </div>
+                  </div>
+                  {(item.knowledge_verification ||
+                    item.admission_status ||
+                    item.demonstrated_benefit !== undefined ||
+                    item.assessment_reason) && (
+                    <div className='flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-slate-600'>
+                      <span>
+                        knowledge_verification:{' '}
+                        <code>{item.knowledge_verification || 'UNKNOWN'}</code>
+                      </span>
+                      <span>
+                        admission_status:{' '}
+                        <code>{item.admission_status || 'UNKNOWN'}</code>
+                      </span>
+                      <span>
+                        demonstrated_benefit:{' '}
+                        <code>{item.demonstrated_benefit ?? 'UNKNOWN'}</code>
+                      </span>
+                      {item.assessment_reason && (
+                        <span className='text-slate-500'>{item.assessment_reason}</span>
+                      )}
+                    </div>
+                  )}
+                  {item.evidence_citations && item.evidence_citations.length > 0 && (
+                    <div className='text-[10px] text-slate-600'>
+                      Trích dẫn: {item.evidence_citations.join(' · ')}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
           </div>
         )}
       </div>

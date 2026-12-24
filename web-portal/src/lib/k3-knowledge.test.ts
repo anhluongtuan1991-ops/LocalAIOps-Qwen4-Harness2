@@ -680,7 +680,10 @@ describe('K3-FINAL-UI Knowledge API Contract & Status Regression (TEST ONLY)', (
                 session_id: 'ses_target',
                 msg_id: 'msg_1',
                 filePath: '/data/aiops-qwen4/harness_library/aiops/INDEX.md',
+                retrieved_sha256: '9c35858cd9405653068878cade3bb79d1d4bc123dfca0ab5791a4a833ad30cb6',
                 retrieval_status: 'RETRIEVED',
+                application_status: 'APPLIED',
+                subsequent_action_tools: 5,
                 output_bytes: 1839,
               },
               {
@@ -727,6 +730,8 @@ describe('K3-FINAL-UI Knowledge API Contract & Status Regression (TEST ONLY)', (
     expect(evidence?.ok).toBe(true)
     expect(evidence?.items).toHaveLength(1)
     expect(evidence?.items[0].retrieval_status).toBe('RETRIEVED')
+    expect(evidence?.items[0].application_status).toBe('APPLIED')
+    expect(evidence?.items[0].subsequent_action_tools).toBe(5)
 
     const cands = await adminApi.getLearningCandidates()
     expect(cands?.ok).toBe(true)

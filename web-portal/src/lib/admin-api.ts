@@ -138,7 +138,19 @@ export interface LearningRetrievalEvidenceItem {
   msg_id?: string
   session_title?: string
   filePath: string
-  retrieval_status: 'RETRIEVED' | 'APPLIED' | 'UNKNOWN' | string
+  discovery_status?: string
+  retrieved_sha256?: string
+  read_content_sha256?: string
+  current_disk_sha256?: string
+  file_changed_since_read?: boolean
+  retrieval_status?: 'RETRIEVED' | 'UNKNOWN' | string
+  application_status?: 'APPLIED' | 'NOT_APPLIED' | 'UNKNOWN' | string
+  subsequent_action_tools?: number
+  knowledge_verification?: string
+  admission_status?: string
+  demonstrated_benefit?: string | null
+  assessment_reason?: string | null
+  evidence_citations?: string[]
   output_bytes?: number
 }
 

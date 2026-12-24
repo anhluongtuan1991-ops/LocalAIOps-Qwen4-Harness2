@@ -538,12 +538,12 @@ export function AiopsChatPage() {
   const lockLabel =
     lockState === 'idle'
       ? busySessionsCount === null
-        ? 'Engine rảnh · Phiên chạy: Không rõ'
+        ? 'Chat sẵn sàng · Phiên chạy: Không rõ'
         : busySessionsCount > 0
-          ? `Engine rảnh · ${busySessionsCount} phiên chạy`
-          : 'Engine sẵn sàng'
+          ? `Engine đang xử lý · ${busySessionsCount} phiên chạy`
+          : 'Engine sẵn sàng · 0 phiên chạy'
       : lockState === 'busy'
-        ? 'Đang bận'
+        ? 'Lock đang bận'
         : 'Không rõ'
 
   const lockBadgeClass =
@@ -715,9 +715,21 @@ export function AiopsChatPage() {
       }
     }
     if (threadState.messageOrder.length > 0) {
+      const isAssistantCompleted =
+        IS_ROUND_A_MOCK ||
+        (lastMsg?.info?.role === 'assistant' &&
+          Boolean(
+            (lastMsg.info as { time?: { completed?: number } }).time?.completed
+          ))
+      if (isAssistantCompleted) {
+        return {
+          label: 'Hoàn tất',
+          className: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+        }
+      }
       return {
-        label: 'Hoàn tất',
-        className: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+        label: 'Chưa rõ (UNKNOWN)',
+        className: 'border-slate-200 bg-slate-100 text-slate-600',
       }
     }
     return null
