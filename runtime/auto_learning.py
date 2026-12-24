@@ -147,13 +147,14 @@ def default_strata_model_caller(
 
 
 def _build_lossless_trace(messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], set[str], set[str], bool]:
-    """V6-04: Preserve 100% of raw message info, all parts (text/reasoning/tool/attachment/unknown), IDs & metadata."""
+    """C04: Preserve 100% of raw message top-level fields, info, all parts, IDs & metadata."""
     trace_out: list[dict[str, Any]] = []
     valid_msg_ids: set[str] = set()
     valid_part_ids: set[str] = set()
     all_authoritative_ids = True
     for idx, msg in enumerate(messages):
         info = copy.deepcopy(msg.get("info") or {})
+        extra_fields = {k: copy.deepcopy(v) for k, v in msg.items() if k not in ("info", "parts")}
         raw_mid = info.get("id")
         if isinstance(raw_mid, str) and raw_mid.strip():
             mid = raw_mid.strip()
@@ -177,6 +178,7 @@ def _build_lossless_trace(messages: list[dict[str, Any]]) -> tuple[list[dict[str
                 "msg_id": mid,
                 "authoritative_id_present": auth_id,
                 "info": info,
+                "extra_fields": extra_fields,
                 "role": str(info.get("role") or ""),
                 "finish": str(info.get("finish") or ""),
                 "parts": parts_out,
@@ -231,15 +233,33 @@ def _chunk_lossless_trace(full_trace: list[dict[str, Any]], max_chunk_chars: int
         if len(msg_json) <= max_chunk_chars:
             _push_item(msg)
             continue
+        # Handle oversized info/extra_fields even when parts == []
+        header_obj = {"info": msg.get("info") or {}, "extra_fields": msg.get("extra_fields") or {}}
+        header_json = json.dumps(header_obj, ensure_ascii=False)
         parts = msg.get("parts") or []
-        if not parts:
-            _push_item(msg)
-            continue
+        if len(header_json) > max_chunk_chars or not parts:
+            slice_sz = max(200, max_chunk_chars - 350)
+            tot_h = max(1, (len(header_json) + slice_sz - 1) // slice_sz)
+            for h_idx in range(tot_h):
+                _push_item(
+                    {
+                        "msg_id": msg["msg_id"],
+                        "authoritative_id_present": msg["authoritative_id_present"],
+                        "raw_header_json_slice": f"{h_idx + 1}/{tot_h}",
+                        "raw_header_chunk": header_json[h_idx * slice_sz : (h_idx + 1) * slice_sz],
+                        "role": msg["role"],
+                        "finish": msg["finish"],
+                        "parts": [],
+                    }
+                )
+            if not parts:
+                continue
         for p_idx, part in enumerate(parts):
             part_wrap = {
                 "msg_id": msg["msg_id"],
                 "authoritative_id_present": msg["authoritative_id_present"],
-                "info": msg["info"] if p_idx == 0 else None,
+                "info": msg["info"] if (p_idx == 0 and len(header_json) <= max_chunk_chars) else None,
+                "extra_fields": msg.get("extra_fields") if (p_idx == 0 and len(header_json) <= max_chunk_chars) else None,
                 "part_slice": f"{p_idx + 1}/{len(parts)}",
                 "role": msg["role"],
                 "finish": msg["finish"],
@@ -256,10 +276,11 @@ def _chunk_lossless_trace(full_trace: list[dict[str, Any]], max_chunk_chars: int
 
 
 def reconstruct_lossless_trace(chunks: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
-    """Reconstruct exact messages/info/parts byte-for-byte from chunked lossless trace."""
+    """Reconstruct exact messages/info/extra_fields/parts byte-for-byte from chunked lossless trace."""
     by_msg: list[dict[str, Any]] = []
     msg_map: dict[str, dict[str, Any]] = {}
     raw_part_buf: dict[tuple[str, str], list[str]] = {}
+    raw_hdr_buf: dict[str, list[str]] = {}
 
     for chunk in chunks:
         for item in chunk:
@@ -269,14 +290,27 @@ def reconstruct_lossless_trace(chunks: list[list[dict[str, Any]]]) -> list[dict[
                     "msg_id": mid,
                     "authoritative_id_present": item.get("authoritative_id_present", True),
                     "info": item.get("info") if item.get("info") is not None else {},
+                    "extra_fields": item.get("extra_fields") if item.get("extra_fields") is not None else {},
                     "role": item.get("role", ""),
                     "finish": item.get("finish", ""),
                     "parts": [],
                 }
                 msg_map[mid] = msg_obj
                 by_msg.append(msg_obj)
-            elif not msg_map[mid].get("info") and item.get("info"):
-                msg_map[mid]["info"] = item["info"]
+            else:
+                if not msg_map[mid].get("info") and item.get("info"):
+                    msg_map[mid]["info"] = item["info"]
+                if not msg_map[mid].get("extra_fields") and item.get("extra_fields"):
+                    msg_map[mid]["extra_fields"] = item["extra_fields"]
+
+            if "raw_header_json_slice" in item:
+                raw_hdr_buf.setdefault(mid, []).append(str(item.get("raw_header_chunk") or ""))
+                h_cur, h_tot = str(item["raw_header_json_slice"]).split("/", 1)
+                if h_cur == h_tot:
+                    hdr = json.loads("".join(raw_hdr_buf[mid]))
+                    msg_map[mid]["info"] = hdr.get("info") or {}
+                    msg_map[mid]["extra_fields"] = hdr.get("extra_fields") or {}
+                continue
 
             if "part_slice" not in item:
                 msg_map[mid]["parts"].extend(item.get("parts") or [])
@@ -339,6 +373,12 @@ def _build_full_catalog_view(existing_catalog: list[dict[str, Any]] | None) -> l
             }
         )
     return out
+
+
+def _check_request_budget(sys_str: str, user_str: str) -> tuple[bool, int]:
+    """C05: Verify complete request (system + user/catalog/prior_notes + output reserve) fits context budget."""
+    total_chars = len(sys_str) + len(user_str) + DEFAULT_OUTPUT_RESERVE_CHARS
+    return total_chars <= DEFAULT_CONTEXT_BUDGET_CHARS, total_chars
 
 
 def model_reflect_session(
@@ -439,6 +479,22 @@ def model_reflect_session(
         if correction_feedback:
             u_payload_obj["correction_feedback"] = correction_feedback
         u_payload = json.dumps(u_payload_obj, ensure_ascii=False)
+        budget_ok, req_chars = _check_request_budget(sys_msg, u_payload)
+        if not budget_ok:
+            return {
+                "eligible": False,
+                "retry_pending": False,
+                "context_budget_exceeded": True,
+                "reason": f"context_budget_exceeded:{req_chars}>{DEFAULT_CONTEXT_BUDGET_CHARS}",
+                "evidence_coverage": {
+                    "total_chars": full_trace_chars,
+                    "viewed_chars": viewed_chars - len(chunk_str),
+                    "chunks_total": len(chunks),
+                    "chunks_viewed": chunks_viewed - 1,
+                    "full_coverage": False,
+                    "authoritative_msg_ids_complete": all_auth_ids,
+                },
+            }
         inv = model_caller([{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}])
         invocations.append(
             {
@@ -731,6 +787,45 @@ def _strip_opencode_read_wrapper(raw_output: str) -> str | None:
     return "\n".join(inner) + "\n" if inner else None
 
 
+def _normalize_lf_no_trailing(text: str) -> str:
+    return (text or "").replace("\r\n", "\n").rstrip("\n")
+
+
+def compare_artifact_read_to_disk(raw_output: str, disk_path: Path, *, partial_read: bool = False) -> dict[str, Any]:
+    """C06: Compare read output against disk bytes without false positives on CRLF/LF/trailing newline."""
+    tool_out_sha = _sha256_text(raw_output)
+    disk_sha = _sha256_bytes(disk_path.read_bytes()) if disk_path.is_file() else None
+    if partial_read:
+        return {
+            "tool_output_sha256": tool_out_sha,
+            "artifact_content_sha256": "UNKNOWN",
+            "current_disk_sha256": disk_sha or "UNKNOWN",
+            "file_changed_since_read": "UNKNOWN",
+            "provenance_note": "partial_read",
+        }
+    stripped = _strip_opencode_read_wrapper(raw_output)
+    if stripped is None or disk_sha is None:
+        return {
+            "tool_output_sha256": tool_out_sha,
+            "artifact_content_sha256": "UNKNOWN",
+            "current_disk_sha256": disk_sha or "UNKNOWN",
+            "file_changed_since_read": "UNKNOWN",
+            "provenance_note": "unwrapped_or_missing_disk",
+        }
+    norm_read = _normalize_lf_no_trailing(stripped)
+    norm_read_sha = _sha256_text(norm_read)
+    disk_text = disk_path.read_text(encoding="utf-8", errors="replace")
+    norm_disk_sha = _sha256_text(_normalize_lf_no_trailing(disk_text))
+    changed = norm_read_sha != norm_disk_sha
+    return {
+        "tool_output_sha256": tool_out_sha,
+        "artifact_content_sha256": disk_sha if not changed else norm_read_sha,
+        "current_disk_sha256": disk_sha,
+        "file_changed_since_read": changed,
+        "provenance_note": "exact_or_line_ending_normalized" if not changed else "content_modified",
+    }
+
+
 def assess_knowledge_application(
     session_id: str,
     messages: list[dict[str, Any]],
@@ -738,12 +833,13 @@ def assess_knowledge_application(
     retrieved_path: str,
     retrieved_content: str,
     read_msg_index: int = 0,
+    read_part_index: int = 0,
     partial_read: bool = False,
-    file_changed_since_read: bool = False,
+    file_changed_since_read: bool | str = False,
     max_chunk_chars: int = DEFAULT_TRACE_CHUNK_CHARS,
     model_caller: Callable[..., dict[str, Any]] = default_strata_model_caller,
 ) -> dict[str, Any]:
-    """V6-06: Model-driven assessment with strict backend validation of cited msg_id/part_id/tool/chronology."""
+    """C02: Model-driven assessment with per-message part_id/tool/part-level chronology validation."""
     complete, comp_reason = is_session_complete(messages)
     if not complete:
         return {
@@ -754,12 +850,26 @@ def assess_knowledge_application(
             "assessment_invocation": None,
         }
 
-    full_trace, valid_msg_ids, valid_part_ids, _ = _build_lossless_trace(messages)
+    full_trace, valid_msg_ids, _, _ = _build_lossless_trace(messages)
     msg_index_map = {m["msg_id"]: idx for idx, m in enumerate(full_trace)}
+    msg_part_ids_map: dict[str, dict[str, int]] = {}
+    msg_part_tool_map: dict[tuple[str, str], str] = {}
     msg_tools_map: dict[str, set[str]] = {}
     for m in full_trace:
-        tset = {str(p.get("tool") or "") for p in (m.get("parts") or []) if p.get("type") == "tool"}
-        msg_tools_map[m["msg_id"]] = tset
+        mid = m["msg_id"]
+        pids: dict[str, int] = {}
+        tset: set[str] = set()
+        for p_idx, p in enumerate(m.get("parts") or []):
+            pid = p.get("id")
+            if isinstance(pid, str) and pid.strip():
+                pids[pid.strip()] = p_idx
+            if p.get("type") == "tool":
+                tname = str(p.get("tool") or "")
+                tset.add(tname)
+                if isinstance(pid, str) and pid.strip():
+                    msg_part_tool_map[(mid, pid.strip())] = tname
+        msg_part_ids_map[mid] = pids
+        msg_tools_map[mid] = tset
 
     sys_msg = (
         "You are an AIOps Knowledge Application Auditor. "
@@ -836,12 +946,22 @@ def assess_knowledge_application(
         if cmid not in valid_msg_ids:
             invalid_cite_reasons.append(f"nonexistent_msg_id:{cmid}")
             continue
-        if msg_index_map.get(cmid, -1) < read_msg_index:
+        m_pos = msg_index_map.get(cmid, -1)
+        if m_pos < read_msg_index:
             invalid_cite_reasons.append(f"precedes_read:{cmid}")
             continue
-        if cpid is not None and str(cpid).strip() and str(cpid) not in valid_part_ids:
-            invalid_cite_reasons.append(f"nonexistent_part_id:{cpid}")
-            continue
+        if cpid is not None and str(cpid).strip():
+            cpid_s = str(cpid).strip()
+            if cpid_s not in msg_part_ids_map.get(cmid, {}):
+                invalid_cite_reasons.append(f"part_not_in_msg:{cpid_s}@{cmid}")
+                continue
+            p_pos = msg_part_ids_map[cmid][cpid_s]
+            if m_pos == read_msg_index and p_pos <= read_part_index:
+                invalid_cite_reasons.append(f"part_precedes_or_equals_read:{cpid_s}@{cmid}")
+                continue
+            if ctool not in ("none", "text", "") and msg_part_tool_map.get((cmid, cpid_s)) != ctool:
+                invalid_cite_reasons.append(f"tool_mismatch_on_part:{ctool}!={msg_part_tool_map.get((cmid, cpid_s))}")
+                continue
         if ctool not in ("none", "text", "") and ctool not in msg_tools_map.get(cmid, set()):
             invalid_cite_reasons.append(f"tool_not_in_msg:{ctool}@{cmid}")
             continue
@@ -890,9 +1010,12 @@ class AutoLearningStore:
         self.trace_dir = self.root / "traces"
         self.db_path = self.root / "candidates.json"
         self.tx_journal_path = self.root / "tx_journal.json"
+        self.tx_history_path = self.root / "tx_history.jsonl"
         self.library_root = Path(library_root) if library_root else (self.data_dir / "harness_library" / "aiops")
         self.max_chunk_chars = max_chunk_chars
         self.model_caller = model_caller
+        self.recovery_required: bool = False
+        self.recovery_error: str | None = None
         self._lock = threading.RLock()
         self._session_locks_guard = threading.Lock()
         self._session_locks: dict[str, threading.Lock] = {}
@@ -907,39 +1030,59 @@ class AutoLearningStore:
                 self._session_locks[session_id] = threading.Lock()
             return self._session_locks[session_id]
 
+    def _append_tx_history(self, entry: dict[str, Any]) -> None:
+        try:
+            with self.tx_history_path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
+
     def recover_incomplete_transactions(self) -> bool:
-        """V6-02: Recover from interrupted review/admission transaction using tx_journal.json."""
+        """C03: Recover from interrupted transaction; preserve corrupt journal & block mutations if recovery fails."""
         with self._lock:
             if not self.tx_journal_path.is_file():
                 return False
             raw = self.tx_journal_path.read_text(encoding="utf-8")
             try:
                 tx = json.loads(raw)
-            except json.JSONDecodeError:
+            except json.JSONDecodeError as exc:
                 bak = self.tx_journal_path.with_suffix(f".json.corrupt.{int(time.time())}.bak")
                 bak.write_text(raw, encoding="utf-8")
-                self.tx_journal_path.unlink(missing_ok=True)
+                self.recovery_required = True
+                self.recovery_error = f"Corrupt tx_journal.json preserved (backup={bak.name}): {exc}"
+                self._append_tx_history({"event": "RECOVERY_REQUIRED", "at": _now_iso(), "error": self.recovery_error})
                 return False
-            if not isinstance(tx, dict) or tx.get("status") != "IN_PROGRESS":
+            if not isinstance(tx, dict):
+                self.recovery_required = True
+                self.recovery_error = "tx_journal.json root is not a JSON object"
+                return False
+            if tx.get("status") != "IN_PROGRESS":
+                self._append_tx_history({"event": "CLEANUP_NON_ACTIVE", "status": tx.get("status"), "at": _now_iso()})
                 self.tx_journal_path.unlink(missing_ok=True)
                 return False
 
-            # Restore backed-up files in reverse order
-            for item in tx.get("file_backups") or []:
-                fpath = Path(item["path"])
-                if item.get("existed") and item.get("content_b64") is not None:
-                    fpath.parent.mkdir(parents=True, exist_ok=True)
-                    tmp = fpath.with_suffix(fpath.suffix + f".rec.{os.getpid()}")
-                    tmp.write_bytes(base64.b64decode(item["content_b64"]))
-                    tmp.replace(fpath)
-                elif not item.get("existed") and fpath.is_file():
-                    fpath.unlink()
-            for d_str in tx.get("created_dirs") or []:
-                d_p = Path(d_str)
-                if d_p.is_dir() and not any(d_p.iterdir()):
-                    d_p.rmdir()
-            self.tx_journal_path.unlink(missing_ok=True)
-            return True
+            try:
+                for item in reversed(tx.get("file_backups") or []):
+                    fpath = Path(item["path"])
+                    if item.get("existed") and item.get("content_b64") is not None:
+                        fpath.parent.mkdir(parents=True, exist_ok=True)
+                        tmp = fpath.with_suffix(fpath.suffix + f".rec.{os.getpid()}")
+                        tmp.write_bytes(base64.b64decode(item["content_b64"]))
+                        tmp.replace(fpath)
+                    elif not item.get("existed") and fpath.is_file():
+                        fpath.unlink()
+                for d_str in tx.get("created_dirs") or []:
+                    d_p = Path(d_str)
+                    if d_p.is_dir() and not any(d_p.iterdir()):
+                        d_p.rmdir()
+                self._append_tx_history({"event": "RECOVERED_IN_PROGRESS", "started_at": tx.get("started_at"), "recovered_at": _now_iso()})
+                self.tx_journal_path.unlink(missing_ok=True)
+                return True
+            except Exception as exc:
+                self.recovery_required = True
+                self.recovery_error = f"Recovery failed: {type(exc).__name__}: {exc}"
+                self._append_tx_history({"event": "RECOVERY_FAILED", "at": _now_iso(), "error": self.recovery_error})
+                return False
 
     def _begin_tx(self, file_paths: list[Path], created_dirs: list[Path] | None = None) -> dict[str, Any]:
         backups = []
@@ -960,9 +1103,11 @@ class AutoLearningStore:
         return tx
 
     def _commit_tx(self) -> None:
+        self._append_tx_history({"event": "COMMITTED", "at": _now_iso()})
         self.tx_journal_path.unlink(missing_ok=True)
 
     def _rollback_tx(self) -> None:
+        self._append_tx_history({"event": "ROLLED_BACK", "at": _now_iso()})
         self.recover_incomplete_transactions()
 
     def _load(self) -> dict[str, Any]:
@@ -1032,6 +1177,8 @@ class AutoLearningStore:
 
     def record_from_session(self, session_id: str, messages: list[dict[str, Any]], *, session_title: str = "") -> dict[str, Any]:
         """Run lossless Model reflection -> verification -> bounded self-correction -> re-verification."""
+        if self.recovery_required:
+            return {"ok": False, "error_code": "RECOVERY_REQUIRED", "error": self.recovery_error or "Learning store requires recovery."}
         sess_lock = self._get_session_lock(session_id)
         with sess_lock:
             with self._lock:
@@ -1215,6 +1362,8 @@ class AutoLearningStore:
         target_library_root: Path | None = None,
     ) -> dict[str, Any]:
         """V6-02 & V6-03: Full transactional admission/reject/mark_stale with trace SHA verification & tx journal."""
+        if self.recovery_required:
+            return {"ok": False, "error_code": "RECOVERY_REQUIRED", "error": self.recovery_error or "Learning store requires recovery."}
         act = (action or "").strip().lower()
         if act not in ("admit", "reject", "mark_stale"):
             return {"ok": False, "error_code": "INVALID_ACTION", "error": f"Unsupported action: {action}"}
@@ -1367,7 +1516,9 @@ class AutoLearningStore:
                 return {"ok": False, "error_code": "ADMISSION_ROLLBACK", "error": f"{type(exc).__name__}: {exc}"}
 
     def assess_session_retrievals(self, session_id: str, messages: list[dict[str, Any]], *, session_title: str = "") -> list[dict[str, Any]]:
-        """V6-01: Persistent revision-based Application Assessment (never duplicates unchanged revisions)."""
+        """C01 & C06: Persistent assessment keyed by (session, msg, part/call, artifact) with CRLF-safe provenance."""
+        if self.recovery_required:
+            return []
         complete, _ = is_session_complete(messages)
         if not complete:
             return []
@@ -1379,7 +1530,7 @@ class AutoLearningStore:
             for m_idx, m in enumerate(messages):
                 info = m.get("info") or {}
                 mid = str(info.get("id") or f"unindexed_msg_{m_idx}")
-                for p in (m.get("parts") or []):
+                for p_idx, p in enumerate(m.get("parts") or []):
                     if p.get("type") != "tool" or p.get("tool") != "read":
                         continue
                     st = p.get("state") or {}
@@ -1390,18 +1541,20 @@ class AutoLearningStore:
                     fp = str(inp.get("filePath") or "")
                     if "EXPERIENCE.md" not in fp or not out_txt.strip():
                         continue
-                    assess_key = f"{session_id}:{mid}"
+                    part_ident = str(p.get("id") or st.get("callID") or f"part_{p_idx}")
+                    assess_key = f"{session_id}:{mid}:{part_ident}:{_sha256_text(fp)[:8]}"
+                    partial_read = bool(inp.get("offset") is not None or inp.get("limit") is not None or (st.get("metadata") or {}).get("truncated"))
+                    prov_cmp = compare_artifact_read_to_disk(out_txt, Path(fp), partial_read=partial_read)
                     with self._lock:
                         state = self._load()
                         existing = (state.get("application_assessments") or {}).get(assess_key)
-                        if isinstance(existing, dict) and existing.get("raw_trace_sha256") == raw_sha:
+                        if (
+                            isinstance(existing, dict)
+                            and existing.get("raw_trace_sha256") == raw_sha
+                            and existing.get("artifact_content_sha256") == prov_cmp["artifact_content_sha256"]
+                        ):
                             results.append(existing)
                             continue
-                    partial_read = bool(inp.get("offset") is not None or inp.get("limit") is not None or (st.get("metadata") or {}).get("truncated"))
-                    norm_txt = _strip_opencode_read_wrapper(out_txt)
-                    read_art_sha = _sha256_text(norm_txt) if norm_txt is not None else None
-                    disk_sha = _sha256_bytes(Path(fp).read_bytes()) if Path(fp).is_file() else None
-                    file_changed = bool(read_art_sha and disk_sha and read_art_sha != disk_sha)
 
                     app_res = assess_knowledge_application(
                         session_id,
@@ -1409,8 +1562,9 @@ class AutoLearningStore:
                         retrieved_path=fp,
                         retrieved_content=out_txt,
                         read_msg_index=m_idx,
+                        read_part_index=p_idx,
                         partial_read=partial_read,
-                        file_changed_since_read=file_changed,
+                        file_changed_since_read=prov_cmp["file_changed_since_read"],
                         max_chunk_chars=self.max_chunk_chars,
                         model_caller=self.model_caller,
                     )
@@ -1418,14 +1572,14 @@ class AutoLearningStore:
                         "assessment_key": assess_key,
                         "session_id": session_id,
                         "msg_id": mid,
+                        "part_id": part_ident,
+                        "part_index": p_idx,
+                        "call_id": st.get("callID"),
                         "session_title": session_title,
                         "filePath": fp,
                         "raw_trace_sha256": raw_sha,
-                        "tool_output_sha256": _sha256_text(out_txt),
-                        "artifact_content_sha256": read_art_sha,
-                        "current_disk_sha256": disk_sha,
-                        "file_changed_since_read": file_changed,
                         "assessed_at": _now_iso(),
+                        **prov_cmp,
                         **app_res,
                     }
                     with self._lock:
@@ -1467,6 +1621,8 @@ class AutoLearningStore:
                 "counts_by_lifecycle_state": counts,
                 "reflected_sessions_count": len(state.get("reflected_sessions") or {}),
                 "application_assessments_count": len(state.get("application_assessments") or {}),
+                "recovery_required": self.recovery_required,
+                "recovery_error": self.recovery_error,
                 "last_watcher_error": last_watcher_error,
                 "per_session_errors": per_session_errors or {},
                 "admission_policy": {
@@ -1508,10 +1664,10 @@ def collect_opencode_retrieval_evidence(
         except Exception:
             continue
         raw_sha = _sha256_text(json.dumps(msgs or [], sort_keys=True, ensure_ascii=False))
-        for m in (msgs or []):
+        for m_idx, m in enumerate(messages or []):
             info = m.get("info") or {}
-            mid = str(info.get("id") or "")
-            for p in (m.get("parts") or []):
+            mid = str(info.get("id") or f"unindexed_msg_{m_idx}")
+            for p_idx, p in enumerate(m.get("parts") or []):
                 if p.get("type") == "tool" and p.get("tool") == "read":
                     st = p.get("state") or {}
                     if st.get("status") != "completed":
@@ -1526,16 +1682,11 @@ def collect_opencode_retrieval_evidence(
                     if not (is_index or is_exp):
                         continue
                     partial_read = bool(inp.get("offset") is not None or inp.get("limit") is not None or (st.get("metadata") or {}).get("truncated"))
-                    tool_out_sha = _sha256_text(out_txt)
-                    norm_txt = _strip_opencode_read_wrapper(out_txt)
-                    art_read_sha = _sha256_text(norm_txt) if (norm_txt is not None and not partial_read) else None
-                    disk_sha = _sha256_bytes(Path(fp).read_bytes()) if Path(fp).is_file() else None
-                    if art_read_sha is None or disk_sha is None:
-                        file_changed: bool | str = "UNKNOWN"
-                    else:
-                        file_changed = (art_read_sha != disk_sha)
+                    prov_cmp = compare_artifact_read_to_disk(out_txt, Path(fp), partial_read=partial_read)
+                    part_ident = str(p.get("id") or st.get("callID") or f"part_{p_idx}")
+                    assess_key = f"{sid}:{mid}:{part_ident}:{_sha256_text(fp)[:8]}"
 
-                    stored = stored_assessments.get(f"{sid}:{mid}")
+                    stored = stored_assessments.get(assess_key)
                     if isinstance(stored, dict) and stored.get("raw_trace_sha256") == raw_sha:
                         app_info = {
                             "application_status": stored.get("application_status", "UNKNOWN"),
@@ -1555,14 +1706,13 @@ def collect_opencode_retrieval_evidence(
                         {
                             "session_id": sid,
                             "msg_id": mid,
+                            "part_id": part_ident,
+                            "assessment_key": assess_key,
                             "session_title": s.get("title"),
                             "filePath": fp,
                             "discovery_status": "DISCOVERED" if is_index else "RETRIEVED",
                             "retrieval_status": "PARTIAL_READ" if partial_read else "RETRIEVED",
-                            "tool_output_sha256": tool_out_sha,
-                            "artifact_content_sha256": art_read_sha or "UNKNOWN",
-                            "current_disk_sha256": disk_sha or "UNKNOWN",
-                            "file_changed_since_read": file_changed,
+                            **prov_cmp,
                             "output_bytes": len(out_txt.encode("utf-8")),
                             **app_info,
                         }
