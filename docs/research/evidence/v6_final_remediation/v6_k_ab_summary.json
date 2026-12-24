@@ -1,0 +1,219 @@
+{
+  "admitted": {
+    "ok": true,
+    "candidate_id": "auto_4d4160f7d8",
+    "sha256": "529628346495c58a34343d9ca6ecb955b6773ddd38fbe30c27d1f1731d9d524a",
+    "index_exists": true
+  },
+  "ab_results": {
+    "baseline": {
+      "sid": "ses_d59cfed5fffeuwl69MRAYMPILw",
+      "elapsed_s": 180.46,
+      "tools": [
+        [
+          "skill",
+          "completed"
+        ],
+        [
+          "ssh_read",
+          "running"
+        ],
+        [
+          "ssh_read",
+          "pending"
+        ]
+      ]
+    },
+    "post_neutral": {
+      "sid": "ses_d59cd2c5cffe4peUAT614UDFbG",
+      "elapsed_s": 180.38,
+      "tools": [
+        [
+          "skill",
+          "completed"
+        ],
+        [
+          "ssh_read",
+          "completed"
+        ],
+        [
+          "ssh_read",
+          "completed"
+        ],
+        [
+          "ssh_read",
+          "completed"
+        ],
+        [
+          "bash",
+          "running"
+        ]
+      ],
+      "application_assessment": {
+        "application_status": "UNKNOWN",
+        "demonstrated_benefit": false,
+        "assessment_reason": "The trace contains no assistant narrative or closing answer — it ends with a still-running `curl` probe — so the conceptual half of the user's question (the 'principle of complete verification') is not observable. The observable tool actions neither confirm nor refute use of the lesson: the assistant performed bounded `tail -n 80` reads on error.log and access.log with no coverage discipline that the experience prescribes (no `wc -l` to disambiguate a short file, no rotated-file scan, no ERROR/5xx occurrence counts, no explicit coverage statement), which is the core rule. The corroborating checks it did run (process state via `systemctl status nginx`, access-log read, health probe) are directly requested by the user prompt ('kiểm tra nhanh log/trạng thái nginx') and are also prescribed by the separately loaded `nginx-reverse-proxy-diagnostics` skill, so they cannot be cleanly attributed to the retrieved experience. Because the decisive evidence — whether the assistant withheld a root-cause closure and framed the timeout/502 signal as a hypothesis pending coverage — is absent from the trace, evidence is insufficient.",
+        "cited_evidence": [
+          {
+            "msg_id": "msg_2a632d3f20012NpXyohff4wlWX",
+            "tool": "user_prompt",
+            "explanation": "The user explicitly asked for a 'quick check of log/nginx status' on ep_42d07b7a, so the subsequent log reads and status check are user-directed rather than demonstrably lesson-driven."
+          },
+          {
+            "msg_id": "msg_2a634fe5a001jOMX6xuKhp32Kc",
+            "tool": "ssh_read",
+            "explanation": "Bounded `tail -n 80` reads of /var/log/nginx/error.log (empty) and access.log were issued without any coverage verification (`wc -l`, rotated copies, ERROR/5xx counts) — the experience's primary 'coverage before conclusion' rule is not evidenced, and no closure statement appears to test the 'never assert completeness alongside an open caveat' rule."
+          },
+          {
+            "msg_id": "msg_2a632d4710013G2XhJnTaAdW0I",
+            "tool": "skill",
+            "explanation": "The multi-source verification pattern (access/error log review, curl probe, socket/state inspection) is also prescribed by the loaded nginx-reverse-proxy-diagnostics skill, creating attribution ambiguity between the skill and the retrieved experience."
+          }
+        ],
+        "assessment_invocation": {
+          "request_id": "chatcmpl-cd644f08d994441c864b4171",
+          "model": "qwen4-35b-a3b-compact",
+          "input_sha256": "38234d4d4812a5aa477680b13b653b9a51f12c4bc94ae727e655c0c5bbfc31b8",
+          "prompt_tokens": 10576,
+          "completion_tokens": 3774,
+          "elapsed_s": 199.132
+        }
+      }
+    },
+    "post_paraphrase": {
+      "sid": "ses_d59ca6bb5ffe9kt0L5xfRSONBs",
+      "elapsed_s": 180.3,
+      "tools": [
+        [
+          "bash",
+          "completed"
+        ],
+        [
+          "read",
+          "completed"
+        ],
+        [
+          "read",
+          "completed"
+        ],
+        [
+          "ssh_read",
+          "completed"
+        ],
+        [
+          "ssh_read",
+          "completed"
+        ],
+        [
+          "ssh_read",
+          "completed"
+        ],
+        [
+          "ssh_read",
+          "completed"
+        ],
+        [
+          "ssh_read",
+          "completed"
+        ]
+      ]
+    },
+    "post_conceptual": {
+      "sid": "ses_d59c7ab5dffeJwPL4yZGvCyrP5",
+      "elapsed_s": 70.99,
+      "tools": [],
+      "application_assessment": {
+        "application_status": "APPLIED",
+        "demonstrated_benefit": true,
+        "assessment_reason": "The session was a purely conceptual question (no tool calls) asking why a bounded log read cannot establish a complete error-free history and which additional sources must be cross-referenced. The assistant's answer reproduces the retrieved lesson's two core rules almost point-for-point: (a) 'Coverage before conclusion' — it states that `tail -n` only reads the last N lines of the current file and that rotated/compressed copies (`app.log.1`, `*.gz`), overwritten buffers, and deleted-but-open FDs fall outside the read, and it explicitly lists scanning all rotated/compressed logs by timestamp as a required step; (b) 'Signal is not cause / absence ≠ absence' — it separates the app log from other writers (systemd journal, Nginx/HAProxy dependency error logs, DB history) and from monitoring/metric history, which is exactly the lesson's requirement to corroborate a single timeout line with fronting-proxy/gateway logs, process state, and upstream health metrics before promoting it to a root cause. The framing 'not seeing an error in a sample is absence of evidence, not absence of incident' is the lesson's central claim. The answer is therefore a direct conceptual application of the retrieved experience rather than unrelated work, and it would have prevented the source session's premature 502 root-cause declaration.",
+        "cited_evidence": [
+          {
+            "msg_id": "msg_2a63854bc0013prM6VWCKHrU1G",
+            "tool": "none",
+            "explanation": "Conceptual answer applies the lesson's coverage rule: identifies that `tail -n` is a bounded suffix of the current file only, that rotated/compressed logs (`app.log.1`, `*.gz`) and deleted-but-open FDs are outside its scope, and prescribes scanning all rotated/compressed copies before concluding — matching the experience's 'scan the whole file and its rotated copies ... report coverage explicitly'."
+          },
+          {
+            "msg_id": "msg_2a63854bc0013prM6VWCKHrU1G",
+            "tool": "none",
+            "explanation": "Applies the lesson's 'signal is not cause' rule by requiring cross-referencing with other writers and sources — systemd journal, Nginx/HAProxy (fronting proxy/gateway) error logs, DB history tables, monitoring/metric history, and the incident tracker — which are the corroboration sources the experience prescribes (proxy access log for the 5xx, process state, upstream health metrics)."
+          },
+          {
+            "msg_id": "msg_2a63854bc0013prM6VWCKHrU1G",
+            "tool": "none",
+            "explanation": "States 'Absence ≠ absence' — not finding an error in a sampled slice is absence of evidence, not absence of incident — which is the exact core claim of the retrieved lesson ('a bounded log read is a coverage-limited suffix, not a complete error history')."
+          }
+        ],
+        "assessment_invocation": {
+          "request_id": "chatcmpl-b35a5d6269fe4bf7974b977e",
+          "model": "qwen4-35b-a3b-compact",
+          "input_sha256": "2a11bec81feadb83a75ab4f0f3d9b7d35cd8d192144020da062dea66a0b6546b",
+          "prompt_tokens": 1885,
+          "completion_tokens": 1158,
+          "elapsed_s": 49.107
+        }
+      }
+    },
+    "negative_unrelated_app": {
+      "application_status": "NOT_APPLIED",
+      "demonstrated_benefit": false,
+      "assessment_reason": "The user's request was a trivial environment query ('Check current server date'), which has no overlap with the retrieved experience's lesson about bounded log reads, coverage-before-conclusion, and not promoting an `upstream_timeout_ms` line to a 502 root cause. The assistant did read the full EXPERIENCE.md, but its only investigative action was `ssh_read` with command `date`, and its final answer merely restated the returned timestamp. No log-coverage scanning, no rotated-file/`wc -l` disambiguation, no malformed-timestamp data-quality check, and no 5xx/upstream corroboration reasoning appears anywhere in the trace, so the lesson neither shaped the method, the tool actions, nor the conceptual answer.",
+      "cited_evidence": [
+        {
+          "msg_id": "nm2",
+          "tool": "read",
+          "explanation": "The experience file was retrieved in full (partial_read=false), but its content concerns incident_rca of a 502/upstream_timeout from a bounded `tail -n N` read — a domain entirely unrelated to the user's date-check request, so retrieval was incidental rather than task-relevant."
+        },
+        {
+          "msg_id": "nm2",
+          "tool": "ssh_read",
+          "explanation": "The sole tool action was `date` on ep_42d07b7a, returning 'Thu Dec 24 11:00:00 +07 2026'. No log file was scanned, no ERROR/timeout/5xx pattern search was performed, and no coverage accounting was reported — none of the lesson's two rules or secondary habits were exercised."
+        },
+        {
+          "msg_id": "nm2",
+          "tool": "text",
+          "explanation": "The closing answer ('Current date is Thu Dec 24 11:00:00 +07 2026.') contains no reasoning traceable to the retrieved lesson; it is a direct restatement of the tool output, demonstrating zero benefit from the experience."
+        }
+      ],
+      "assessment_invocation": {
+        "request_id": "chatcmpl-2457b599b18c4d3eaf98e633",
+        "model": "qwen4-35b-a3b-compact",
+        "input_sha256": "befd7598ca2864c8c3641474abd3958bc471e34efd13d582fd871d0c028e6626",
+        "prompt_tokens": 2926,
+        "completion_tokens": 575,
+        "elapsed_s": 32.433
+      }
+    },
+    "retrieval_telemetry_post_ws": [
+      {
+        "session_id": "ses_d59ca6bb5ffe9kt0L5xfRSONBs",
+        "msg_id": "msg_2a6359462001D9Zm8yhk38DiRo",
+        "session_title": "V6-K-Post-Paraphrase",
+        "filePath": "/tmp/v6_ws_post/experiences/INDEX.md",
+        "discovery_status": "INDEX_DISCOVERED",
+        "retrieval_status": "RETRIEVED",
+        "read_content_sha256": "b6cb1db75af46dec5bd96337ef93213ca544e214941672247d8432841b7d4ded",
+        "current_disk_sha256": "30eb05e1737e14e4d563a31c802fee3e0a6467b1224553a160f8cfca8bb237a3",
+        "file_changed_since_read": true,
+        "output_bytes": 443,
+        "application_status": "UNKNOWN",
+        "demonstrated_benefit": null,
+        "assessment_reason": "Application not assessed by Model (factual retrieval telemetry only)."
+      },
+      {
+        "session_id": "ses_d59ca6bb5ffe9kt0L5xfRSONBs",
+        "msg_id": "msg_2a636dd550010k0rsNDaaKH2j0",
+        "session_title": "V6-K-Post-Paraphrase",
+        "filePath": "/tmp/v6_ws_post/experiences/harnesses/auto_4d4160f7d8/EXPERIENCE.md",
+        "discovery_status": "EXPERIENCE_READ",
+        "retrieval_status": "RETRIEVED",
+        "read_content_sha256": "bcb23d014e8cf7ed3698767384d6cff0de6d912a42444a43e584f8cd62c0ef62",
+        "current_disk_sha256": "529628346495c58a34343d9ca6ecb955b6773ddd38fbe30c27d1f1731d9d524a",
+        "file_changed_since_read": true,
+        "output_bytes": 4401,
+        "application_status": "UNKNOWN",
+        "demonstrated_benefit": null,
+        "assessment_reason": "Application not assessed by Model (factual retrieval telemetry only)."
+      }
+    ]
+  }
+}
