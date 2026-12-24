@@ -74,8 +74,11 @@ def _invoke_model_with_budget(
     *,
     stage: str,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Shared Model invocation wrapper: records token telemetry and handles actual runtime overflow without estimate veto."""
-    budget = count_chat_tokens(messages)
+    """Shared Model invocation wrapper: records token telemetry (never blocks on telemetry failure) and catches real HTTP 400 overflow."""
+    try:
+        budget = count_chat_tokens(messages)
+    except Exception:
+        budget = {"mode": "UNKNOWN", "tokens": 0}
     try:
         inv = model_caller(messages)
         return inv, budget
@@ -184,7 +187,10 @@ def default_strata_model_caller(
         except Exception:
             pass
         if exc.code == 400 and ("context" in body.lower() or "exceeds" in body.lower()):
-            b = count_chat_tokens(messages)
+            try:
+                b = count_chat_tokens(messages)
+            except Exception:
+                b = {"mode": "UNKNOWN", "tokens": 0}
             b["runtime_overflow_error"] = body[:400]
             raise ContextBudgetExceededError(b, "strata_http_400") from exc
         raise
@@ -394,18 +400,21 @@ def _compute_effective_chunk_chars(
     output_reserve_chars: int | None = None,
 ) -> int:
     """C05-A: Compute safe evidence chunk budget using runtime token capability + overhead."""
-    cap = get_runtime_context_capability()
-    avail_tokens = max(512, int(cap["context_limit"]) - int(cap["output_reserve"]))
-    eff_total = total_budget_chars if total_budget_chars is not None else min(DEFAULT_CONTEXT_BUDGET_CHARS, avail_tokens * 2)
-    eff_res = output_reserve_chars if output_reserve_chars is not None else 0
-    overhead_msgs = [
-        {"role": "system", "content": sys_prompt},
-        {"role": "user", "content": json.dumps(catalog_view, ensure_ascii=False)},
-    ]
-    overhead_tok = count_chat_tokens(overhead_msgs)["tokens"]
-    rem_tokens = max(256, avail_tokens - overhead_tok - 1024)
-    available = max(600, min(eff_total - eff_res - len(sys_prompt) - len(json.dumps(catalog_view, ensure_ascii=False)) - 2048, rem_tokens * 2))
-    return min(requested_max_chars, available) if requested_max_chars > 0 else available
+    try:
+        cap = get_runtime_context_capability()
+        avail_tokens = max(512, int(cap["context_limit"]) - int(cap["output_reserve"]))
+        eff_total = total_budget_chars if total_budget_chars is not None else min(DEFAULT_CONTEXT_BUDGET_CHARS, avail_tokens * 2)
+        eff_res = output_reserve_chars if output_reserve_chars is not None else 0
+        overhead_msgs = [
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": json.dumps(catalog_view, ensure_ascii=False)},
+        ]
+        overhead_tok = count_chat_tokens(overhead_msgs)["tokens"]
+        rem_tokens = max(256, avail_tokens - overhead_tok - 1024)
+        available = max(600, min(eff_total - eff_res - len(sys_prompt) - len(json.dumps(catalog_view, ensure_ascii=False)) - 2048, rem_tokens * 2))
+        return min(requested_max_chars, available) if requested_max_chars > 0 else available
+    except Exception:
+        return requested_max_chars if requested_max_chars > 0 else DEFAULT_TRACE_CHUNK_CHARS
 
 
 def is_session_complete(messages: list[dict[str, Any]]) -> tuple[bool, str]:
@@ -491,46 +500,83 @@ def model_reflect_session(
         catalog_view=catalog_view,
     )
     chunks = _chunk_lossless_trace(full_trace, eff_chunk_chars)
+    overflow_retries = 0
+    max_overflow_retries = 4
 
-    prior_notes: list[dict[str, Any]] = []
-    invocations: list[dict[str, Any]] = []
-    viewed_chars = 0
-    chunks_viewed = 0
-    final_parsed: dict[str, Any] = {}
+    while True:
+        prior_notes: list[dict[str, Any]] = []
+        invocations: list[dict[str, Any]] = []
+        viewed_chars = 0
+        chunks_viewed = 0
+        final_parsed: dict[str, Any] = {}
+        chunk_str = ""
+        try:
+            for c_idx, chunk in enumerate(chunks):
+                chunk_str = json.dumps(chunk, ensure_ascii=False)
+                viewed_chars += len(chunk_str)
+                chunks_viewed += 1
+                is_last = (c_idx == len(chunks) - 1)
 
-    try:
-        for c_idx, chunk in enumerate(chunks):
-            chunk_str = json.dumps(chunk, ensure_ascii=False)
-            viewed_chars += len(chunk_str)
-            chunks_viewed += 1
-            is_last = (c_idx == len(chunks) - 1)
+                if not is_last:
+                    sys_chunk = (
+                        "You are an AIOps Knowledge Reflection analyst reading a multi-chunk lossless session trace. "
+                        "Extract key facts, tool errors, fixes, verified outputs, and exact `msg_id`s from this chunk. "
+                        "Return ONLY JSON: {\"chunk_findings\": [\"...\"], \"cited_msg_ids\": [\"...\"]}."
+                    )
+                    u_chunk = json.dumps(
+                        {
+                            "session_id": session_id,
+                            "chunk": f"{c_idx + 1}/{len(chunks)}",
+                            "trace_chunk": chunk,
+                            "prior_chunk_findings": prior_notes,
+                        },
+                        ensure_ascii=False,
+                    )
+                    inv, b_info = _invoke_model_with_budget(
+                        model_caller,
+                        [{"role": "system", "content": sys_chunk}, {"role": "user", "content": u_chunk}],
+                        stage=f"reflection_chunk_{c_idx + 1}",
+                    )
+                    invocations.append(
+                        {
+                            "stage": f"reflection_chunk_{c_idx + 1}",
+                            "request_id": inv.get("request_id"),
+                            "model": inv.get("model"),
+                            "input_sha256": _sha256_text(u_chunk),
+                            "preflight_tokens": b_info.get("tokens"),
+                            "token_count_mode": b_info.get("mode"),
+                            "prompt_tokens": inv.get("prompt_tokens", 0),
+                            "completion_tokens": inv.get("completion_tokens", 0),
+                            "elapsed_s": inv.get("elapsed_s", 0.0),
+                        }
+                    )
+                    note_obj = _extract_json_object(inv.get("content") or "")
+                    prior_notes.append(note_obj)
+                    continue
 
-            if not is_last:
-                sys_chunk = (
-                    "You are an AIOps Knowledge Reflection analyst reading a multi-chunk lossless session trace. "
-                    "Extract key facts, tool errors, fixes, verified outputs, and exact `msg_id`s from this chunk. "
-                    "Return ONLY JSON: {\"chunk_findings\": [\"...\"], \"cited_msg_ids\": [\"...\"]}."
-                )
-                u_chunk = json.dumps(
-                    {
-                        "session_id": session_id,
-                        "chunk": f"{c_idx + 1}/{len(chunks)}",
-                        "trace_chunk": chunk,
-                        "prior_chunk_findings": prior_notes,
-                    },
-                    ensure_ascii=False,
-                )
+                u_payload_obj: dict[str, Any] = {
+                    "session_id": session_id,
+                    "session_title": session_title,
+                    "chunk": f"{c_idx + 1}/{len(chunks)}",
+                    "prior_chunk_findings": prior_notes,
+                    "trace_chunk": chunk,
+                    "existing_catalog": catalog_view,
+                }
+                if correction_feedback:
+                    u_payload_obj["correction_feedback"] = correction_feedback
+                u_payload = json.dumps(u_payload_obj, ensure_ascii=False)
+                stage_name = "reflection_final" if not correction_feedback else "reflection_self_correction"
                 inv, b_info = _invoke_model_with_budget(
                     model_caller,
-                    [{"role": "system", "content": sys_chunk}, {"role": "user", "content": u_chunk}],
-                    stage=f"reflection_chunk_{c_idx + 1}",
+                    [{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}],
+                    stage=stage_name,
                 )
                 invocations.append(
                     {
-                        "stage": f"reflection_chunk_{c_idx + 1}",
+                        "stage": stage_name,
                         "request_id": inv.get("request_id"),
                         "model": inv.get("model"),
-                        "input_sha256": _sha256_text(u_chunk),
+                        "input_sha256": _sha256_text(u_payload),
                         "preflight_tokens": b_info.get("tokens"),
                         "token_count_mode": b_info.get("mode"),
                         "prompt_tokens": inv.get("prompt_tokens", 0),
@@ -538,58 +584,32 @@ def model_reflect_session(
                         "elapsed_s": inv.get("elapsed_s", 0.0),
                     }
                 )
-                note_obj = _extract_json_object(inv.get("content") or "")
-                prior_notes.append(note_obj)
+                final_parsed = _extract_json_object(inv.get("content") or "")
+            break
+        except ContextBudgetExceededError as exc:
+            if overflow_retries < max_overflow_retries and eff_chunk_chars > 1200:
+                overflow_retries += 1
+                eff_chunk_chars = max(1000, eff_chunk_chars // 2)
+                chunks = _chunk_lossless_trace(full_trace, eff_chunk_chars)
                 continue
-
-            u_payload_obj: dict[str, Any] = {
-                "session_id": session_id,
-                "session_title": session_title,
-                "chunk": f"{c_idx + 1}/{len(chunks)}",
-                "prior_chunk_findings": prior_notes,
-                "trace_chunk": chunk,
-                "existing_catalog": catalog_view,
+            return {
+                "eligible": False,
+                "retry_pending": False,
+                "context_budget_exceeded": True,
+                "token_budget": exc.budget,
+                "reason": str(exc),
+                "evidence_coverage": {
+                    "total_chars": full_trace_chars,
+                    "viewed_chars": max(0, viewed_chars - len(chunk_str)),
+                    "chunks_total": len(chunks),
+                    "chunks_viewed": max(0, chunks_viewed - 1),
+                    "full_coverage": False,
+                    "coverage_status": "INCOMPLETE",
+                    "overflow_recovered": False,
+                    "overflow_retries": overflow_retries,
+                    "authoritative_msg_ids_complete": all_auth_ids,
+                },
             }
-            if correction_feedback:
-                u_payload_obj["correction_feedback"] = correction_feedback
-            u_payload = json.dumps(u_payload_obj, ensure_ascii=False)
-            stage_name = "reflection_final" if not correction_feedback else "reflection_self_correction"
-            inv, b_info = _invoke_model_with_budget(
-                model_caller,
-                [{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}],
-                stage=stage_name,
-            )
-            invocations.append(
-                {
-                    "stage": stage_name,
-                    "request_id": inv.get("request_id"),
-                    "model": inv.get("model"),
-                    "input_sha256": _sha256_text(u_payload),
-                    "preflight_tokens": b_info.get("tokens"),
-                    "token_count_mode": b_info.get("mode"),
-                    "prompt_tokens": inv.get("prompt_tokens", 0),
-                    "completion_tokens": inv.get("completion_tokens", 0),
-                    "elapsed_s": inv.get("elapsed_s", 0.0),
-                }
-            )
-            final_parsed = _extract_json_object(inv.get("content") or "")
-    except ContextBudgetExceededError as exc:
-        return {
-            "eligible": False,
-            "retry_pending": False,
-            "context_budget_exceeded": True,
-            "token_budget": exc.budget,
-            "reason": str(exc),
-            "evidence_coverage": {
-                "total_chars": full_trace_chars,
-                "viewed_chars": max(0, viewed_chars - len(chunk_str)),
-                "chunks_total": len(chunks),
-                "chunks_viewed": max(0, chunks_viewed - 1),
-                "full_coverage": False,
-                "coverage_status": "INCOMPLETE",
-                "authoritative_msg_ids_complete": all_auth_ids,
-            },
-        }
 
     coverage = {
         "total_chars": full_trace_chars,
@@ -597,6 +617,8 @@ def model_reflect_session(
         "chunks_total": len(chunks),
         "chunks_viewed": chunks_viewed,
         "full_coverage": chunks_viewed == len(chunks),
+        "overflow_recovered": overflow_retries > 0,
+        "overflow_retries": overflow_retries,
         "authoritative_msg_ids_complete": all_auth_ids,
         "effective_chunk_chars": eff_chunk_chars,
     }
@@ -736,82 +758,91 @@ def model_verify_knowledge(
         catalog_view=[],
     )
     chunks = _chunk_lossless_trace(full_trace, eff_chunk_chars)
+    ver_overflow_retries = 0
+    max_ver_retries = 4
 
-    prior_ver_notes: list[dict[str, Any]] = []
-    ver_invocations: list[dict[str, Any]] = []
-    parsed: dict[str, Any] = {}
-    try:
-        for c_idx, chunk in enumerate(chunks):
-            is_last = (c_idx == len(chunks) - 1)
-            if not is_last:
-                sys_c = (
-                    "You are an independent Knowledge Verification Auditor inspecting chunk "
-                    f"{c_idx + 1}/{len(chunks)} of a lossless trace. Record any errors, unresolved issues, or verified outputs relevant to the candidate. "
-                    "Return ONLY JSON: {\"chunk_observations\": [\"...\"]}."
+    while True:
+        prior_ver_notes: list[dict[str, Any]] = []
+        ver_invocations: list[dict[str, Any]] = []
+        parsed: dict[str, Any] = {}
+        try:
+            for c_idx, chunk in enumerate(chunks):
+                is_last = (c_idx == len(chunks) - 1)
+                if not is_last:
+                    sys_c = (
+                        "You are an independent Knowledge Verification Auditor inspecting chunk "
+                        f"{c_idx + 1}/{len(chunks)} of a lossless trace. Record any errors, unresolved issues, or verified outputs relevant to the candidate. "
+                        "Return ONLY JSON: {\"chunk_observations\": [\"...\"]}."
+                    )
+                    u_c = json.dumps({"candidate_lesson": cand.get("generalized_lesson"), "trace_chunk": chunk}, ensure_ascii=False)
+                    inv, b_info = _invoke_model_with_budget(
+                        model_caller,
+                        [{"role": "system", "content": sys_c}, {"role": "user", "content": u_c}],
+                        stage=f"verify_chunk_{c_idx + 1}",
+                    )
+                    ver_invocations.append(
+                        {
+                            "stage": f"verify_chunk_{c_idx + 1}",
+                            "request_id": inv.get("request_id"),
+                            "model": inv.get("model"),
+                            "input_sha256": _sha256_text(u_c),
+                            "preflight_tokens": b_info.get("tokens"),
+                            "token_count_mode": b_info.get("mode"),
+                        }
+                    )
+                    prior_ver_notes.append(_extract_json_object(inv.get("content") or ""))
+                    continue
+
+                u_payload = json.dumps(
+                    {
+                        "candidate": {
+                            "category": cand.get("category"),
+                            "generalized_lesson": cand.get("generalized_lesson"),
+                            "applicability_conditions": cand.get("applicability_conditions"),
+                            "evidence_citations": cand.get("evidence_citations"),
+                        },
+                        "prior_chunk_observations": prior_ver_notes,
+                        "authoritative_trace_chunk": chunk,
+                    },
+                    ensure_ascii=False,
                 )
-                u_c = json.dumps({"candidate_lesson": cand.get("generalized_lesson"), "trace_chunk": chunk}, ensure_ascii=False)
                 inv, b_info = _invoke_model_with_budget(
                     model_caller,
-                    [{"role": "system", "content": sys_c}, {"role": "user", "content": u_c}],
-                    stage=f"verify_chunk_{c_idx + 1}",
+                    [{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}],
+                    stage="verify_final",
                 )
                 ver_invocations.append(
                     {
-                        "stage": f"verify_chunk_{c_idx + 1}",
+                        "stage": "verify_final",
                         "request_id": inv.get("request_id"),
                         "model": inv.get("model"),
-                        "input_sha256": _sha256_text(u_c),
+                        "input_sha256": _sha256_text(u_payload),
                         "preflight_tokens": b_info.get("tokens"),
                         "token_count_mode": b_info.get("mode"),
+                        "prompt_tokens": inv.get("prompt_tokens", 0),
+                        "completion_tokens": inv.get("completion_tokens", 0),
+                        "elapsed_s": inv.get("elapsed_s", 0.0),
                     }
                 )
-                prior_ver_notes.append(_extract_json_object(inv.get("content") or ""))
+                parsed = _extract_json_object(inv.get("content") or "")
+            break
+        except ContextBudgetExceededError as exc:
+            if ver_overflow_retries < max_ver_retries and eff_chunk_chars > 1200:
+                ver_overflow_retries += 1
+                eff_chunk_chars = max(1000, eff_chunk_chars // 2)
+                chunks = _chunk_lossless_trace(full_trace, eff_chunk_chars)
                 continue
-
-            u_payload = json.dumps(
-                {
-                    "candidate": {
-                        "category": cand.get("category"),
-                        "generalized_lesson": cand.get("generalized_lesson"),
-                        "applicability_conditions": cand.get("applicability_conditions"),
-                        "evidence_citations": cand.get("evidence_citations"),
-                    },
-                    "prior_chunk_observations": prior_ver_notes,
-                    "authoritative_trace_chunk": chunk,
-                },
-                ensure_ascii=False,
-            )
-            inv, b_info = _invoke_model_with_budget(
-                model_caller,
-                [{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}],
-                stage="verify_final",
-            )
-            ver_invocations.append(
-                {
-                    "stage": "verify_final",
-                    "request_id": inv.get("request_id"),
-                    "model": inv.get("model"),
-                    "input_sha256": _sha256_text(u_payload),
-                    "preflight_tokens": b_info.get("tokens"),
-                    "token_count_mode": b_info.get("mode"),
-                    "prompt_tokens": inv.get("prompt_tokens", 0),
-                    "completion_tokens": inv.get("completion_tokens", 0),
-                    "elapsed_s": inv.get("elapsed_s", 0.0),
-                }
-            )
-            parsed = _extract_json_object(inv.get("content") or "")
-    except ContextBudgetExceededError as exc:
-        return {
-            "knowledge_verified": False,
-            "context_budget_exceeded": True,
-            "token_budget": exc.budget,
-            "verification_reason": str(exc),
-            "unsupported_claims": ["context_budget_exceeded"],
-            "verified_claims": [],
-            "hypotheses_or_recommendations": [],
-            "verification_invocation": ver_invocations[-1] if ver_invocations else None,
-            "verification_invocations": ver_invocations,
-        }
+            return {
+                "knowledge_verified": False,
+                "context_budget_exceeded": True,
+                "token_budget": exc.budget,
+                "verification_reason": str(exc),
+                "unsupported_claims": ["context_budget_exceeded"],
+                "verified_claims": [],
+                "hypotheses_or_recommendations": [],
+                "verification_invocation": ver_invocations[-1] if ver_invocations else None,
+                "verification_invocations": ver_invocations,
+            }
 
     k_verified = _require_bool(parsed, "knowledge_verified")
     v_reason = _require_str(parsed, "verification_reason")
@@ -948,62 +979,72 @@ def assess_knowledge_application(
         catalog_view=[],
     )
     chunks = _chunk_lossless_trace(full_trace, eff_chunk_chars)
-    prior_notes: list[dict[str, Any]] = []
-    parsed: dict[str, Any] = {}
-    inv_meta: dict[str, Any] | None = None
+    app_overflow_retries = 0
+    max_app_retries = 4
 
-    try:
-        for c_idx, chunk in enumerate(chunks):
-            is_last = (c_idx == len(chunks) - 1)
-            if not is_last:
-                sys_c = "Inspect trace chunk for actions/reasoning related to the retrieved Experience. Return JSON: {\"notes\": [\"...\"]}."
-                u_c = json.dumps({"retrieved_path": retrieved_path, "trace_chunk": chunk}, ensure_ascii=False)
-                inv_c, _ = _invoke_model_with_budget(
-                    model_caller,
-                    [{"role": "system", "content": sys_c}, {"role": "user", "content": u_c}],
-                    stage=f"assess_chunk_{c_idx + 1}",
+    while True:
+        prior_notes: list[dict[str, Any]] = []
+        parsed: dict[str, Any] = {}
+        inv_meta: dict[str, Any] | None = None
+        try:
+            for c_idx, chunk in enumerate(chunks):
+                is_last = (c_idx == len(chunks) - 1)
+                if not is_last:
+                    sys_c = "Inspect trace chunk for actions/reasoning related to the retrieved Experience. Return JSON: {\"notes\": [\"...\"]}."
+                    u_c = json.dumps({"retrieved_path": retrieved_path, "trace_chunk": chunk}, ensure_ascii=False)
+                    inv_c, _ = _invoke_model_with_budget(
+                        model_caller,
+                        [{"role": "system", "content": sys_c}, {"role": "user", "content": u_c}],
+                        stage=f"assess_chunk_{c_idx + 1}",
+                    )
+                    prior_notes.append(_extract_json_object(inv_c.get("content") or ""))
+                    continue
+
+                u_payload = json.dumps(
+                    {
+                        "session_id": session_id,
+                        "retrieved_path": retrieved_path,
+                        "retrieved_content": retrieved_content,
+                        "partial_read": partial_read,
+                        "file_changed_since_read": file_changed_since_read,
+                        "prior_chunk_notes": prior_notes,
+                        "trace_chunk": chunk,
+                    },
+                    ensure_ascii=False,
                 )
-                prior_notes.append(_extract_json_object(inv_c.get("content") or ""))
+                inv, b_info = _invoke_model_with_budget(
+                    model_caller,
+                    [{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}],
+                    stage="assess_final",
+                )
+                inv_meta = {
+                    "request_id": inv.get("request_id"),
+                    "model": inv.get("model"),
+                    "input_sha256": _sha256_text(u_payload),
+                    "preflight_tokens": b_info.get("tokens"),
+                    "token_count_mode": b_info.get("mode"),
+                    "overflow_recovered": app_overflow_retries > 0,
+                    "prompt_tokens": inv.get("prompt_tokens", 0),
+                    "completion_tokens": inv.get("completion_tokens", 0),
+                    "elapsed_s": inv.get("elapsed_s", 0.0),
+                }
+                parsed = _extract_json_object(inv.get("content") or "")
+            break
+        except ContextBudgetExceededError as exc:
+            if app_overflow_retries < max_app_retries and eff_chunk_chars > 1200:
+                app_overflow_retries += 1
+                eff_chunk_chars = max(1000, eff_chunk_chars // 2)
+                chunks = _chunk_lossless_trace(full_trace, eff_chunk_chars)
                 continue
-
-            u_payload = json.dumps(
-                {
-                    "session_id": session_id,
-                    "retrieved_path": retrieved_path,
-                    "retrieved_content": retrieved_content,
-                    "partial_read": partial_read,
-                    "file_changed_since_read": file_changed_since_read,
-                    "prior_chunk_notes": prior_notes,
-                    "trace_chunk": chunk,
-                },
-                ensure_ascii=False,
-            )
-            inv, b_info = _invoke_model_with_budget(
-                model_caller,
-                [{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}],
-                stage="assess_final",
-            )
-            inv_meta = {
-                "request_id": inv.get("request_id"),
-                "model": inv.get("model"),
-                "input_sha256": _sha256_text(u_payload),
-                "preflight_tokens": b_info.get("tokens"),
-                "token_count_mode": b_info.get("mode"),
-                "prompt_tokens": inv.get("prompt_tokens", 0),
-                "completion_tokens": inv.get("completion_tokens", 0),
-                "elapsed_s": inv.get("elapsed_s", 0.0),
+            return {
+                "application_status": "UNKNOWN",
+                "demonstrated_benefit": False,
+                "context_budget_exceeded": True,
+                "token_budget": exc.budget,
+                "assessment_reason": str(exc),
+                "cited_evidence": [],
+                "assessment_invocation": None,
             }
-            parsed = _extract_json_object(inv.get("content") or "")
-    except ContextBudgetExceededError as exc:
-        return {
-            "application_status": "UNKNOWN",
-            "demonstrated_benefit": False,
-            "context_budget_exceeded": True,
-            "token_budget": exc.budget,
-            "assessment_reason": str(exc),
-            "cited_evidence": [],
-            "assessment_invocation": None,
-        }
 
     app_st = _require_str(parsed, "application_status").upper()
     if app_st not in ("APPLIED", "NOT_APPLIED", "UNKNOWN"):

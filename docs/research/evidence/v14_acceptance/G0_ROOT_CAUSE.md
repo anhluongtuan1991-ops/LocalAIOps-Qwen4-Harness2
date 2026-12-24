@@ -1,0 +1,9 @@
+# G0 — Root Cause Analysis (Complete V13 Acceptance)
+
+- **Baseline SHA:** `e130209de6894f1e5e3ba715f0f2cccddbd58946`
+
+| Defect | Root Cause | Source | Failing Assertion | Acceptance Criteria |
+|---|---|---|---|---|
+| **Overflow Recovery (Reflection, Verification, Assessment)** | `model_reflect_session`, `model_verify_knowledge`, and `assess_knowledge_application` immediately aborted on `ContextBudgetExceededError` instead of adaptively re-chunking (`eff_chunk_chars // 2`) or consolidating `prior_notes` to complete losslessly. Also `count_chat_tokens` in `_invoke_model_with_budget` was not guarded against telemetry exceptions. | `runtime/auto_learning.py:71-94, 576-592, 803-814, 997-1006` | `test_v14_overflow_recovery_all_three_pipelines_and_telemetry_resilience` | All 3 pipelines recover from real `HTTP 400` context overflow via lossless re-chunking/consolidation and complete without losing data; telemetry exception never blocks invocation. |
+| **Multi-Range Provenance Verification** | `compare_artifact_read_to_disk` only compared `read_ranges[0]` vs `snap_ranges[0]` and only checked CAS lines for `read_ranges[0]`, missing mismatches in subsequent ranges and not checking `artifact_id` hash match. | `runtime/artifact_provenance.py:536-603` | `test_v14_multi_range_mismatch_and_artifact_id_mismatch` | Checks `len(read_ranges) == len(snap_ranges)`, all `(r, s)` pairs, CAS lines across all ranges, and `artifact_id == sha256(str(disk_path))[:16]`. |
+| **First-Try Success Learning Verification** | `auto_31f0fbddfd` had `knowledge_verified=False` because synthetic `m3` asserted `"Nginx"` without `ss -tlnp` process-column proof, which the Verifier rightly rejected as unresolved. | `tests/runtime/auto_learning` (smoke trace `m3`) | Live clean first-try-success OpenCode session | Clean first-try-success session without unsupported assertions achieves `knowledge_verified=True` and admits cleanly. |

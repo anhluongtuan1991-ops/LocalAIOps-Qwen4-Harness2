@@ -114,14 +114,14 @@ def test_c06_crlf_and_no_trailing_newline_not_flagged_changed(tmp_path: Path) ->
     # With exact read-time snapshot matching disk bytes & all mandatory binding fields, revision_status is SAME
     sha_crlf = hashlib.sha256(raw_bytes).hexdigest()
     snap = {
-        "artifact_id": "art_crlf",
+        "artifact_id": hashlib.sha256(str(f_crlf).encode("utf-8")).hexdigest()[:16],
         "artifact_revision": f"1:1:{len(raw_bytes)}:{sha_crlf[:16]}",
         "session_id": "ses_1",
         "message_id": "msg_1",
         "part_id": "prt_1",
         "call_id": "call_1",
         "filePath": str(f_crlf),
-        "read_ranges": [{"start_line": 1, "end_line": 2}],
+        "read_ranges": [{"start_line": 1, "end_line": 2, "total_lines": None, "truncated": False}],
         "original_artifact_sha256": sha_crlf,
         "read_time_artifact_sha256": sha_crlf,
         "tool_output_sha256": hashlib.sha256(wrapped_crlf.encode("utf-8")).hexdigest(),

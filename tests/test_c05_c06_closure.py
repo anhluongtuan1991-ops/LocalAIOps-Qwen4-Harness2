@@ -157,14 +157,14 @@ def test_c06_t06_t07_t09_concurrent_mod_byte_identity_and_session_isolation(tmp_
     snap_dir.mkdir()
     (snap_dir / "ses_A_call_1.json").write_text(
         json.dumps({
-            "artifact_id": "art_doc",
+            "artifact_id": hashlib.sha256(str(f).encode("utf-8")).hexdigest()[:16],
             "artifact_revision": f"1:1:{len(rev1)}:{sha1[:16]}",
             "session_id": "ses_A",
             "message_id": "msg_A",
             "part_id": "prt_A",
             "call_id": "call_1",
             "filePath": str(f),
-            "read_ranges": [{"start_line": 1, "end_line": 2}],
+            "read_ranges": [{"start_line": 1, "end_line": 2, "total_lines": 2, "truncated": False}],
             "original_artifact_sha256": sha1,
             "read_time_artifact_sha256": sha1,
             "tool_output_sha256": t_sha,
@@ -179,14 +179,14 @@ def test_c06_t06_t07_t09_concurrent_mod_byte_identity_and_session_isolation(tmp_
     store_cas_blob(cas_dir, f)
     (snap_dir / "ses_B_call_2.json").write_text(
         json.dumps({
-            "artifact_id": "art_doc",
+            "artifact_id": hashlib.sha256(str(f).encode("utf-8")).hexdigest()[:16],
             "artifact_revision": f"1:2:{len(rev2)}:{sha2[:16]}",
             "session_id": "ses_B",
             "message_id": "msg_B",
             "part_id": "prt_B",
             "call_id": "call_2",
             "filePath": str(f),
-            "read_ranges": [{"start_line": 1, "end_line": 2}],
+            "read_ranges": [{"start_line": 1, "end_line": 2, "total_lines": 2, "truncated": False}],
             "original_artifact_sha256": sha2,
             "read_time_artifact_sha256": sha2,
             "tool_output_sha256": t_sha,

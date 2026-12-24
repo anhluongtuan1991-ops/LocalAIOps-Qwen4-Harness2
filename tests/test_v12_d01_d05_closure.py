@@ -79,7 +79,7 @@ def test_d01_d02_aba_race_output_mismatch_range_and_corrupt_cas(tmp_path: Path) 
     cas_b = store_cas_blob(cas_dir, f_blank)
     out_blank = _make_oc_out(f_blank, ["L1", ""])
     snap_blank = {
-        "artifact_id": "art_blank",
+        "artifact_id": hashlib.sha256(str(f_blank).encode("utf-8")).hexdigest()[:16],
         "artifact_revision": f"1:1:{len(rev_blank)}:{cas_b['sha256'][:16]}",
         "session_id": "ses_1",
         "message_id": "msg_1",

@@ -549,13 +549,24 @@ def compare_artifact_read_to_disk(
             snap_valid = False
         if str(snapshot.get("filePath")) != str(disk_path):
             snap_valid = False
+        expected_art_id = _sha256_text(str(disk_path))[:16]
+        if snapshot.get("artifact_id") != expected_art_id:
+            snap_valid = False
 
     if snap_valid:
-        # D01/D02: Fail closed if tool output has no parsed ranges/inner_text or ranges disagree with snapshot
-        if not read_ranges or inner_text is None:
+        # D01/D02: Fail closed if tool output has no parsed ranges/inner_text or ANY range disagrees with snapshot
+        if not read_ranges or inner_text is None or len(read_ranges) != len(snap_ranges):
             snap_valid = False
-        elif read_ranges[0].get("start_line") != snap_ranges[0].get("start_line") or read_ranges[0].get("end_line") != snap_ranges[0].get("end_line"):
-            snap_valid = False
+        else:
+            for r_cur, s_cur in zip(read_ranges, snap_ranges):
+                if (
+                    r_cur.get("start_line") != s_cur.get("start_line")
+                    or r_cur.get("end_line") != s_cur.get("end_line")
+                    or r_cur.get("total_lines") != s_cur.get("total_lines")
+                    or bool(r_cur.get("truncated")) != bool(s_cur.get("truncated"))
+                ):
+                    snap_valid = False
+                    break
 
     range_match: bool | str = "UNKNOWN"
     if snap_valid and (cas_dir is not None or snapshot.get("cas_blob_path")):
@@ -563,8 +574,10 @@ def compare_artifact_read_to_disk(
         if bp is None or not bp.is_file() or _sha256_file_stream(bp) != snapshot["read_time_artifact_sha256"]:
             snap_valid = False
         else:
-            r0 = read_ranges[0]
-            range_match = _verify_cas_lines_match_output(bp, inner_text, int(r0["start_line"]), int(r0["end_line"]))
+            range_match = all(
+                _verify_cas_lines_match_output(bp, inner_text, int(r_cur["start_line"]), int(r_cur["end_line"]))
+                for r_cur in read_ranges
+            )
             if not range_match:
                 snap_valid = False
 
