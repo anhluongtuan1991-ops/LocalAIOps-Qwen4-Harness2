@@ -596,6 +596,8 @@ def compare_artifact_read_to_disk(
         file_changed = "UNKNOWN"
         if is_partial and range_match is True:
             provenance_note = "partial_read_range_verified_full_revision_unknown"
+        elif full_revision_verified and disk_sha == "UNKNOWN":
+            provenance_note = "read_time_snapshot_verified_disk_file_missing"
         elif isinstance(snapshot, dict) and not snap_valid:
             provenance_note = "snapshot_binding_failed"
         elif is_partial:
@@ -611,6 +613,7 @@ def compare_artifact_read_to_disk(
         "current_disk_sha256": disk_sha,
         "normalized_text_sha256": norm_read_sha,
         "normalized_equivalence": norm_eq,
+        "normalized_range_match": (range_match is True),
         "range_content_match": range_match,
         "full_revision_verified": full_revision_verified,
         "revision_status": revision_status,

@@ -159,6 +159,23 @@ def _extract_json_object(raw_text: str) -> dict[str, Any]:
     raise ValueError("Model output did not contain a valid JSON object")
 
 
+def _validate_model_invocation_output(
+    inv: dict[str, Any],
+    *,
+    required_list_key: str | None = None,
+) -> dict[str, Any]:
+    """Validate model invocation did not truncate/cancel and returned a non-empty JSON object."""
+    finish = str(inv.get("finish") or "").strip().lower()
+    if finish in ("length", "cancel", "cancelled", "aborted", "error"):
+        raise ValueError(f"Model output truncated or incomplete (finish={finish})")
+    obj = _extract_json_object(inv.get("content") or "")
+    if not obj:
+        raise ValueError("Invalid or empty chunk model output")
+    if required_list_key is not None and required_list_key in obj and not isinstance(obj[required_list_key], list):
+        raise ValueError(f"Invalid chunk model output: '{required_list_key}' must be list")
+    return obj
+
+
 def default_strata_model_caller(
     messages: list[dict[str, str]],
     *,
@@ -257,7 +274,10 @@ def _build_lossless_trace(messages: list[dict[str, Any]]) -> tuple[list[dict[str
 def _split_oversized_part(msg: dict[str, Any], p_idx: int, part: dict[str, Any], max_chunk_chars: int) -> list[dict[str, Any]]:
     """Split any oversized part (huge text, tool.state.output/error/input/metadata, attachment) losslessly."""
     part_json_str = json.dumps(part, ensure_ascii=False)
-    slice_sz = max(200, max_chunk_chars - 350)
+    if max_chunk_chars - 350 >= 200:
+        slice_sz = max_chunk_chars - 350
+    else:
+        slice_sz = max(1, min(len(part_json_str) - 1, max(1, len(part_json_str) // 2))) if len(part_json_str) > 1 else 1
     total_slices = max(1, (len(part_json_str) + slice_sz - 1) // slice_sz)
     out: list[dict[str, Any]] = []
     for s_idx in range(total_slices):
@@ -306,7 +326,10 @@ def _chunk_lossless_trace(full_trace: list[dict[str, Any]], max_chunk_chars: int
         header_json = json.dumps(header_obj, ensure_ascii=False)
         parts = msg.get("parts") or []
         if len(header_json) > max_chunk_chars or not parts:
-            slice_sz = max(200, max_chunk_chars - 350)
+            if max_chunk_chars - 350 >= 200:
+                slice_sz = max_chunk_chars - 350
+            else:
+                slice_sz = max(1, min(len(header_json) - 1, max(1, len(header_json) // 2))) if len(header_json) > 1 else 1
             tot_h = max(1, (len(header_json) + slice_sz - 1) // slice_sz)
             for h_idx in range(tot_h):
                 _push_item(
@@ -431,7 +454,7 @@ def _split_overflowing_chunk(chunk: list[dict[str, Any]]) -> tuple[list[dict[str
     item = chunk[0]
     if "raw_part_chunk" in item:
         raw = str(item["raw_part_chunk"])
-        if len(raw) <= 100:
+        if len(raw) <= 1:
             return None
         mid = len(raw) // 2
         orig_slice = str(item.get("raw_part_json_slice") or "1/1")
@@ -441,7 +464,7 @@ def _split_overflowing_chunk(chunk: list[dict[str, Any]]) -> tuple[list[dict[str
         return [left], [right]
     if "raw_header_chunk" in item:
         raw = str(item["raw_header_chunk"])
-        if len(raw) <= 100:
+        if len(raw) <= 1:
             return None
         mid = len(raw) // 2
         orig_slice = str(item.get("raw_header_json_slice") or "1/1")
@@ -450,9 +473,9 @@ def _split_overflowing_chunk(chunk: list[dict[str, Any]]) -> tuple[list[dict[str
         right = {**item, "raw_header_chunk": raw[mid:], "raw_header_json_slice": orig_slice if cur_s == tot_s else f"{cur_s}.2/{tot_s}"}
         return [left], [right]
     item_len = len(json.dumps(item, ensure_ascii=False))
-    if item_len <= 180:
+    if item_len <= 1:
         return None
-    sub = _chunk_lossless_trace([item], max(100, item_len // 2))
+    sub = _chunk_lossless_trace([item], max(1, item_len // 2))
     if len(sub) >= 2:
         orig_ps = item.get("part_slice")
         if orig_ps is not None:
@@ -543,7 +566,7 @@ def _summarize_text_slices(
     stage_prefix: str,
 ) -> str | None:
     """Condense oversized text (e.g. retrieved_content) via multi-turn model summarization."""
-    if len(text) <= 200:
+    if len(text) <= 1:
         return None
     pending: deque[str] = deque([text[: len(text) // 2], text[len(text) // 2 :]])
     summaries: list[str] = []
@@ -562,14 +585,14 @@ def _summarize_text_slices(
                 [{"role": "system", "content": sys_s}, {"role": "user", "content": u_s}],
                 stage=f"{stage_prefix}_slice_{idx}",
             )
-            parsed = _extract_json_object(inv.get("content") or "")
+            parsed = _validate_model_invocation_output(inv)
             items = parsed.get("summary_items") or []
             if isinstance(items, list) and items:
                 summaries.extend(str(x) for x in items)
             else:
                 summaries.append(json.dumps(parsed, ensure_ascii=False))
         except ContextBudgetExceededError:
-            if len(sl) <= 120:
+            if len(sl) <= 1:
                 return None
             mid = len(sl) // 2
             pending.appendleft(sl[mid:])
@@ -587,7 +610,7 @@ def _consolidate_list_via_model(
 ) -> list[Any] | None:
     """Condense oversized list payloads (prior_notes or catalog_view) via model without dropping facts."""
     orig_len = len(json.dumps(items, ensure_ascii=False))
-    if not items or orig_len <= 200:
+    if not items or orig_len <= 1:
         return None
     if len(items) == 1:
         condensed = _summarize_text_slices(
@@ -618,7 +641,7 @@ def _consolidate_list_via_model(
                 [{"role": "system", "content": sys_s}, {"role": "user", "content": u_s}],
                 stage=f"{stage_prefix}_part_{idx}",
             )
-            parsed = _extract_json_object(inv.get("content") or "")
+            parsed = _validate_model_invocation_output(inv)
             s_items = parsed.get("summary_items")
             if isinstance(s_items, list) and s_items:
                 out.append({"summary_items": s_items})
@@ -777,7 +800,7 @@ def model_reflect_session(
                         "elapsed_s": inv.get("elapsed_s", 0.0),
                     }
                 )
-                note_obj = _extract_json_object(inv.get("content") or "")
+                note_obj = _validate_model_invocation_output(inv, required_list_key="chunk_findings")
                 prior_notes.append(note_obj)
                 succeeded_chunks.append(chunk)
                 viewed_chars += len(chunk_str)
@@ -814,7 +837,7 @@ def model_reflect_session(
                     "elapsed_s": inv.get("elapsed_s", 0.0),
                 }
             )
-            final_parsed = _extract_json_object(inv.get("content") or "")
+            final_parsed = _validate_model_invocation_output(inv)
             succeeded_chunks.append(chunk)
             viewed_chars += len(chunk_str)
             chunks_viewed += 1
@@ -1053,7 +1076,7 @@ def model_verify_knowledge(
                         "token_count_mode": b_info.get("mode"),
                     }
                 )
-                prior_ver_notes.append(_extract_json_object(inv.get("content") or ""))
+                prior_ver_notes.append(_validate_model_invocation_output(inv, required_list_key="chunk_observations"))
                 ver_succeeded.append(chunk)
                 ver_chunks_done += 1
                 continue
@@ -1089,7 +1112,7 @@ def model_verify_knowledge(
                     "elapsed_s": inv.get("elapsed_s", 0.0),
                 }
             )
-            parsed = _extract_json_object(inv.get("content") or "")
+            parsed = _validate_model_invocation_output(inv)
             ver_succeeded.append(chunk)
             break
         except ContextBudgetExceededError as exc:
@@ -1304,7 +1327,7 @@ def assess_knowledge_application(
                     [{"role": "system", "content": sys_c}, {"role": "user", "content": u_c}],
                     stage=f"assess_chunk_{app_chunks_done + 1}",
                 )
-                prior_notes.append(_extract_json_object(inv_c.get("content") or ""))
+                prior_notes.append(_validate_model_invocation_output(inv_c, required_list_key="notes"))
                 app_succeeded.append(chunk)
                 app_chunks_done += 1
                 continue
@@ -1337,7 +1360,7 @@ def assess_knowledge_application(
                 "completion_tokens": inv.get("completion_tokens", 0),
                 "elapsed_s": inv.get("elapsed_s", 0.0),
             }
-            parsed = _extract_json_object(inv.get("content") or "")
+            parsed = _validate_model_invocation_output(inv)
             app_succeeded.append(chunk)
             break
         except ContextBudgetExceededError as exc:
@@ -1359,7 +1382,7 @@ def assess_knowledge_application(
                 pending_app.appendleft(chunk)
                 app_overflow_splits += 1
                 continue
-            if is_last and len(retrieved_text) > 200:
+            if is_last and len(retrieved_text) > 1:
                 condensed_ret = _summarize_text_slices(
                     model_caller,
                     label="retrieved_content",
