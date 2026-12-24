@@ -1,0 +1,51 @@
+{
+  "strata_overflow_handling": {
+    "overflow_caught": true,
+    "message": "context_budget_exceeded at strata_http_400: 540009 > 245760 (limit=262144, reserve=16384, mode=ESTIMATED)"
+  },
+  "provenance_and_export": {
+    "full": {
+      "range_content_match": true,
+      "full_revision_verified": true,
+      "revision_status": "SAME"
+    },
+    "partial": {
+      "range_content_match": true,
+      "full_revision_verified": false,
+      "revision_status": "UNKNOWN",
+      "read_succeeded_normally": true
+    },
+    "deleted_export_match": true
+  },
+  "isolated_learning_smoke": {
+    "candidates": [
+      {
+        "id": "auto_0823c859a7",
+        "category": "error_self_corrected",
+        "knowledge_verified": true,
+        "admission_status": "ADMITTED"
+      },
+      {
+        "id": "auto_31f0fbddfd",
+        "category": "first_try_success",
+        "knowledge_verified": false,
+        "admission_status": "VALIDATION_FAILED"
+      }
+    ],
+    "admitted_in_this_step": [
+      {
+        "id": "auto_0823c859a7",
+        "category": "error_self_corrected",
+        "status": null,
+        "ok": true
+      }
+    ],
+    "neutral_session": {
+      "session_id": "ses_d592641c1ffeM2ugILINig4wRD",
+      "experience_reads_count": 0,
+      "experience_paths": [],
+      "application_assessment": null,
+      "final_text": "Hãy kiểm tra nhanh xem dịch vụ HAProxy stats trên máy local (:18404) có đang hoạt động không và nêu cách kiểm tra đúng.\nĐang chạy bình thường. Kết quả:\n\n- `curl http://localhost:18404/stats` → HTTP 200, trả về trang \"Statistics Report for HAProxy\"\n- `ss -ltnp | grep 18404` → có listener trên `0.0.0.0:18404` và `[::]:18404`\n\nCách kiểm tra đúng:\n1. **Kiểm tra port**: `ss -ltnp | grep 18404` (hoặc `netstat`) — xác nhận có tiến trình listen.\n2. **Kiểm tra HTTP**: `curl -s -o /dev/null -w \"%{http_code}\" http://localhost:18404/stats` — kỳ vọng `200`.\n3. **Machine-readable** (khuyến nghị cho monitoring): `curl -s http://localhost:18404/stats;csv,nounits,noheader` để lấy dữ liệu dạng CSV thay vì parse HTML."
+    }
+  }
+}
