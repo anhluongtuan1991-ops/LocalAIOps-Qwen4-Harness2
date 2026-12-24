@@ -1122,6 +1122,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/learning/artifacts/export":
             qs = urllib.parse.parse_qs(parsed.query)
             rel_p = (qs.get("path") or [""])[0].strip()
+            req_rev = (qs.get("revision") or [""])[0].strip()
             allowed_roots = [
                 (DEFAULT_DATA_DIR / "harness_library" / "aiops").resolve(),
                 (DEFAULT_DATA_DIR / "workspace" / "portal_live").resolve(),
@@ -1144,6 +1145,17 @@ class Handler(BaseHTTPRequestHandler):
                 return
             raw_bytes = target.read_bytes()
             sha = hashlib.sha256(raw_bytes).hexdigest()
+            if req_rev and req_rev != sha:
+                self._send_json(
+                    409,
+                    {
+                        "ok": False,
+                        "error": "revision_unavailable",
+                        "requested_revision": req_rev,
+                        "current_disk_sha256": sha,
+                    },
+                )
+                return
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Disposition", f'attachment; filename="{target.name}"')

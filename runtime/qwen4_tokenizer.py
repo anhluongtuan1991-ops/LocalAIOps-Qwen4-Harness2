@@ -191,15 +191,13 @@ class Qwen4BPETokenizer:
         return total
 
     def count_chat_messages(self, messages: list[dict[str, Any]]) -> int:
-        # Qwen4 ChatML framing + Jinja template tokens:
-        # <|im_start|>role\ncontent<|im_end|>\n per message (~5 tokens) + <|im_start|>assistant\n<think>\n (~6)
-        # Plus conservative 4% + 16 token safety margin so preflight never under-counts vs Strata runtime.
+        # Pure-Python Qwen4 BPE + ChatML framing WITHOUT baked-in safety margin (C05-01).
         total = 0
         for msg in messages:
             role = str(msg.get("role") or "user")
             content = str(msg.get("content") or "")
-            total += 5 + self.count_text_tokens(role) + self.count_text_tokens(content)
-        total += 16 + max(0, total // 25)
+            total += 4 + self.count_text_tokens(role) + self.count_text_tokens(content)
+        total += 4
         return total
 
 
@@ -224,6 +222,7 @@ def get_runtime_context_capability(*, force_refresh: bool = False) -> dict[str, 
             "context_limit": ctx,
             "output_reserve": min(out_res, max(0, ctx - 1)),
             "source": "env_override",
+            "context_verified": True,
         }
     now = time.monotonic()
     if not force_refresh and _RUNTIME_CTX_CACHE["context_limit"] and (now - _RUNTIME_CTX_CACHE["ts"]) < 60.0:
@@ -232,6 +231,7 @@ def get_runtime_context_capability(*, force_refresh: bool = False) -> dict[str, 
             "context_limit": ctx,
             "output_reserve": min(out_res, max(0, ctx - 1)),
             "source": _RUNTIME_CTX_CACHE["source"],
+            "context_verified": True,
         }
     try:
         with urllib.request.urlopen(DEFAULT_STRATA_MODELS_URL, timeout=2.0) as r:
@@ -245,25 +245,26 @@ def get_runtime_context_capability(*, force_refresh: bool = False) -> dict[str, 
                 "context_limit": ctx,
                 "output_reserve": min(out_res, max(0, ctx - 1)),
                 "source": "strata_v1_models",
+                "context_verified": True,
             }
     except Exception:
         pass
     return {
         "context_limit": DEFAULT_FALLBACK_CONTEXT_LIMIT,
         "output_reserve": min(out_res, DEFAULT_FALLBACK_CONTEXT_LIMIT - 1),
-        "source": "fallback_default",
+        "source": "fallback_unverified",
+        "context_verified": False,
     }
 
 
 def _conservative_estimate_chat_tokens(messages: list[dict[str, Any]]) -> int:
-    """Conservative upper-bound token estimate when tokenizer artifacts are absent on disk."""
-    total = 8
+    """C05-02: Proven safe ByteLevel BPE upper bound: <= 1 token per UTF-8 byte + framing overhead."""
+    total = 64
     for m in messages:
         role = str(m.get("role") or "user")
         content = str(m.get("content") or "")
         utf8_len = len(role.encode("utf-8", errors="replace")) + len(content.encode("utf-8", errors="replace"))
-        # Conservative bound: <= ~2 UTF-8 bytes per token on average for code/JSON/Vietnamese + framing overhead
-        total += (utf8_len + 1) // 2 + 12
+        total += utf8_len + 32
     return total
 
 
@@ -273,21 +274,27 @@ def count_chat_tokens(
     context_limit: int | None = None,
     output_reserve: int | None = None,
 ) -> dict[str, Any]:
-    """Count tokens for complete chat messages and evaluate against runtime context + output reserve."""
+    """C05-01/C05-02: Separate token_count, safety_margin, output_reserve, effective_context, available_input_budget."""
     cap = get_runtime_context_capability()
     ctx_lim = int(context_limit if context_limit is not None else cap["context_limit"])
     out_res = int(output_reserve if output_reserve is not None else cap["output_reserve"])
-    avail_in = max(0, ctx_lim - out_res)
+    ctx_verified = bool(cap.get("context_verified", False)) or (context_limit is not None)
 
     if not isinstance(messages, list):
         return {
+            "token_count": 0,
             "tokens": 0,
-            "mode": "UNKNOWN",
-            "context_limit": ctx_lim,
+            "safety_margin": 0,
             "output_reserve": out_res,
-            "available_input_tokens": avail_in,
-            "fits": False,
+            "effective_context": ctx_lim,
+            "context_limit": ctx_lim,
+            "available_input_budget": max(0, ctx_lim - out_res),
+            "available_input_tokens": max(0, ctx_lim - out_res),
+            "mode": "UNKNOWN",
+            "tokenizer_impl": "none",
+            "context_verified": ctx_verified,
             "context_source": cap["source"],
+            "fits": False,
         }
 
     tok_dir = os.environ.get("AIOPS_QWEN4_TOKENIZER_DIR", str(DEFAULT_TOKENIZER_DIR))
@@ -295,25 +302,42 @@ def count_chat_tokens(
     if tok is not None:
         try:
             n_tok = tok.count_chat_messages(messages)
+            margin = max(64, int(n_tok * 0.04) + 32)
+            avail_in = max(0, ctx_lim - out_res - margin)
             return {
+                "token_count": n_tok,
                 "tokens": n_tok,
-                "mode": "EXACT",
-                "context_limit": ctx_lim,
+                "safety_margin": margin,
                 "output_reserve": out_res,
+                "effective_context": ctx_lim,
+                "context_limit": ctx_lim,
+                "available_input_budget": avail_in,
                 "available_input_tokens": avail_in,
-                "fits": n_tok <= avail_in,
+                # Pure-Python BPE approximation + external Strata ChatML overhead -> ESTIMATED (honest, never false EXACT)
+                "mode": "ESTIMATED",
+                "tokenizer_impl": "pure_python_qwen4_bpe",
+                "context_verified": ctx_verified,
                 "context_source": cap["source"],
+                "fits": (n_tok <= avail_in),
             }
         except Exception:
             pass
 
     est = _conservative_estimate_chat_tokens(messages)
+    margin = 0  # already 1-byte/token upper bound
+    avail_in = max(0, ctx_lim - out_res - margin)
     return {
+        "token_count": est,
         "tokens": est,
-        "mode": "ESTIMATED",
-        "context_limit": ctx_lim,
+        "safety_margin": margin,
         "output_reserve": out_res,
+        "effective_context": ctx_lim,
+        "context_limit": ctx_lim,
+        "available_input_budget": avail_in,
         "available_input_tokens": avail_in,
-        "fits": est <= avail_in,
+        "mode": "ESTIMATED",
+        "tokenizer_impl": "utf8_byte_upper_bound",
+        "context_verified": ctx_verified,
         "context_source": cap["source"],
+        "fits": (est <= avail_in),
     }

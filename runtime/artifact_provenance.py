@@ -1,8 +1,10 @@
 """Artifact Provenance, Full-File Range Reader, and Non-Overlapping Coverage (C05-C/F & C06)."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -66,8 +68,22 @@ def merge_ranges(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
     return [(a, b) for a, b in merged]
 
 
-def compute_range_coverage(ranges: list[tuple[int, int]], total_units: int | None) -> dict[str, Any]:
-    """Compute non-overlapping covered units and coverage ratio."""
+def compute_range_coverage(
+    ranges: list[tuple[int, int]],
+    total_units: int | None,
+    *,
+    revision: str | None = None,
+    expected_revision: str | None = None,
+) -> dict[str, Any]:
+    """C05-04: Compute non-overlapping covered units; reject out-of-bounds or mixed-revision ranges."""
+    if revision is not None and expected_revision is not None and revision != expected_revision:
+        raise ValueError(f"Revision mismatch in coverage calculation: {revision} != {expected_revision}")
+    for s, e in ranges:
+        si, ei = int(s), int(e)
+        if si < 1 or ei < si:
+            raise ValueError(f"Invalid range ({si}, {ei})")
+        if total_units is not None and ei > total_units:
+            raise ValueError(f"Out-of-bounds range ({si}, {ei}) > total_units={total_units}")
     merged = merge_ranges(ranges)
     covered = sum((e - s + 1) for s, e in merged)
     if total_units is None or total_units <= 0:
@@ -77,14 +93,16 @@ def compute_range_coverage(ranges: list[tuple[int, int]], total_units: int | Non
             "total_units": total_units,
             "coverage_ratio": None,
             "full_coverage": False if covered == 0 else "UNKNOWN",
+            "analysis_coverage": "UNKNOWN",
         }
-    ratio = round(min(1.0, covered / total_units), 4)
+    ratio = round(covered / total_units, 4)
     return {
         "merged_ranges": [{"start": s, "end": e} for s, e in merged],
         "covered_units": covered,
         "total_units": total_units,
         "coverage_ratio": ratio,
         "full_coverage": covered >= total_units,
+        "analysis_coverage": "UNKNOWN",
     }
 
 
@@ -93,27 +111,102 @@ def read_artifact_range(
     *,
     offset_line: int = 1,
     limit_lines: int = 2000,
+    byte_offset: int | None = None,
     max_bytes: int = 50 * 1024,
 ) -> dict[str, Any]:
-    """C05-C: Lossless windowed reader for any file size (>256K/>1M tokens) with full provenance."""
+    """C05-03/C05-04/C06-01: Single-FD revision-consistent lossless reader.
+
+    Never skips lines or bytes; stops at max_bytes boundary and returns exact next cursor.
+    Supports byte_offset subranges for arbitrary binary/invalid-UTF8/oversized single lines.
+    Separates lossless `raw` bytes (`bytes_b64`) from lossy `model_view` text.
+    """
     if not path.is_file():
         return {"ok": False, "error": "file_not_found", "path": str(path)}
 
-    st = path.stat()
-    orig_sha = _sha256_file_stream(path)
-    raw_sample = path.open("rb").read(min(65536, st.st_size))
-    line_ending = _detect_line_ending(raw_sample)
-
-    selected_lines: list[str] = []
-    total_lines = 0
-    byte_start = 0
-    byte_end = 0
-    cur_bytes = 0
-    out_bytes = 0
-    capped = False
-    more = False
-
     with path.open("rb") as fh:
+        st_before = os.fstat(fh.fileno())
+        h_full = hashlib.sha256()
+        sample = b""
+        while True:
+            buf = fh.read(1024 * 1024)
+            if not buf:
+                break
+            if len(sample) < 65536:
+                sample += buf[: 65536 - len(sample)]
+            h_full.update(buf)
+        orig_sha = h_full.hexdigest()
+        line_ending = _detect_line_ending(sample)
+
+        if byte_offset is not None:
+            if byte_offset < 0 or (byte_offset > st_before.st_size) or (byte_offset == st_before.st_size and st_before.st_size > 0):
+                return {"ok": False, "error": "byte_offset_out_of_range", "path": str(path), "artifact_size": st_before.st_size}
+            fh.seek(byte_offset)
+            chunk = fh.read(max_bytes)
+            st_after = os.fstat(fh.fileno())
+            consistent = (st_before.st_ino, st_before.st_size, st_before.st_mtime_ns) == (st_after.st_ino, st_after.st_size, st_after.st_mtime_ns)
+            byte_end = byte_offset + len(chunk)
+            trunc = byte_end < st_before.st_size
+            mv_text = chunk.decode("utf-8", errors="replace")
+            return {
+                "ok": True,
+                "path": str(path),
+                "original_artifact_sha256": orig_sha if consistent else "UNKNOWN",
+                "revision_consistent": consistent,
+                "artifact_size": st_before.st_size,
+                "line_ending": line_ending,
+                "read_timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "raw": {
+                    "bytes_b64": base64.b64encode(chunk).decode("ascii"),
+                    "byte_start": byte_offset,
+                    "byte_end": byte_end,
+                    "chunk_sha256": _sha256_bytes(chunk),
+                    "encoding_preserved": True,
+                },
+                "model_view": {
+                    "text": mv_text,
+                    "transformation": "utf-8_replace_lossy_view",
+                    "lossless_raw_available": True,
+                },
+                "read_range": {
+                    "byte_start": byte_offset,
+                    "byte_end": byte_end,
+                    "next_byte_offset": byte_end if trunc else None,
+                    "truncated": trunc,
+                },
+                "content": mv_text,
+            }
+
+        # Line-based sequential read (strictly contiguous, no skipped lines!)
+        if st_before.st_size == 0:
+            if offset_line != 1:
+                return {"ok": False, "error": "offset_out_of_range", "path": str(path), "total_lines": 0}
+            st_after = os.fstat(fh.fileno())
+            consistent = (st_before.st_ino, st_before.st_size, st_before.st_mtime_ns) == (st_after.st_ino, st_after.st_size, st_after.st_mtime_ns)
+            return {
+                "ok": True,
+                "path": str(path),
+                "original_artifact_sha256": orig_sha if consistent else "UNKNOWN",
+                "revision_consistent": consistent,
+                "artifact_size": 0,
+                "line_ending": "NONE",
+                "read_timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "raw": {"bytes_b64": "", "byte_start": 0, "byte_end": 0, "chunk_sha256": _sha256_bytes(b""), "encoding_preserved": True},
+                "model_view": {"text": "", "transformation": "utf-8_replace_lossy_view", "lossless_raw_available": True},
+                "read_range": {"start_line": 1, "end_line": 0, "total_lines": 0, "byte_start": 0, "byte_end": 0, "next_offset_line": None, "next_byte_offset": None, "truncated": False},
+                "content": "",
+            }
+
+        fh.seek(0)
+        selected_raw = bytearray()
+        selected_lines_text: list[str] = []
+        total_lines = 0
+        byte_start = 0
+        cur_bytes = 0
+        truncated = False
+        next_offset_line: int | None = None
+        next_byte_offset: int | None = None
+        capped_single_line = False
+
         for idx, raw_line in enumerate(fh, start=1):
             total_lines = idx
             line_len = len(raw_line)
@@ -122,39 +215,73 @@ def read_artifact_range(
                 continue
             if idx == offset_line:
                 byte_start = cur_bytes
-            if len(selected_lines) >= limit_lines:
-                more = True
-                cur_bytes += line_len
-                continue
-            if selected_lines and (out_bytes + line_len) > max_bytes:
-                capped = True
-                more = True
-                cur_bytes += line_len
-                continue
-            selected_lines.append(raw_line.decode("utf-8", errors="replace").rstrip("\r\n"))
-            out_bytes += line_len
+            if not truncated:
+                if len(selected_lines_text) >= limit_lines:
+                    truncated = True
+                    next_offset_line = idx
+                    next_byte_offset = cur_bytes
+                elif selected_raw and (len(selected_raw) + line_len) > max_bytes:
+                    # C05-03: STOP immediately at boundary instead of skipping this line!
+                    truncated = True
+                    next_offset_line = idx
+                    next_byte_offset = cur_bytes
+                elif not selected_raw and line_len > max_bytes:
+                    # C05-03: Single line > max_bytes -> return byte subrange of this line
+                    sub = raw_line[:max_bytes]
+                    selected_raw.extend(sub)
+                    selected_lines_text.append(sub.decode("utf-8", errors="replace").rstrip("\r\n"))
+                    truncated = True
+                    capped_single_line = True
+                    next_offset_line = idx
+                    next_byte_offset = cur_bytes + len(sub)
+                else:
+                    selected_raw.extend(raw_line)
+                    selected_lines_text.append(raw_line.decode("utf-8", errors="replace").rstrip("\r\n"))
             cur_bytes += line_len
-            byte_end = cur_bytes
 
-    end_line = (offset_line + len(selected_lines) - 1) if selected_lines else max(0, offset_line - 1)
+        st_after = os.fstat(fh.fileno())
+        consistent = (st_before.st_ino, st_before.st_size, st_before.st_mtime_ns) == (st_after.st_ino, st_after.st_size, st_after.st_mtime_ns)
+
+    if offset_line < 1 or offset_line > total_lines:
+        return {"ok": False, "error": "offset_out_of_range", "path": str(path), "total_lines": total_lines}
+
+    raw_bytes = bytes(selected_raw)
+    byte_end = byte_start + len(raw_bytes)
+    end_line = offset_line if capped_single_line else (offset_line + len(selected_lines_text) - 1)
+    mv_text = "\n".join(selected_lines_text)
     return {
         "ok": True,
         "path": str(path),
-        "original_artifact_sha256": orig_sha,
-        "artifact_size": st.st_size,
+        "original_artifact_sha256": orig_sha if consistent else "UNKNOWN",
+        "revision_consistent": consistent,
+        "artifact_size": st_before.st_size,
         "encoding": "utf-8",
         "line_ending": line_ending,
         "read_timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "raw": {
+            "bytes_b64": base64.b64encode(raw_bytes).decode("ascii"),
+            "byte_start": byte_start,
+            "byte_end": byte_end,
+            "chunk_sha256": _sha256_bytes(raw_bytes),
+            "encoding_preserved": True,
+        },
+        "model_view": {
+            "text": mv_text,
+            "transformation": "utf-8_replace_lossy_view",
+            "lossless_raw_available": True,
+        },
         "read_range": {
             "start_line": offset_line,
             "end_line": end_line,
             "total_lines": total_lines,
             "byte_start": byte_start,
             "byte_end": byte_end,
-            "truncated": bool(more or capped),
-            "capped_by_bytes": capped,
+            "next_offset_line": next_offset_line,
+            "next_byte_offset": next_byte_offset,
+            "truncated": truncated,
+            "capped_single_line": capped_single_line,
         },
-        "content": "\n".join(selected_lines),
+        "content": mv_text,
     }
 
 
@@ -260,10 +387,13 @@ def compare_artifact_read_to_disk(
     *,
     partial_read: bool = False,
     snapshot: dict[str, Any] | None = None,
+    session_id: str | None = None,
+    call_id: str | None = None,
 ) -> dict[str, Any]:
     """C06: Strict separation of original/read-time/tool-output/current-disk/normalized hashes.
 
-    NEVER claims revision_status='SAME' from normalized text equivalence or without a read-time snapshot.
+    Verifies snapshot binding (session_id, call_id, filePath, tool_output_sha256) before trusting SAME/CHANGED.
+    NEVER claims revision_status='SAME' from normalized text equivalence or without a verified read-time snapshot.
     """
     tool_out_sha = _sha256_text(raw_output)
     parsed = parse_opencode_read_output(raw_output)
@@ -292,16 +422,19 @@ def compare_artifact_read_to_disk(
         else "UNKNOWN"
     )
 
-    snap_read_sha = (
-        str(snapshot.get("read_time_artifact_sha256") or "")
-        if isinstance(snapshot, dict) and snapshot.get("read_time_artifact_sha256")
-        else None
-    )
-    snap_orig_sha = (
-        str(snapshot.get("original_artifact_sha256") or "")
-        if isinstance(snapshot, dict) and snapshot.get("original_artifact_sha256")
-        else None
-    )
+    # C06-02: Bind snapshot to session_id, call_id, filePath, and tool_output_sha256
+    snap_valid = isinstance(snapshot, dict) and bool(snapshot.get("read_time_artifact_sha256"))
+    if snap_valid and session_id and snapshot.get("session_id") and snapshot.get("session_id") != session_id:
+        snap_valid = False
+    if snap_valid and call_id and snapshot.get("call_id") and snapshot.get("call_id") != call_id:
+        snap_valid = False
+    if snap_valid and snapshot.get("filePath") and str(snapshot.get("filePath")) != str(disk_path):
+        snap_valid = False
+    if snap_valid and snapshot.get("tool_output_sha256") and snapshot.get("tool_output_sha256") != tool_out_sha:
+        snap_valid = False
+
+    snap_read_sha = str(snapshot.get("read_time_artifact_sha256")) if snap_valid else None
+    snap_orig_sha = str(snapshot.get("original_artifact_sha256") or snap_read_sha) if snap_valid else None
 
     if snap_read_sha and disk_sha != "UNKNOWN":
         revision_status = "SAME" if snap_read_sha == disk_sha else "CHANGED"
@@ -310,10 +443,10 @@ def compare_artifact_read_to_disk(
     else:
         revision_status = "UNKNOWN"
         file_changed = "UNKNOWN"
-        provenance_note = "partial_read_no_snapshot" if is_partial else "no_read_time_snapshot"
+        provenance_note = "snapshot_binding_mismatch" if isinstance(snapshot, dict) and not snap_valid else ("partial_read_no_snapshot" if is_partial else "no_read_time_snapshot")
 
     return {
-        "original_artifact_sha256": snap_orig_sha or snap_read_sha or "UNKNOWN",
+        "original_artifact_sha256": snap_orig_sha or "UNKNOWN",
         "read_time_artifact_sha256": snap_read_sha or "UNKNOWN",
         "artifact_content_sha256": snap_read_sha or "UNKNOWN",
         "tool_output_sha256": tool_out_sha,

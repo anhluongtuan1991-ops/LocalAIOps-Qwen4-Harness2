@@ -1742,7 +1742,14 @@ def collect_opencode_retrieval_evidence(
                     snap_dir = Path(os.environ.get("AIOPS_READ_SNAPSHOT_DIR", str(store.root / "read_snapshots" if store else "/data/aiops-qwen4/auto_learning/read_snapshots")))
                     call_id = str(st.get("callID") or p.get("callID") or "")
                     snapshot = load_read_snapshot(snap_dir, sid, call_id)
-                    prov_cmp = compare_artifact_read_to_disk(out_txt, Path(fp), partial_read=partial_read, snapshot=snapshot)
+                    prov_cmp = compare_artifact_read_to_disk(
+                        out_txt,
+                        Path(fp),
+                        partial_read=partial_read,
+                        snapshot=snapshot,
+                        session_id=sid,
+                        call_id=call_id or None,
+                    )
                     part_ident = str(p.get("id") or st.get("callID") or f"part_{p_idx}")
                     assess_key = f"{sid}:{mid}:{part_ident}:{_sha256_text(fp)[:8]}"
 
