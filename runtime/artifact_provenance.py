@@ -392,7 +392,7 @@ def resolve_cas_blob_path(cas_dir: Path, sha256_hex: str) -> Path | None:
 
 
 def store_cas_blob(cas_dir: Path, src_path: Path) -> dict[str, Any]:
-    """C06-P0-3: Atomic, streaming, content-addressed immutable raw byte storage with post-write verify."""
+    """D05: Atomic, streaming, content-addressed immutable raw byte storage with pre-existing & post-write verify."""
     if not src_path.is_file():
         raise FileNotFoundError(str(src_path))
     cas_dir.mkdir(parents=True, exist_ok=True)
@@ -421,7 +421,9 @@ def store_cas_blob(cas_dir: Path, src_path: Path) -> dict[str, Any]:
         sub = cas_dir / sha[:2]
         sub.mkdir(parents=True, exist_ok=True)
         final_p = sub / f"{sha}.blob"
-        if not final_p.exists():
+        # D05: Verify pre-existing CAS blob integrity; repair atomically if corrupt!
+        needs_replace = (not final_p.exists()) or (_sha256_file_stream(final_p) != sha)
+        if needs_replace:
             os.replace(tmp_file, final_p)
             if _sha256_file_stream(final_p) != sha:
                 final_p.unlink(missing_ok=True)
@@ -434,14 +436,36 @@ def store_cas_blob(cas_dir: Path, src_path: Path) -> dict[str, Any]:
             tmp_file.unlink(missing_ok=True)
 
 
-def load_cas_blob(cas_dir: Path, sha256_hex: str) -> bytes | None:
+def verify_cas_blob(cas_dir: Path, sha256_hex: str) -> Path | None:
+    """D05: Stream-verify CAS blob without loading whole file into RAM."""
     bp = resolve_cas_blob_path(cas_dir, sha256_hex)
     if bp is None or not bp.is_file():
         return None
-    data = bp.read_bytes()
-    if _sha256_bytes(data) != sha256_hex:
+    if _sha256_file_stream(bp) != sha256_hex:
         return None
-    return data
+    return bp
+
+
+def load_cas_blob(cas_dir: Path, sha256_hex: str) -> bytes | None:
+    bp = verify_cas_blob(cas_dir, sha256_hex)
+    return bp.read_bytes() if bp is not None else None
+
+
+def _verify_cas_lines_match_output(cas_blob_path: Path, inner_text: str, start_line: int, end_line: int) -> bool:
+    """D01/D02: Stream CAS blob lines [start_line..end_line] and verify they match tool output text."""
+    stripped_one = inner_text[:-1] if inner_text.endswith("\n") else inner_text
+    out_lines = stripped_one.split("\n") if stripped_one != "" else []
+    if not out_lines or end_line < start_line:
+        return False
+    cas_lines: list[str] = []
+    with cas_blob_path.open("rb") as fh:
+        for idx, raw_line in enumerate(fh, start=1):
+            if idx < start_line:
+                continue
+            if idx > end_line:
+                break
+            cas_lines.append(raw_line.decode("utf-8", errors="replace").rstrip("\r\n"))
+    return cas_lines == out_lines
 
 
 def compare_artifact_read_to_disk(
@@ -526,10 +550,21 @@ def compare_artifact_read_to_disk(
         if str(snapshot.get("filePath")) != str(disk_path):
             snap_valid = False
 
+    if snap_valid:
+        # D01/D02: Fail closed if tool output has no parsed ranges/inner_text or ranges disagree with snapshot
+        if not read_ranges or inner_text is None:
+            snap_valid = False
+        elif read_ranges[0].get("start_line") != snap_ranges[0].get("start_line") or read_ranges[0].get("end_line") != snap_ranges[0].get("end_line"):
+            snap_valid = False
+
     if snap_valid and (cas_dir is not None or snapshot.get("cas_blob_path")):
         bp = resolve_cas_blob_path(cas_dir, str(snapshot["read_time_artifact_sha256"])) if cas_dir is not None else Path(str(snapshot["cas_blob_path"]))
         if bp is None or not bp.is_file() or _sha256_file_stream(bp) != snapshot["read_time_artifact_sha256"]:
             snap_valid = False
+        else:
+            r0 = read_ranges[0]
+            if not _verify_cas_lines_match_output(bp, inner_text, int(r0["start_line"]), int(r0["end_line"])):
+                snap_valid = False
 
     snap_read_sha = str(snapshot.get("read_time_artifact_sha256")) if snap_valid else None
     snap_orig_sha = str(snapshot.get("original_artifact_sha256")) if snap_valid else None

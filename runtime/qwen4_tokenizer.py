@@ -310,6 +310,7 @@ def count_chat_tokens(
         avail_raw = max(0, ctx_lim - out_res)
         return {
             "token_estimate": 0,
+            "proven_upper_bound": 0,
             "token_count": 0,
             "tokens": 0,
             "safety_bound": 0,
@@ -323,15 +324,19 @@ def count_chat_tokens(
             "tokenizer_impl": "none",
             "context_verified": ctx_verified,
             "context_source": cap["source"],
+            "safe_fit": "UNKNOWN",
             "fits": False,
         }
 
+    proven_bound = _conservative_estimate_chat_tokens(messages, tools=tools)
+    avail_in = max(0, ctx_lim - out_res)
     tok_dir = os.environ.get("AIOPS_QWEN4_TOKENIZER_DIR", str(DEFAULT_TOKENIZER_DIR))
     tok = _load_tokenizer(tok_dir)
+    n_tok = proven_bound
+    impl = "utf8_byte_upper_bound"
     if tok is not None:
         try:
             n_tok = tok.count_chat_messages(messages)
-            # Include any structured fields (tool_calls, attachments, etc.) and tool schemas
             extra_struct = []
             for m in messages:
                 extra = {k: v for k, v in m.items() if k not in ("role", "content")}
@@ -341,45 +346,38 @@ def count_chat_tokens(
                 n_tok += tok.count_text_tokens(json.dumps(extra_struct, ensure_ascii=False))
             if tools:
                 n_tok += tok.count_text_tokens(json.dumps(tools, ensure_ascii=False)) + 32
-            bound = max(64, int(n_tok * 0.04) + 32)
-            avail_in = max(0, ctx_lim - out_res - bound)
-            return {
-                "token_estimate": n_tok,
-                "token_count": n_tok,
-                "tokens": n_tok,
-                "safety_bound": bound,
-                "safety_margin": bound,
-                "output_reserve": out_res,
-                "effective_context": ctx_lim,
-                "context_limit": ctx_lim,
-                "available_input_budget": avail_in,
-                "available_input_tokens": avail_in,
-                "mode": "ESTIMATED",
-                "tokenizer_impl": "pure_python_qwen4_bpe",
-                "context_verified": ctx_verified,
-                "context_source": cap["source"],
-                "fits": (n_tok <= avail_in),
-            }
+            impl = "pure_python_qwen4_bpe"
         except Exception:
-            pass
+            n_tok = proven_bound
+            impl = "utf8_byte_upper_bound"
 
-    est = _conservative_estimate_chat_tokens(messages, tools=tools)
-    bound = 0  # already 1-byte/token upper bound over full serialized JSON
-    avail_in = max(0, ctx_lim - out_res - bound)
+    safety_bound = max(0, proven_bound - n_tok)
+    has_explicit_budget = (context_limit is not None) or (cap["source"] == "env_override")
+    if not ctx_verified and not has_explicit_budget:
+        safe_fit: bool | str = "UNKNOWN"
+    elif proven_bound <= avail_in:
+        safe_fit = True
+    elif n_tok > avail_in:
+        safe_fit = False
+    else:
+        safe_fit = "UNKNOWN"
+
     return {
-        "token_estimate": est,
-        "token_count": est,
-        "tokens": est,
-        "safety_bound": bound,
-        "safety_margin": bound,
+        "token_estimate": n_tok,
+        "proven_upper_bound": proven_bound,
+        "token_count": n_tok,
+        "tokens": n_tok,
+        "safety_bound": safety_bound,
+        "safety_margin": safety_bound,
         "output_reserve": out_res,
         "effective_context": ctx_lim,
         "context_limit": ctx_lim,
         "available_input_budget": avail_in,
         "available_input_tokens": avail_in,
         "mode": "ESTIMATED",
-        "tokenizer_impl": "utf8_byte_upper_bound",
+        "tokenizer_impl": impl,
         "context_verified": ctx_verified,
         "context_source": cap["source"],
-        "fits": (est <= avail_in),
+        "safe_fit": safe_fit,
+        "fits": (safe_fit is True),
     }

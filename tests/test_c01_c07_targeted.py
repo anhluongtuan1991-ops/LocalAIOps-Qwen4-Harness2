@@ -17,7 +17,8 @@ from runtime.auto_learning import (
 )
 
 
-def test_c01_two_experiences_in_same_message_get_distinct_assessments(tmp_path: Path) -> None:
+def test_c01_two_experiences_in_same_message_get_distinct_assessments(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("AIOPS_CONTEXT_LIMIT", "262144")
     data = tmp_path / "data"
     calls = []
 

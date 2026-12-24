@@ -63,6 +63,88 @@ class CorruptReviewMetadataError(RuntimeError):
     """Raised when candidate_reviews.json exists but cannot be parsed as a JSON dict."""
 
 
+def _resolve_artifact_export(rel_p: str, req_rev: str = "") -> tuple[Path | None, int, dict[str, str], dict[str, Any] | None]:
+    """D04/D05: Resolve artifact export path (current disk or immutable CAS even if deleted/moved) without loading into RAM."""
+    from runtime.artifact_provenance import _sha256_file_stream, verify_cas_blob
+
+    allowed_roots = [
+        (DEFAULT_DATA_DIR / "harness_library" / "aiops").resolve(),
+        (DEFAULT_DATA_DIR / "workspace" / "portal_live").resolve(),
+        (DEFAULT_DATA_DIR / "auto_learning" / "traces").resolve(),
+    ]
+    resolved_target: Path | None = None
+    if rel_p:
+        cand_p = Path(rel_p)
+        for root in allowed_roots:
+            resolved = (cand_p if cand_p.is_absolute() else (root / cand_p)).resolve()
+            try:
+                resolved.relative_to(root)
+                resolved_target = resolved
+                break
+            except ValueError:
+                continue
+    if resolved_target is None:
+        return None, 404, {}, {"ok": False, "error": "artifact_not_found_or_outside_whitelist"}
+
+    disk_sha: str | None = None
+    if resolved_target.is_file():
+        disk_sha = _sha256_file_stream(resolved_target)
+        if not req_rev or req_rev == disk_sha:
+            hdrs = {
+                "Content-Type": "application/octet-stream",
+                "Content-Disposition": f'attachment; filename="{resolved_target.name}"',
+                "Content-Length": str(resolved_target.stat().st_size),
+                "X-Artifact-SHA256": disk_sha,
+                "X-Artifact-Revision-Source": "current_disk",
+            }
+            return resolved_target, 200, hdrs, None
+
+    if req_rev:
+        snap_dir = Path(os.environ.get("AIOPS_READ_SNAPSHOT_DIR", str(DEFAULT_DATA_DIR / "auto_learning" / "read_snapshots")))
+        cas_dir = Path(os.environ.get("AIOPS_CAS_DIR", str(DEFAULT_DATA_DIR / "auto_learning" / "cas_blobs")))
+        bound = False
+        if snap_dir.is_dir():
+            for sp in snap_dir.glob("*.json"):
+                try:
+                    s_obj = json.loads(sp.read_text(encoding="utf-8"))
+                    if (
+                        isinstance(s_obj, dict)
+                        and s_obj.get("revision_verified") is True
+                        and s_obj.get("read_time_artifact_sha256") == req_rev
+                        and str(Path(str(s_obj.get("filePath") or "")).resolve()) == str(resolved_target)
+                    ):
+                        bound = True
+                        break
+                except Exception:
+                    continue
+        cas_path = verify_cas_blob(cas_dir, req_rev) if bound else None
+        if cas_path is not None:
+            hdrs = {
+                "Content-Type": "application/octet-stream",
+                "Content-Disposition": f'attachment; filename="{resolved_target.name}"',
+                "Content-Length": str(cas_path.stat().st_size),
+                "X-Artifact-SHA256": req_rev,
+                "X-Artifact-Revision-Source": "cas_immutable",
+            }
+            return cas_path, 200, hdrs, None
+        return None, 409, {}, {
+            "ok": False,
+            "error": "revision_unavailable",
+            "requested_revision": req_rev,
+            "current_disk_sha256": disk_sha or "MISSING",
+        }
+
+    return None, 404, {}, {"ok": False, "error": "artifact_not_found"}
+
+
+def _resolve_artifact_export_response(rel_p: str, req_rev: str = "") -> tuple[bytes, int, dict[str, str]]:
+    """Helper for unit tests exercising export resolution."""
+    export_p, status, hdrs, err = _resolve_artifact_export(rel_p, req_rev)
+    if export_p is not None and status == 200:
+        return export_p.read_bytes(), 200, hdrs
+    return json.dumps(err or {}).encode("utf-8"), status, hdrs
+
+
 def _query_strata_slot_status() -> dict[str, Any]:
     """Return real Strata slot counts from native telemetry; never infer generating=1 or exception=idle."""
     try:
@@ -1123,73 +1205,20 @@ class Handler(BaseHTTPRequestHandler):
             qs = urllib.parse.parse_qs(parsed.query)
             rel_p = (qs.get("path") or [""])[0].strip()
             req_rev = (qs.get("revision") or [""])[0].strip()
-            allowed_roots = [
-                (DEFAULT_DATA_DIR / "harness_library" / "aiops").resolve(),
-                (DEFAULT_DATA_DIR / "workspace" / "portal_live").resolve(),
-                (DEFAULT_DATA_DIR / "auto_learning" / "traces").resolve(),
-            ]
-            target = None
-            if rel_p:
-                cand_p = Path(rel_p)
-                for root in allowed_roots:
-                    resolved = (cand_p if cand_p.is_absolute() else (root / cand_p)).resolve()
-                    try:
-                        resolved.relative_to(root)
-                        if resolved.is_file():
-                            target = resolved
-                            break
-                    except ValueError:
-                        continue
-            if target is None:
-                self._send_json(404, {"ok": False, "error": "artifact_not_found_or_outside_whitelist"})
+            export_p, status, hdrs, err = _resolve_artifact_export(rel_p, req_rev)
+            if export_p is None:
+                self._send_json(status, err or {"ok": False, "error": "export_failed"})
                 return
-            raw_bytes = target.read_bytes()
-            sha = hashlib.sha256(raw_bytes).hexdigest()
-            rev_source = "current_disk"
-            if req_rev and req_rev != sha:
-                # C06-P0-4: Check immutable CAS only if a snapshot binds this exact artifact path to req_rev
-                from runtime.artifact_provenance import load_cas_blob
-                snap_dir = Path(os.environ.get("AIOPS_READ_SNAPSHOT_DIR", str(DEFAULT_DATA_DIR / "auto_learning" / "read_snapshots")))
-                cas_dir = Path(os.environ.get("AIOPS_CAS_DIR", str(DEFAULT_DATA_DIR / "auto_learning" / "cas_blobs")))
-                bound = False
-                if snap_dir.is_dir():
-                    for sp in snap_dir.glob("*.json"):
-                        try:
-                            s_obj = json.loads(sp.read_text(encoding="utf-8"))
-                            if (
-                                isinstance(s_obj, dict)
-                                and s_obj.get("revision_verified") is True
-                                and s_obj.get("read_time_artifact_sha256") == req_rev
-                                and str(Path(str(s_obj.get("filePath") or "")).resolve()) == str(target)
-                            ):
-                                bound = True
-                                break
-                        except Exception:
-                            continue
-                cas_bytes = load_cas_blob(cas_dir, req_rev) if bound else None
-                if cas_bytes is not None:
-                    raw_bytes = cas_bytes
-                    sha = req_rev
-                    rev_source = "cas_immutable"
-                else:
-                    self._send_json(
-                        409,
-                        {
-                            "ok": False,
-                            "error": "revision_unavailable",
-                            "requested_revision": req_rev,
-                            "current_disk_sha256": sha,
-                        },
-                    )
-                    return
             self.send_response(200)
-            self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Disposition", f'attachment; filename="{target.name}"')
-            self.send_header("Content-Length", str(len(raw_bytes)))
-            self.send_header("X-Artifact-SHA256", sha)
-            self.send_header("X-Artifact-Revision-Source", rev_source)
+            for hk, hv in hdrs.items():
+                self.send_header(hk, hv)
             self.end_headers()
-            self.wfile.write(raw_bytes)
+            with export_p.open("rb") as fh:
+                while True:
+                    chunk = fh.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
             return
         if path.startswith("/api/files/"):
             target = _safe_contained_file(DEFAULT_DATA_DIR / "workspace", path[len("/api/files/"):])

@@ -1,11 +1,11 @@
 import { createHash } from "crypto"
+import { StringDecoder } from "string_decoder"
 import {
   closeSync,
   existsSync,
   fstatSync,
   mkdirSync,
   openSync,
-  readFileSync,
   readSync,
   renameSync,
   unlinkSync,
@@ -22,6 +22,24 @@ type PreReadState = {
   casBlobPath: string | null
   filePath: string
   args: { offset: number | null; limit: number | null }
+}
+
+function hashFileStream(fp: string): string {
+  const fd = openSync(fp, "r")
+  try {
+    const h = createHash("sha256")
+    const buf = Buffer.allocUnsafe(1024 * 1024)
+    let pos = 0
+    while (true) {
+      const n = readSync(fd, buf, 0, buf.length, pos)
+      if (n <= 0) break
+      h.update(buf.subarray(0, n))
+      pos += n
+    }
+    return h.digest("hex")
+  } finally {
+    closeSync(fd)
+  }
 }
 
 function streamHashAndCas(
@@ -63,12 +81,11 @@ function streamHashAndCas(
       const subDir = join(casDir, sha256.slice(0, 2))
       mkdirSync(subDir, { recursive: true })
       const finalPath = join(subDir, `${sha256}.blob`)
-      if (!existsSync(finalPath)) {
+      const needsWrite = !existsSync(finalPath) || hashFileStream(finalPath) !== sha256
+      if (needsWrite) {
         renameSync(tmpPath, finalPath)
         tmpPath = null
-        // Post-write SHA-256 verification
-        const vHash = createHash("sha256").update(readFileSync(finalPath)).digest("hex")
-        if (vHash !== sha256) {
+        if (hashFileStream(finalPath) !== sha256) {
           try {
             unlinkSync(finalPath)
           } catch {}
@@ -95,14 +112,21 @@ function streamHashAndCas(
   }
 }
 
-function parseReadRanges(outStr: string): Array<{ start_line: number; end_line: number; total_lines: number | null; truncated: boolean }> {
-  const lines = outStr.split(/\r?\n/)
+function parseReadOutput(outStr: string): {
+  ranges: Array<{ start_line: number; end_line: number; total_lines: number | null; truncated: boolean }>
+  lines: string[]
+} {
+  const rawLines = outStr.split(/\r?\n/)
   const nums: number[] = []
+  const contentLines: string[] = []
   let totalLines: number | null = null
   let truncated = false
-  for (const ln of lines) {
-    const m = /^(\d+):\s/.exec(ln)
-    if (m) nums.push(Number(m[1]))
+  for (const ln of rawLines) {
+    const m = /^(\d+):\s(.*)$/.exec(ln)
+    if (m) {
+      nums.push(Number(m[1]))
+      contentLines.push(m[2])
+    }
     const mEof = /^\(End of file - total (\d+) lines\)$/.exec(ln.trim())
     if (mEof) totalLines = Number(mEof[1])
     const mMore = /^\(Showing lines \d+-\d+ of (\d+)\./.exec(ln.trim())
@@ -112,8 +136,10 @@ function parseReadRanges(outStr: string): Array<{ start_line: number; end_line: 
     }
     if (/^\(Output capped at /.test(ln.trim())) truncated = true
   }
-  if (!nums.length) return []
-  return [{ start_line: nums[0], end_line: nums[nums.length - 1], total_lines: totalLines, truncated }]
+  const ranges = nums.length
+    ? [{ start_line: nums[0], end_line: nums[nums.length - 1], total_lines: totalLines, truncated }]
+    : []
+  return { ranges, lines: contentLines }
 }
 
 export const ArtifactProvenancePlugin = async () => {
@@ -151,22 +177,71 @@ export const ArtifactProvenancePlugin = async () => {
         if (!fp || typeof fp !== "string") return
         const post = streamHashAndCas(fp, casDir)
 
-        // Race-condition check: pre-read AND post-read must match identically!
-        const revisionVerified = Boolean(
+        const outStr = typeof output?.output === "string" ? output.output : ""
+        const parsed = parseReadOutput(outStr)
+
+        // D01/D02: Pre/post must match AND output lines must match CAS blob lines (catches A->B->A)
+        let revisionVerified = Boolean(
           pre &&
             pre.consistent &&
             post.consistent &&
             pre.sha256 === post.sha256 &&
             pre.ino === post.ino &&
             pre.size === post.size &&
-            pre.mtimeMs === post.mtimeMs,
+            pre.mtimeMs === post.mtimeMs &&
+            pre.casBlobPath &&
+            parsed.ranges.length > 0,
         )
 
-        const outStr = typeof output?.output === "string" ? output.output : ""
+        if (revisionVerified && pre?.casBlobPath) {
+          // Verify parsed lines match CAS blob lines at start_line..end_line
+          const r0 = parsed.ranges[0]
+          const fdCas = openSync(pre.casBlobPath, "r")
+          try {
+            const casChunks: string[] = []
+            const b = Buffer.allocUnsafe(64 * 1024)
+            let p = 0
+            // Stream-scan lines in CAS up to end_line
+            const decoder = new StringDecoder("utf8")
+            let curLine = 1
+            let carry = ""
+            while (curLine <= r0.end_line) {
+              const n = readSync(fdCas, b, 0, b.length, p)
+              if (n <= 0) break
+              p += n
+              carry += decoder.write(b.subarray(0, n))
+              const parts = carry.split("\n")
+              carry = parts.pop() ?? ""
+              for (const rawLn of parts) {
+                const ln = rawLn.endsWith("\r") ? rawLn.slice(0, -1) : rawLn
+                if (curLine >= r0.start_line && curLine <= r0.end_line) casChunks.push(ln)
+                curLine++
+                if (curLine > r0.end_line) break
+              }
+            }
+            const tail = decoder.end()
+            if (tail) carry += tail
+            if (curLine <= r0.end_line && carry && curLine >= r0.start_line) {
+              casChunks.push(carry.endsWith("\r") ? carry.slice(0, -1) : carry)
+            }
+            if (casChunks.length !== parsed.lines.length) {
+              revisionVerified = false
+            } else {
+              for (let i = 0; i < casChunks.length; i++) {
+                if (casChunks[i] !== parsed.lines[i]) {
+                  revisionVerified = false
+                  break
+                }
+              }
+            }
+          } finally {
+            closeSync(fdCas)
+          }
+        }
+
         const toolOutSha = createHash("sha256").update(outStr, "utf-8").digest("hex")
         const artId = createHash("sha256").update(fp, "utf-8").digest("hex").slice(0, 16)
         const verifiedSha = revisionVerified && pre ? pre.sha256 : "UNKNOWN"
-        const readRanges = parseReadRanges(outStr)
 
         mkdirSync(snapDir, { recursive: true })
         const rec = {
@@ -178,7 +253,7 @@ export const ArtifactProvenancePlugin = async () => {
           call_id: cid,
           filePath: fp,
           read_args: pre?.args ?? { offset: input?.args?.offset ?? null, limit: input?.args?.limit ?? null },
-          read_ranges: readRanges,
+          read_ranges: parsed.ranges,
           original_artifact_sha256: verifiedSha,
           read_time_artifact_sha256: verifiedSha,
           pre_sha256: pre?.sha256 ?? "UNKNOWN",
