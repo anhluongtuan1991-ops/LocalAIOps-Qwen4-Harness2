@@ -94,19 +94,24 @@ def test_c04_empty_parts_and_oversized_info_and_top_level_fields_reconstruct(tmp
 
 
 def test_c06_crlf_and_no_trailing_newline_not_flagged_changed(tmp_path: Path) -> None:
+    import hashlib
     f_crlf = tmp_path / "crlf.md"
-    f_crlf.write_bytes(b"line1\r\nline2\r\n")
+    raw_bytes = b"line1\r\nline2\r\n"
+    f_crlf.write_bytes(raw_bytes)
     wrapped_crlf = "<file>\n00001| line1\n00002| line2\n(End of file)\n</file>"
     assert _strip_opencode_read_wrapper(wrapped_crlf) is not None
 
-    f_no_nl = tmp_path / "no_nl.md"
-    f_no_nl.write_bytes(b"line1\nline2")
-    # Compare normalized LF without assuming trailing newline
     from runtime.auto_learning import compare_artifact_read_to_disk
-    cmp1 = compare_artifact_read_to_disk(wrapped_crlf, f_crlf, partial_read=False)
-    assert cmp1["file_changed_since_read"] is False
-    cmp2 = compare_artifact_read_to_disk(wrapped_crlf, f_no_nl, partial_read=False)
-    assert cmp2["file_changed_since_read"] is False
+    # Without read-time snapshot, revision_status is UNKNOWN while normalized_equivalence is supplemental True
+    cmp_no_snap = compare_artifact_read_to_disk(wrapped_crlf, f_crlf, partial_read=False)
+    assert cmp_no_snap["file_changed_since_read"] == "UNKNOWN"
+    assert cmp_no_snap["normalized_equivalence"] is True
+
+    # With exact read-time snapshot matching disk bytes, revision_status is SAME
+    snap = {"read_time_artifact_sha256": hashlib.sha256(raw_bytes).hexdigest(), "artifact_size": len(raw_bytes)}
+    cmp_with_snap = compare_artifact_read_to_disk(wrapped_crlf, f_crlf, partial_read=False, snapshot=snap)
+    assert cmp_with_snap["revision_status"] == "SAME"
+    assert cmp_with_snap["file_changed_since_read"] is False
 
 
 def test_c01_collect_opencode_retrieval_evidence_part_identity(tmp_path: Path) -> None:

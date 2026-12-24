@@ -1093,11 +1093,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/learning/status":
             enabled = os.environ.get("AIOPS_AUTO_LEARNING_REFLECTION", "1") != "0"
             try:
+                from runtime.qwen4_tokenizer import get_runtime_context_capability
                 summary = AUTO_LEARNING_STORE.status_summary(
                     auto_reflection_enabled=enabled,
                     last_watcher_error=LAST_LEARNING_WATCHER_ERROR,
                     per_session_errors=LEARNING_PER_SESSION_ERRORS,
                 )
+                summary["context_capability"] = get_runtime_context_capability()
+                summary["contract_version"] = "v2.1"
                 self._send_json(200, {"ok": True, **summary})
             except Exception as exc:
                 self._send_json(500, {"ok": False, "error_code": "LEARNING_METADATA_CORRUPT", "error": str(exc)})
@@ -1114,7 +1117,40 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/learning/retrieval-evidence":
             oc_url = os.environ.get("OPENCODE_SERVE_URL", "http://127.0.0.1:4096")
             ws_dir = str(DEFAULT_DATA_DIR / "workspace" / "portal_live")
-            self._send_json(200, {"ok": True, "items": collect_opencode_retrieval_evidence(oc_url, ws_dir, store=AUTO_LEARNING_STORE)})
+            self._send_json(200, {"ok": True, "contract_version": "v2.1", "items": collect_opencode_retrieval_evidence(oc_url, ws_dir, store=AUTO_LEARNING_STORE)})
+            return
+        if path == "/api/learning/artifacts/export":
+            qs = urllib.parse.parse_qs(parsed.query)
+            rel_p = (qs.get("path") or [""])[0].strip()
+            allowed_roots = [
+                (DEFAULT_DATA_DIR / "harness_library" / "aiops").resolve(),
+                (DEFAULT_DATA_DIR / "workspace" / "portal_live").resolve(),
+                (DEFAULT_DATA_DIR / "auto_learning" / "traces").resolve(),
+            ]
+            target = None
+            if rel_p:
+                cand_p = Path(rel_p)
+                for root in allowed_roots:
+                    resolved = (cand_p if cand_p.is_absolute() else (root / cand_p)).resolve()
+                    try:
+                        resolved.relative_to(root)
+                        if resolved.is_file():
+                            target = resolved
+                            break
+                    except ValueError:
+                        continue
+            if target is None:
+                self._send_json(404, {"ok": False, "error": "artifact_not_found_or_outside_whitelist"})
+                return
+            raw_bytes = target.read_bytes()
+            sha = hashlib.sha256(raw_bytes).hexdigest()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", f'attachment; filename="{target.name}"')
+            self.send_header("Content-Length", str(len(raw_bytes)))
+            self.send_header("X-Artifact-SHA256", sha)
+            self.end_headers()
+            self.wfile.write(raw_bytes)
             return
         if path.startswith("/api/files/"):
             target = _safe_contained_file(DEFAULT_DATA_DIR / "workspace", path[len("/api/files/"):])
