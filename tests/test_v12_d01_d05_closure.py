@@ -100,6 +100,18 @@ def test_d01_d02_aba_race_output_mismatch_range_and_corrupt_cas(tmp_path: Path) 
     res_blank = compare_artifact_read_to_disk(
         out_blank, f_blank, snapshot=snap_blank, session_id="ses_1", call_id="call_1", msg_id="msg_1", part_id="prt_1", cas_dir=cas_dir
     )
+    # Case 5: Partial read verifies range_content_match=True while full_revision_verified=False & revision_status='UNKNOWN'
+    out_partial = f"<path>{f_blank}</path>\n<type>file</type>\n<content>\n1: L1\n\n(Showing lines 1-1 of 2. Use offset=2 to continue.)\n</content>"
+    snap_part = dict(snap_blank)
+    snap_part["read_ranges"] = [{"start_line": 1, "end_line": 1, "total_lines": 2, "truncated": True}]
+    snap_part["tool_output_sha256"] = hashlib.sha256(out_partial.encode("utf-8")).hexdigest()
+    res_part = compare_artifact_read_to_disk(
+        out_partial, f_blank, snapshot=snap_part, session_id="ses_1", call_id="call_1", msg_id="msg_1", part_id="prt_1", cas_dir=cas_dir
+    )
+    assert res_part["range_content_match"] is True
+    assert res_part["full_revision_verified"] is False
+    assert res_part["revision_status"] == "UNKNOWN"
+
     assert res_blank["revision_status"] == "SAME"
 
 

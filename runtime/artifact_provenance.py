@@ -557,31 +557,38 @@ def compare_artifact_read_to_disk(
         elif read_ranges[0].get("start_line") != snap_ranges[0].get("start_line") or read_ranges[0].get("end_line") != snap_ranges[0].get("end_line"):
             snap_valid = False
 
+    range_match: bool | str = "UNKNOWN"
     if snap_valid and (cas_dir is not None or snapshot.get("cas_blob_path")):
         bp = resolve_cas_blob_path(cas_dir, str(snapshot["read_time_artifact_sha256"])) if cas_dir is not None else Path(str(snapshot["cas_blob_path"]))
         if bp is None or not bp.is_file() or _sha256_file_stream(bp) != snapshot["read_time_artifact_sha256"]:
             snap_valid = False
         else:
             r0 = read_ranges[0]
-            if not _verify_cas_lines_match_output(bp, inner_text, int(r0["start_line"]), int(r0["end_line"])):
+            range_match = _verify_cas_lines_match_output(bp, inner_text, int(r0["start_line"]), int(r0["end_line"]))
+            if not range_match:
                 snap_valid = False
 
-    snap_read_sha = str(snapshot.get("read_time_artifact_sha256")) if snap_valid else None
-    snap_orig_sha = str(snapshot.get("original_artifact_sha256")) if snap_valid else None
+    # Distinguish range content match from full-file revision verification (partial read cannot prove full revision!)
+    full_revision_verified = bool(snap_valid and not is_partial and range_match is True)
+    snap_read_sha = str(snapshot.get("read_time_artifact_sha256")) if full_revision_verified else None
+    snap_orig_sha = str(snapshot.get("original_artifact_sha256")) if full_revision_verified else None
     artifact_size = int(snapshot["artifact_size"]) if snap_valid else disk_size
 
-    if snap_read_sha and disk_sha != "UNKNOWN":
+    if full_revision_verified and snap_read_sha and disk_sha != "UNKNOWN":
         revision_status = "SAME" if snap_read_sha == disk_sha else "CHANGED"
         file_changed: bool | str = (snap_read_sha != disk_sha)
         provenance_note = "read_time_snapshot_verified"
     else:
         revision_status = "UNKNOWN"
         file_changed = "UNKNOWN"
-        provenance_note = (
-            "snapshot_binding_failed"
-            if isinstance(snapshot, dict) and not snap_valid
-            else ("partial_read_no_snapshot" if is_partial else "no_read_time_snapshot")
-        )
+        if is_partial and range_match is True:
+            provenance_note = "partial_read_range_verified_full_revision_unknown"
+        elif isinstance(snapshot, dict) and not snap_valid:
+            provenance_note = "snapshot_binding_failed"
+        elif is_partial:
+            provenance_note = "partial_read_no_snapshot"
+        else:
+            provenance_note = "no_read_time_snapshot"
 
     return {
         "original_artifact_sha256": snap_orig_sha or "UNKNOWN",
@@ -591,6 +598,8 @@ def compare_artifact_read_to_disk(
         "current_disk_sha256": disk_sha,
         "normalized_text_sha256": norm_read_sha,
         "normalized_equivalence": norm_eq,
+        "range_content_match": range_match,
+        "full_revision_verified": full_revision_verified,
         "revision_status": revision_status,
         "file_changed_since_read": file_changed,
         "read_ranges": read_ranges,

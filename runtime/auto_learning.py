@@ -74,12 +74,24 @@ def _invoke_model_with_budget(
     *,
     stage: str,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """C05-B: Single shared preflight token-budget gate for ALL Model invocation paths."""
+    """Shared Model invocation wrapper: records token telemetry and handles actual runtime overflow without estimate veto."""
     budget = count_chat_tokens(messages)
-    if budget.get("mode") == "UNKNOWN" or not budget.get("fits"):
-        raise ContextBudgetExceededError(budget, stage)
-    inv = model_caller(messages)
-    return inv, budget
+    try:
+        inv = model_caller(messages)
+        return inv, budget
+    except ContextBudgetExceededError:
+        raise
+    except urllib.error.HTTPError as exc:
+        body = ""
+        try:
+            body = exc.read().decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        if exc.code == 400 and ("context" in body.lower() or "exceeds" in body.lower()):
+            b = dict(budget)
+            b["runtime_overflow_error"] = body[:400]
+            raise ContextBudgetExceededError(b, stage) from exc
+        raise
 
 
 def _now_iso() -> str:
@@ -162,8 +174,20 @@ def default_strata_model_caller(
         headers={"Content-Type": "application/json; charset=utf-8"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-        raw = json.loads(resp.read().decode("utf-8", errors="replace"))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            raw = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except urllib.error.HTTPError as exc:
+        body = ""
+        try:
+            body = exc.read().decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        if exc.code == 400 and ("context" in body.lower() or "exceeds" in body.lower()):
+            b = count_chat_tokens(messages)
+            b["runtime_overflow_error"] = body[:400]
+            raise ContextBudgetExceededError(b, "strata_http_400") from exc
+        raise
     choices = raw.get("choices") or []
     content = ""
     if choices and isinstance(choices[0], dict):

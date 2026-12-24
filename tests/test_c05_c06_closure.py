@@ -13,10 +13,12 @@ from runtime.auto_learning import (
 
 
 def test_c05_all_six_invocation_paths_enforce_preflight_budget(monkeypatch) -> None:
-    """C05-B: Chunk paths (reflection/verify/assess) must NOT bypass preflight budget."""
-    import runtime.auto_learning as al
+    """Shared invocation: no unproven estimate veto, and actual runtime overflow (HTTP 400) is handled cleanly across all 6 paths."""
+    import io
+    import urllib.error
+    from runtime.auto_learning import ContextBudgetExceededError
 
-    # Make token budget artificially small so chunk path triggers preflight rejection
+    # Even with unverified context / small estimate limit, unproven estimate MUST NOT veto valid calls
     monkeypatch.setenv("AIOPS_CONTEXT_LIMIT", "120")
     monkeypatch.setenv("AIOPS_OUTPUT_RESERVE_TOKENS", "40")
 
@@ -26,13 +28,19 @@ def test_c05_all_six_invocation_paths_enforce_preflight_budget(monkeypatch) -> N
     ]
     calls = []
 
-    def fail_if_called(messages, **kwargs):
+    def runtime_overflow_caller(messages, **kwargs):
         calls.append(messages)
-        raise AssertionError("model_caller was invoked despite exceeding context budget!")
+        raise urllib.error.HTTPError(
+            "http://127.0.0.1:8080/v1/chat/completions",
+            400,
+            "Bad Request",
+            {},
+            io.BytesIO(b'{"error":{"type":"invalid_request_error","message":"request exceeds the context window"}}'),
+        )
 
-    res_ref = model_reflect_session("ses_big", big_msgs, max_chunk_chars=600, model_caller=fail_if_called)
+    res_ref = model_reflect_session("ses_big", big_msgs, max_chunk_chars=600, model_caller=runtime_overflow_caller)
     assert res_ref.get("context_budget_exceeded") is True
-    assert len(calls) == 0
+    assert len(calls) == 1
 
     cand = {
         "candidate_id": "c1",
@@ -42,10 +50,9 @@ def test_c05_all_six_invocation_paths_enforce_preflight_budget(monkeypatch) -> N
         "evidence_citations": [{"msg_id": "m2", "tool": "none", "claim": "ok", "verified_by_output": True}],
         "evidence_coverage": {"full_coverage": True},
     }
-    res_ver = model_verify_knowledge(cand, big_msgs, max_chunk_chars=600, model_caller=fail_if_called)
+    res_ver = model_verify_knowledge(cand, big_msgs, max_chunk_chars=600, model_caller=runtime_overflow_caller)
     assert res_ver.get("knowledge_verified") is False
-    assert "budget" in res_ver.get("verification_reason", "").lower()
-    assert len(calls) == 0
+    assert "exceeded" in res_ver.get("verification_reason", "").lower()
 
     res_app = assess_knowledge_application(
         "ses_big",
@@ -53,11 +60,10 @@ def test_c05_all_six_invocation_paths_enforce_preflight_budget(monkeypatch) -> N
         retrieved_path="/tmp/exp.md",
         retrieved_content="Exp",
         max_chunk_chars=600,
-        model_caller=fail_if_called,
+        model_caller=runtime_overflow_caller,
     )
     assert res_app.get("application_status") == "UNKNOWN"
-    assert "budget" in res_app.get("assessment_reason", "").lower()
-    assert len(calls) == 0
+    assert "exceeded" in res_app.get("assessment_reason", "").lower()
 
 
 def test_c06_crlf_vs_lf_never_claims_same_without_snapshot_and_separates_hashes(tmp_path: Path) -> None:
@@ -133,12 +139,14 @@ def test_c05_t05_tokenizer_modes_sql_json_code_vietnamese(monkeypatch) -> None:
 
 def test_c06_t06_t07_t09_concurrent_mod_byte_identity_and_session_isolation(tmp_path: Path) -> None:
     import hashlib
-    from runtime.artifact_provenance import load_read_snapshot
+    from runtime.artifact_provenance import load_read_snapshot, store_cas_blob
 
     f = tmp_path / "doc.md"
+    cas_dir = tmp_path / "cas"
     rev1 = "Dòng 1\r\nDòng 2\r\n".encode("utf-8")
     rev2 = "Dòng 1\nDòng 2\n\n".encode("utf-8")
     f.write_bytes(rev1)
+    store_cas_blob(cas_dir, f)
     sha1 = hashlib.sha256(rev1).hexdigest()
     sha2 = hashlib.sha256(rev2).hexdigest()
     assert sha1 != sha2
@@ -168,6 +176,7 @@ def test_c06_t06_t07_t09_concurrent_mod_byte_identity_and_session_isolation(tmp_
     )
     # Concurrent modification on disk to rev2
     f.write_bytes(rev2)
+    store_cas_blob(cas_dir, f)
     (snap_dir / "ses_B_call_2.json").write_text(
         json.dumps({
             "artifact_id": "art_doc",
@@ -188,8 +197,8 @@ def test_c06_t06_t07_t09_concurrent_mod_byte_identity_and_session_isolation(tmp_
         encoding="utf-8",
     )
 
-    cmp_a = compare_artifact_read_to_disk(oc_out, f, snapshot=load_read_snapshot(snap_dir, "ses_A", "call_1"), session_id="ses_A", call_id="call_1", msg_id="msg_A", part_id="prt_A")
-    cmp_b = compare_artifact_read_to_disk(oc_out, f, snapshot=load_read_snapshot(snap_dir, "ses_B", "call_2"), session_id="ses_B", call_id="call_2", msg_id="msg_B", part_id="prt_B")
+    cmp_a = compare_artifact_read_to_disk(oc_out, f, snapshot=load_read_snapshot(snap_dir, "ses_A", "call_1"), session_id="ses_A", call_id="call_1", msg_id="msg_A", part_id="prt_A", cas_dir=cas_dir)
+    cmp_b = compare_artifact_read_to_disk(oc_out, f, snapshot=load_read_snapshot(snap_dir, "ses_B", "call_2"), session_id="ses_B", call_id="call_2", msg_id="msg_B", part_id="prt_B", cas_dir=cas_dir)
 
     # Session A saw rev1 while disk now has rev2 -> CHANGED, even though normalized text is equivalent!
     assert cmp_a["revision_status"] == "CHANGED"

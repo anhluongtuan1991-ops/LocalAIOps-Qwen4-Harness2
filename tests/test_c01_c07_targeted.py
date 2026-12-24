@@ -102,7 +102,10 @@ def test_c06_crlf_and_no_trailing_newline_not_flagged_changed(tmp_path: Path) ->
     wrapped_crlf = "<file>\n00001| line1\n00002| line2\n(End of file)\n</file>"
     assert _strip_opencode_read_wrapper(wrapped_crlf) is not None
 
+    from runtime.artifact_provenance import store_cas_blob
     from runtime.auto_learning import compare_artifact_read_to_disk
+    cas_dir = tmp_path / "cas"
+    store_cas_blob(cas_dir, f_crlf)
     # Without read-time snapshot, revision_status is UNKNOWN while normalized_equivalence is supplemental True
     cmp_no_snap = compare_artifact_read_to_disk(wrapped_crlf, f_crlf, partial_read=False)
     assert cmp_no_snap["file_changed_since_read"] == "UNKNOWN"
@@ -126,7 +129,7 @@ def test_c06_crlf_and_no_trailing_newline_not_flagged_changed(tmp_path: Path) ->
         "artifact_size": len(raw_bytes),
         "read_timestamp": "2026-12-24T06:00:00Z",
     }
-    cmp_with_snap = compare_artifact_read_to_disk(wrapped_crlf, f_crlf, partial_read=False, snapshot=snap, session_id="ses_1", call_id="call_1", msg_id="msg_1", part_id="prt_1")
+    cmp_with_snap = compare_artifact_read_to_disk(wrapped_crlf, f_crlf, partial_read=False, snapshot=snap, session_id="ses_1", call_id="call_1", msg_id="msg_1", part_id="prt_1", cas_dir=cas_dir)
     assert cmp_with_snap["revision_status"] == "SAME"
     assert cmp_with_snap["file_changed_since_read"] is False
 
