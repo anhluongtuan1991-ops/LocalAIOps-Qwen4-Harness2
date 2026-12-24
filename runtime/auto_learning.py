@@ -191,43 +191,105 @@ def _build_lossless_trace(messages: list[dict[str, Any]]) -> tuple[list[dict[str
 
 
 def _chunk_lossless_trace(full_trace: list[dict[str, Any]], max_chunk_chars: int) -> list[list[dict[str, Any]]]:
-    """Split lossless trace into sequential chunks without dropping any message or field."""
+    """Split lossless trace into sequential chunks; even a single oversized part is split reconstructably."""
     if max_chunk_chars <= 0:
         max_chunk_chars = DEFAULT_TRACE_CHUNK_CHARS
     chunks: list[list[dict[str, Any]]] = []
     cur_chunk: list[dict[str, Any]] = []
     cur_chars = 0
-    for msg in full_trace:
-        msg_json = json.dumps(msg, ensure_ascii=False)
-        mlen = len(msg_json)
-        if cur_chunk and (cur_chars + mlen > max_chunk_chars):
+
+    def _push_item(item: dict[str, Any]) -> None:
+        nonlocal cur_chunk, cur_chars
+        ilen = len(json.dumps(item, ensure_ascii=False))
+        if cur_chunk and (cur_chars + ilen > max_chunk_chars):
             chunks.append(cur_chunk)
             cur_chunk = []
             cur_chars = 0
-        # If a single message itself exceeds max_chunk_chars, split its parts or keep intact in its own chunk
-        if mlen > max_chunk_chars and len(msg.get("parts") or []) > 1:
-            for p_idx, part in enumerate(msg["parts"]):
-                part_slice = {
-                    "msg_id": msg["msg_id"],
-                    "authoritative_id_present": msg["authoritative_id_present"],
-                    "part_slice": f"{p_idx + 1}/{len(msg['parts'])}",
-                    "role": msg["role"],
-                    "finish": msg["finish"],
-                    "parts": [part],
-                }
-                plen = len(json.dumps(part_slice, ensure_ascii=False))
-                if cur_chunk and (cur_chars + plen > max_chunk_chars):
-                    chunks.append(cur_chunk)
-                    cur_chunk = []
-                    cur_chars = 0
-                cur_chunk.append(part_slice)
-                cur_chars += plen
-        else:
-            cur_chunk.append(msg)
-            cur_chars += mlen
+        cur_chunk.append(item)
+        cur_chars += ilen
+
+    for msg in full_trace:
+        msg_json = json.dumps(msg, ensure_ascii=False)
+        mlen = len(msg_json)
+        if mlen <= max_chunk_chars:
+            _push_item(msg)
+            continue
+        parts = msg.get("parts") or []
+        for p_idx, part in enumerate(parts):
+            plen = len(json.dumps(part, ensure_ascii=False))
+            if plen <= max_chunk_chars:
+                _push_item(
+                    {
+                        "msg_id": msg["msg_id"],
+                        "authoritative_id_present": msg["authoritative_id_present"],
+                        "part_slice": f"{p_idx + 1}/{len(parts)}",
+                        "role": msg["role"],
+                        "finish": msg["finish"],
+                        "parts": [part],
+                    }
+                )
+            else:
+                # Single oversized part (e.g. huge tool output or long text): split losslessly into reconstructable slices
+                field_key = "text" if part.get("type") == "text" else "output"
+                raw_str = str(part.get(field_key) or "")
+                slice_sz = max(200, max_chunk_chars - 300)
+                total_slices = max(1, (len(raw_str) + slice_sz - 1) // slice_sz)
+                for s_idx in range(total_slices):
+                    seg = raw_str[s_idx * slice_sz : (s_idx + 1) * slice_sz]
+                    part_copy = dict(part)
+                    part_copy[field_key] = seg
+                    _push_item(
+                        {
+                            "msg_id": msg["msg_id"],
+                            "authoritative_id_present": msg["authoritative_id_present"],
+                            "part_slice": f"{p_idx + 1}/{len(parts)}",
+                            "field_slice": f"{field_key}:{s_idx + 1}/{total_slices}",
+                            "role": msg["role"],
+                            "finish": msg["finish"],
+                            "parts": [part_copy],
+                        }
+                    )
     if cur_chunk:
         chunks.append(cur_chunk)
     return chunks or [[]]
+
+
+def reconstruct_lossless_trace(chunks: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """Reconstruct exact messages/parts from chunked lossless trace (for integrity verification)."""
+    by_msg: list[dict[str, Any]] = []
+    msg_map: dict[str, dict[str, Any]] = {}
+    part_buf: dict[tuple[str, str], dict[str, Any]] = {}
+
+    for chunk in chunks:
+        for item in chunk:
+            mid = item["msg_id"]
+            if mid not in msg_map:
+                msg_obj = {
+                    "msg_id": mid,
+                    "authoritative_id_present": item.get("authoritative_id_present", True),
+                    "role": item.get("role", ""),
+                    "finish": item.get("finish", ""),
+                    "parts": [],
+                }
+                msg_map[mid] = msg_obj
+                by_msg.append(msg_obj)
+            if "part_slice" not in item:
+                msg_map[mid]["parts"].extend(item.get("parts") or [])
+            else:
+                ps = str(item["part_slice"])
+                p_part = (item.get("parts") or [{}])[0]
+                key = (mid, ps)
+                if "field_slice" not in item:
+                    msg_map[mid]["parts"].append(p_part)
+                else:
+                    fkey = str(item["field_slice"]).split(":", 1)[0]
+                    if key not in part_buf:
+                        base_p = dict(p_part)
+                        part_buf[key] = base_p
+                        msg_map[mid]["parts"].append(base_p)
+                    else:
+                        part_buf[key][fkey] = str(part_buf[key].get(fkey) or "") + str(p_part.get(fkey) or "")
+    return by_msg
 
 
 def is_session_complete(messages: list[dict[str, Any]]) -> tuple[bool, str]:
@@ -518,10 +580,13 @@ def model_verify_knowledge(
         sys_msg = (
             "You are an independent Knowledge Verification Auditor. "
             "Verify whether the candidate lesson is genuinely supported by independent verified tool outputs or verified facts in the trace. "
-            "Reject if: (a) an error occurred and an unrelated tool succeeded without fixing the original error, "
-            "(b) claims contradict tool outputs, or (c) claims are unverified assertions without supporting evidence. "
+            "Distinguish verified factual claims from hypotheses/recommendations. "
+            "Reject (`knowledge_verified: false`) if: (a) an error occurred and an unrelated tool succeeded without fixing the original error, "
+            "(b) any factual claim contradicts tool outputs, or (c) unresolved factual claims remain unsupported. "
             "Return ONLY JSON with strict types: "
-            "{\"knowledge_verified\": boolean (true/false), \"verification_reason\": string, \"unsupported_claims\": array of strings}."
+            "{\"knowledge_verified\": boolean (true/false), \"verification_reason\": string, "
+            "\"verified_claims\": array of strings, \"hypotheses_or_recommendations\": array of strings, "
+            "\"unresolved_factual_claims\": array of strings}."
         )
         u_payload = json.dumps(
             {
@@ -552,11 +617,19 @@ def model_verify_knowledge(
 
     k_verified = _require_bool(parsed, "knowledge_verified")
     v_reason = _require_str(parsed, "verification_reason")
-    unsup = _require_str_list(parsed, "unsupported_claims") if "unsupported_claims" in parsed else []
+    unsup_key = "unresolved_factual_claims" if "unresolved_factual_claims" in parsed else "unsupported_claims"
+    unsup = _require_str_list(parsed, unsup_key) if unsup_key in parsed else []
+    verified_claims = _require_str_list(parsed, "verified_claims") if "verified_claims" in parsed else []
+    hyps = _require_str_list(parsed, "hypotheses_or_recommendations") if "hypotheses_or_recommendations" in parsed else []
+    # V5-05: Never allow blanket verified=True when unresolved factual claims remain
+    if unsup:
+        k_verified = False
     return {
         "knowledge_verified": k_verified,
         "verification_reason": v_reason,
         "unsupported_claims": unsup,
+        "verified_claims": verified_claims,
+        "hypotheses_or_recommendations": hyps,
         "verification_invocation": ver_invocations[-1] if ver_invocations else None,
         "verification_invocations": ver_invocations,
     }
@@ -1064,13 +1137,74 @@ class AutoLearningStore:
             }
 
 
+def assess_knowledge_application(
+    session_id: str,
+    messages: list[dict[str, Any]],
+    *,
+    retrieved_path: str,
+    retrieved_content: str,
+    partial_read: bool = False,
+    file_changed_since_read: bool = False,
+    model_caller: Callable[..., dict[str, Any]] = default_strata_model_caller,
+) -> dict[str, Any]:
+    """Model-driven assessment of whether retrieved Experience was actually applied (never tool-count heuristic)."""
+    full_trace, valid_msg_ids, _ = _build_lossless_trace(messages)
+    sys_msg = (
+        "You are an AIOps Knowledge Application Auditor. "
+        "Assess whether the retrieved Experience file actually informed the assistant's investigation, method, tool actions, or conceptual answer in this session. "
+        "Return `NOT_APPLIED` if the session read the file but performed unrelated work, or if `partial_read` omitted the core lesson. "
+        "Conceptual answers without tool calls CAN be `APPLIED` if the reasoning/answer demonstrably uses the retrieved lesson. "
+        "Return `UNKNOWN` if evidence is insufficient. "
+        "Return ONLY strict JSON: {\"application_status\": \"APPLIED\"|\"NOT_APPLIED\"|\"UNKNOWN\", "
+        "\"demonstrated_benefit\": boolean, \"assessment_reason\": string, "
+        "\"cited_evidence\": [{\"msg_id\": string, \"tool\": string, \"explanation\": string}]}."
+    )
+    u_payload = json.dumps(
+        {
+            "session_id": session_id,
+            "retrieved_path": retrieved_path,
+            "retrieved_content": retrieved_content,
+            "partial_read": partial_read,
+            "file_changed_since_read": file_changed_since_read,
+            "trace": full_trace,
+        },
+        ensure_ascii=False,
+    )
+    inv = model_caller([{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}])
+    parsed = _extract_json_object(inv.get("content") or "")
+    app_st = _require_str(parsed, "application_status").upper()
+    if app_st not in ("APPLIED", "NOT_APPLIED", "UNKNOWN"):
+        raise ValueError(f"Strict schema error: invalid application_status '{app_st}'")
+    benefit = _require_bool(parsed, "demonstrated_benefit")
+    reason = _require_str(parsed, "assessment_reason")
+    cites = parsed.get("cited_evidence")
+    if not isinstance(cites, list):
+        raise ValueError("Strict schema type mismatch: 'cited_evidence' must be list")
+    return {
+        "application_status": app_st,
+        "demonstrated_benefit": benefit,
+        "assessment_reason": reason,
+        "cited_evidence": cites,
+        "assessment_invocation": {
+            "request_id": inv.get("request_id"),
+            "model": inv.get("model"),
+            "input_sha256": _sha256_text(u_payload),
+            "prompt_tokens": inv.get("prompt_tokens", 0),
+            "completion_tokens": inv.get("completion_tokens", 0),
+            "elapsed_s": inv.get("elapsed_s", 0.0),
+        },
+    }
+
+
 def collect_opencode_retrieval_evidence(
     oc_url: str,
     workspace_dir: str,
     *,
     limit_sessions: int = 100,
+    assess_application: bool = False,
+    model_caller: Callable[..., dict[str, Any]] = default_strata_model_caller,
 ) -> list[dict[str, Any]]:
-    """Scan OpenCode sessions and distinguish RETRIEVED vs APPLIED (MD-05)."""
+    """Scan OpenCode sessions for factual discovery/retrieval telemetry; application_status is UNKNOWN unless Model-assessed."""
     qdir = urllib.parse.quote(workspace_dir, safe="")
     try:
         with urllib.request.urlopen(f"{oc_url.rstrip('/')}/session?directory={qdir}", timeout=3) as r:
@@ -1089,43 +1223,60 @@ def collect_opencode_retrieval_evidence(
                 msgs = json.loads(r.read().decode("utf-8", errors="replace"))
         except Exception:
             continue
-        # Flatten parts in chronological order to check subsequent action after read
-        ordered_parts: list[tuple[str, str, dict[str, Any]]] = []
         for m in (msgs or []):
             info = m.get("info") or {}
             mid = str(info.get("id") or "")
-            finish = str(info.get("finish") or "")
             for p in (m.get("parts") or []):
-                ordered_parts.append((mid, finish, p))
-        for idx, (mid, finish, p) in enumerate(ordered_parts):
-            if p.get("type") == "tool" and p.get("tool") == "read":
-                st = p.get("state") or {}
-                if st.get("status") != "completed":
-                    continue
-                out_txt = str(st.get("output") or "")
-                if not out_txt.strip():
-                    continue
-                fp = str((st.get("input") or {}).get("filePath") or "")
-                if ("EXPERIENCE.md" in fp) or (("harness_library" in fp or "experiences" in fp) and fp.endswith("INDEX.md")):
-                    subsequent_completed = sum(
-                        1
-                        for _, _, np in ordered_parts[idx + 1 :]
-                        if np.get("type") == "tool" and (np.get("state") or {}).get("status") == "completed" and np.get("tool") != "read"
-                    )
-                    has_final_stop = any(nf == "stop" for _, nf, _ in ordered_parts[idx:])
-                    retrieved_sha = _sha256_bytes(Path(fp).read_bytes()) if Path(fp).is_file() else None
-                    applied = subsequent_completed > 0 and has_final_stop
+                if p.get("type") == "tool" and p.get("tool") == "read":
+                    st = p.get("state") or {}
+                    if st.get("status") != "completed":
+                        continue
+                    out_txt = str(st.get("output") or "")
+                    if not out_txt.strip():
+                        continue
+                    inp = st.get("input") or {}
+                    fp = str(inp.get("filePath") or "")
+                    is_index = ("harness_library" in fp or "experiences" in fp) and fp.endswith("INDEX.md")
+                    is_exp = "EXPERIENCE.md" in fp
+                    if not (is_index or is_exp):
+                        continue
+                    partial_read = bool(inp.get("offset") is not None or inp.get("limit") is not None or (st.get("metadata") or {}).get("truncated"))
+                    read_sha = _sha256_text(out_txt)
+                    disk_sha = _sha256_bytes(Path(fp).read_bytes()) if Path(fp).is_file() else None
+                    file_changed = bool(disk_sha and disk_sha != read_sha) if not partial_read else False
+
+                    app_res: dict[str, Any] = {
+                        "application_status": "UNKNOWN",
+                        "demonstrated_benefit": None,
+                        "assessment_reason": "Application not assessed by Model (factual retrieval telemetry only).",
+                    }
+                    if assess_application and is_exp:
+                        try:
+                            app_res = assess_knowledge_application(
+                                sid,
+                                msgs,
+                                retrieved_path=fp,
+                                retrieved_content=out_txt,
+                                partial_read=partial_read,
+                                file_changed_since_read=file_changed,
+                                model_caller=model_caller,
+                            )
+                        except Exception as exc:
+                            app_res["assessment_reason"] = f"Model assessment error: {exc}"
+
                     evidence.append(
                         {
                             "session_id": sid,
                             "msg_id": mid,
                             "session_title": s.get("title"),
                             "filePath": fp,
-                            "retrieved_sha256": retrieved_sha,
-                            "retrieval_status": "RETRIEVED",
-                            "application_status": "APPLIED" if applied else "NOT_APPLIED",
-                            "subsequent_action_tools": subsequent_completed,
+                            "discovery_status": "INDEX_DISCOVERED" if is_index else "EXPERIENCE_READ",
+                            "retrieval_status": "PARTIAL_READ" if partial_read else "RETRIEVED",
+                            "read_content_sha256": read_sha,
+                            "current_disk_sha256": disk_sha,
+                            "file_changed_since_read": file_changed,
                             "output_bytes": len(out_txt.encode("utf-8")),
+                            **app_res,
                         }
                     )
     return evidence

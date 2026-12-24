@@ -9,7 +9,14 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from runtime.auto_learning import AutoLearningStore, CorruptLearningMetadataError
+from runtime.auto_learning import (
+    AutoLearningStore,
+    CorruptLearningMetadataError,
+    _build_lossless_trace,
+    _chunk_lossless_trace,
+    assess_knowledge_application,
+    reconstruct_lossless_trace,
+)
 
 
 def _make_msg(mid: str, role: str, text: str = "", *, finish: str = "", tools: list[dict] | None = None) -> dict:
@@ -160,3 +167,64 @@ def test_corrupt_metadata_raises_and_quarantine_reconciled(tmp_path: Path) -> No
     with pytest.raises(CorruptLearningMetadataError):
         store.list_candidates()
     assert list(store.root.glob("candidates.json.corrupt.*.bak"))
+
+
+def test_single_oversized_part_lossless_reconstruction_and_application_assessment(tmp_path: Path) -> None:
+    # 1. Single oversized tool output (> max_chunk_chars) must reconstruct byte-for-byte
+    huge_output = "".join(f"LINE_{i:04d}_PAYLOAD\n" for i in range(250))
+    msgs = [
+        _make_msg("m1", "user", "Check huge log"),
+        _make_msg("m2", "assistant", "Done", finish="stop", tools=[{"tool": "ssh_read", "state": {"status": "completed", "input": {"command": "cat /var/log/huge.log"}, "output": huge_output}}]),
+    ]
+    full_trace, _, _ = _build_lossless_trace(msgs)
+    chunks = _chunk_lossless_trace(full_trace, max_chunk_chars=600)
+    assert len(chunks) >= 5
+    reconstructed = reconstruct_lossless_trace(chunks)
+    assert reconstructed[1]["parts"][0]["text"] == "Done"
+    assert reconstructed[1]["parts"][1]["output"] == huge_output
+
+    # 2. Model-driven assess_knowledge_application (unrelated tool vs conceptual 0-tool application)
+    def _app_caller(messages, **kwargs):
+        u = json.loads(messages[1]["content"])
+        if u.get("partial_read") or "unrelated_date" in json.dumps(u.get("trace")):
+            body = {"application_status": "NOT_APPLIED", "demonstrated_benefit": False, "assessment_reason": "Partial read or unrelated tool.", "cited_evidence": []}
+        else:
+            body = {"application_status": "APPLIED", "demonstrated_benefit": True, "assessment_reason": "Conceptual answer applied lesson.", "cited_evidence": [{"msg_id": "m2", "tool": "none", "explanation": "Cited quoting rule"}]}
+        return {"request_id": "req_app", "model": "qwen4-35b-a3b-compact", "content": json.dumps(body), "prompt_tokens": 50, "completion_tokens": 30, "elapsed_s": 0.1}
+
+    unrelated_msgs = [_make_msg("m1", "user", "Q"), _make_msg("m2", "assistant", "Checked date", finish="stop", tools=[{"tool": "ssh_read", "state": {"status": "completed", "input": {"command": "unrelated_date"}, "output": "Thu"}}])]
+    r_unrel = assess_knowledge_application("s_unrel", unrelated_msgs, retrieved_path="EXPERIENCE.md", retrieved_content="Quote URLs", model_caller=_app_caller)
+    assert r_unrel["application_status"] == "NOT_APPLIED"
+
+    conceptual_msgs = [_make_msg("m1", "user", "Why quote ; in curl?"), _make_msg("m2", "assistant", "Because shell splits on unquoted semicolon.", finish="stop")]
+    r_conc = assess_knowledge_application("s_conc", conceptual_msgs, retrieved_path="EXPERIENCE.md", retrieved_content="Quote URLs", model_caller=_app_caller)
+    assert r_conc["application_status"] == "APPLIED" and r_conc["demonstrated_benefit"] is True
+
+
+def test_admission_failure_injection_rollback_preserves_old_entry(tmp_path: Path, monkeypatch) -> None:
+    data = tmp_path / "data"
+    lib_root = tmp_path / "iso_lib" / "aiops"
+    caller_ok, _ = _spy_caller("verified")
+    store = AutoLearningStore(data, library_root=lib_root, model_caller=caller_ok)
+    msgs = [_make_msg("m1", "user", "Hi"), _make_msg("m2", "assistant", "Done", finish="stop", tools=[{"tool": "ssh_read", "state": {"status": "completed", "input": {"command": "date"}, "output": "Thu"}}])]
+    c1 = store.record_from_session("ses_old", msgs)["candidate"]
+    assert store.review_candidate(c1["candidate_id"], action="admit", expected_sha256=c1["sha256"])["ok"] is True
+    old_idx = (lib_root / "INDEX.md").read_text(encoding="utf-8")
+
+    caller_sup, _ = _spy_caller("supersede")
+    store.model_caller = caller_sup
+    c2 = store.record_from_session("ses_new", msgs)["candidate"]
+
+    # Inject write failure when updating INDEX.md
+    orig_replace = Path.replace
+    def _boom(self, target):
+        if str(self).endswith("INDEX.md.tmp") or str(target).endswith("INDEX.md"):
+            raise OSError("Injected disk error")
+        return orig_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", _boom)
+    fail_adm = store.review_candidate(c2["candidate_id"], action="admit", expected_sha256=c2["sha256"])
+    assert fail_adm["ok"] is False and fail_adm["error_code"] == "ADMISSION_ROLLBACK"
+    assert (lib_root / "INDEX.md").read_text(encoding="utf-8") == old_idx
+    assert store.get_candidate(c1["candidate_id"])["lifecycle_state"] == "ADMITTED"
+    assert not (lib_root / "harnesses" / c2["candidate_id"]).exists()
