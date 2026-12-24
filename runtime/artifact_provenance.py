@@ -569,11 +569,13 @@ def compare_artifact_read_to_disk(
                     break
 
     range_match: bool | str = "UNKNOWN"
+    cas_verified = False
     if snap_valid and (cas_dir is not None or snapshot.get("cas_blob_path")):
         bp = resolve_cas_blob_path(cas_dir, str(snapshot["read_time_artifact_sha256"])) if cas_dir is not None else Path(str(snapshot["cas_blob_path"]))
-        if bp is None or not bp.is_file() or _sha256_file_stream(bp) != snapshot["read_time_artifact_sha256"]:
+        if bp is None or not bp.is_file() or _sha256_file_stream(bp) != snapshot["read_time_artifact_sha256"] or bp.stat().st_size != int(snapshot["artifact_size"]):
             snap_valid = False
         else:
+            cas_verified = True
             range_match = all(
                 _verify_cas_lines_match_output(bp, inner_text, int(r_cur["start_line"]), int(r_cur["end_line"]))
                 for r_cur in read_ranges
@@ -581,8 +583,8 @@ def compare_artifact_read_to_disk(
             if not range_match:
                 snap_valid = False
 
-    # Distinguish range content match from full-file revision verification (partial read cannot prove full revision!)
-    full_revision_verified = bool(snap_valid and not is_partial and range_match is True)
+    # Exact byte revision requires authoritative CAS byte/size binding + full read; normalized range_match is kept separate.
+    full_revision_verified = bool(snap_valid and cas_verified and not is_partial)
     snap_read_sha = str(snapshot.get("read_time_artifact_sha256")) if full_revision_verified else None
     snap_orig_sha = str(snapshot.get("original_artifact_sha256")) if full_revision_verified else None
     artifact_size = int(snapshot["artifact_size"]) if snap_valid else disk_size

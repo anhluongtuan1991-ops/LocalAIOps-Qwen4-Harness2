@@ -164,10 +164,15 @@ def _validate_model_invocation_output(
     *,
     required_list_key: str | None = None,
 ) -> dict[str, Any]:
-    """Validate model invocation did not truncate/cancel and returned a non-empty JSON object."""
-    finish = str(inv.get("finish") or "").strip().lower()
+    """Validate model invocation did not truncate/cancel, has valid finish_reason, and returned a non-empty JSON object."""
+    raw_fr = inv.get("finish_reason") if "finish_reason" in inv else inv.get("finish")
+    if ("finish_reason" in inv or "raw_response" in inv) and (raw_fr is None or not str(raw_fr).strip()):
+        raise ValueError("Missing finish_reason in model response")
+    finish = str(raw_fr or "").strip().lower()
     if finish in ("length", "cancel", "cancelled", "aborted", "error"):
-        raise ValueError(f"Model output truncated or incomplete (finish={finish})")
+        raise ValueError(f"Model output truncated or incomplete (finish_reason={finish})")
+    if finish and finish not in ("stop", "tool_calls", "end_turn"):
+        raise ValueError(f"Unexpected model finish_reason={finish}")
     obj = _extract_json_object(inv.get("content") or "")
     if not obj:
         raise ValueError("Invalid or empty chunk model output")
@@ -216,14 +221,21 @@ def default_strata_model_caller(
         raise
     choices = raw.get("choices") or []
     content = ""
+    finish_reason: str | None = None
     if choices and isinstance(choices[0], dict):
         msg = choices[0].get("message") or {}
         content = str(msg.get("content") or "")
+        raw_fr = choices[0].get("finish_reason")
+        if raw_fr is not None and str(raw_fr).strip():
+            finish_reason = str(raw_fr).strip()
     usage = raw.get("usage") or {}
     return {
         "request_id": str(raw.get("id") or f"strata_{int(time.time() * 1000)}"),
         "model": str(raw.get("model") or model),
         "content": content,
+        "finish_reason": finish_reason,
+        "finish": finish_reason,
+        "raw_response": raw,
         "prompt_tokens": int(usage.get("prompt_tokens") or 0),
         "completion_tokens": int(usage.get("completion_tokens") or 0),
         "elapsed_s": round(time.monotonic() - t0, 3),
