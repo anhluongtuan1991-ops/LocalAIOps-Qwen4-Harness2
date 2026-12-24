@@ -88,7 +88,7 @@ def default_strata_model_caller(
         "model": model,
         "messages": messages,
         "temperature": 0.0,
-        "max_tokens": 4096,
+        "max_tokens": 8192,
     }
     req = urllib.request.Request(
         DEFAULT_STRATA_CHAT_URL,
@@ -130,7 +130,7 @@ def _compact_authoritative_trace(messages: list[dict[str, Any]]) -> tuple[list[d
             if ptype == "text":
                 txt = str(part.get("text") or "").strip()
                 if txt:
-                    parts_out.append({"type": "text", "text": txt[:4000]})
+                    parts_out.append({"type": "text", "text": txt[:1500]})
             elif ptype == "tool":
                 st = part.get("state") or {}
                 parts_out.append(
@@ -139,7 +139,7 @@ def _compact_authoritative_trace(messages: list[dict[str, Any]]) -> tuple[list[d
                         "tool": str(part.get("tool") or ""),
                         "status": str(st.get("status") or ""),
                         "input": st.get("input"),
-                        "output": str(st.get("output") or st.get("error") or "")[:2000],
+                        "output": str(st.get("output") or st.get("error") or "")[:800],
                     }
                 )
         compact.append({"msg_id": mid, "role": role, "finish": finish, "parts": parts_out})
