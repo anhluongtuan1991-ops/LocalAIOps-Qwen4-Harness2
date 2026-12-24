@@ -738,4 +738,108 @@ describe('K3-FINAL-UI Knowledge API Contract & Status Regression (TEST ONLY)', (
     expect(cands?.candidates[0].lifecycle_state).toBe('SCHEMA_VALID')
     expect(cands?.candidates[0].knowledge_verified).toBe(false)
   })
+
+  it('v2.1 contract: parses context_capability, SAME/CHANGED/UNKNOWN provenance, and handles historical export 200 vs 409 revision_unavailable', async () => {
+    vi.stubEnv('VITE_OPENCODE_MOCK', 'false')
+    const curSha = 'a'.repeat(64)
+    const oldSha = 'b'.repeat(64)
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            contract_version: 'v2.1',
+            context_capability: {
+              context_limit: 262144,
+              output_reserve: 16384,
+              source: 'strata_v1_models',
+              context_verified: true,
+              mode: 'ESTIMATED',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            contract_version: 'v2.1',
+            items: [
+              {
+                session_id: 'ses_1',
+                filePath: '/data/aiops-qwen4/harness_library/aiops/INDEX.md',
+                revision_status: 'UNKNOWN',
+                original_artifact_sha256: 'UNKNOWN',
+                read_time_artifact_sha256: 'UNKNOWN',
+                tool_output_sha256: curSha,
+                current_disk_sha256: curSha,
+              },
+              {
+                session_id: 'ses_1',
+                filePath: '/data/aiops-qwen4/workspace/portal_live/a.log',
+                revision_status: 'SAME',
+                read_time_artifact_sha256: curSha,
+                current_disk_sha256: curSha,
+              },
+              {
+                session_id: 'ses_1',
+                filePath: '/data/aiops-qwen4/workspace/portal_live/b.log',
+                revision_status: 'CHANGED',
+                read_time_artifact_sha256: oldSha,
+                current_disk_sha256: curSha,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response('raw-bytes', {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'X-Artifact-SHA256': curSha,
+            'Content-Disposition': 'attachment; filename="INDEX.md"',
+          },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: false,
+            error: 'revision_unavailable',
+            requested_revision: oldSha,
+            current_disk_sha256: curSha,
+          }),
+          { status: 409, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+
+    const status = await adminApi.getLearningStatus()
+    expect(status?.context_capability?.context_verified).toBe(true)
+    expect(status?.context_capability?.mode).toBe('ESTIMATED')
+
+    const ret = await adminApi.getLearningRetrievalEvidence('ses_1')
+    expect(ret?.contract_version).toBe('v2.1')
+    expect(ret?.items.map((i) => i.revision_status)).toEqual(['UNKNOWN', 'SAME', 'CHANGED'])
+
+    const okExp = await adminApi.exportLearningArtifact({
+      path: '/data/aiops-qwen4/harness_library/aiops/INDEX.md',
+      revision: curSha,
+    })
+    expect(okExp.ok).toBe(true)
+    expect(okExp.sha256).toBe(curSha)
+    expect(String(fetchSpy.mock.calls[2][0])).toContain(`revision=${curSha}`)
+
+    const conflictExp = await adminApi.exportLearningArtifact({
+      path: '/data/aiops-qwen4/workspace/portal_live/b.log',
+      revision: oldSha,
+    })
+    expect(conflictExp.ok).toBe(false)
+    expect(conflictExp.status).toBe(409)
+    expect(conflictExp.error).toBe('revision_unavailable')
+    expect(conflictExp.requested_revision).toBe(oldSha)
+  })
 })

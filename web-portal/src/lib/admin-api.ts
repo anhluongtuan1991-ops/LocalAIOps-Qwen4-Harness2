@@ -109,10 +109,27 @@ export type LearningLifecycleState =
   | 'FAILED_UNKNOWN'
   | string
 
+export interface ContextCapabilityInfo {
+  context_limit?: number | null
+  configured_context?: number | null
+  runtime_verified_context?: number | null
+  effective_context?: number | null
+  output_reserve?: number | null
+  safety_margin?: number | null
+  available_input_budget?: number | null
+  token_count?: number | null
+  mode?: 'EXACT' | 'ESTIMATED' | 'UNKNOWN' | string
+  source?: string | null
+  context_verified?: boolean | null
+  safe_fit?: boolean | 'UNKNOWN' | null
+}
+
 export interface LearningStatusResponse {
   ok: boolean
+  contract_version?: string
   auto_reflection_enabled?: boolean
   model_driven?: boolean
+  lossless_chunked_trace?: boolean
   auto_promote?: boolean
   requires_owner_admission?: boolean
   live_reflect_501_preserved?: boolean
@@ -121,9 +138,14 @@ export interface LearningStatusResponse {
   stale_candidates?: number
   counts_by_lifecycle_state?: Record<string, number>
   reflected_sessions_count?: number
+  application_assessments_count?: number
+  recovery_required?: boolean
+  recovery_error?: string | null
   last_watcher_error?: string | null
+  context_capability?: ContextCapabilityInfo | null
   admission_policy?: {
     candidate_storage?: string
+    trace_storage?: string
     target_library?: string
     sha256_verification_required?: boolean
     knowledge_verification_required?: boolean
@@ -133,17 +155,39 @@ export interface LearningStatusResponse {
   error?: string | null
 }
 
+export interface LearningReadRange {
+  start_line?: number
+  end_line?: number
+  total_lines?: number
+  byte_offset?: number
+  max_bytes?: number
+  truncated?: boolean
+}
+
 export interface LearningRetrievalEvidenceItem {
   session_id: string
   msg_id?: string
+  part_id?: string
+  assessment_key?: string
+  contract_version?: string
   session_title?: string
   filePath: string
   discovery_status?: string
   retrieved_sha256?: string
+  original_artifact_sha256?: string
+  read_time_artifact_sha256?: string
   read_content_sha256?: string
+  artifact_content_sha256?: string
+  tool_output_sha256?: string
   current_disk_sha256?: string
-  file_changed_since_read?: boolean
+  normalized_text_sha256?: string
+  normalized_equivalence?: boolean | null
+  artifact_revision?: string
+  revision_status?: 'SAME' | 'CHANGED' | 'UNKNOWN' | string
+  file_changed_since_read?: boolean | 'UNKNOWN' | string
+  provenance_note?: string | null
   retrieval_status?: 'RETRIEVED' | 'UNKNOWN' | string
+  analysis_status?: string
   application_status?: 'APPLIED' | 'NOT_APPLIED' | 'UNKNOWN' | string
   subsequent_action_tools?: number
   knowledge_verification?: string
@@ -151,14 +195,37 @@ export interface LearningRetrievalEvidenceItem {
   demonstrated_benefit?: string | null
   assessment_reason?: string | null
   evidence_citations?: string[]
+  evidence_references?: string[]
+  read_ranges?: LearningReadRange[]
+  artifact_size?: number
+  read_coverage?: {
+    status?: string
+    ranges?: LearningReadRange[]
+  } | null
+  stored_status?: string
+  accessible_status?: string
+  tool_scanned_status?: string
+  model_exposure_status?: string
   output_bytes?: number
 }
 
 export interface LearningRetrievalEvidenceResponse {
   ok: boolean
+  contract_version?: string
   items: LearningRetrievalEvidenceItem[]
   http_status?: number
   error?: string | null
+}
+
+export interface LearningArtifactExportResult {
+  ok: boolean
+  status: number
+  sha256?: string | null
+  filename?: string
+  blob?: Blob
+  error?: string
+  requested_revision?: string
+  current_disk_sha256?: string
 }
 
 export interface LearningCandidateProvenance {
@@ -2493,6 +2560,10 @@ export const adminApi = {
         : allItems
       return {
         ok: true,
+        contract_version:
+          typeof raw.contract_version === 'string'
+            ? raw.contract_version
+            : undefined,
         items,
       }
     } catch (e) {
@@ -2504,6 +2575,62 @@ export const adminApi = {
             ? e.message
             : 'Lỗi kết nối /api/learning/retrieval-evidence',
       }
+    }
+  },
+
+  async exportLearningArtifact(params: {
+    path: string
+    revision?: string
+  }): Promise<LearningArtifactExportResult> {
+    if (IS_ROUND_A_MOCK) {
+      return {
+        ok: false,
+        status: 501,
+        error: 'mock_mode_export_disabled',
+      }
+    }
+    const qs = new URLSearchParams()
+    qs.set('path', params.path)
+    if (params.revision) {
+      qs.set('revision', params.revision)
+    }
+    const res = await fetch(`/api/learning/artifacts/export?${qs.toString()}`, {
+      method: 'GET',
+    })
+    if (res.status === 409) {
+      const errBody = (await res.json().catch(() => null)) as {
+        error?: string
+        requested_revision?: string
+        current_disk_sha256?: string
+      } | null
+      return {
+        ok: false,
+        status: 409,
+        error: errBody?.error || 'revision_unavailable',
+        requested_revision: errBody?.requested_revision || params.revision,
+        current_disk_sha256: errBody?.current_disk_sha256,
+      }
+    }
+    if (!res.ok) {
+      const errBody = (await res.json().catch(() => null)) as {
+        error?: string
+      } | null
+      return {
+        ok: false,
+        status: res.status,
+        error: errBody?.error || `HTTP ${res.status}`,
+      }
+    }
+    const blob = await res.blob()
+    const sha256 = res.headers.get('X-Artifact-SHA256')
+    const disp = res.headers.get('Content-Disposition') || ''
+    const nameMatch = disp.match(/filename="([^"]+)"/)
+    return {
+      ok: true,
+      status: res.status,
+      sha256,
+      filename: nameMatch?.[1] || params.path.split('/').pop() || 'artifact',
+      blob,
     }
   },
 

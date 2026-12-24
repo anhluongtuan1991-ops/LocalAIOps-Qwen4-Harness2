@@ -1719,6 +1719,72 @@ function KnowledgeTraceTabView({
   isFileLoading: boolean
   fileError?: string
 }) {
+  const [exportStatusByKey, setExportStatusByKey] = useState<
+    Record<string, { ok: boolean; message: string }>
+  >({})
+
+  const handleExportRevision = async (
+    exportKey: string,
+    filePath: string,
+    revision?: string
+  ) => {
+    setExportStatusByKey((prev) => ({
+      ...prev,
+      [exportKey]: { ok: true, message: 'Đang tải...' },
+    }))
+    try {
+      const res = await adminApi.exportLearningArtifact({
+        path: filePath,
+        revision,
+      })
+      if (!res.ok) {
+        if (res.status === 409) {
+          setExportStatusByKey((prev) => ({
+            ...prev,
+            [exportKey]: {
+              ok: false,
+              message: `Phiên bản lịch sử không còn khả dụng (HTTP 409 · ${res.error ?? 'revision_unavailable'}). Không tự động tải bản hiện tại.`,
+            },
+          }))
+          return
+        }
+        setExportStatusByKey((prev) => ({
+          ...prev,
+          [exportKey]: {
+            ok: false,
+            message: `Lỗi xuất tệp (HTTP ${res.status}): ${res.error ?? 'UNKNOWN'}`,
+          },
+        }))
+        return
+      }
+      if (res.blob && typeof window !== 'undefined') {
+        const url = URL.createObjectURL(res.blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = res.filename || 'artifact'
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        URL.revokeObjectURL(url)
+      }
+      setExportStatusByKey((prev) => ({
+        ...prev,
+        [exportKey]: {
+          ok: true,
+          message: `Đã tải (SHA-256: ${res.sha256 ? `${res.sha256.slice(0, 12)}…` : 'UNKNOWN'})`,
+        },
+      }))
+    } catch (e) {
+      setExportStatusByKey((prev) => ({
+        ...prev,
+        [exportKey]: {
+          ok: false,
+          message: e instanceof Error ? e.message : 'Lỗi xuất tệp',
+        },
+      }))
+    }
+  }
+
   const skillRecords = useMemo(
     () => mergeSkillCalls(liveKnowledge?.skillCalls, coreUsage),
     [coreUsage, liveKnowledge?.skillCalls]
@@ -1913,6 +1979,97 @@ function KnowledgeTraceTabView({
       <div className='space-y-2 rounded-lg border border-slate-200 bg-white p-3'>
         <div className='flex flex-wrap items-center justify-between gap-2'>
           <span className='font-medium text-slate-900'>
+            Ngữ cảnh &amp; Ngân sách Token (Context Contract {learningStatus?.contract_version ?? 'v2.1'})
+          </span>
+          {learningStatus?.context_capability ? (
+            <Badge
+              variant='outline'
+              className={
+                learningStatus.context_capability.context_verified === true
+                  ? 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                  : 'border-amber-200 bg-amber-50 text-[10px] text-amber-800'
+              }
+            >
+              {learningStatus.context_capability.context_verified === true
+                ? `Runtime Verified (${learningStatus.context_capability.source ?? 'UNKNOWN'})`
+                : `Unverified (${learningStatus.context_capability.source ?? 'UNKNOWN'})`}
+            </Badge>
+          ) : (
+            <Badge variant='outline' className='border-slate-200 bg-slate-100 text-[10px] text-slate-600'>
+              UNKNOWN
+            </Badge>
+          )}
+        </div>
+        {learningStatus?.context_capability ? (
+          <div className='grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-slate-600'>
+            <span>
+              configured_context:{' '}
+              <code className='font-mono'>
+                {learningStatus.context_capability.configured_context ?? 'UNKNOWN'}
+              </code>
+            </span>
+            <span>
+              runtime_verified_context:{' '}
+              <code className='font-mono'>
+                {learningStatus.context_capability.context_verified === true
+                  ? (learningStatus.context_capability.runtime_verified_context ??
+                    learningStatus.context_capability.context_limit ??
+                    'UNKNOWN')
+                  : 'UNKNOWN'}
+              </code>
+            </span>
+            <span>
+              effective_context:{' '}
+              <code className='font-mono'>
+                {learningStatus.context_capability.effective_context ??
+                  learningStatus.context_capability.context_limit ??
+                  'UNKNOWN'}
+              </code>
+            </span>
+            <span>
+              output_reserve:{' '}
+              <code className='font-mono'>
+                {learningStatus.context_capability.output_reserve ?? 'UNKNOWN'}
+              </code>
+            </span>
+            <span>
+              safety_margin:{' '}
+              <code className='font-mono'>
+                {learningStatus.context_capability.safety_margin ?? 'UNKNOWN'}
+              </code>
+            </span>
+            <span>
+              available_input_budget:{' '}
+              <code className='font-mono'>
+                {learningStatus.context_capability.available_input_budget ?? 'UNKNOWN'}
+              </code>
+            </span>
+            <span>
+              token_count ({learningStatus.context_capability.mode ?? 'UNKNOWN'}):{' '}
+              <code className='font-mono'>
+                {learningStatus.context_capability.token_count ?? 'UNKNOWN'}
+              </code>
+            </span>
+            <span>
+              safe_fit:{' '}
+              <code className='font-mono'>
+                {learningStatus.context_capability.safe_fit === undefined ||
+                learningStatus.context_capability.safe_fit === null
+                  ? 'UNKNOWN'
+                  : String(learningStatus.context_capability.safe_fit)}
+              </code>
+            </span>
+          </div>
+        ) : (
+          <div className='text-[11px] text-slate-500'>
+            Chưa có dữ liệu <code className='font-mono'>context_capability</code> từ Core (UNKNOWN).
+          </div>
+        )}
+      </div>
+
+      <div className='space-y-2 rounded-lg border border-slate-200 bg-white p-3'>
+        <div className='flex flex-wrap items-center justify-between gap-2'>
+          <span className='font-medium text-slate-900'>
             Bằng chứng truy xuất từ Core (/api/learning/retrieval-evidence)
           </span>
           {learningStatus?.ok && (
@@ -1949,14 +2106,36 @@ function KnowledgeTraceTabView({
               : 'Chưa ghi nhận lượt truy xuất kiến thức hoàn tất nào trên Core.'}
           </div>
         ) : (
-          <div className='space-y-1.5'>
+          <div className='space-y-2'>
             {learningRetrieval.items.map((item, idx) => {
               const retStatus = item.retrieval_status?.trim() || 'UNKNOWN'
               const appStatus = item.application_status?.trim() || 'UNKNOWN'
-              const readSha = item.read_content_sha256 || item.retrieved_sha256
+              const revStatus = item.revision_status?.trim() || 'UNKNOWN'
+              const analysisStatus = item.analysis_status?.trim() || 'UNKNOWN'
+              const readTimeRev =
+                item.read_time_artifact_sha256 &&
+                item.read_time_artifact_sha256 !== 'UNKNOWN'
+                  ? item.read_time_artifact_sha256
+                  : item.artifact_revision && item.artifact_revision !== 'UNKNOWN'
+                    ? item.artifact_revision
+                    : undefined
+              const toolOutHash = item.tool_output_sha256 || item.retrieved_sha256
+              const diskHash =
+                item.current_disk_sha256 && item.current_disk_sha256 !== 'UNKNOWN'
+                  ? item.current_disk_sha256
+                  : undefined
+              const isHex64 = (v?: string) => Boolean(v && /^[0-9a-fA-F]{64}$/.test(v))
+              const ranges = item.read_coverage?.ranges ?? item.read_ranges ?? []
+              const hasTruncatedRange = ranges.some((r) => r.truncated === true)
+              const itemKey = `${item.session_id}-${item.msg_id ?? idx}-${item.filePath}`
+              const expState = exportStatusByKey[itemKey]
+              const evRefs =
+                item.evidence_references?.length
+                  ? item.evidence_references
+                  : item.evidence_citations ?? []
               return (
                 <div
-                  key={`${item.session_id}-${item.msg_id ?? idx}-${item.filePath}`}
+                  key={itemKey}
                   className='space-y-1.5 rounded border border-slate-200 bg-slate-50 px-2.5 py-2 text-[11px]'
                 >
                   <div className='flex flex-wrap items-start justify-between gap-2'>
@@ -1965,25 +2144,12 @@ function KnowledgeTraceTabView({
                         {item.filePath}
                       </div>
                       <div className='flex flex-wrap items-center gap-x-2 text-[10px] text-slate-500'>
-                        {item.discovery_status && <span>{item.discovery_status}</span>}
+                        {item.discovery_status && <span>Discovery: {item.discovery_status}</span>}
                         {item.msg_id && <span>msg: {item.msg_id}</span>}
-                        {item.output_bytes !== undefined && <span>{item.output_bytes} B</span>}
-                        {readSha && (
-                          <span title={readSha}>
-                            tool-output-sha256: <code className='font-mono'>{readSha.slice(0, 12)}…</code>
-                          </span>
+                        {item.artifact_size !== undefined && (
+                          <span>artifact: {item.artifact_size} B</span>
                         )}
-                        {item.current_disk_sha256 && (
-                          <span title={item.current_disk_sha256}>
-                            artifact-sha256:{' '}
-                            <code className='font-mono'>{item.current_disk_sha256.slice(0, 12)}…</code>
-                          </span>
-                        )}
-                        {item.file_changed_since_read === true &&
-                          Boolean(readSha) &&
-                          Boolean(item.current_disk_sha256) && (
-                            <span className='text-amber-700'>file_changed_since_read: true</span>
-                          )}
+                        {item.output_bytes !== undefined && <span>output: {item.output_bytes} B</span>}
                       </div>
                     </div>
                     <div className='flex flex-wrap items-center gap-1'>
@@ -2009,35 +2175,162 @@ function KnowledgeTraceTabView({
                       >
                         Vận dụng: {appStatus}
                       </Badge>
+                      <Badge
+                        variant='outline'
+                        className={
+                          revStatus === 'SAME'
+                            ? 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                            : revStatus === 'CHANGED'
+                              ? 'border-amber-200 bg-amber-50 text-[10px] text-amber-800'
+                              : 'border-slate-200 bg-slate-100 text-[10px] text-slate-600'
+                        }
+                      >
+                        Revision: {revStatus}
+                      </Badge>
                     </div>
                   </div>
-                  {(item.knowledge_verification ||
-                    item.admission_status ||
-                    item.demonstrated_benefit !== undefined ||
-                    item.assessment_reason) && (
-                    <div className='flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-slate-600'>
-                      <span>
-                        knowledge_verification:{' '}
-                        <code>{item.knowledge_verification || 'UNKNOWN'}</code>
-                      </span>
-                      <span>
-                        admission_status:{' '}
-                        <code>{item.admission_status || 'UNKNOWN'}</code>
-                      </span>
-                      <span>
-                        demonstrated_benefit:{' '}
-                        <code>{item.demonstrated_benefit ?? 'UNKNOWN'}</code>
-                      </span>
-                      {item.assessment_reason && (
-                        <span className='text-slate-500'>{item.assessment_reason}</span>
-                      )}
+
+                  {/* Provenance hashes (strictly separated) */}
+                  <div className='grid grid-cols-1 gap-0.5 rounded border border-slate-200/80 bg-white px-2 py-1 text-[10px] text-slate-600'>
+                    <div>
+                      original_artifact_sha256:{' '}
+                      <code className='font-mono'>
+                        {item.original_artifact_sha256 || 'UNKNOWN'}
+                      </code>
                     </div>
-                  )}
-                  {item.evidence_citations && item.evidence_citations.length > 0 && (
+                    <div>
+                      read_time_artifact_sha256:{' '}
+                      <code className='font-mono'>
+                        {item.read_time_artifact_sha256 || 'UNKNOWN'}
+                      </code>
+                    </div>
+                    <div>
+                      artifact_content_sha256:{' '}
+                      <code className='font-mono'>
+                        {item.artifact_content_sha256 || 'UNKNOWN'}
+                      </code>
+                    </div>
+                    <div>
+                      tool_output_sha256:{' '}
+                      <code className='font-mono'>{toolOutHash || 'UNKNOWN'}</code>
+                    </div>
+                    <div>
+                      normalized_text_sha256:{' '}
+                      <code className='font-mono'>
+                        {item.normalized_text_sha256 || 'UNKNOWN'}
+                      </code>
+                    </div>
+                    <div>
+                      current_disk_sha256:{' '}
+                      <code className='font-mono'>{diskHash || 'UNKNOWN'}</code>
+                    </div>
+                    <div>
+                      artifact_revision:{' '}
+                      <code className='font-mono'>{item.artifact_revision || 'UNKNOWN'}</code>
+                      {' · '}file_changed_since_read:{' '}
+                      <code className='font-mono'>
+                        {item.file_changed_since_read === undefined
+                          ? 'UNKNOWN'
+                          : String(item.file_changed_since_read)}
+                      </code>
+                      {item.provenance_note ? ` · ${item.provenance_note}` : ''}
+                    </div>
+                  </div>
+
+                  {/* Data Coverage (Stored / Accessible / Tool scanned / Read / Sent to Model / Analyzed / Incomplete / Unknown) */}
+                  <div className='flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-slate-600'>
+                    <span>
+                      Stored: <code>{item.stored_status || (diskHash ? 'STORED' : 'UNKNOWN')}</code>
+                    </span>
+                    <span>
+                      Accessible:{' '}
+                      <code>{item.accessible_status || (diskHash ? 'ACCESSIBLE' : 'UNKNOWN')}</code>
+                    </span>
+                    <span>
+                      Tool scanned: <code>{item.tool_scanned_status || 'UNKNOWN'}</code>
+                    </span>
+                    <span>
+                      Read:{' '}
+                      <code>
+                        {item.read_coverage?.status || 'UNKNOWN'}
+                        {ranges.length > 0
+                          ? ` (${ranges.map((r) => `L${r.start_line ?? '?'}-${r.end_line ?? '?'}/${r.total_lines ?? '?'}`).join(', ')})`
+                          : ''}
+                      </code>
+                    </span>
+                    <span>
+                      Sent to Model: <code>{item.model_exposure_status || 'UNKNOWN'}</code>
+                    </span>
+                    <span>
+                      Analyzed: <code>{analysisStatus}</code>
+                    </span>
+                    {hasTruncatedRange && (
+                      <span className='font-medium text-amber-800'>Incomplete (truncated)</span>
+                    )}
+                  </div>
+
+                  {/* Verification / Admission / Benefit */}
+                  <div className='flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-slate-600'>
+                    <span>
+                      knowledge_verification:{' '}
+                      <code>{item.knowledge_verification || 'UNKNOWN'}</code>
+                    </span>
+                    <span>
+                      admission_status: <code>{item.admission_status || 'UNKNOWN'}</code>
+                    </span>
+                    <span>
+                      demonstrated_benefit: <code>{item.demonstrated_benefit ?? 'UNKNOWN'}</code>
+                    </span>
+                    {item.assessment_reason && (
+                      <span className='text-slate-500'>{item.assessment_reason}</span>
+                    )}
+                  </div>
+
+                  {evRefs.length > 0 && (
                     <div className='text-[10px] text-slate-600'>
-                      Trích dẫn: {item.evidence_citations.join(' · ')}
+                      Evidence refs: {evRefs.join(' · ')}
                     </div>
                   )}
+
+                  {/* Historical Export controls */}
+                  <div className='flex flex-wrap items-center gap-1.5 pt-0.5'>
+                    <Button
+                      type='button'
+                      size='sm'
+                      variant='outline'
+                      className='h-6 px-2 text-[10px]'
+                      disabled={!isHex64(readTimeRev)}
+                      onClick={() =>
+                        void handleExportRevision(itemKey, item.filePath, readTimeRev)
+                      }
+                    >
+                      {isHex64(readTimeRev)
+                        ? `Xuất bản lịch sử (${readTimeRev!.slice(0, 8)})`
+                        : 'Bản lịch sử: UNKNOWN'}
+                    </Button>
+                    {isHex64(diskHash) && (
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='outline'
+                        className='h-6 px-2 text-[10px]'
+                        onClick={() =>
+                          void handleExportRevision(itemKey, item.filePath, diskHash)
+                        }
+                      >
+                        Xuất bản hiện tại ({diskHash!.slice(0, 8)})
+                      </Button>
+                    )}
+                    {expState && (
+                      <span
+                        className={`text-[10px] ${
+                          expState.ok ? 'text-emerald-700' : 'text-rose-700'
+                        }`}
+                      >
+                        {expState.message}
+                      </span>
+                    )}
+                  </div>
                 </div>
               )
             })}
