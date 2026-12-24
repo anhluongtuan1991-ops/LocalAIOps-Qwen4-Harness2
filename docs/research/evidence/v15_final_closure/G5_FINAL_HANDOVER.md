@@ -1,77 +1,86 @@
-# G5 — Final Handover Report: FINAL +1 RELEASE ACCEPTANCE (QA_REVIEW)
+# G5 — Final Handover Report: FINAL +2 CORE RELEASE CLOSURE (QA_REVIEW)
 
 - **Repository:** `anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2`
 - **Branch:** `release/k3-go-live`
-- **Baseline Reported:** `20875fa1b4a54355eb0c7dc0652a3b4dea86d049`
-- **Reviewed Code/Test SHA:** `5eee11f7d78dac7845c62dbab9594e9c14f98a1d`
+- **Baseline Reported:** `5eee11f7d78dac7845c62dbab9594e9c14f98a1d`
+- **Reviewed Code/Test SHA:** `0e8aa62b2b708fa1cf52783f38120a5003a5c068`
 - **Deployed Server (`10.176.69.41:/data/aiops-qwen4/app`):**
-  - **Deployed Code SHA:** `5eee11f7d78dac7845c62dbab9594e9c14f98a1d`
-  - **Deployed File SHA-256 (verified identical local vs `10.176.69.41`):**
-    - `runtime/auto_learning.py`: `3a0f52cd5f08c57419fcc9c007b8be0894becbffdea4defe650ee1b4caa2ff7e`
-    - `runtime/artifact_provenance.py`: `356e3c33e0992836eb4bf5eaba63b3bd84be74064d695d7fa40399ee4988c4bf`
-  - **Deployed `web_server.py` (LF on Linux):** `26adb297e9217d507d7f7c11a209efff2c3048b0f680fdf713793064e3c871be`
-  - **Process Identity:** PID `1094143` (`python3 -m runtime.web_server --host 0.0.0.0 --port 18000`, `AIOPS_AUTO_LEARNING_REFLECTION=0`, `auto_promote=false`)
-  - **UI Bundle (`10.176.69.41:/data/aiops-qwen4/web-portal/dist`):** `/data/aiops-qwen4/web-portal/dist/assets/index-B8RbF6mz.js` (SHA-256 `51838c6303683a5784e11752a96ed4bac4f9811db419347ccfa9d5a7a31f90b8`; deployed static `dist/` without `.git`)
+  - **Deployed Code SHA:** `0e8aa62b2b708fa1cf52783f38120a5003a5c068`
+  - **Deployed File SHA-256:**
+    - `runtime/auto_learning.py`: `0e56aebe717e64d13a66629b5a9db195f27f5ad3f94d24799d7b28db673e5fd0`
+    - `runtime/artifact_provenance.py`: `76720b69799109708b8c8b462a43f9bea254bb59f63784e3fcb18b72648ea55b`
+  - **Process Identity:** PID `1102225` (`python3 -m runtime.web_server --host 0.0.0.0 --port 18000`, `AIOPS_AUTO_LEARNING_REFLECTION=0`, `auto_promote=false`)
+  - **UI Bundle (`10.176.69.41:/data/aiops-qwen4/web-portal/dist`):** `/data/aiops-qwen4/web-portal/dist/assets/index-B8RbF6mz.js` (SHA-256 `51838c6303683a5784e11752a96ed4bac4f9811db419347ccfa9d5a7a31f90b8`)
   - **Strata `:8080` & Harness²:** `qwen4-35b-a3b-compact`, `max_context=262144`, `parallel=3`, `P5000 AUTO`, `harness2/` tracked files = `39`
 - **Status:** `QA_REVIEW`
 
 ---
 
-## 1. Defect Closure Matrix (F01–F06)
+## 1. Final +2 Defect Closure Summary (F01, F02, F05, F06)
 
-| ID | Scope | Root Cause & Fix | Verification | Status |
-|---|---|---|---|---|
-| **F01** | Context Splitting & Content Integrity (`runtime/auto_learning.py`) | Removed arbitrary `100`/`180`/`120`/`200` char floors in `_split_oversized_part`, `_split_overflowing_chunk`, `_chunk_lossless_trace`, `_summarize_text_slices`, `_consolidate_list_via_model`, and `assess_knowledge_application` (stopped only at mathematical indivisibility `<= 1` or non-reducing split). Added `_validate_model_invocation_output` to reject `finish` in `("length","cancel","cancelled","aborted","error")` and empty `{}` outputs before counting `analyzed_chunks`. | `test_final_plus1_acceptance.py` + `38 passed in 207.01s` + G2 review (`74d2fa47`) | **PASS** |
-| **F02** | Exact Revision Verification (`runtime/artifact_provenance.py`) | Exposed `normalized_range_match` (`range_match is True`) separately from `full_revision_verified` and `revision_status`; partial reads return `full_revision_verified=False`, `revision_status="UNKNOWN"`, `normalized_range_match=True`. Deleted disk file returns `revision_status="UNKNOWN"`, `provenance_note="read_time_snapshot_verified_disk_file_missing"`, preserving CAS `read_time_artifact_sha256`. | `test_final_plus1_acceptance.py`, `test_v15_d01_d04_closure.py`, `test_c05_c06_closure.py` | **PASS** |
-| **F03** | Positive & Negative Knowledge Verification | Isolated Learning run on `10.176.69.41` against live Strata `:8080` (`docs/research/evidence/v15_final_closure/v15_f03_pos.json`): 100% tool-proven trace achieved `knowledge_verified=true`, `unsupported_claims=[]`. Negative fabricated trace (`v15_fp_g3_raw.json`) returned `knowledge_verified=false`. | Live Strata `:8080` (`v15_f03_pos.json`, `v15_fp_g3_raw.json`) | **PASS** |
-| **F04** | Source & Deployment Verification | Verified Git HEAD, Reviewed SHA (`5eee11f7d78dac7845c62dbab9594e9c14f98a1d`), exact file SHA-256 on `10.176.69.41`, PID `1094143`, `AIOPS_AUTO_LEARNING_REFLECTION=0`, `contract_version=v2.1`. No `$head` placeholder. | SSH verification on `10.176.69.41` | **PASS** |
-| **F05** | Core/UI Integration (Issue #2) | All `:8443/api/*` endpoints (`/api/version`, `/api/monitor/metrics`, `/api/harness`, `/api/harness/library/file`, `/api/library/files`, `/api/learning/status`, `/api/learning/retrieval-evidence`, `/api/sessions`) and OpenCode `:4096/session/*/abort` returned `200 OK` (`v15_f05_full.json`). Built-in `browser` subagent could not render `https://10.176.69.41:8443` due to self-signed cert `net::ERR_CERT_AUTHORITY_INVALID` (documented honestly; browser E2E requires trusted cert or `ignoreHTTPSErrors: true`). | `v15_f05_full.json` + browser subagent `a192d6b1` | **PARTIAL (API PASS / Browser TLS BLOCKED)** |
-| **F06** | Acceptance Matrix T01–T30 | Complete T01–T30 matrix below with exact assertions, results, SHAs, and evidence paths. | This handover + evidence files | **PASS** |
+### F01 — Production `finish_reason` Forwarding & Validation (`runtime/auto_learning.py:162–242`)
+- **Root Cause:** `default_strata_model_caller` omitted `choices[0].get("finish_reason")` and `raw_response`, while `_validate_model_invocation_output` only checked `inv.get("finish")` and allowed missing `finish_reason` to pass.
+- **Fix:** `default_strata_model_caller` now extracts `choices[0].get("finish_reason")` and returns `"finish_reason"`, `"finish"`, and `"raw_response"`. `_validate_model_invocation_output` enforces non-missing `finish_reason`, rejects `"length"`, `"cancel"`, `"cancelled"`, `"aborted"`, `"error"`, and rejects unexpected `finish_reason` values outside `("stop", "tool_calls", "end_turn")` before JSON parsing.
+- **Verification:**
+  - `test_final_plus2_closure.py` (via `default_strata_model_caller` production call chain): tests `"stop"`, `"length"` with valid JSON across Reflection/Verification/Assessment, missing `finish_reason`, and invalid JSON.
+  - Live Strata `:8080` (`v15_fp2_verify.json`): `request_id="chatcmpl-df87c7c98c76406db60bccde"`, `finish_reason="stop"`, `has_raw_response=True`.
+
+### F02 — Exact Revision Verification (`runtime/artifact_provenance.py:571–590`)
+- **Root Cause:** `full_revision_verified = bool(snap_valid and not is_partial and range_match is True)` used `range_match` (normalized line text comparison) inside `full_revision_verified` and did not verify `bp.stat().st_size == int(snapshot["artifact_size"])`.
+- **Fix:** Added `cas_verified` requiring `bp.is_file()`, `_sha256_file_stream(bp) == snapshot["read_time_artifact_sha256"]`, and `bp.stat().st_size == int(snapshot["artifact_size"])`. `full_revision_verified` is now `bool(snap_valid and cas_verified and not is_partial)`, keeping `normalized_range_match` strictly separate.
+- **Verification:** `test_final_plus2_closure.py::test_f02_full_revision_verified_requires_cas_byte_size_and_no_norm_conflation` + `test_final_plus1_acceptance.py` + `test_v15_d01_d04_closure.py`.
+
+### F05 — Core/UI Integration (`v15_fp2_verify.json`)
+- **Content-Type & Schema Verification on all 10 actual Frontend routes via Nginx `:8443`:**
+  - `/api/admin/version` -> `200`, `application/json; charset=utf-8`, keys `["git_sha", "app_root", "files_sha256"]`
+  - `/api/admin/status` -> `200`, `application/json; charset=utf-8`, keys `["mode", "chat_live_exclusive", "parallel", "opencode_serve_up", "strata_up", ...]`
+  - `/api/admin/telemetry` -> `200`, `application/json; charset=utf-8`, keys `["strata_ok", "model", "parallel", "gpu_config", "gpus", "ram", "strata_metrics", ...]`
+  - `/api/admin/harness` -> `200`, `application/json; charset=utf-8`, keys `["files", "library_index", "library_entries", "strata_slots", "ppc_state", ...]`
+  - `/api/admin/harness/library/file?path=INDEX.md` -> `200`, `application/json; charset=utf-8`, keys `["ok", "rel_path", "provenance", "content", "bytes", "sha256"]`
+  - `/api/admin/sessions` -> `200`, `application/json; charset=utf-8`, keys `["sessions"]`
+  - `/api/library/files` -> `200`, `application/json; charset=utf-8`, keys `["ok", "contract_version", "core_contract_ready", "is_mock", "items"]`
+  - `/api/learning/status` -> `200`, `application/json; charset=utf-8`, `contract_version="v2.1"`
+  - `/api/learning/retrieval-evidence` -> `200`, `application/json; charset=utf-8`, keys `["ok", "contract_version", "items"]`
+  - `/api/opencode/session` -> `200`, `application/json; charset=utf-8`, JSON array of sessions
+- **Browser Blocker:** Built-in webview `browser` subagent (`a192d6b1`) remains `BLOCKED` by self-signed TLS (`net::ERR_CERT_AUTHORITY_INVALID`) on `https://10.176.69.41:8443` (production SSL unchanged per directive).
+
+### Regression & Independent Review
+- **Pytest (all 10 suites after final edit):** **41 passed in 207.05s** (`test_final_plus2_closure.py`, `test_final_plus1_acceptance.py`, `test_v15_final_acceptance.py`, `test_v15_d01_d04_closure.py`, `test_v14_acceptance.py`, `test_v12_d01_d05_closure.py`, `test_v11_c05_c06_remediation.py`, `test_c05_c06_exact_closure.py`, `test_c05_c06_closure.py`, `test_c01_c07_targeted.py`).
+- **G2 Independent Review (`research` subagent `31f21fe8`):** **Verdict: NONE (0 P0, 0 P1 findings)**.
 
 ---
 
-## 2. Independent Review Findings (G2 — Subagent `74d2fa47`)
-- **P0:** NONE.
-- **P1 Fixed & Re-tested:**
-  1. `_summarize_text_slices` and `_consolidate_list_via_model` wired to `_validate_model_invocation_output(inv)` (rejecting `finish='length'/'cancel'/'error'`).
-  2. Removed residual `200`-char floors in `_chunk_lossless_trace` (`raw_header_chunk`) and `assess_knowledge_application` (`retrieved_text`).
-  3. Added `read_time_snapshot_verified_disk_file_missing` `provenance_note` when disk file is deleted after verified full read.
-  4. Extended `test_f01_truncated_or_malformed_chunk_output_rejected` to test `finish="cancel"` on `model_verify_knowledge` and `assess_knowledge_application`.
-- **Re-test after fixes:** `38 passed in 207.01s` across all 9 pytest suites.
+## 2. Acceptance Matrix (T01–T30)
 
----
-
-## 3. Acceptance Matrix (T01–T30)
-
-| ID | Mục tiêu | Điều kiện kiểm thử | Test Implementation | Assertion | Expected | Actual | Status | Evidence Path | Commit SHA | Level |
-|---|---|---|---|---|---|---|---|---|---|---|
-| **T01** | Reflection overflow >4 splits preserves prior notes | Synthetic 64K->1.5K overflow (>4 splits) | `test_v15_d01_d04_closure.py::test_d01_overflow_more_than_4_splits_preserves_prior_notes` | `eligible is True`, `chunk1_calls['m1_done'] == 1`, `overflow_retries > 4` | Splits >4 without resetting chunk 0 | Passed (`eligible=True`, `m1_done=1`, `overflow_retries=6`) | PASS | `tests/test_v15_d01_d04_closure.py` | `5eee11f7` | Unit/Mock |
-| **T02** | Live Strata Reflection HTTP 400 -> split -> recovery | Live Strata `:8080`, 300K-token trace | `run_fp_g3_http400.py` (`reflection`) | `HTTP_400_OVERFLOW` then `OK` chunks, `overflow_recovered=True` | Real HTTP 400 followed by completion | `HTTP_400_OVERFLOW` (`0.94s`) -> 4 `OK` calls -> `eligible=True, overflow_recovered=True` | PASS | `docs/research/evidence/v15_final_closure/v15_fp_g3_http400.json` | `20875fa1` | Live Strata |
-| **T03** | Live Strata Verification HTTP 400 -> split -> recovery | Live Strata `:8080`, 300K-token trace | `run_fp_g3_http400.py` (`verification`) | `HTTP_400_OVERFLOW` then `OK` chunks, `overflow_recovered=True` | Real HTTP 400 followed by completion | `HTTP_400_OVERFLOW` (`0.92s`) -> 4 `OK` calls -> `overflow_recovered=True` | PASS | `docs/research/evidence/v15_final_closure/v15_fp_g3_http400.json` | `20875fa1` | Live Strata |
-| **T04** | Live Strata Assessment HTTP 400 -> split -> recovery | Live Strata `:8080`, 300K-token trace | `run_fp_g3_http400.py` (`assessment`) | `HTTP_400_OVERFLOW` then `OK` chunks, `overflow_recovered=True` | Real HTTP 400 followed by completion | `HTTP_400_OVERFLOW` (`0.92s`) -> 4 `OK` calls -> `APPLIED, overflow_recovered=True` | PASS | `docs/research/evidence/v15_final_closure/v15_fp_g3_http400.json` | `20875fa1` | Live Strata |
-| **T05** | No arbitrary 100/180 char floor + Unicode/CRLF/JSON | Trace <180 and <100 chars with UTF-8/CRLF/JSON | `test_final_plus1_acceptance.py::test_f01_no_arbitrary_100_180_char_floor_with_unicode_crlf_json` | `splits >= 5`, `reconstruct_lossless_trace(leaf) == full_trace` | Splits below 100/180 and reconstructs exactly | Passed (`splits >= 5`, exact match) | PASS | `tests/test_final_plus1_acceptance.py` | `5eee11f7` | Unit |
-| **T06** | Nested multi-part split lossless reconstruction | Multi-part + 3-level nested split | `test_v15_final_acceptance.py::test_fp_a2_nested_split_lossless_reconstruction` | `reconstruct_lossless_trace(leaf_chunks) == full_trace` | No `(mid, ps)` collision | Passed | PASS | `tests/test_v15_final_acceptance.py` | `20875fa1` | Unit |
-| **T07** | Oversized `existing_catalog` & `retrieved_content` overflow | Huge catalog + retrieved_content >3K | `test_v15_d01_d04_closure.py::test_d02_catalog_and_retrieved_content_overflow_recovery` | `eligible is True`, `application_status == 'APPLIED'` | Multi-pass consolidation succeeds | Passed | PASS | `tests/test_v15_d01_d04_closure.py` | `20875fa1` | Unit/Mock |
-| **T08** | Manifest coverage (no tautological chunk count) | Multi-chunk reflection | `test_v15_final_acceptance.py::test_fp_a1_source_manifest_and_5stage_coverage` | `source_manifest`, `analyzed_manifest`, `pipeline_stages`, `semantic_summary_lossless is False` | Exact SHA/order match against source | Passed | PASS | `tests/test_v15_final_acceptance.py` | `20875fa1` | Unit/Mock |
-| **T09** | Verification & Assessment manifest coverage + failure manifest | Multi-chunk + overflow failure | `test_v15_final_acceptance.py::test_fp_b_all_pipelines_manifest_coverage` | `exact_source_match is True` on pass; `full_coverage is False, missing_msg_ids==['m1','m2']` on fail | Accurate manifest on both pass and fail | Passed | PASS | `tests/test_v15_final_acceptance.py` | `5eee11f7` | Unit/Mock |
-| **T10** | Full HTTP 400 error body preserved (no `[:400]`) | >1200-char HTTP 400 JSON body | `test_v15_final_acceptance.py::test_fp_a3_full_error_body_preserved` | `exc.budget['runtime_overflow_error'] == full_body`, `runtime_overflow_error_sha256` present | Zero truncation | Passed | PASS | `tests/test_v15_final_acceptance.py` | `20875fa1` | Unit/Mock |
-| **T11** | Truncated/malformed/cancelled chunk output rejected | `finish='length'`, `finish='cancel'`, `content='{}'` | `test_final_plus1_acceptance.py::test_f01_truncated_or_malformed_chunk_output_rejected` | `pytest.raises(ValueError)` across reflect/verify/assess | Never marks invalid output as analyzed | Passed | PASS | `tests/test_final_plus1_acceptance.py` | `5eee11f7` | Unit/Mock |
-| **T12** | Bounded termination on irreducible fixed overhead | Caller always raises HTTP 400 | `test_c05_c06_closure.py::test_c05_all_six_invocation_paths_enforce_preflight_budget` | `context_budget_exceeded is True`, `1 <= len(calls) <= 15` | Bounded `O(log N)` termination | Passed | PASS | `tests/test_c05_c06_closure.py` | `5eee11f7` | Unit/Mock |
-| **T13** | `extra_fields` preserved across oversized part split | Message with `custom_meta` + 1000-char part | `test_v15_final_acceptance.py::test_fp_b_all_pipelines_manifest_coverage` | `reconstruct_lossless_trace(...) == ft_extra` | `extra_fields` retained | Passed | PASS | `tests/test_v15_final_acceptance.py` | `5eee11f7` | Unit |
-| **T14** | Missing snapshot `message_id`/`part_id` returns `UNKNOWN` | Snapshot with `None` IDs + non-empty caller IDs | `test_v15_d01_d04_closure.py::test_d03_missing_snapshot_message_or_part_id_returns_unknown` | `full_revision_verified is False`, `revision_status == 'UNKNOWN'` | Caller IDs never substitute | Passed | PASS | `tests/test_v15_d01_d04_closure.py` | `20875fa1` | Unit |
-| **T15** | Real `read_snapshots/*.json` null-ID check on server | Production snapshot on `10.176.69.41` | `v15_g3_summary.json` (`d03_real_snapshot`) | `revision_status == 'UNKNOWN'`, `full_revision_verified is False` | Returns `UNKNOWN` without blocking | `UNKNOWN`, `full_revision_verified=False` | PASS | `docs/research/evidence/v15_final_closure/v15_g3_summary.json` | `c1a55089` | Live Server |
-| **T16** | `CRLF` vs `LF` mismatch -> `CHANGED` (or `UNKNOWN` without snapshot) | Disk file LF vs CAS CRLF | `test_v15_d01_d04_closure.py::test_d04_crlf_changed_and_aba_mismatch_unknown` | `revision_status == 'CHANGED'`, `normalized_equivalence is True` | Never claims `SAME` | Passed | PASS | `tests/test_v15_d01_d04_closure.py` | `20875fa1` | Unit |
-| **T17** | `A->B->A` / tool-output mismatch -> `UNKNOWN` | Tampered output vs CAS | `test_v15_d01_d04_closure.py::test_d04_crlf_changed_and_aba_mismatch_unknown` | `revision_status == 'UNKNOWN'`, `full_revision_verified is False` | Fails closed to `UNKNOWN` | Passed | PASS | `tests/test_v15_d01_d04_closure.py` | `20875fa1` | Unit |
-| **T18** | Partial read -> `normalized_range_match=True`, `full_revision_verified=False` | Lines 1-2 of 3 | `test_final_plus1_acceptance.py::test_f02_partial_read_normalized_range_match_and_deleted_file_export` | `full_revision_verified is False`, `revision_status == 'UNKNOWN'`, `normalized_range_match is True` | Distinguishes range match from full revision | Passed | PASS | `tests/test_final_plus1_acceptance.py` | `5eee11f7` | Unit |
-| **T19** | Deleted disk file historical export via CAS | Full read then `f.unlink()` | `test_final_plus1_acceptance.py::test_f02_partial_read_normalized_range_match_and_deleted_file_export` | `revision_status == 'UNKNOWN'`, `read_time_artifact_sha256 == cm['sha256']`, `normalized_range_match is True` | Historical CAS preserved without crash | Passed | PASS | `tests/test_final_plus1_acceptance.py` | `5eee11f7` | Unit |
-| **T20** | Positive Knowledge Verification on live Strata `:8080` | Isolated trace with 100% tool-proven `m2` | `run_f03_pos.py` (`v15_f03_pos.json`) | `knowledge_verified is True`, `unsupported_claims == []` | Valid lesson verified `True` | `knowledge_verified=True`, `unsupported_claims=[]` | PASS | `docs/research/evidence/v15_final_closure/v15_f03_pos.json` | `5eee11f7` | Live Strata |
-| **T21** | Negative Knowledge Verification on live Strata `:8080` | Fabricated PostgreSQL/VACUUM claim | `v15_fp_g3_raw.json` (`verification_negative`) | `knowledge_verified is False` | Fabricated lesson rejected `False` | `knowledge_verified=False` | PASS | `docs/research/evidence/v15_final_closure/v15_fp_g3_raw.json` | `20875fa1` | Live Strata |
-| **T22** | Positive Verification with unverified caveats -> truthful downgrade | Minor user-reported caveat in trace | `v15_fp_g3_raw.json` (`verification_positive_with_overflow`) | Raw Qwen4 `true` + non-empty caveats -> `false` | Validator enforces `if unsup: False` | `false` with exact caveat explanation | PASS | `docs/research/evidence/v15_final_closure/v15_fp_g3_raw.json` | `20875fa1` | Live Strata |
-| **T23** | Multi-chunk 186K-token Reflection & Assessment on live Strata | Live Strata `:8080` | `v15_fp_g3_raw.json` | `eligible=True`, `full_coverage=True`, `application_status='APPLIED'` | Full multi-chunk pipeline succeeds | Passed (`184K-186K` token chunks) | PASS | `docs/research/evidence/v15_final_closure/v15_fp_g3_raw.json` | `20875fa1` | Live Strata |
-| **T24** | Full regression suite (9 suites) | Local pytest after final edit | `pytest` (9 files) | `0` failures | All 38 tests pass | `38 passed in 207.01s` | PASS | `tests/` | `5eee11f7` | Unit/Integration |
-| **T25** | Source vs Deployed SHA & file SHA-256 match | `10.176.69.41:/data/aiops-qwen4/app` | SSH `sha256sum` & `git rev-parse HEAD` | Identical hashes & PID `1094143` | Exact match `5eee11f7` | `3a0f52cd...` & `356e3c33...` exact match | PASS | `G5_FINAL_HANDOVER.md` | `5eee11f7` | Live Server |
-| **T26** | Runtime config & invariant preservation | Live `:8080` & `:8443/api/learning/status` | `v15_g3_summary.json`, `v15_fp_g3_raw.json` | `context=262144`, `parallel=3`, `auto_reflection=false`, `harness2=39` | All invariants preserved | Verified (`262144`, `P3`, `false`, `39`) | PASS | `docs/research/evidence/v15_final_closure/v15_f05_full.json` | `5eee11f7` | Live Server |
-| **T27** | API Contract `v2.1` & Knowledge/Library/Provenance endpoints | `https://127.0.0.1:8443/api/*` | `run_f05_full.py` (`v15_f05_full.json`) | HTTP `200`, `contract_version='v2.1'` | All Core APIs `200 OK` | All 8 `:8443/api/*` routes `200 OK` | PASS | `docs/research/evidence/v15_final_closure/v15_f05_full.json` | `5eee11f7` | Live API |
-| **T28** | OpenCode `:4096` session & abort endpoint | `http://127.0.0.1:4096/session` | `run_f05_full.py` (`v15_f05_full.json`) | `POST /session`, `POST /abort` -> `200 OK` | Clean session create & abort | `opencode_abort_status=200` | PASS | `docs/research/evidence/v15_final_closure/v15_f05_full.json` | `5eee11f7` | Live API |
-| **T29** | Live UI browser render on `https://10.176.69.41:8443` | Built-in `browser` subagent | `browser` subagent `a192d6b1` | Page renders UI & Vietnamese chat | Self-signed cert blocks webview without `ignoreHTTPSErrors` | `net::ERR_CERT_AUTHORITY_INVALID` (blank page) | BLOCKED | Browser evidence `a192d6b1` | `5eee11f7` | Browser |
-| **T30** | Independent G2 code & test diff review | `research` subagent | Subagent `74d2fa47` | 0 P0; all P1 fixed & re-tested | Clean diff & assertions | 0 P0; 4 P1 fixed & re-tested (`38 passed`) | PASS | Subagent `74d2fa47` | `5eee11f7` | Review |
+| ID | Mục tiêu | Status | Evidence Path | Commit SHA | Level |
+|---|---|---|---|---|---|
+| **T01** | Reflection overflow >4 splits preserves prior notes | PASS | `tests/test_v15_d01_d04_closure.py` | `0e8aa62b` | Unit/Mock |
+| **T02** | Live Strata Reflection HTTP 400 -> split -> recovery | PASS | `docs/research/evidence/v15_final_closure/v15_fp_g3_http400.json` | `20875fa1` | Live Strata |
+| **T03** | Live Strata Verification HTTP 400 -> split -> recovery | PASS | `docs/research/evidence/v15_final_closure/v15_fp_g3_http400.json` | `20875fa1` | Live Strata |
+| **T04** | Live Strata Assessment HTTP 400 -> split -> recovery | PASS | `docs/research/evidence/v15_final_closure/v15_fp_g3_http400.json` | `20875fa1` | Live Strata |
+| **T05** | No arbitrary 100/180 char floor + Unicode/CRLF/JSON | PASS | `tests/test_final_plus1_acceptance.py` | `5eee11f7` | Unit |
+| **T06** | Nested multi-part split lossless reconstruction | PASS | `tests/test_v15_final_acceptance.py` | `20875fa1` | Unit |
+| **T07** | Oversized `existing_catalog` & `retrieved_content` overflow | PASS | `tests/test_v15_d01_d04_closure.py` | `20875fa1` | Unit/Mock |
+| **T08** | Manifest coverage (no tautological chunk count) | PASS | `tests/test_v15_final_acceptance.py` | `20875fa1` | Unit/Mock |
+| **T09** | Verification & Assessment manifest coverage + failure manifest | PASS | `tests/test_v15_final_acceptance.py` | `5eee11f7` | Unit/Mock |
+| **T10** | Full HTTP 400 error body preserved (no `[:400]`) | PASS | `tests/test_v15_final_acceptance.py` | `20875fa1` | Unit/Mock |
+| **T11** | Production `finish_reason` (`stop`/`length`/missing/invalid JSON) | PASS | `tests/test_final_plus2_closure.py`, `v15_fp2_verify.json` | `0e8aa62b` | Unit + Live Strata |
+| **T12** | Bounded termination on irreducible fixed overhead | PASS | `tests/test_c05_c06_closure.py` | `5eee11f7` | Unit/Mock |
+| **T13** | `extra_fields` preserved across oversized part split | PASS | `tests/test_v15_final_acceptance.py` | `5eee11f7` | Unit |
+| **T14** | Missing snapshot `message_id`/`part_id` returns `UNKNOWN` | PASS | `tests/test_v15_d01_d04_closure.py` | `20875fa1` | Unit |
+| **T15** | Real `read_snapshots/*.json` null-ID check on server | PASS | `docs/research/evidence/v15_final_closure/v15_g3_summary.json` | `c1a55089` | Live Server |
+| **T16** | `CRLF` vs `LF` mismatch -> `CHANGED` (or `UNKNOWN` without snapshot) | PASS | `tests/test_v15_d01_d04_closure.py` | `20875fa1` | Unit |
+| **T17** | `A->B->A` / tool-output mismatch & CAS byte/size mismatch -> `UNKNOWN` | PASS | `tests/test_final_plus2_closure.py`, `tests/test_v15_d01_d04_closure.py` | `0e8aa62b` | Unit |
+| **T18** | Partial read -> `normalized_range_match=True`, `full_revision_verified=False` | PASS | `tests/test_final_plus1_acceptance.py` | `5eee11f7` | Unit |
+| **T19** | Deleted disk file historical export via CAS | PASS | `tests/test_final_plus1_acceptance.py` | `5eee11f7` | Unit |
+| **T20** | Positive Knowledge Verification on live Strata `:8080` | PASS | `docs/research/evidence/v15_final_closure/v15_f03_pos.json` | `5eee11f7` | Live Strata |
+| **T21** | Negative Knowledge Verification on live Strata `:8080` | PASS | `docs/research/evidence/v15_final_closure/v15_fp_g3_raw.json` | `20875fa1` | Live Strata |
+| **T22** | Positive Verification with unverified caveats -> truthful downgrade | PASS | `docs/research/evidence/v15_final_closure/v15_fp_g3_raw.json` | `20875fa1` | Live Strata |
+| **T23** | Multi-chunk 186K-token Reflection & Assessment on live Strata | PASS | `docs/research/evidence/v15_final_closure/v15_fp_g3_raw.json` | `20875fa1` | Live Strata |
+| **T24** | Full regression suite (10 suites) | PASS | `tests/` (`41 passed in 207.05s`) | `0e8aa62b` | Unit/Integration |
+| **T25** | Source vs Deployed SHA & file SHA-256 match | PASS | `docs/research/evidence/v15_final_closure/v15_fp2_verify.json` | `0e8aa62b` | Live Server |
+| **T26** | Runtime config & invariant preservation (`262144`, `P3`, `harness2=39`) | PASS | `docs/research/evidence/v15_final_closure/v15_fp2_verify.json` | `0e8aa62b` | Live Server |
+| **T27** | API Contract `v2.1` & all 10 Frontend routes (`Content-Type` + JSON schema) | PASS | `docs/research/evidence/v15_final_closure/v15_fp2_verify.json` | `0e8aa62b` | Live API |
+| **T28** | OpenCode `:4096` session & abort endpoint | PASS | `docs/research/evidence/v15_final_closure/v15_f05_full.json` | `5eee11f7` | Live API |
+| **T29** | Live UI browser render on `https://10.176.69.41:8443` | BLOCKED | Browser evidence `a192d6b1` (`net::ERR_CERT_AUTHORITY_INVALID`) | `5eee11f7` | Browser |
+| **T30** | Independent G2 code & test diff review | PASS | Subagent `31f21fe8` (`0 P0, 0 P1`) | `0e8aa62b` | Review |

@@ -1,0 +1,169 @@
+{
+  "core_sha": "0e8aa62b2b708fa1cf52783f38120a5003a5c068",
+  "hashes": "0e56aebe717e64d13a66629b5a9db195f27f5ad3f94d24799d7b28db673e5fd0  runtime/auto_learning.py\n76720b69799109708b8c8b462a43f9bea254bb59f63784e3fcb18b72648ea55b  runtime/artifact_provenance.py",
+  "pid": "1102223 bash -c cd /data/aiops-qwen4/app && git fetch /tmp/v15_fp2.bundle HEAD:refs/remotes/local/v15_fp2 && git merge --ff-only refs/remotes/local/v15_fp2 && rm -f /tmp/v15_fp2.bundle && kill 1094143 2>/dev/null || true; sleep 1; cd /data/aiops-qwen4/app && AIOPS_AUTO_LEARNING_REFLECTION=0 nohup python3 -m runtime.web_server --host 0.0.0.0 --port 18000 >/data/aiops-qwen4/logs/web_server_18000.log 2>&1 </dev/null & sleep 2 && curl -fsS http://127.0.0.1:18000/health\n1102225 python3 -m runtime.web_server --host 0.0.0.0 --port 18000\n1102625 /bin/sh -c pgrep -af 'runtime.web_server' | grep python3",
+  "f01_live_strata": {
+    "request_id": "chatcmpl-df87c7c98c76406db60bccde",
+    "finish_reason": "stop",
+    "has_raw_response": true
+  },
+  "f05_endpoints": {
+    "/api/admin/version": {
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "is_json": true,
+      "schema_ok": false,
+      "missing_keys": [
+        "commit",
+        "branch"
+      ],
+      "sample_keys": [
+        "git_sha",
+        "app_root",
+        "files_sha256"
+      ]
+    },
+    "/api/admin/status": {
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "is_json": true,
+      "schema_ok": false,
+      "missing_keys": [
+        "ok"
+      ],
+      "sample_keys": [
+        "mode",
+        "chat_live_exclusive",
+        "parallel",
+        "opencode_serve_port",
+        "opencode_serve_up",
+        "opencode_pending_permissions",
+        "opencode_busy_sessions",
+        "opencode_session_statuses",
+        "strata_up",
+        "ppc_running"
+      ]
+    },
+    "/api/admin/telemetry": {
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "is_json": true,
+      "schema_ok": false,
+      "missing_keys": [
+        "strata"
+      ],
+      "sample_keys": [
+        "strata_ok",
+        "metrics_available",
+        "metrics_status",
+        "model",
+        "parallel",
+        "gpu_config",
+        "gpus",
+        "ram",
+        "ppc_running",
+        "strata_metrics"
+      ]
+    },
+    "/api/admin/harness": {
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "is_json": true,
+      "schema_ok": true,
+      "missing_keys": [],
+      "sample_keys": [
+        "files",
+        "library_index",
+        "library_entries",
+        "local_experience_entries",
+        "candidate_experience_entries",
+        "review_metadata_corrupt",
+        "strata_slots",
+        "workspace_files",
+        "ppc_state",
+        "active_workspace"
+      ]
+    },
+    "/api/admin/harness/library/file?path=INDEX.md": {
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "is_json": true,
+      "schema_ok": false,
+      "missing_keys": [
+        "path",
+        "exists"
+      ],
+      "sample_keys": [
+        "ok",
+        "rel_path",
+        "provenance",
+        "content",
+        "bytes",
+        "sha256"
+      ]
+    },
+    "/api/admin/sessions": {
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "is_json": true,
+      "schema_ok": true,
+      "missing_keys": [],
+      "sample_keys": [
+        "sessions"
+      ]
+    },
+    "/api/library/files": {
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "is_json": true,
+      "schema_ok": true,
+      "missing_keys": [],
+      "sample_keys": [
+        "ok",
+        "contract_version",
+        "core_contract_ready",
+        "is_mock",
+        "items"
+      ]
+    },
+    "/api/learning/status": {
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "is_json": true,
+      "schema_ok": true,
+      "missing_keys": [],
+      "sample_keys": [
+        "ok",
+        "auto_reflection_enabled",
+        "model_driven",
+        "lossless_chunked_trace",
+        "auto_promote",
+        "requires_owner_admission",
+        "live_reflect_501_preserved",
+        "teacher_mcp_enabled",
+        "total_candidates",
+        "stale_candidates"
+      ]
+    },
+    "/api/learning/retrieval-evidence": {
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "is_json": true,
+      "schema_ok": true,
+      "missing_keys": [],
+      "sample_keys": [
+        "ok",
+        "contract_version",
+        "items"
+      ]
+    },
+    "/api/opencode/session": {
+      "status": 200,
+      "content_type": "application/json",
+      "is_json": true,
+      "schema_ok": false,
+      "missing_keys": [],
+      "sample_keys": "[{\"id\":\"ses_d68d5fd63ffeb8TRzaq0yujMWA\",\"slug\":\"cosmic-wolf\",\"projectID\":\"4b0ea68d7af9a6031a7ffda7ad66e0cb83315750\",\"dir"
+    }
+  }
+}
