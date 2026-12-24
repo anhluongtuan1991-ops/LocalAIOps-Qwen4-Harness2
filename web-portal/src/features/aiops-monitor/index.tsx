@@ -236,15 +236,17 @@ export function AiopsMonitorPage() {
   >(null)
 
   useEffect(() => {
-    if (IS_ROUND_A_MOCK) return
+    if (IS_ROUND_A_MOCK || !data?.model) return
     let active = true
-    void fetchOpenCodeProviderContextLimit(opencodeClient).then((val) => {
+    void fetchOpenCodeProviderContextLimit(opencodeClient, {
+      modelID: data.model,
+    }).then((val) => {
       if (active) setProviderContextTokens(val)
     })
     return () => {
       active = false
     }
-  }, [])
+  }, [data?.model])
 
   const effectiveContext = computeEffectiveContextLimit({
     providerContext: providerContextTokens,

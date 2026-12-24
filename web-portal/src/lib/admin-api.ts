@@ -254,8 +254,14 @@ export async function fetchOpenCodeProviderLimits(
     config: {
       providers: () => Promise<{ data?: unknown }>
     }
-  }
-): Promise<{ context: number | null; output: number | null }> {
+  },
+  target?: { providerID?: string | null; modelID?: string | null }
+): Promise<{
+  context: number | null
+  output: number | null
+  providerID: string | null
+  modelID: string | null
+}> {
   try {
     const res = await opencodeClient.config.providers()
     const payload = res?.data as
@@ -271,32 +277,43 @@ export async function fetchOpenCodeProviderLimits(
         }
       | undefined
     const providers = Array.isArray(payload?.providers) ? payload.providers : []
-    const defaultEntries = Object.entries(payload?.default ?? {})
-    for (const [provId, modelId] of defaultEntries) {
-      const prov = providers.find((p) => p.id === provId)
-      const lim = prov?.models?.[modelId]?.limit
+    const reqProvider = target?.providerID?.trim() || null
+    const reqModel = target?.modelID?.trim() || null
+
+    if (reqProvider && reqModel) {
+      const prov = providers.find((p) => p.id === reqProvider)
+      const lim = prov?.models?.[reqModel]?.limit
       if (typeof lim?.context === 'number' && lim.context > 0) {
         return {
           context: lim.context,
-          output: typeof lim.output === 'number' && lim.output > 0 ? lim.output : null,
+          output:
+            typeof lim.output === 'number' && lim.output > 0 ? lim.output : null,
+          providerID: reqProvider,
+          modelID: reqModel,
         }
       }
+      return { context: null, output: null, providerID: reqProvider, modelID: reqModel }
     }
-    for (const prov of providers) {
-      if (prov.id === 'opencode') continue
-      for (const model of Object.values(prov.models ?? {})) {
-        const lim = model?.limit
+
+    if (reqModel) {
+      for (const prov of providers) {
+        if (prov.id === 'opencode') continue
+        const lim = prov.models?.[reqModel]?.limit
         if (typeof lim?.context === 'number' && lim.context > 0) {
           return {
             context: lim.context,
-            output: typeof lim.output === 'number' && lim.output > 0 ? lim.output : null,
+            output:
+              typeof lim.output === 'number' && lim.output > 0 ? lim.output : null,
+            providerID: prov.id ?? null,
+            modelID: reqModel,
           }
         }
       }
     }
-    return { context: null, output: null }
+
+    return { context: null, output: null, providerID: null, modelID: null }
   } catch {
-    return { context: null, output: null }
+    return { context: null, output: null, providerID: null, modelID: null }
   }
 }
 
@@ -305,9 +322,10 @@ export async function fetchOpenCodeProviderContextLimit(
     config: {
       providers: () => Promise<{ data?: unknown }>
     }
-  }
+  },
+  target?: { providerID?: string | null; modelID?: string | null }
 ): Promise<number | null> {
-  const lim = await fetchOpenCodeProviderLimits(opencodeClient)
+  const lim = await fetchOpenCodeProviderLimits(opencodeClient, target)
   return lim.context
 }
 
@@ -347,19 +365,23 @@ export const adminApi = {
             typeof data.opencode_session_statuses === 'object'
               ? (data.opencode_session_statuses as Record<string, unknown>)
               : null
-          const busyCount =
-            typeof sesStatuses?.count === 'number'
+          const sesStatusKnown = sesStatuses?.status !== 'unknown'
+          const busyCount: number | null =
+            sesStatusKnown && typeof sesStatuses?.count === 'number'
               ? sesStatuses.count
-              : Array.isArray(data.opencode_busy_sessions)
+              : sesStatusKnown && Array.isArray(data.opencode_busy_sessions)
                 ? data.opencode_busy_sessions.length
-                : 0
+                : null
           const pendObj =
             data.opencode_pending_permissions &&
             typeof data.opencode_pending_permissions === 'object'
               ? (data.opencode_pending_permissions as Record<string, unknown>)
               : null
-          const pendingCount =
-            typeof pendObj?.count === 'number' ? pendObj.count : 0
+          const pendKnown = pendObj?.status !== 'unknown'
+          const pendingCount: number | null =
+            pendKnown && typeof pendObj?.count === 'number'
+              ? pendObj.count
+              : null
           return {
             lock_state: 'idle',
             holder: 'chat',

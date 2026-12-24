@@ -458,10 +458,36 @@ export function AiopsChatPage() {
     staleTime: 30_000,
   })
 
+  const activeSessionModel = useMemo(() => {
+    for (let i = threadState.messageOrder.length - 1; i >= 0; i--) {
+      const m = threadState.messagesById[threadState.messageOrder[i]]
+      if (m?.info?.role === 'assistant') {
+        const info = m.info as { providerID?: string; modelID?: string }
+        if (info.providerID && info.modelID) {
+          return { providerID: info.providerID, modelID: info.modelID }
+        }
+      }
+    }
+    return {
+      providerID: null,
+      modelID: monitorTelemetry?.model || telemetry?.active_model || null,
+    }
+  }, [
+    monitorTelemetry?.model,
+    telemetry?.active_model,
+    threadState.messageOrder,
+    threadState.messagesById,
+  ])
+
   const { data: providerLimits } = useQuery({
-    queryKey: ['opencode-provider-context'],
-    enabled: !IS_ROUND_A_MOCK,
-    queryFn: () => fetchOpenCodeProviderLimits(opencodeClient),
+    queryKey: [
+      'opencode-provider-context',
+      activeSessionModel.providerID ?? '',
+      activeSessionModel.modelID ?? '',
+    ],
+    enabled: !IS_ROUND_A_MOCK && Boolean(activeSessionModel.modelID),
+    queryFn: () =>
+      fetchOpenCodeProviderLimits(opencodeClient, activeSessionModel),
     staleTime: 60_000,
   })
 
@@ -493,21 +519,25 @@ export function AiopsChatPage() {
   })
 
   const lockState = statusData?.lock_state ?? 'unknown'
-  const busySessionsCount = statusData?.opencode_busy_count ?? 0
+  const busySessionsCount = statusData?.opencode_busy_count ?? null
   const lockLabel =
     lockState === 'idle'
-      ? busySessionsCount > 0
-        ? `Engine rảnh · ${busySessionsCount} phiên chạy`
-        : 'Engine sẵn sàng'
+      ? busySessionsCount === null
+        ? 'Engine rảnh · Phiên chạy: Không rõ'
+        : busySessionsCount > 0
+          ? `Engine rảnh · ${busySessionsCount} phiên chạy`
+          : 'Engine sẵn sàng'
       : lockState === 'busy'
         ? 'Đang bận'
         : 'Không rõ'
 
   const lockBadgeClass =
     lockState === 'idle'
-      ? busySessionsCount > 0
-        ? 'border-sky-200 bg-sky-50 text-sky-700'
-        : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+      ? busySessionsCount === null
+        ? 'border-amber-200 bg-amber-50 text-amber-800'
+        : busySessionsCount > 0
+          ? 'border-sky-200 bg-sky-50 text-sky-700'
+          : 'border-emerald-200 bg-emerald-50 text-emerald-700'
       : lockState === 'busy'
         ? 'border-rose-200 bg-rose-50 text-rose-700'
         : 'border-amber-200 bg-amber-50 text-amber-700'
@@ -899,7 +929,8 @@ export function AiopsChatPage() {
             </h1>
             <Badge
               variant='outline'
-              className={`px-2 py-0 text-[11px] font-normal opacity-90 ${lockBadgeClass}`}
+              title={lockLabel}
+              className={`max-w-[135px] truncate px-2 py-0 text-[11px] font-normal opacity-90 sm:max-w-none ${lockBadgeClass}`}
             >
               {lockLabel}
             </Badge>
@@ -1381,10 +1412,13 @@ export function AiopsChatPage() {
                               : 'border-slate-200 bg-slate-50 text-slate-500'
                           }`}
                         >
-                          {monitorTelemetry?.model || telemetry?.active_model || 'Qwen4-35B'}
+                          {activeSessionModel.modelID ||
+                            monitorTelemetry?.model ||
+                            telemetry?.active_model ||
+                            'Unknown'}
                           {effectiveContext.effectiveTokens
                             ? ` · ${Math.round(effectiveContext.effectiveTokens / 1024)}K`
-                            : ''}
+                            : ' · Unknown'}
                           {latestContextUsageTokens
                             ? ` (${Math.round(latestContextUsageTokens / 1024)}K used)`
                             : ''}

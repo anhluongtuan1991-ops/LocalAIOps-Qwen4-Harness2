@@ -10,7 +10,11 @@ vi.mock('./opencode-client', () => ({
   OPENCODE_DIRECTORY: '/data/aiops-qwen4/workspace/portal_live',
 }))
 
-import { adminApi, computeEffectiveContextLimit } from './admin-api'
+import {
+  adminApi,
+  computeEffectiveContextLimit,
+  fetchOpenCodeProviderLimits,
+} from './admin-api'
 import {
   mergeReadCalls,
   mergeSkillCalls,
@@ -566,5 +570,76 @@ describe('K3-FINAL-UI Knowledge API Contract & Status Regression (TEST ONLY)', (
       strataTokens: null,
       isProviderCapped: false,
     })
+  })
+
+  it('F07 & F08: selects exact providerID/modelID without picking first default, and keeps unknown status counts as null (never 0)', async () => {
+    const fakeClient = {
+      config: {
+        providers: async () => ({
+          data: {
+            default: {
+              opencode: 'big-pickle',
+              strata: 'qwen4-35b-a3b-compact',
+            },
+            providers: [
+              {
+                id: 'opencode',
+                models: {
+                  'big-pickle': { id: 'big-pickle', limit: { context: 200000, output: 32000 } },
+                },
+              },
+              {
+                id: 'strata',
+                models: {
+                  'qwen4-35b-a3b-compact': {
+                    id: 'qwen4-35b-a3b-compact',
+                    limit: { context: 262144, output: 65536 },
+                  },
+                },
+              },
+            ],
+          },
+        }),
+      },
+    }
+
+    const exact = await fetchOpenCodeProviderLimits(fakeClient, {
+      providerID: 'strata',
+      modelID: 'qwen4-35b-a3b-compact',
+    })
+    expect(exact).toEqual({
+      context: 262144,
+      output: 65536,
+      providerID: 'strata',
+      modelID: 'qwen4-35b-a3b-compact',
+    })
+
+    const unknownModel = await fetchOpenCodeProviderLimits(fakeClient, {
+      providerID: 'strata',
+      modelID: 'missing-model',
+    })
+    expect(unknownModel.context).toBeNull()
+
+    const noTarget = await fetchOpenCodeProviderLimits(fakeClient)
+    expect(noTarget.context).toBeNull()
+
+    // F08: unknown status counts must remain null, not 0
+    vi.stubEnv('VITE_OPENCODE_MOCK', 'false')
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          chat_live_exclusive: true,
+          opencode_serve_up: true,
+          strata_up: true,
+          status: 'idle',
+          opencode_session_statuses: { status: 'unknown' },
+          opencode_pending_permissions: { status: 'unknown' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    )
+    const st = await adminApi.getStatus()
+    expect(st.opencode_busy_count).toBeNull()
+    expect(st.opencode_pending_count).toBeNull()
   })
 })
