@@ -1,0 +1,3776 @@
+{
+  "sessions": [
+    {
+      "session_id": "ses_d5a6fbc8cffenTBVmgmScFxEs6",
+      "title": "V3-P3-S1",
+      "prompt": "Dùng ssh_read trên ep_42d07b7a chạy 'uname -a' và 'df -h' rồi tóm tắt ngắn gọn.",
+      "elapsed_s": 62.38,
+      "finishes": [
+        "tool-calls",
+        "stop"
+      ],
+      "perm_events": [],
+      "tools": [
+        {
+          "tool": "ssh_read",
+          "status": "completed",
+          "input": {
+            "endpoint_id": "ep_42d07b7a",
+            "command": "uname -a",
+            "description": "Check kernel info on lab-infra SSH"
+          },
+          "output_preview": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"Linux lab-infra 5.15.0-181-generic #191-Ubuntu SMP Fri May 22 19:09:02 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux\\n\",\n  \"total_chars\": 111,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.258\n}"
+        },
+        {
+          "tool": "ssh_read",
+          "status": "completed",
+          "input": {
+            "endpoint_id": "ep_42d07b7a",
+            "command": "df -h",
+            "description": "Check disk usage on lab-infra SSH"
+          },
+          "output_preview": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"Filesystem                   Size  Used Avail Use% Mounted on\\noverlay                      1.3T  877G  368G  71% /\\ntmpfs                         64M     0   64M   0% /dev\\nshm                           64M     0   64M   0% /dev/shm\\n/dev/mapper/ubuntu--vg-data  1.3T  877G  368G  71% /root/workspace\\n\",\n  \"total_chars\": 298,\n  \"t"
+        }
+      ],
+      "tokens": {
+        "input": 3475,
+        "output": 430,
+        "reasoning": 57,
+        "cache_read": 36479
+      },
+      "han_hits": [],
+      "final_text": "Dùng ssh_read trên ep_42d07b7a chạy 'uname -a' và 'df -h' rồi tóm tắt ngắn gọn.\nTóm tắt từ `ep_42d07b7a` (lab-infra SSH):\n\n**Kernel:**\n- `Linux lab-infra 5.15.0-181-generic` — Ubuntu 22.04, x86_64, build ngày 22/05/2026.\n\n**Disk (`df -h`):**\n| Filesystem | Size | Used | Avail | Use% | Mount |\n|---|---|---|---|---|---|\n| overlay | 1.3T | 877G | 368G | 71% | `/` |\n| ubuntu--vg-data | 1.3T | 877G | 368G | 71% | `/root/workspace` |\n| tmpfs | 64M | — | 64M | 0% | `/dev` |\n| shm | 64M | — | 64M | 0% | `/dev/shm` |\n\nDisk `/` và `/root/workspace` cùng dùng chung logical volume 1.3T (ext4/LVM), đã dùng **71%** (~877G), còn **368G** free — chưa khẩn cấp nhưng nên theo dõi nếu dung lượng tăng nhanh.",
+      "raw_messages": [
+        {
+          "info": {
+            "role": "user",
+            "time": {
+              "created": 1798074024846
+            },
+            "agent": "build",
+            "model": {
+              "providerID": "strata",
+              "modelID": "qwen4-35b-a3b-compact"
+            },
+            "summary": {
+              "diffs": []
+            },
+            "id": "msg_2a590438e001Bq23IspgBpq2B7",
+            "sessionID": "ses_d5a6fbc8cffenTBVmgmScFxEs6"
+          },
+          "parts": [
+            {
+              "type": "text",
+              "text": "Dùng ssh_read trên ep_42d07b7a chạy 'uname -a' và 'df -h' rồi tóm tắt ngắn gọn.",
+              "id": "prt_2a590438f001gBw5VAE7I11YRn",
+              "sessionID": "ses_d5a6fbc8cffenTBVmgmScFxEs6",
+              "messageID": "msg_2a590438e001Bq23IspgBpq2B7"
+            }
+          ]
+        },
+        {
+          "info": {
+            "parentID": "msg_2a590438e001Bq23IspgBpq2B7",
+            "role": "assistant",
+            "mode": "build",
+            "agent": "build",
+            "path": {
+              "cwd": "/data/aiops-qwen4/workspace/portal_live",
+              "root": "/"
+            },
+            "cost": 0,
+            "tokens": {
+              "total": 19901,
+              "input": 2934,
+              "output": 139,
+              "reasoning": 56,
+              "cache": {
+                "write": 0,
+                "read": 16772
+              }
+            },
+            "modelID": "qwen4-35b-a3b-compact",
+            "providerID": "strata",
+            "time": {
+              "created": 1798074024860,
+              "completed": 1798074051919
+            },
+            "finish": "tool-calls",
+            "id": "msg_2a590439c001LknVyPXqmyYa1i",
+            "sessionID": "ses_d5a6fbc8cffenTBVmgmScFxEs6"
+          },
+          "parts": [
+            {
+              "type": "step-start",
+              "id": "prt_2a59072bf001eYDx7vwM4r6B8X",
+              "sessionID": "ses_d5a6fbc8cffenTBVmgmScFxEs6",
+              "messageID": "msg_2a590439c001LknVyPXqmyYa1i"
+            },
+            {
+              "type": "reasoning",
+              "text": "The user wants me to run two read-only commands on ep_42d07b7a (SSH Root endpoint for lab-infra) using ssh_read. I should run both commands. They are independent of each other, so they can be executed in parallel.",
+              "time": {
+                "start": 1798074036929,
+                "end": 1798074042624
+              },
+              "id": "prt_2a59072c1001Ei40d170Q7Kf05",
+              "sessionID": "ses_d5a6fbc8cffenTBVmgmScFxEs6",
+              "messageID": "msg_2a590439c001LknVyPXqmyYa1i"
+            },
+            {
+              "type": "tool",
+              "tool": "ssh_read",
+              "callID": "call_f1f2fdb9d3984cf6a937bb5b",
+              "state": {
+                "status": "completed",
+                "input": {
+                  "endpoint_id": "ep_42d07b7a",
+                  "command": "uname -a",
+                  "description": "Check kernel info on lab-infra SSH"
+                },
+                "output": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"Linux lab-infra 5.15.0-181-generic #191-Ubuntu SMP Fri May 22 19:09:02 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux\\n\",\n  \"total_chars\": 111,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.258\n}",
+                "metadata": {
+                  "truncated": false
+                },
+                "title": "",
+                "time": {
+                  "start": 1798074047901,
+                  "end": 1798074048422
+                }
+              },
+              "id": "prt_2a59089020015U5LbkvoE7V35A",
+              "sessionID": "ses_d5a6fbc8cffenTBVmgmScFxEs6",
+              "messageID": "msg_2a590439c001LknVyPXqmyYa1i"
+            },
+            {
+              "type": "tool",
+              "tool": "ssh_read",
+              "callID": "call_8834c8293e514f5e85d8e2fe",
+              "state": {
+                "status": "completed",
+                "input": {
+                  "endpoint_id": "ep_42d07b7a",
+                  "command": "df -h",
+                  "description": "Check disk usage on lab-infra SSH"
+                },
+                "output": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"Filesystem                   Size  Used Avail Use% Mounted on\\noverlay                      1.3T  877G  368G  71% /\\ntmpfs                         64M     0   64M   0% /dev\\nshm                           64M     0   64M   0% /dev/shm\\n/dev/mapper/ubuntu--vg-data  1.3T  877G  368G  71% /root/workspace\\n\",\n  \"total_chars\": 298,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.263\n}",
+                "metadata": {
+                  "truncated": false
+                },
+                "title": "",
+                "time": {
+                  "start": 1798074051405,
+                  "end": 1798074051914
+                }
+              },
+              "id": "prt_2a5909e38001XqYlWjHpR7S4pD",
+              "sessionID": "ses_d5a6fbc8cffenTBVmgmScFxEs6",
+              "messageID": "msg_2a590439c001LknVyPXqmyYa1i"
+            },
+            {
+              "reason": "tool-calls",
+              "type": "step-finish",
+              "tokens": {
+                "total": 19901,
+                "input": 2934,
+                "output": 139,
+                "reasoning": 56,
+                "cache": {
+                  "write": 0,
+                  "read": 16772
+                }
+              },
+              "cost": 0,
+              "id": "prt_2a590ad4c001NT26X3ZVwsDffG",
+              "sessionID": "ses_d5a6fbc8cffenTBVmgmScFxEs6",
+              "messageID": "msg_2a590439c001LknVyPXqmyYa1i"
+            }
+          ]
+        },
+        {
+          "info": {
+            "parentID": "msg_2a590438e001Bq23IspgBpq2B7",
+            "role": "assistant",
+            "mode": "build",
+            "agent": "build",
+            "path": {
+              "cwd": "/data/aiops-qwen4/workspace/portal_live",
+              "root": "/"
+            },
+            "cost": 0,
+            "tokens": {
+              "total": 20540,
+              "input": 541,
+              "output": 291,
+              "reasoning": 1,
+              "cache": {
+                "write": 0,
+                "read": 19707
+              }
+            },
+            "modelID": "qwen4-35b-a3b-compact",
+            "providerID": "strata",
+            "time": {
+              "created": 1798074051922,
+              "completed": 1798074086858
+            },
+            "finish": "stop",
+            "id": "msg_2a590ad520016sa8qW1AqkKoB9",
+            "sessionID": "ses_d5a6fbc8cffenTBVmgmScFxEs6"
+          },
+          "parts": [
+            {
+              "type": "step-start",
+              "id": "prt_2a591026b001578EvmPUIisLDk",
+              "sessionID": "ses_d5a6fbc8cffenTBVmgmScFxEs6",
+              "messageID": "msg_2a590ad520016sa8qW1AqkKoB9"
+            },
+            {
+              "type": "text",
+              "text": "Tóm tắt từ `ep_42d07b7a` (lab-infra SSH):\n\n**Kernel:**\n- `Linux lab-infra 5.15.0-181-generic` — Ubuntu 22.04, x86_64, build ngày 22/05/2026.\n\n**Disk (`df -h`):**\n| Filesystem | Size | Used | Avail | Use% | Mount |\n|---|---|---|---|---|---|\n| overlay | 1.3T | 877G | 368G | 71% | `/` |\n| ubuntu--vg-data | 1.3T | 877G | 368G | 71% | `/root/workspace` |\n| tmpfs | 64M | — | 64M | 0% | `/dev` |\n| shm | 64M | — | 64M | 0% | `/dev/shm` |\n\nDisk `/` và `/root/workspace` cùng dùng chung logical volume 1.3T (ext4/LVM), đã dùng **71%** (~877G), còn **368G** free — chưa khẩn cấp nhưng nên theo dõi nếu dung lượng tăng nhanh.",
+              "time": {
+                "start": 1798074073710,
+                "end": 1798074086852
+              },
+              "id": "prt_2a591026e001UedS5hL4QPkCfH",
+              "sessionID": "ses_d5a6fbc8cffenTBVmgmScFxEs6",
+              "messageID": "msg_2a590ad520016sa8qW1AqkKoB9"
+            },
+            {
+              "reason": "stop",
+              "type": "step-finish",
+              "tokens": {
+                "total": 20540,
+                "input": 541,
+                "output": 291,
+                "reasoning": 1,
+                "cache": {
+                  "write": 0,
+                  "read": 19707
+                }
+              },
+              "cost": 0,
+              "id": "prt_2a59135c6001fME2DHnQjGMAFi",
+              "sessionID": "ses_d5a6fbc8cffenTBVmgmScFxEs6",
+              "messageID": "msg_2a590ad520016sa8qW1AqkKoB9"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "session_id": "ses_d5a6fbc87ffe7VSOzh4Bt8MulZ",
+      "title": "V3-P3-S2",
+      "prompt": "Dùng db_read trên ep_c9ae9c17 chạy 'SELECT pg_backend_pid() AS pid, current_database() AS db, count(*) AS cnt FROM incidents' và báo kết quả.",
+      "elapsed_s": 56.79,
+      "finishes": [
+        "tool-calls",
+        "stop"
+      ],
+      "perm_events": [],
+      "tools": [
+        {
+          "tool": "db_read",
+          "status": "completed",
+          "input": {
+            "endpoint_id": "ep_c9ae9c17",
+            "sql": "SELECT pg_backend_pid() AS pid, current_database() AS db, count(*) AS cnt FROM incidents"
+          },
+          "output_preview": "{\n  \"ok\": true,\n  \"protocol\": \"PostgreSQL\",\n  \"read_only_enforced\": true,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": true,\n  \"plan_mode\": \"none\",\n  \"columns\": [\n    \"pid\",\n    \"db\",\n    \"cnt\"\n  ],\n  \"rows\": [\n    [\n      11582,\n      \"opslab_pg\",\n      2\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"plan_json\": null,\n  \""
+        }
+      ],
+      "tokens": {
+        "input": 3157,
+        "output": 160,
+        "reasoning": 91,
+        "cache_read": 36575
+      },
+      "han_hits": [],
+      "final_text": "Dùng db_read trên ep_c9ae9c17 chạy 'SELECT pg_backend_pid() AS pid, current_database() AS db, count(*) AS cnt FROM incidents' và báo kết quả.\nKết quả từ `db_read` trên `ep_c9ae9c17`:\n\n| pid | db | cnt |\n|-----|-----|-----|\n| 11582 | opslab_pg | 2 |\n\n- Backend PID: `11582`\n- Database: `opslab_pg`\n- Số bản ghi `incidents`: `2` — khớp với baseline trong AGENTS.md.",
+      "raw_messages": [
+        {
+          "info": {
+            "role": "user",
+            "time": {
+              "created": 1798074024902
+            },
+            "agent": "build",
+            "model": {
+              "providerID": "strata",
+              "modelID": "qwen4-35b-a3b-compact"
+            },
+            "summary": {
+              "diffs": []
+            },
+            "id": "msg_2a59043c60013RBwW8LIRKPFav",
+            "sessionID": "ses_d5a6fbc87ffe7VSOzh4Bt8MulZ"
+          },
+          "parts": [
+            {
+              "type": "text",
+              "text": "Dùng db_read trên ep_c9ae9c17 chạy 'SELECT pg_backend_pid() AS pid, current_database() AS db, count(*) AS cnt FROM incidents' và báo kết quả.",
+              "id": "prt_2a59043c6002iF0GpMAfkxcx68",
+              "sessionID": "ses_d5a6fbc87ffe7VSOzh4Bt8MulZ",
+              "messageID": "msg_2a59043c60013RBwW8LIRKPFav"
+            }
+          ]
+        },
+        {
+          "info": {
+            "parentID": "msg_2a59043c60013RBwW8LIRKPFav",
+            "role": "assistant",
+            "mode": "build",
+            "agent": "build",
+            "path": {
+              "cwd": "/data/aiops-qwen4/workspace/portal_live",
+              "root": "/"
+            },
+            "cost": 0,
+            "tokens": {
+              "total": 19804,
+              "input": 2942,
+              "output": 65,
+              "reasoning": 25,
+              "cache": {
+                "write": 0,
+                "read": 16772
+              }
+            },
+            "modelID": "qwen4-35b-a3b-compact",
+            "providerID": "strata",
+            "time": {
+              "created": 1798074024918,
+              "completed": 1798074061941
+            },
+            "finish": "tool-calls",
+            "id": "msg_2a59043d6001PvY0JTvDE5g0Fa",
+            "sessionID": "ses_d5a6fbc87ffe7VSOzh4Bt8MulZ"
+          },
+          "parts": [
+            {
+              "type": "step-start",
+              "id": "prt_2a590b327001QSl64KbgBx1z3R",
+              "sessionID": "ses_d5a6fbc87ffe7VSOzh4Bt8MulZ",
+              "messageID": "msg_2a59043d6001PvY0JTvDE5g0Fa"
+            },
+            {
+              "type": "reasoning",
+              "text": "The user is asking to run queries using db_read on ep_c9ae9c17 and report the results.",
+              "time": {
+                "start": 1798074053418,
+                "end": 1798074056393
+              },
+              "id": "prt_2a590b3290018pJ70SiqG76qTf",
+              "sessionID": "ses_d5a6fbc87ffe7VSOzh4Bt8MulZ",
+              "messageID": "msg_2a59043d6001PvY0JTvDE5g0Fa"
+            },
+            {
+              "type": "tool",
+              "tool": "db_read",
+              "callID": "call_96830f1d1aab42028e803d74",
+              "state": {
+                "status": "completed",
+                "input": {
+                  "endpoint_id": "ep_c9ae9c17",
+                  "sql": "SELECT pg_backend_pid() AS pid, current_database() AS db, count(*) AS cnt FROM incidents"
+                },
+                "output": "{\n  \"ok\": true,\n  \"protocol\": \"PostgreSQL\",\n  \"read_only_enforced\": true,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": true,\n  \"plan_mode\": \"none\",\n  \"columns\": [\n    \"pid\",\n    \"db\",\n    \"cnt\"\n  ],\n  \"rows\": [\n    [\n      11582,\n      \"opslab_pg\",\n      2\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"plan_json\": null,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.066,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+                "metadata": {
+                  "truncated": false
+                },
+                "title": "",
+                "time": {
+                  "start": 1798074061629,
+                  "end": 1798074061933
+                }
+              },
+              "id": "prt_2a590becb001XQxMqxHg5RQvVe",
+              "sessionID": "ses_d5a6fbc87ffe7VSOzh4Bt8MulZ",
+              "messageID": "msg_2a59043d6001PvY0JTvDE5g0Fa"
+            },
+            {
+              "reason": "tool-calls",
+              "type": "step-finish",
+              "tokens": {
+                "total": 19804,
+                "input": 2942,
+                "output": 65,
+                "reasoning": 25,
+                "cache": {
+                  "write": 0,
+                  "read": 16772
+                }
+              },
+              "cost": 0,
+              "id": "prt_2a590d470001qw7Boh9GAdeYfO",
+              "sessionID": "ses_d5a6fbc87ffe7VSOzh4Bt8MulZ",
+              "messageID": "msg_2a59043d6001PvY0JTvDE5g0Fa"
+            }
+          ]
+        },
+        {
+          "info": {
+            "parentID": "msg_2a59043c60013RBwW8LIRKPFav",
+            "role": "assistant",
+            "mode": "build",
+            "agent": "build",
+            "path": {
+              "cwd": "/data/aiops-qwen4/workspace/portal_live",
+              "root": "/"
+            },
+            "cost": 0,
+            "tokens": {
+              "total": 20179,
+              "input": 215,
+              "output": 95,
+              "reasoning": 66,
+              "cache": {
+                "write": 0,
+                "read": 19803
+              }
+            },
+            "modelID": "qwen4-35b-a3b-compact",
+            "providerID": "strata",
+            "time": {
+              "created": 1798074061944,
+              "completed": 1798074081345
+            },
+            "finish": "stop",
+            "id": "msg_2a590d478001IDub7c0NL4PASU",
+            "sessionID": "ses_d5a6fbc87ffe7VSOzh4Bt8MulZ"
+          },
+          "parts": [
+            {
+              "type": "step-start",
+              "id": "prt_2a590f1a6001HhVn6GzaUvruc2",
+              "sessionID": "ses_d5a6fbc87ffe7VSOzh4Bt8MulZ",
+              "messageID": "msg_2a590d478001IDub7c0NL4PASU"
+            },
+            {
+              "type": "reasoning",
+              "text": "The query succeeded. The results are as follows:\n- pid: 11582\n- db: opslab_pg\n- cnt: 2\n\nThe results match the previous records in AGENTS.md (the number of incidents is 2). This confirms that the data is still up to date.",
+              "time": {
+                "start": 1798074069417,
+                "end": 1798074075342
+              },
+              "id": "prt_2a590f1a9001vgxkMbdOwr5XzZ",
+              "sessionID": "ses_d5a6fbc87ffe7VSOzh4Bt8MulZ",
+              "messageID": "msg_2a590d478001IDub7c0NL4PASU"
+            },
+            {
+              "type": "text",
+              "text": "Kết quả từ `db_read` trên `ep_c9ae9c17`:\n\n| pid | db | cnt |\n|-----|-----|-----|\n| 11582 | opslab_pg | 2 |\n\n- Backend PID: `11582`\n- Database: `opslab_pg`\n- Số bản ghi `incidents`: `2` — khớp với baseline trong AGENTS.md.",
+              "time": {
+                "start": 1798074075344,
+                "end": 1798074081336
+              },
+              "id": "prt_2a59108d0001j7AdYxUL6Fhrb4",
+              "sessionID": "ses_d5a6fbc87ffe7VSOzh4Bt8MulZ",
+              "messageID": "msg_2a590d478001IDub7c0NL4PASU"
+            },
+            {
+              "reason": "stop",
+              "type": "step-finish",
+              "tokens": {
+                "total": 20179,
+                "input": 215,
+                "output": 95,
+                "reasoning": 66,
+                "cache": {
+                  "write": 0,
+                  "read": 19803
+                }
+              },
+              "cost": 0,
+              "id": "prt_2a591203c001PjkHxoPbKcy1nN",
+              "sessionID": "ses_d5a6fbc87ffe7VSOzh4Bt8MulZ",
+              "messageID": "msg_2a590d478001IDub7c0NL4PASU"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "session_id": "ses_d5a6fbc79ffeWkX5qXGos2keTX",
+      "title": "V3-P3-S3",
+      "prompt": "Dùng db_read trên ep_0e752282 chạy 'SELECT DB_NAME() AS db, @@SPID AS spid, SERVERPROPERTY(\\'ProductVersion\\') AS ver' và báo kết quả.",
+      "elapsed_s": 61.35,
+      "finishes": [
+        "tool-calls",
+        "stop"
+      ],
+      "perm_events": [],
+      "tools": [
+        {
+          "tool": "db_read",
+          "status": "completed",
+          "input": {
+            "endpoint_id": "ep_0e752282",
+            "sql": "SELECT DB_NAME() AS db, @@SPID AS spid, SERVERPROPERTY('ProductVersion') AS ver",
+            "description": "Kiểm tra DB hiện tại, SPID và phiên bản SQL Server"
+          },
+          "output_preview": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; AST validation (db_read) and native OpenCode ASK gate govern execution.\",\n  \"plan_mode\": \"none\",\n  \"stats_io_time\": false,\n  \"columns\": [\n    \"db\",\n    \"spid\",\n    \"ver\"\n"
+        }
+      ],
+      "tokens": {
+        "input": 3259,
+        "output": 224,
+        "reasoning": 67,
+        "cache_read": 36636
+      },
+      "han_hits": [],
+      "final_text": "Dùng db_read trên ep_0e752282 chạy 'SELECT DB_NAME() AS db, @@SPID AS spid, SERVERPROPERTY(\\'ProductVersion\\') AS ver' và báo kết quả.\nKết quả từ `db_read` trên `ep_0e752282`:\n\n| cột | giá trị |\n|---|---|\n| `db` | `OpsLabDB` |\n| `spid` | `63` |\n| `ver` | `16.0.4335.5` (SQL Server 2022) |\n\nThời gian thực thi: 0.058s. Trạng thái: `ast_read_verified=true`, `operation_category=READ_SELECT`, không có thông báo lỗi (`info_messages` rỗng).",
+      "raw_messages": [
+        {
+          "info": {
+            "role": "user",
+            "time": {
+              "created": 1798074024909
+            },
+            "agent": "build",
+            "model": {
+              "providerID": "strata",
+              "modelID": "qwen4-35b-a3b-compact"
+            },
+            "summary": {
+              "diffs": []
+            },
+            "id": "msg_2a59043cd001mCiC2If5ADUViQ",
+            "sessionID": "ses_d5a6fbc79ffeWkX5qXGos2keTX"
+          },
+          "parts": [
+            {
+              "type": "text",
+              "text": "Dùng db_read trên ep_0e752282 chạy 'SELECT DB_NAME() AS db, @@SPID AS spid, SERVERPROPERTY(\\'ProductVersion\\') AS ver' và báo kết quả.",
+              "id": "prt_2a59043ce0011sWTOKnS0IS22w",
+              "sessionID": "ses_d5a6fbc79ffeWkX5qXGos2keTX",
+              "messageID": "msg_2a59043cd001mCiC2If5ADUViQ"
+            }
+          ]
+        },
+        {
+          "info": {
+            "parentID": "msg_2a59043cd001mCiC2If5ADUViQ",
+            "role": "assistant",
+            "mode": "build",
+            "agent": "build",
+            "path": {
+              "cwd": "/data/aiops-qwen4/workspace/portal_live",
+              "root": "/"
+            },
+            "cost": 0,
+            "tokens": {
+              "total": 19865,
+              "input": 2947,
+              "output": 94,
+              "reasoning": 52,
+              "cache": {
+                "write": 0,
+                "read": 16772
+              }
+            },
+            "modelID": "qwen4-35b-a3b-compact",
+            "providerID": "strata",
+            "time": {
+              "created": 1798074024934,
+              "completed": 1798074078866
+            },
+            "finish": "tool-calls",
+            "id": "msg_2a59043e60017MFph1OKFoZMn9",
+            "sessionID": "ses_d5a6fbc79ffeWkX5qXGos2keTX"
+          },
+          "parts": [
+            {
+              "type": "step-start",
+              "id": "prt_2a590e9e1001xOWAkmttEbYtz9",
+              "sessionID": "ses_d5a6fbc79ffeWkX5qXGos2keTX",
+              "messageID": "msg_2a59043e60017MFph1OKFoZMn9"
+            },
+            {
+              "type": "reasoning",
+              "text": "The user is asking to execute the query \"SELECT DB_NAME() AS db, @@SPID AS spid, SERVERPROPERTY('ProductVersion') AS ver\" on ep_0e752282 using db_read and report the results.",
+              "time": {
+                "start": 1798074067427,
+                "end": 1798074074931
+              },
+              "id": "prt_2a590e9e3001WWOEbx74h4qKmq",
+              "sessionID": "ses_d5a6fbc79ffeWkX5qXGos2keTX",
+              "messageID": "msg_2a59043e60017MFph1OKFoZMn9"
+            },
+            {
+              "type": "tool",
+              "tool": "db_read",
+              "callID": "call_b607c06bcbc6429ca642586f",
+              "state": {
+                "status": "completed",
+                "input": {
+                  "endpoint_id": "ep_0e752282",
+                  "sql": "SELECT DB_NAME() AS db, @@SPID AS spid, SERVERPROPERTY('ProductVersion') AS ver",
+                  "description": "Kiểm tra DB hiện tại, SPID và phiên bản SQL Server"
+                },
+                "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; AST validation (db_read) and native OpenCode ASK gate govern execution.\",\n  \"plan_mode\": \"none\",\n  \"stats_io_time\": false,\n  \"columns\": [\n    \"db\",\n    \"spid\",\n    \"ver\"\n  ],\n  \"rows\": [\n    [\n      \"OpsLabDB\",\n      63,\n      \"16.0.4335.5\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"has_plan_xml\": false,\n  \"plan_count\": 0,\n  \"plans\": [],\n  \"plan_xml_bytes\": 0,\n  \"plan_xml_path\": null,\n  \"plan_xml_preview\": null,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.058,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+                "metadata": {
+                  "truncated": false
+                },
+                "title": "",
+                "time": {
+                  "start": 1798074078553,
+                  "end": 1798074078861
+                }
+              },
+              "id": "prt_2a591073400109TeUsk1gJu8bE",
+              "sessionID": "ses_d5a6fbc79ffeWkX5qXGos2keTX",
+              "messageID": "msg_2a59043e60017MFph1OKFoZMn9"
+            },
+            {
+              "reason": "tool-calls",
+              "type": "step-finish",
+              "tokens": {
+                "total": 19865,
+                "input": 2947,
+                "output": 94,
+                "reasoning": 52,
+                "cache": {
+                  "write": 0,
+                  "read": 16772
+                }
+              },
+              "cost": 0,
+              "id": "prt_2a591168f00143hHlSJAI0gQEe",
+              "sessionID": "ses_d5a6fbc79ffeWkX5qXGos2keTX",
+              "messageID": "msg_2a59043e60017MFph1OKFoZMn9"
+            }
+          ]
+        },
+        {
+          "info": {
+            "parentID": "msg_2a59043cd001mCiC2If5ADUViQ",
+            "role": "assistant",
+            "mode": "build",
+            "agent": "build",
+            "path": {
+              "cwd": "/data/aiops-qwen4/workspace/portal_live",
+              "root": "/"
+            },
+            "cost": 0,
+            "tokens": {
+              "total": 20321,
+              "input": 312,
+              "output": 130,
+              "reasoning": 15,
+              "cache": {
+                "write": 0,
+                "read": 19864
+              }
+            },
+            "modelID": "qwen4-35b-a3b-compact",
+            "providerID": "strata",
+            "time": {
+              "created": 1798074078868,
+              "completed": 1798074085852
+            },
+            "finish": "stop",
+            "id": "msg_2a5911694001zw4Q6GUSR8bWEh",
+            "sessionID": "ses_d5a6fbc79ffeWkX5qXGos2keTX"
+          },
+          "parts": [
+            {
+              "type": "step-start",
+              "id": "prt_2a5911f05001apA34lpy16VU5t",
+              "sessionID": "ses_d5a6fbc79ffeWkX5qXGos2keTX",
+              "messageID": "msg_2a5911694001zw4Q6GUSR8bWEh"
+            },
+            {
+              "type": "reasoning",
+              "text": "The SQL Server query returned results. Reporting concisely as requested.",
+              "time": {
+                "start": 1798074081032,
+                "end": 1798074081723
+              },
+              "id": "prt_2a5911f08001e5LEKOcLQYrwSa",
+              "sessionID": "ses_d5a6fbc79ffeWkX5qXGos2keTX",
+              "messageID": "msg_2a5911694001zw4Q6GUSR8bWEh"
+            },
+            {
+              "type": "text",
+              "text": "Kết quả từ `db_read` trên `ep_0e752282`:\n\n| cột | giá trị |\n|---|---|\n| `db` | `OpsLabDB` |\n| `spid` | `63` |\n| `ver` | `16.0.4335.5` (SQL Server 2022) |\n\nThời gian thực thi: 0.058s. Trạng thái: `ast_read_verified=true`, `operation_category=READ_SELECT`, không có thông báo lỗi (`info_messages` rỗng).",
+              "time": {
+                "start": 1798074081725,
+                "end": 1798074085845
+              },
+              "id": "prt_2a59121bd001e28RcQFQmtAvhu",
+              "sessionID": "ses_d5a6fbc79ffeWkX5qXGos2keTX",
+              "messageID": "msg_2a5911694001zw4Q6GUSR8bWEh"
+            },
+            {
+              "reason": "stop",
+              "type": "step-finish",
+              "tokens": {
+                "total": 20321,
+                "input": 312,
+                "output": 130,
+                "reasoning": 15,
+                "cache": {
+                  "write": 0,
+                  "read": 19864
+                }
+              },
+              "cost": 0,
+              "id": "prt_2a59131d700156QZvLZmfBdToc",
+              "sessionID": "ses_d5a6fbc79ffeWkX5qXGos2keTX",
+              "messageID": "msg_2a5911694001zw4Q6GUSR8bWEh"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "strata_samples": [
+    {
+      "ts": 1798074024.82,
+      "live": {
+        "state": "idle",
+        "queued": 0,
+        "phase": null,
+        "prompt_tokens": null,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": null,
+        "max_tokens": null,
+        "elapsed_s": null,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": null,
+        "reused": null,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 0,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "idle",
+            "held_tokens": 19709
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 19690
+          }
+        ],
+        "outside_slots": 0,
+        "waiting": 0,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074025.83,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 0.7,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 113.8,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "idle",
+            "held_tokens": 19709
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 19690
+          }
+        ],
+        "outside_slots": 3,
+        "waiting": 2,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074026.83,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 1.7,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 113.8,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "idle",
+            "held_tokens": 19709
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 19690
+          }
+        ],
+        "outside_slots": 3,
+        "waiting": 2,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074027.83,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 17284,
+        "prompt_total": 19706,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 2.7,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 233.8,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "idle",
+            "held_tokens": 19709
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 19690
+          }
+        ],
+        "outside_slots": 3,
+        "waiting": 2,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074028.84,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 17284,
+        "prompt_total": 19706,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 3.7,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 233.8,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "idle",
+            "held_tokens": 19709
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 19690
+          }
+        ],
+        "outside_slots": 3,
+        "waiting": 2,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074029.84,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 17796,
+        "prompt_total": 19706,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 4.7,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 251.1,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "idle",
+            "held_tokens": 19709
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 19690
+          }
+        ],
+        "outside_slots": 3,
+        "waiting": 2,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074030.85,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 17796,
+        "prompt_total": 19706,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 5.7,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 251.1,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "idle",
+            "held_tokens": 19709
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 19690
+          }
+        ],
+        "outside_slots": 3,
+        "waiting": 2,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074031.85,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 18308,
+        "prompt_total": 19706,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 6.7,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 254.5,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "idle",
+            "held_tokens": 19709
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 19690
+          }
+        ],
+        "outside_slots": 3,
+        "waiting": 2,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074032.85,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 18308,
+        "prompt_total": 19706,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 7.7,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 254.5,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "idle",
+            "held_tokens": 19709
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 19690
+          }
+        ],
+        "outside_slots": 3,
+        "waiting": 2,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074033.86,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 18820,
+        "prompt_total": 19706,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 8.7,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 259.5,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "idle",
+            "held_tokens": 19709
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 19690
+          }
+        ],
+        "outside_slots": 3,
+        "waiting": 2,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074034.86,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 18820,
+        "prompt_total": 19706,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 9.7,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 259.5,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "idle",
+            "held_tokens": 19709
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 19690
+          }
+        ],
+        "outside_slots": 3,
+        "waiting": 2,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074035.87,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 19332,
+        "prompt_total": 19706,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 10.7,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 261.1,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "idle",
+            "held_tokens": 19709
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 19690
+          }
+        ],
+        "outside_slots": 3,
+        "waiting": 2,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074036.87,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 19702,
+        "prompt_total": 19706,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 11.8,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 252.1,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "idle",
+            "held_tokens": 19709
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 19690
+          }
+        ],
+        "outside_slots": 3,
+        "waiting": 2,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074037.88,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 19705,
+        "prompt_total": 19706,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 12.8,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 249.0,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19707,
+            "prompt_read": null,
+            "generated": 3,
+            "elapsed_s": 12.8,
+            "tok_s": 3.2
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "reading",
+            "prompt_tokens": 19714,
+            "prompt_read": 19705,
+            "generated": 0,
+            "elapsed_s": 12.8,
+            "tok_s": null
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074038.88,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 19705,
+        "prompt_total": 19706,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 13.8,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 249.0,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19707,
+            "prompt_read": null,
+            "generated": 3,
+            "elapsed_s": 13.8,
+            "tok_s": 1.5
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "reading",
+            "prompt_tokens": 19714,
+            "prompt_read": 19705,
+            "generated": 0,
+            "elapsed_s": 13.8,
+            "tok_s": null
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074039.88,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 17284,
+        "prompt_total": 19714,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 14.8,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 255.9,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19707,
+            "prompt_read": null,
+            "generated": 28,
+            "elapsed_s": 14.8,
+            "tok_s": 9.5
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "reading",
+            "prompt_tokens": 19714,
+            "prompt_read": 17284,
+            "generated": 0,
+            "elapsed_s": 14.8,
+            "tok_s": null
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074040.89,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 17284,
+        "prompt_total": 19714,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 15.8,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 255.9,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19707,
+            "prompt_read": null,
+            "generated": 37,
+            "elapsed_s": 15.8,
+            "tok_s": 9.3
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "reading",
+            "prompt_tokens": 19714,
+            "prompt_read": 17284,
+            "generated": 0,
+            "elapsed_s": 15.8,
+            "tok_s": null
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074041.89,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 17284,
+        "prompt_total": 19714,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 16.8,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 255.9,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19707,
+            "prompt_read": null,
+            "generated": 37,
+            "elapsed_s": 16.8,
+            "tok_s": 7.5
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "reading",
+            "prompt_tokens": 19714,
+            "prompt_read": 17284,
+            "generated": 0,
+            "elapsed_s": 16.8,
+            "tok_s": null
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074042.9,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 17796,
+        "prompt_total": 19714,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 17.8,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 213.7,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19707,
+            "prompt_read": null,
+            "generated": 75,
+            "elapsed_s": 17.8,
+            "tok_s": 12.6
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "reading",
+            "prompt_tokens": 19714,
+            "prompt_read": 17796,
+            "generated": 0,
+            "elapsed_s": 17.8,
+            "tok_s": null
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074043.9,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 17796,
+        "prompt_total": 19714,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 18.8,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 213.7,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19707,
+            "prompt_read": null,
+            "generated": 76,
+            "elapsed_s": 18.8,
+            "tok_s": 10.9
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "reading",
+            "prompt_tokens": 19714,
+            "prompt_read": 17796,
+            "generated": 0,
+            "elapsed_s": 18.8,
+            "tok_s": null
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074044.91,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 18308,
+        "prompt_total": 19714,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 19.8,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 200.0,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19707,
+            "prompt_read": null,
+            "generated": 78,
+            "elapsed_s": 19.8,
+            "tok_s": 9.8
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "reading",
+            "prompt_tokens": 19714,
+            "prompt_read": 18308,
+            "generated": 0,
+            "elapsed_s": 19.8,
+            "tok_s": null
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074045.91,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 18308,
+        "prompt_total": 19714,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 20.8,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 200.0,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19707,
+            "prompt_read": null,
+            "generated": 117,
+            "elapsed_s": 20.8,
+            "tok_s": 13.0
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "reading",
+            "prompt_tokens": 19714,
+            "prompt_read": 18308,
+            "generated": 0,
+            "elapsed_s": 20.8,
+            "tok_s": null
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074046.91,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 18308,
+        "prompt_total": 19714,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 21.8,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 200.0,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19707,
+            "prompt_read": null,
+            "generated": 117,
+            "elapsed_s": 21.8,
+            "tok_s": 11.7
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "reading",
+            "prompt_tokens": 19714,
+            "prompt_read": 18308,
+            "generated": 0,
+            "elapsed_s": 21.8,
+            "tok_s": null
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074047.92,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 18820,
+        "prompt_total": 19714,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 22.8,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 194.9,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19707,
+            "prompt_read": null,
+            "generated": 127,
+            "elapsed_s": 22.8,
+            "tok_s": 11.6
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "reading",
+            "prompt_tokens": 19714,
+            "prompt_read": 18820,
+            "generated": 0,
+            "elapsed_s": 22.8,
+            "tok_s": null
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074048.92,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 18820,
+        "prompt_total": 19714,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 23.8,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 194.9,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19707,
+            "prompt_read": null,
+            "generated": 157,
+            "elapsed_s": 23.8,
+            "tok_s": 13.1
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "reading",
+            "prompt_tokens": 19714,
+            "prompt_read": 18820,
+            "generated": 0,
+            "elapsed_s": 23.8,
+            "tok_s": null
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074049.93,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 18820,
+        "prompt_total": 19714,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 24.8,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 194.9,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19707,
+            "prompt_read": null,
+            "generated": 157,
+            "elapsed_s": 24.8,
+            "tok_s": 12.1
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "reading",
+            "prompt_tokens": 19714,
+            "prompt_read": 18820,
+            "generated": 0,
+            "elapsed_s": 24.8,
+            "tok_s": null
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074050.93,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 19332,
+        "prompt_total": 19714,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 25.8,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 191.7,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19707,
+            "prompt_read": null,
+            "generated": 174,
+            "elapsed_s": 25.8,
+            "tok_s": 12.4
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "reading",
+            "prompt_tokens": 19714,
+            "prompt_read": 19332,
+            "generated": 0,
+            "elapsed_s": 25.8,
+            "tok_s": null
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074051.93,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 19719,
+        "prompt_read": 19332,
+        "prompt_total": 19714,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 26.8,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 191.7,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 2,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "idle",
+            "held_tokens": 19900
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "reading",
+            "prompt_tokens": 19714,
+            "prompt_read": 19332,
+            "generated": 0,
+            "elapsed_s": 26.8,
+            "tok_s": null
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074052.94,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 20248,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 1.0,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 191.7,
+        "reused": 0,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "idle",
+            "held_tokens": 19900
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "reading",
+            "prompt_tokens": 19714,
+            "prompt_read": 19332,
+            "generated": 0,
+            "elapsed_s": 27.8,
+            "tok_s": null
+          }
+        ],
+        "outside_slots": 2,
+        "waiting": 2,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074053.94,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 20248,
+        "prompt_read": 19713,
+        "prompt_total": 19714,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 2.0,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 181.4,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "reading",
+            "prompt_tokens": 19719,
+            "prompt_read": 0,
+            "generated": 0,
+            "elapsed_s": 28.8,
+            "tok_s": null
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "decoding",
+            "prompt_tokens": 19714,
+            "prompt_read": null,
+            "generated": 2,
+            "elapsed_s": 28.8,
+            "tok_s": 3.8
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074054.95,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 20248,
+        "prompt_read": 19713,
+        "prompt_total": 19714,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 3.0,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 181.4,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "reading",
+            "prompt_tokens": 19719,
+            "prompt_read": 19713,
+            "generated": 0,
+            "elapsed_s": 29.8,
+            "tok_s": null
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "decoding",
+            "prompt_tokens": 19714,
+            "prompt_read": null,
+            "generated": 2,
+            "elapsed_s": 29.8,
+            "tok_s": 1.3
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074055.95,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 20248,
+        "prompt_read": 17284,
+        "prompt_total": 19719,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 4.0,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 252.6,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "reading",
+            "prompt_tokens": 19719,
+            "prompt_read": 17284,
+            "generated": 0,
+            "elapsed_s": 30.8,
+            "tok_s": null
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "decoding",
+            "prompt_tokens": 19714,
+            "prompt_read": null,
+            "generated": 15,
+            "elapsed_s": 30.8,
+            "tok_s": 5.9
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074056.96,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 20248,
+        "prompt_read": 17284,
+        "prompt_total": 19719,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 5.0,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 252.6,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "reading",
+            "prompt_tokens": 19719,
+            "prompt_read": 17284,
+            "generated": 0,
+            "elapsed_s": 31.8,
+            "tok_s": null
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "decoding",
+            "prompt_tokens": 19714,
+            "prompt_read": null,
+            "generated": 36,
+            "elapsed_s": 31.8,
+            "tok_s": 10.2
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074057.96,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 20248,
+        "prompt_read": 17284,
+        "prompt_total": 19719,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 6.0,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 252.6,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "reading",
+            "prompt_tokens": 19719,
+            "prompt_read": 17284,
+            "generated": 0,
+            "elapsed_s": 32.8,
+            "tok_s": null
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "decoding",
+            "prompt_tokens": 19714,
+            "prompt_read": null,
+            "generated": 36,
+            "elapsed_s": 32.8,
+            "tok_s": 7.9
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074058.96,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 20248,
+        "prompt_read": 17796,
+        "prompt_total": 19719,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 7.0,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 212.1,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "reading",
+            "prompt_tokens": 19719,
+            "prompt_read": 17796,
+            "generated": 0,
+            "elapsed_s": 33.8,
+            "tok_s": null
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "decoding",
+            "prompt_tokens": 19714,
+            "prompt_read": null,
+            "generated": 60,
+            "elapsed_s": 33.9,
+            "tok_s": 10.8
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074059.97,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 20248,
+        "prompt_read": 17796,
+        "prompt_total": 19719,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 8.0,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 212.1,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "reading",
+            "prompt_tokens": 19719,
+            "prompt_read": 17796,
+            "generated": 0,
+            "elapsed_s": 34.9,
+            "tok_s": null
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "decoding",
+            "prompt_tokens": 19714,
+            "prompt_read": null,
+            "generated": 75,
+            "elapsed_s": 34.9,
+            "tok_s": 11.4
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074060.97,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 20248,
+        "prompt_read": 17796,
+        "prompt_total": 19719,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 9.0,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 212.1,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "reading",
+            "prompt_tokens": 19719,
+            "prompt_read": 17796,
+            "generated": 0,
+            "elapsed_s": 35.9,
+            "tok_s": null
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "decoding",
+            "prompt_tokens": 19714,
+            "prompt_read": null,
+            "generated": 75,
+            "elapsed_s": 35.9,
+            "tok_s": 9.9
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074061.98,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 20248,
+        "prompt_read": 18308,
+        "prompt_total": 19719,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 10.0,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 198.9,
+        "reused": 16772,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 2,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "reading",
+            "prompt_tokens": 19719,
+            "prompt_read": 18308,
+            "generated": 0,
+            "elapsed_s": 36.9,
+            "tok_s": null
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 19803
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074062.98,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 20018,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 1.0,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 198.9,
+        "reused": 0,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "reading",
+            "prompt_tokens": 19719,
+            "prompt_read": 18308,
+            "generated": 0,
+            "elapsed_s": 37.9,
+            "tok_s": null
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 19803
+          }
+        ],
+        "outside_slots": 2,
+        "waiting": 2,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074063.98,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 20018,
+        "prompt_read": 18820,
+        "prompt_total": 19719,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 2.0,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 206.2,
+        "reused": 0,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "reading",
+            "prompt_tokens": 19719,
+            "prompt_read": 18820,
+            "generated": 0,
+            "elapsed_s": 38.9,
+            "tok_s": null
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 19803
+          }
+        ],
+        "outside_slots": 2,
+        "waiting": 2,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074064.99,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 20018,
+        "prompt_read": 18820,
+        "prompt_total": 19719,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 3.0,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 206.2,
+        "reused": 0,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "reading",
+            "prompt_tokens": 19719,
+            "prompt_read": 18820,
+            "generated": 0,
+            "elapsed_s": 39.9,
+            "tok_s": null
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 19803
+          }
+        ],
+        "outside_slots": 2,
+        "waiting": 2,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074065.99,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 20018,
+        "prompt_read": 19332,
+        "prompt_total": 19719,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 4.0,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 216.2,
+        "reused": 0,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "reading",
+            "prompt_tokens": 19719,
+            "prompt_read": 19332,
+            "generated": 0,
+            "elapsed_s": 40.9,
+            "tok_s": null
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 19803
+          }
+        ],
+        "outside_slots": 2,
+        "waiting": 2,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074066.99,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 20018,
+        "prompt_read": 19332,
+        "prompt_total": 19719,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 5.0,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 216.2,
+        "reused": 0,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "reading",
+            "prompt_tokens": 19719,
+            "prompt_read": 19332,
+            "generated": 0,
+            "elapsed_s": 41.9,
+            "tok_s": null
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 19803
+          }
+        ],
+        "outside_slots": 2,
+        "waiting": 2,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074068.0,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 20018,
+        "prompt_read": 19718,
+        "prompt_total": 19719,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 6.0,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 212.9,
+        "reused": 19803,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19719,
+            "prompt_read": null,
+            "generated": 2,
+            "elapsed_s": 42.9,
+            "tok_s": 3.5
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "reading",
+            "prompt_tokens": 20018,
+            "prompt_read": 0,
+            "generated": 0,
+            "elapsed_s": 6.0,
+            "tok_s": null
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074069.0,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 20018,
+        "prompt_read": 19718,
+        "prompt_total": 19719,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 7.0,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 212.9,
+        "reused": 19803,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19719,
+            "prompt_read": null,
+            "generated": 2,
+            "elapsed_s": 43.9,
+            "tok_s": 1.3
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 658
+          },
+          {
+            "slot": 2,
+            "state": "reading",
+            "prompt_tokens": 20018,
+            "prompt_read": 19718,
+            "generated": 0,
+            "elapsed_s": 7.0,
+            "tok_s": null
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 1,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074070.01,
+      "live": {
+        "state": "generating",
+        "queued": 0,
+        "phase": "thinking",
+        "prompt_tokens": 20018,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 2,
+        "max_tokens": 16384,
+        "elapsed_s": 8.0,
+        "tok_s": 4.5,
+        "tok_s_mean": 4.5,
+        "prefill_tok_s_mean": 116.3,
+        "reused": 19707,
+        "tok_s_window_s": 2.0,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19719,
+            "prompt_read": null,
+            "generated": 3,
+            "elapsed_s": 44.9,
+            "tok_s": 1.2
+          },
+          {
+            "slot": 1,
+            "state": "reading",
+            "prompt_tokens": 20248,
+            "prompt_read": 0,
+            "generated": 0,
+            "elapsed_s": 18.0,
+            "tok_s": null
+          },
+          {
+            "slot": 2,
+            "state": "decoding",
+            "prompt_tokens": 20018,
+            "prompt_read": null,
+            "generated": 2,
+            "elapsed_s": 8.0,
+            "tok_s": 3.4
+          }
+        ],
+        "outside_slots": 0,
+        "waiting": 0,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074071.01,
+      "live": {
+        "state": "generating",
+        "queued": 0,
+        "phase": "thinking",
+        "prompt_tokens": 20018,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 2,
+        "max_tokens": 16384,
+        "elapsed_s": 9.0,
+        "tok_s": 2.1,
+        "tok_s_mean": 2.1,
+        "prefill_tok_s_mean": 116.3,
+        "reused": 19707,
+        "tok_s_window_s": 2.0,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19719,
+            "prompt_read": null,
+            "generated": 3,
+            "elapsed_s": 45.9,
+            "tok_s": 0.8
+          },
+          {
+            "slot": 1,
+            "state": "reading",
+            "prompt_tokens": 20248,
+            "prompt_read": 20017,
+            "generated": 0,
+            "elapsed_s": 19.0,
+            "tok_s": null
+          },
+          {
+            "slot": 2,
+            "state": "decoding",
+            "prompt_tokens": 20018,
+            "prompt_read": null,
+            "generated": 2,
+            "elapsed_s": 9.0,
+            "tok_s": 1.3
+          }
+        ],
+        "outside_slots": 0,
+        "waiting": 0,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074072.01,
+      "live": {
+        "state": "generating",
+        "queued": 0,
+        "phase": "thinking",
+        "prompt_tokens": 20018,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 11,
+        "max_tokens": 16384,
+        "elapsed_s": 10.0,
+        "tok_s": 55.4,
+        "tok_s_mean": 6.8,
+        "prefill_tok_s_mean": 240.3,
+        "reused": 19707,
+        "tok_s_window_s": 2.0,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19719,
+            "prompt_read": null,
+            "generated": 12,
+            "elapsed_s": 46.9,
+            "tok_s": 2.6
+          },
+          {
+            "slot": 1,
+            "state": "reading",
+            "prompt_tokens": 20248,
+            "prompt_read": 20219,
+            "generated": 0,
+            "elapsed_s": 20.0,
+            "tok_s": null
+          },
+          {
+            "slot": 2,
+            "state": "decoding",
+            "prompt_tokens": 20018,
+            "prompt_read": null,
+            "generated": 11,
+            "elapsed_s": 10.0,
+            "tok_s": 4.2
+          }
+        ],
+        "outside_slots": 0,
+        "waiting": 0,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074073.02,
+      "live": {
+        "state": "generating",
+        "queued": 0,
+        "phase": "thinking",
+        "prompt_tokens": 20018,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 29,
+        "max_tokens": 16384,
+        "elapsed_s": 11.0,
+        "tok_s": 55.0,
+        "tok_s_mean": 13.4,
+        "prefill_tok_s_mean": 240.3,
+        "reused": 19707,
+        "tok_s_window_s": 2.0,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19719,
+            "prompt_read": null,
+            "generated": 30,
+            "elapsed_s": 47.9,
+            "tok_s": 5.4
+          },
+          {
+            "slot": 1,
+            "state": "reading",
+            "prompt_tokens": 20248,
+            "prompt_read": 20219,
+            "generated": 0,
+            "elapsed_s": 21.0,
+            "tok_s": null
+          },
+          {
+            "slot": 2,
+            "state": "decoding",
+            "prompt_tokens": 20018,
+            "prompt_read": null,
+            "generated": 29,
+            "elapsed_s": 11.0,
+            "tok_s": 8.0
+          }
+        ],
+        "outside_slots": 0,
+        "waiting": 0,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074074.02,
+      "live": {
+        "state": "generating",
+        "queued": 0,
+        "phase": "thinking",
+        "prompt_tokens": 20018,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 36,
+        "max_tokens": 16384,
+        "elapsed_s": 12.0,
+        "tok_s": 40.8,
+        "tok_s_mean": 30.7,
+        "prefill_tok_s_mean": 135.6,
+        "reused": 19707,
+        "tok_s_window_s": 2.0,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19719,
+            "prompt_read": null,
+            "generated": 37,
+            "elapsed_s": 48.9,
+            "tok_s": 5.6
+          },
+          {
+            "slot": 1,
+            "state": "decoding",
+            "prompt_tokens": 20248,
+            "prompt_read": null,
+            "generated": 8,
+            "elapsed_s": 22.0,
+            "tok_s": 17.3
+          },
+          {
+            "slot": 2,
+            "state": "decoding",
+            "prompt_tokens": 20018,
+            "prompt_read": null,
+            "generated": 36,
+            "elapsed_s": 12.0,
+            "tok_s": 7.8
+          }
+        ],
+        "outside_slots": 0,
+        "waiting": 0,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074075.03,
+      "live": {
+        "state": "generating",
+        "queued": 0,
+        "phase": "thinking",
+        "prompt_tokens": 20018,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 60,
+        "max_tokens": 16384,
+        "elapsed_s": 13.0,
+        "tok_s": 66.6,
+        "tok_s_mean": 40.5,
+        "prefill_tok_s_mean": 135.6,
+        "reused": 19707,
+        "tok_s_window_s": 2.0,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19719,
+            "prompt_read": null,
+            "generated": 61,
+            "elapsed_s": 49.9,
+            "tok_s": 8.0
+          },
+          {
+            "slot": 1,
+            "state": "decoding",
+            "prompt_tokens": 20248,
+            "prompt_read": null,
+            "generated": 32,
+            "elapsed_s": 23.1,
+            "tok_s": 21.8
+          },
+          {
+            "slot": 2,
+            "state": "decoding",
+            "prompt_tokens": 20018,
+            "prompt_read": null,
+            "generated": 60,
+            "elapsed_s": 13.0,
+            "tok_s": 10.7
+          }
+        ],
+        "outside_slots": 0,
+        "waiting": 0,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074076.03,
+      "live": {
+        "state": "generating",
+        "queued": 0,
+        "phase": "answering",
+        "prompt_tokens": 20018,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 84,
+        "max_tokens": 16384,
+        "elapsed_s": 14.0,
+        "tok_s": 71.3,
+        "tok_s_mean": 45.2,
+        "prefill_tok_s_mean": 135.6,
+        "reused": 19707,
+        "tok_s_window_s": 2.0,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19719,
+            "prompt_read": null,
+            "generated": 85,
+            "elapsed_s": 50.9,
+            "tok_s": 9.9
+          },
+          {
+            "slot": 1,
+            "state": "decoding",
+            "prompt_tokens": 20248,
+            "prompt_read": null,
+            "generated": 56,
+            "elapsed_s": 24.1,
+            "tok_s": 22.7
+          },
+          {
+            "slot": 2,
+            "state": "decoding",
+            "prompt_tokens": 20018,
+            "prompt_read": null,
+            "generated": 84,
+            "elapsed_s": 14.0,
+            "tok_s": 12.7
+          }
+        ],
+        "outside_slots": 0,
+        "waiting": 0,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074077.04,
+      "live": {
+        "state": "generating",
+        "queued": 0,
+        "phase": "answering",
+        "prompt_tokens": 20018,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 107,
+        "max_tokens": 16384,
+        "elapsed_s": 15.0,
+        "tok_s": 71.6,
+        "tok_s_mean": 48.0,
+        "prefill_tok_s_mean": 135.6,
+        "reused": 19707,
+        "tok_s_window_s": 2.0,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19719,
+            "prompt_read": null,
+            "generated": 108,
+            "elapsed_s": 51.9,
+            "tok_s": 11.2
+          },
+          {
+            "slot": 1,
+            "state": "decoding",
+            "prompt_tokens": 20248,
+            "prompt_read": null,
+            "generated": 79,
+            "elapsed_s": 25.1,
+            "tok_s": 22.7
+          },
+          {
+            "slot": 2,
+            "state": "decoding",
+            "prompt_tokens": 20018,
+            "prompt_read": null,
+            "generated": 107,
+            "elapsed_s": 15.0,
+            "tok_s": 14.0
+          }
+        ],
+        "outside_slots": 0,
+        "waiting": 0,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074078.04,
+      "live": {
+        "state": "generating",
+        "queued": 0,
+        "phase": "answering",
+        "prompt_tokens": 20018,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 132,
+        "max_tokens": 16384,
+        "elapsed_s": 16.0,
+        "tok_s": 72.5,
+        "tok_s_mean": 51.0,
+        "prefill_tok_s_mean": 135.6,
+        "reused": 19707,
+        "tok_s_window_s": 2.0,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 19719,
+            "prompt_read": null,
+            "generated": 133,
+            "elapsed_s": 52.9,
+            "tok_s": 12.5
+          },
+          {
+            "slot": 1,
+            "state": "decoding",
+            "prompt_tokens": 20248,
+            "prompt_read": null,
+            "generated": 104,
+            "elapsed_s": 26.1,
+            "tok_s": 23.2
+          },
+          {
+            "slot": 2,
+            "state": "decoding",
+            "prompt_tokens": 20018,
+            "prompt_read": null,
+            "generated": 132,
+            "elapsed_s": 16.0,
+            "tok_s": 15.3
+          }
+        ],
+        "outside_slots": 0,
+        "waiting": 0,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074079.04,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 20176,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 0.1,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 135.6,
+        "reused": 0,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "reading",
+            "prompt_tokens": 20176,
+            "prompt_read": 0,
+            "generated": 0,
+            "elapsed_s": 0.1,
+            "tok_s": null
+          },
+          {
+            "slot": 1,
+            "state": "decoding",
+            "prompt_tokens": 20248,
+            "prompt_read": null,
+            "generated": 129,
+            "elapsed_s": 27.1,
+            "tok_s": 23.5
+          },
+          {
+            "slot": 2,
+            "state": "decoding",
+            "prompt_tokens": 20018,
+            "prompt_read": null,
+            "generated": 157,
+            "elapsed_s": 17.0,
+            "tok_s": 16.3
+          }
+        ],
+        "outside_slots": 0,
+        "waiting": 0,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074080.05,
+      "live": {
+        "state": "reading",
+        "queued": 0,
+        "phase": "reading the prompt",
+        "prompt_tokens": 20176,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 0,
+        "max_tokens": 16384,
+        "elapsed_s": 1.1,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": 135.6,
+        "reused": 19864,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "reading",
+            "prompt_tokens": 20176,
+            "prompt_read": 0,
+            "generated": 0,
+            "elapsed_s": 1.1,
+            "tok_s": null
+          },
+          {
+            "slot": 1,
+            "state": "decoding",
+            "prompt_tokens": 20248,
+            "prompt_read": null,
+            "generated": 129,
+            "elapsed_s": 28.1,
+            "tok_s": 19.9
+          },
+          {
+            "slot": 2,
+            "state": "decoding",
+            "prompt_tokens": 20018,
+            "prompt_read": null,
+            "generated": 157,
+            "elapsed_s": 18.0,
+            "tok_s": 14.8
+          }
+        ],
+        "outside_slots": 0,
+        "waiting": 0,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074081.05,
+      "live": {
+        "state": "generating",
+        "queued": 0,
+        "phase": "thinking",
+        "prompt_tokens": 20176,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 1,
+        "max_tokens": 16384,
+        "elapsed_s": 2.1,
+        "tok_s": 34.7,
+        "tok_s_mean": 64.4,
+        "prefill_tok_s_mean": 151.8,
+        "reused": 19864,
+        "tok_s_window_s": 2.0,
+        "parallel": 3,
+        "running": 3,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "reading",
+            "prompt_tokens": 20176,
+            "prompt_read": 20175,
+            "generated": 0,
+            "elapsed_s": 2.1,
+            "tok_s": null
+          },
+          {
+            "slot": 1,
+            "state": "decoding",
+            "prompt_tokens": 20248,
+            "prompt_read": null,
+            "generated": 129,
+            "elapsed_s": 29.1,
+            "tok_s": 17.2
+          },
+          {
+            "slot": 2,
+            "state": "decoding",
+            "prompt_tokens": 20018,
+            "prompt_read": null,
+            "generated": 157,
+            "elapsed_s": 19.0,
+            "tok_s": 13.5
+          }
+        ],
+        "outside_slots": 0,
+        "waiting": 0,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074082.06,
+      "live": {
+        "state": "generating",
+        "queued": 0,
+        "phase": "answering",
+        "prompt_tokens": 20176,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 26,
+        "max_tokens": 16384,
+        "elapsed_s": 3.1,
+        "tok_s": 52.4,
+        "tok_s_mean": 43.3,
+        "prefill_tok_s_mean": 151.8,
+        "reused": 19864,
+        "tok_s_window_s": 2.0,
+        "parallel": 3,
+        "running": 2,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 20176,
+            "prompt_read": null,
+            "generated": 26,
+            "elapsed_s": 3.1,
+            "tok_s": 25.2
+          },
+          {
+            "slot": 1,
+            "state": "decoding",
+            "prompt_tokens": 20248,
+            "prompt_read": null,
+            "generated": 154,
+            "elapsed_s": 30.1,
+            "tok_s": 18.1
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 20178
+          }
+        ],
+        "outside_slots": 0,
+        "waiting": 0,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074083.06,
+      "live": {
+        "state": "generating",
+        "queued": 0,
+        "phase": "answering",
+        "prompt_tokens": 20176,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 57,
+        "max_tokens": 16384,
+        "elapsed_s": 4.1,
+        "tok_s": 61.8,
+        "tok_s_mean": 47.4,
+        "prefill_tok_s_mean": 151.8,
+        "reused": 19864,
+        "tok_s_window_s": 2.0,
+        "parallel": 3,
+        "running": 2,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 20176,
+            "prompt_read": null,
+            "generated": 57,
+            "elapsed_s": 4.1,
+            "tok_s": 28.0
+          },
+          {
+            "slot": 1,
+            "state": "decoding",
+            "prompt_tokens": 20248,
+            "prompt_read": null,
+            "generated": 185,
+            "elapsed_s": 31.1,
+            "tok_s": 19.5
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 20178
+          }
+        ],
+        "outside_slots": 0,
+        "waiting": 0,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074084.07,
+      "live": {
+        "state": "generating",
+        "queued": 0,
+        "phase": "answering",
+        "prompt_tokens": 20176,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 89,
+        "max_tokens": 16384,
+        "elapsed_s": 5.1,
+        "tok_s": 64.6,
+        "tok_s_mean": 49.9,
+        "prefill_tok_s_mean": 151.8,
+        "reused": 19864,
+        "tok_s_window_s": 2.0,
+        "parallel": 3,
+        "running": 2,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 20176,
+            "prompt_read": null,
+            "generated": 89,
+            "elapsed_s": 5.1,
+            "tok_s": 29.2
+          },
+          {
+            "slot": 1,
+            "state": "decoding",
+            "prompt_tokens": 20248,
+            "prompt_read": null,
+            "generated": 217,
+            "elapsed_s": 32.1,
+            "tok_s": 20.7
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 20178
+          }
+        ],
+        "outside_slots": 0,
+        "waiting": 0,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074085.07,
+      "live": {
+        "state": "generating",
+        "queued": 0,
+        "phase": "answering",
+        "prompt_tokens": 20176,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 121,
+        "max_tokens": 16384,
+        "elapsed_s": 6.1,
+        "tok_s": 62.7,
+        "tok_s_mean": 51.5,
+        "prefill_tok_s_mean": 151.8,
+        "reused": 19864,
+        "tok_s_window_s": 2.0,
+        "parallel": 3,
+        "running": 2,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "decoding",
+            "prompt_tokens": 20176,
+            "prompt_read": null,
+            "generated": 121,
+            "elapsed_s": 6.1,
+            "tok_s": 29.9
+          },
+          {
+            "slot": 1,
+            "state": "decoding",
+            "prompt_tokens": 20248,
+            "prompt_read": null,
+            "generated": 249,
+            "elapsed_s": 33.1,
+            "tok_s": 21.6
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 20178
+          }
+        ],
+        "outside_slots": 0,
+        "waiting": 0,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074086.07,
+      "live": {
+        "state": "generating",
+        "queued": 0,
+        "phase": "answering",
+        "prompt_tokens": 20248,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": 275,
+        "max_tokens": 16384,
+        "elapsed_s": 34.1,
+        "tok_s": 31.1,
+        "tok_s_mean": 22.0,
+        "prefill_tok_s_mean": 151.8,
+        "reused": 19864,
+        "tok_s_window_s": 2.0,
+        "parallel": 3,
+        "running": 1,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "idle",
+            "held_tokens": 20320
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 20522
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 20178
+          }
+        ],
+        "outside_slots": 1,
+        "waiting": 0,
+        "admitting": 0
+      },
+      "cache": null
+    },
+    {
+      "ts": 1798074087.08,
+      "live": {
+        "state": "idle",
+        "queued": 0,
+        "phase": null,
+        "prompt_tokens": null,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": null,
+        "max_tokens": null,
+        "elapsed_s": null,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": null,
+        "reused": null,
+        "tok_s_window_s": null,
+        "parallel": 3,
+        "running": 0,
+        "slots": [
+          {
+            "slot": 0,
+            "state": "idle",
+            "held_tokens": 20320
+          },
+          {
+            "slot": 1,
+            "state": "idle",
+            "held_tokens": 20522
+          },
+          {
+            "slot": 2,
+            "state": "idle",
+            "held_tokens": 20178
+          }
+        ],
+        "outside_slots": 0,
+        "waiting": 0,
+        "admitting": 0
+      },
+      "cache": null
+    }
+  ]
+}
