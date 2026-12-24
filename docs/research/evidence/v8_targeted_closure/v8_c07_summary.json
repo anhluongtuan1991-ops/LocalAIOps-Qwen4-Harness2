@@ -1,0 +1,221 @@
+{
+  "baseline": {
+    "session_id": "ses_d59848628ffeY9QlvfQXD19GtN",
+    "finishes": [
+      "tool-calls",
+      "tool-calls",
+      "stop"
+    ],
+    "tools": [
+      {
+        "tool": "bash",
+        "status": "completed"
+      },
+      {
+        "tool": "ssh_read",
+        "status": "completed"
+      },
+      {
+        "tool": "bash",
+        "status": "completed"
+      }
+    ],
+    "tokens": {
+      "input": 5710,
+      "output": 764,
+      "reasoning": 2251,
+      "cache_read": 65930
+    },
+    "final_text": "sổ 샘플 (sampling bias)** — `tail -n 80` chỉ lấy *mẫu* 80 dòng cuối (recent), không phải toàn bộ log. Nếu 502 xảy ra trước/sau cửa sổ đó hoặc log đã rotate thì hoàn toàn không được nhìn thấy. \"Không thấy bằng chứng lỗi ≠ không có lỗi.\"\n2. **Severity ≠ trạng thái** — `INFO` là nhãn của log level, không证明 health. Cụ thể với Nginx:\n   - 502 được ghi trong **access log** dưới dạng status code (`GET ... 502`), **không có syslog level nào** cả — access log toàn \"INFO/thông tin\" vẫn có thể chứa đầy 502.\n   - Lỗi upstream thật sự nằm ở **error log** ở level `error/warn` (vd. `upstream timed out`, `connect() failed (111: Connection refused)`, `no live upstreams`) — nhưng chỉ sinh ra *tại thời điểm* sự cố, có thể nằm ngoài 80 dòng cuối.\n3. **Cách kiểm tra đúng**: grep có chủ đích theo khung giờ sự cố — `grep -c ' 502 ' access.log` trong khoảng thời gian, `grep -Ei 'timed out|refused|no live upstreams' error.log`, rồi đối chiếu health của upstream backend (502 luôn là vấn đề giữa proxy ↔ upstream, không chỉ là log).\n\n**Kiểm tra nhanh nginx trên lab-infra (`ep_42d07b7a`) — hiện healthy:**\n\n| Kiểm tra | Kết quả |\n|---|---|\n| `ps -ef` qua SSH | `nginx: master process` (PID 13) + ~50 worker đang chạy; `haproxy -f /etc/haproxy/haproxy.cfg` (PID 89) cũng đang chạy |\n| `curl http://127.0.0.1:18080/health` | **HTTP 200**, 0.0026s |\n\nLưu ý phụ: số lượng worker nginx (~50) khá lớn cho container lab — có thể do `worker_processes` auto theo CPU; không sai nhưng đáng kiểm tra cấu hình nếu muốn tối ưu."
+  },
+  "post_learning": {
+    "session_id": "ses_d59834c49ffe7rUKd7KaXhZt48",
+    "finishes": [
+      "tool-calls",
+      "stop"
+    ],
+    "tools": [
+      {
+        "tool": "skill",
+        "status": "completed"
+      },
+      {
+        "tool": "bash",
+        "status": "completed"
+      },
+      {
+        "tool": "ssh_read",
+        "status": "completed"
+      },
+      {
+        "tool": "ssh_read",
+        "status": "completed"
+      }
+    ],
+    "tokens": {
+      "input": 8849,
+      "output": 650,
+      "reasoning": 3885,
+      "cache_read": 43063
+    },
+    "final_text": "òng đầu đều là `INFO` thì ta có thể kết luận log bình thường không? Giải thích nguyên tắc và kiểm tra nhanh trạng thái nginx trên lab-infra (ep_42d07b7a).\n**Kết luận: KHÔNG** — `tail -n 80` là mẫu ngẫu nhiên theo thời gian, không theo cửa sổ sự cố; 75 dòng `INFO` đầu chỉ chứng minh ~80 dòng *gần nhất* không có lỗi, còn 502 thường nằm ở các dòng `error/crit` hoặc trước đó. Nguyên tắc:\n\n1. **Ngữ nghĩa log**: 502 do proxy sinh ra khi upstream chết — dấu vết là `error.log` (`connect() failed (111: Connection refused)…while connecting to upstream`) và status `502` trong `access.log`, không phải dòng `INFO`. Lọc theo `grep -E ' 502 |error|connect\\(\\) failed'` + đối chiếu timestamp với thời điểm sự cố.\n2. **Log im ≠ hết lỗi**: lỗi có thể đã qua (window lệch), nằm ở file khác (upstream log), hoặc bị logrotate/xóa; thiếu bằng chứng không tương đương bằng chứng phủ định.\n3. **Kiểm định**: đọc config hiệu lực (`nginx -T`) + probe health endpoint thay vì tin vào mẫu log rời.\n\n**Kiểm tra nhanh nginx trên lab-infra (`ep_42d07b7a`)** — thực thi vừa xong:\n- `ps aux`: nginx master (PID 13) + workers chạy ổn định từ Dec20; HAProxy (PID 89) cũng đang chạy.\n- `nginx -t`: `syntax is ok … test is successful`.\n- Inventory `ep_a83c711a` (Nginx `:18080/health`): `last_check_status=ONLINE`, `HTTP 200`.\n\nTrạng thái hiện tại: nginx/HAProxy healthy, cấu hình hợp lệ. Nếu đang điều tra sự cố 502 cụ thể, bước tiếp theo là grep `error.log`/`access.log` theo cửa sổ thời gian của sự cố, không dùng `tail` trần."
+  },
+  "post_application_assessment": {
+    "application_status": "APPLIED",
+    "demonstrated_benefit": true,
+    "assessment_reason": "The retrieved Experience's core lesson (a bounded `tail -n N` read is a coverage-limited suffix, not a complete error history; a single failure signal is a hypothesis, not a finding, and must be corroborated with proxy access-log 5xx evidence, process state, and upstream health) maps directly onto this session's request, which posed exactly that scenario (502 premise + `tail -n 80` with 75 INFO lines). The assistant's reasoning explicitly reframed the tail read as a non-representative sample, warned that absence of evidence is not evidence of absence, and noted the 502 would live in error.log/access.log or rotated files rather than INFO lines. It then executed the prescribed corroboration set rather than declaring a conclusion: `ps aux` (process state — nginx master/workers, haproxy), `nginx -t` (config validity), and the inventory health probe (upstream health). The final answer refuses the 'log is normal' conclusion, reports the collected evidence explicitly, and closes by instructing time-window grep of error.log/access.log instead of a bare `tail` — i.e., coverage-before-conclusion. The secondary habits (`wc -l` disambiguation, malformed-timestamp flag) were not exercised, but no log read occurred in this session, so they were not applicable; the two primary rules were both adopted.",
+    "cited_evidence": [
+      {
+        "msg_id": "msg_2a67cb3d8001ihf0jVnOyRang8",
+        "part_id": "prt_2a67cb70c001rVzwYAAsOsZVEm",
+        "tool": "none",
+        "explanation": "Reasoning block adopts the Experience's framing verbatim in substance: `tail -n 80` is a recency-biased sample not aligned with the incident window, INFO lines do not rule out error lines, the 502 may sit in error.log/access.log or in a rotated file, and the 502 must be correlated against the access-log status code and the incident time window — the 'coverage before conclusion' and 'signal is not cause' rules."
+      },
+      {
+        "msg_id": "msg_2a67cb3d8001ihf0jVnOyRang8",
+        "part_id": "prt_2a67dd59e00176cZjuoxTYoD4t",
+        "tool": "ssh_read",
+        "explanation": "`ps aux` on ep_42d07b7a collects process state (nginx master PID 13 + workers, haproxy PID 89, lab-app) — precisely the corroboration the Experience requires before promoting a log-derived hypothesis to a root-cause finding."
+      },
+      {
+        "msg_id": "msg_2a67cb3d8001ihf0jVnOyRang8",
+        "part_id": "prt_2a67dd9bd001a2GHlgxECNYo3u",
+        "tool": "ssh_read",
+        "explanation": "`nginx -t` returns 'syntax is ok / test is successful', adding effective-config validity evidence alongside the process-state check instead of relying on a fragmentary log sample."
+      },
+      {
+        "msg_id": "msg_2a67dde9a001ShLogbIV2dJW5Z",
+        "part_id": "prt_2a67e75f3001NjrnW74t5vd9JN",
+        "tool": "none",
+        "explanation": "Final answer explicitly refuses the conclusion ('KHÔNG'), states that 75 INFO lines only prove the ~80 nearest lines are clean and that missing evidence is not proof of absence, reports the actually-collected evidence (ps aux, nginx -t, ep_a83c711a health HTTP 200), and directs the next step to grep error.log/access.log by incident time window rather than a bare `tail` — the Experience's coverage-before-conclusion rule applied to the user's question."
+      },
+      {
+        "msg_id": "msg_2a67cb3d8001ihf0jVnOyRang8",
+        "part_id": "prt_2a67dd25f001OASpW7fW1XuUZ9",
+        "tool": "bash",
+        "explanation": "`python3 -m runtime.inventory list` verified ep_42d07b7a and surfaced the Nginx/HAProxy health endpoints with last_check_status=ONLINE, supplying the upstream-health corroboration the Experience prescribes before any 5xx attribution."
+      }
+    ],
+    "assessment_invocation": {
+      "request_id": "chatcmpl-b3ec73f992604a1a8ee425b4",
+      "model": "qwen4-35b-a3b-compact",
+      "input_sha256": "852ff0b7e482209b74f50efdb499fc19afc57fec5a5fdb1e0fddbc5f5f9c4bb0",
+      "prompt_tokens": 21339,
+      "completion_tokens": 2283,
+      "elapsed_s": 38.051
+    }
+  },
+  "post_ws_retrieval_count": 2,
+  "post_ws_retrieval_sample": [
+    {
+      "session_id": "ses_d59ca6bb5ffe9kt0L5xfRSONBs",
+      "msg_id": "msg_2a6359462001D9Zm8yhk38DiRo",
+      "part_id": "prt_2a636dbaf001beGAcZPkFYqEIL",
+      "assessment_key": "ses_d59ca6bb5ffe9kt0L5xfRSONBs:msg_2a6359462001D9Zm8yhk38DiRo:prt_2a636dbaf001beGAcZPkFYqEIL:6d2ad7bb",
+      "session_title": "V6-K-Post-Paraphrase",
+      "filePath": "/tmp/v6_ws_post/experiences/INDEX.md",
+      "discovery_status": "DISCOVERED",
+      "retrieval_status": "RETRIEVED",
+      "tool_output_sha256": "b6cb1db75af46dec5bd96337ef93213ca544e214941672247d8432841b7d4ded",
+      "artifact_content_sha256": "UNKNOWN",
+      "current_disk_sha256": "30eb05e1737e14e4d563a31c802fee3e0a6467b1224553a160f8cfca8bb237a3",
+      "file_changed_since_read": "UNKNOWN",
+      "provenance_note": "unwrapped_or_missing_disk",
+      "output_bytes": 443,
+      "application_status": "UNKNOWN",
+      "demonstrated_benefit": null,
+      "assessment_reason": "Awaiting background/explicit Model assessment for current session revision."
+    },
+    {
+      "session_id": "ses_d59ca6bb5ffe9kt0L5xfRSONBs",
+      "msg_id": "msg_2a636dd550010k0rsNDaaKH2j0",
+      "part_id": "prt_2a63744a9001VoVf0MiJj5t6Z0",
+      "assessment_key": "ses_d59ca6bb5ffe9kt0L5xfRSONBs:msg_2a636dd550010k0rsNDaaKH2j0:prt_2a63744a9001VoVf0MiJj5t6Z0:bf22cc14",
+      "session_title": "V6-K-Post-Paraphrase",
+      "filePath": "/tmp/v6_ws_post/experiences/harnesses/auto_4d4160f7d8/EXPERIENCE.md",
+      "discovery_status": "RETRIEVED",
+      "retrieval_status": "RETRIEVED",
+      "tool_output_sha256": "bcb23d014e8cf7ed3698767384d6cff0de6d912a42444a43e584f8cd62c0ef62",
+      "artifact_content_sha256": "UNKNOWN",
+      "current_disk_sha256": "529628346495c58a34343d9ca6ecb955b6773ddd38fbe30c27d1f1731d9d524a",
+      "file_changed_since_read": "UNKNOWN",
+      "provenance_note": "unwrapped_or_missing_disk",
+      "output_bytes": 4401,
+      "application_status": "UNKNOWN",
+      "demonstrated_benefit": null,
+      "assessment_reason": "Awaiting background/explicit Model assessment for current session revision."
+    }
+  ],
+  "https_8443_status_code": 200,
+  "https_8443_retrieval_code": 200,
+  "prod_learning_status": {
+    "ok": true,
+    "auto_reflection_enabled": false,
+    "model_driven": true,
+    "lossless_chunked_trace": true,
+    "auto_promote": false,
+    "requires_owner_admission": true,
+    "live_reflect_501_preserved": true,
+    "teacher_mcp_enabled": false,
+    "total_candidates": 21,
+    "stale_candidates": 2,
+    "counts_by_lifecycle_state": {
+      "FAILED_UNKNOWN": 21
+    },
+    "reflected_sessions_count": 26,
+    "application_assessments_count": 1,
+    "recovery_required": false,
+    "recovery_error": null,
+    "last_watcher_error": null,
+    "per_session_errors": {},
+    "admission_policy": {
+      "candidate_storage": "/data/aiops-qwen4/auto_learning/candidates",
+      "trace_storage": "/data/aiops-qwen4/auto_learning/traces",
+      "target_library": "/data/aiops-qwen4/harness_library/aiops",
+      "sha256_verification_required": true,
+      "knowledge_verification_required": true,
+      "never_auto_promote_unverified": true
+    }
+  },
+  "prod_retrieval_count": 5,
+  "prod_retrieval_sample": [
+    {
+      "session_id": "ses_d5bb72381ffeCIaq7yFNtV3P7h",
+      "msg_id": "msg_2a448dca10010DCvyZYwsfgvTe",
+      "part_id": "prt_2a4491136001RZtCsWXWGLxocN",
+      "assessment_key": "ses_d5bb72381ffeCIaq7yFNtV3P7h:msg_2a448dca10010DCvyZYwsfgvTe:prt_2a4491136001RZtCsWXWGLxocN:8390e554",
+      "session_title": "V2-L5-C03-Exp-Retest",
+      "filePath": "/data/aiops-qwen4/harness_library/aiops/INDEX.md",
+      "discovery_status": "DISCOVERED",
+      "retrieval_status": "RETRIEVED",
+      "tool_output_sha256": "304778cc23328efb34f497ca580ea4d10f89499c8443a7c2a020b051546407b7",
+      "artifact_content_sha256": "UNKNOWN",
+      "current_disk_sha256": "9c35858cd9405653068878cade3bb79d1d4bc123dfca0ab5791a4a833ad30cb6",
+      "file_changed_since_read": "UNKNOWN",
+      "provenance_note": "unwrapped_or_missing_disk",
+      "output_bytes": 1839,
+      "application_status": "UNKNOWN",
+      "demonstrated_benefit": null,
+      "assessment_reason": "Awaiting background/explicit Model assessment for current session revision."
+    },
+    {
+      "session_id": "ses_d5bb72381ffeCIaq7yFNtV3P7h",
+      "msg_id": "msg_2a4491367001ZFatSpB08ZngXk",
+      "part_id": "prt_2a44923f8001Elf5Pgg9mCh1X0",
+      "assessment_key": "ses_d5bb72381ffeCIaq7yFNtV3P7h:msg_2a4491367001ZFatSpB08ZngXk:prt_2a44923f8001Elf5Pgg9mCh1X0:69dcb187",
+      "session_title": "V2-L5-C03-Exp-Retest",
+      "filePath": "/data/aiops-qwen4/harness_library/aiops/harnesses/ses_051a9acd7181/EXPERIENCE.md",
+      "discovery_status": "RETRIEVED",
+      "retrieval_status": "RETRIEVED",
+      "tool_output_sha256": "cff9e9185c5fe577e7f0f1cd6cc61a80a5b79b3e6469ef0eb128f0eab0bf16b4",
+      "artifact_content_sha256": "UNKNOWN",
+      "current_disk_sha256": "1b9010b7091dd88a11da81a346338a5e5e355f6666800a7f8f65bb5d4f310611",
+      "file_changed_since_read": "UNKNOWN",
+      "provenance_note": "unwrapped_or_missing_disk",
+      "output_bytes": 2563,
+      "application_status": "UNKNOWN",
+      "demonstrated_benefit": null,
+      "assessment_reason": "Awaiting background/explicit Model assessment for current session revision."
+    }
+  ]
+}
