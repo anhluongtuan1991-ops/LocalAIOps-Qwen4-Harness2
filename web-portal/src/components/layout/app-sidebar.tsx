@@ -116,7 +116,19 @@ export function AppSidebar() {
                 size='sm'
                 variant='ghost'
                 className='h-6 gap-1 px-1.5 text-xs text-slate-700 hover:bg-slate-100'
-                onClick={ensureChatRoute}
+                onClick={() => {
+                  try {
+                    window.sessionStorage?.removeItem('aiops_active_session_id')
+                    const url = new URL(window.location.href)
+                    if (url.searchParams.has('session')) {
+                      url.searchParams.delete('session')
+                      window.history.replaceState(null, '', url.toString())
+                    }
+                  } catch {
+                    // ignore
+                  }
+                  ensureChatRoute()
+                }}
               >
                 <Plus className='size-3.5' />
                 <span>Phiên mới</span>

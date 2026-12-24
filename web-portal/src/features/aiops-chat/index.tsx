@@ -384,6 +384,21 @@ export function AiopsChatPage() {
     threadState.sessionId ??
     (IS_ROUND_A_MOCK ? 'ses_demo_lab_01' : '')
 
+  useEffect(() => {
+    if (IS_ROUND_A_MOCK || typeof window === 'undefined') return
+    if (!activeSessionId || activeSessionId.startsWith('__')) return
+    try {
+      window.sessionStorage?.setItem('aiops_active_session_id', activeSessionId)
+      const url = new URL(window.location.href)
+      if (url.searchParams.get('session') !== activeSessionId) {
+        url.searchParams.set('session', activeSessionId)
+        window.history.replaceState(null, '', url.toString())
+      }
+    } catch {
+      // ignore storage/history errors
+    }
+  }, [activeSessionId])
+
   const openCatalogTab = useCallback((kind: PanelTabKind) => {
       const template = CATALOG_TABS[kind]
       setTabs((prev) => {
@@ -922,22 +937,22 @@ export function AiopsChatPage() {
   return (
     <>
       <Header fixed className='border-b border-slate-200 bg-white'>
-        <div className='flex w-full items-center justify-between gap-2'>
-          <div className='flex items-center gap-2'>
-            <h1 className='text-sm font-semibold text-slate-900 sm:text-base'>
+        <div className='flex w-full min-w-0 items-center justify-between gap-2'>
+          <div className='flex min-w-0 flex-1 flex-wrap items-center gap-1.5 sm:gap-2'>
+            <h1 className='shrink-0 text-sm font-semibold text-slate-900 sm:text-base'>
               Trợ lý AIOps
             </h1>
             <Badge
               variant='outline'
               title={lockLabel}
-              className={`max-w-[135px] truncate px-2 py-0 text-[11px] font-normal opacity-90 sm:max-w-none ${lockBadgeClass}`}
+              className={`max-w-[120px] truncate px-2 py-0 text-[11px] font-normal opacity-90 sm:max-w-none ${lockBadgeClass}`}
             >
               {lockLabel}
             </Badge>
             {aiStateBadge && (
               <Badge
                 variant='outline'
-                className={`px-2 py-0 text-[11px] font-normal opacity-85 ${aiStateBadge.className}`}
+                className={`max-w-[110px] truncate px-2 py-0 text-[11px] font-normal opacity-85 sm:max-w-none ${aiStateBadge.className}`}
               >
                 {aiStateBadge.label}
               </Badge>
@@ -947,7 +962,7 @@ export function AiopsChatPage() {
             type='button'
             variant={panelOpen ? 'secondary' : 'outline'}
             size='sm'
-            className='h-8 gap-1.5 border-slate-200 text-xs'
+            className='h-8 shrink-0 gap-1.5 border-slate-200 text-xs'
             onClick={toggleHeaderEvidence}
             aria-label='Mở bảng bằng chứng và tài nguyên'
           >
