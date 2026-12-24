@@ -1114,7 +1114,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/learning/retrieval-evidence":
             oc_url = os.environ.get("OPENCODE_SERVE_URL", "http://127.0.0.1:4096")
             ws_dir = str(DEFAULT_DATA_DIR / "workspace" / "portal_live")
-            self._send_json(200, {"ok": True, "items": collect_opencode_retrieval_evidence(oc_url, ws_dir)})
+            self._send_json(200, {"ok": True, "items": collect_opencode_retrieval_evidence(oc_url, ws_dir, store=AUTO_LEARNING_STORE)})
             return
         if path.startswith("/api/files/"):
             target = _safe_contained_file(DEFAULT_DATA_DIR / "workspace", path[len("/api/files/"):])
@@ -1795,6 +1795,26 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200 if res.get("ok") else 409, res)
                 return
 
+            if path.startswith("/api/learning/sessions/") and path.endswith("/assess-application"):
+                self._read_json()
+                sid = path.split("/")[4]
+                oc_url = os.environ.get("OPENCODE_SERVE_URL", "http://127.0.0.1:4096").rstrip("/")
+                ws_dir = str(DEFAULT_DATA_DIR / "workspace" / "portal_live")
+                qdir = urllib.parse.quote(ws_dir, safe="")
+                import urllib.request as _ur
+                with _ur.urlopen(f"{oc_url}/session/{urllib.parse.quote(sid, safe='')}/message?directory={qdir}", timeout=10) as r:
+                    msgs = json.loads(r.read().decode("utf-8", errors="replace"))
+                title = ""
+                try:
+                    with _ur.urlopen(f"{oc_url}/session/{urllib.parse.quote(sid, safe='')}?directory={qdir}", timeout=5) as r2:
+                        sinfo = json.loads(r2.read().decode("utf-8", errors="replace"))
+                        title = str((sinfo or {}).get("title") or "")
+                except Exception:
+                    pass
+                items = AUTO_LEARNING_STORE.assess_session_retrievals(sid, msgs or [], session_title=title)
+                self._send_json(200, {"ok": True, "session_id": sid, "assessments": items})
+                return
+
             self._send_json(404, {"error": "not_found", "message": f"Route not found: {path}"})
         except Exception as exc:
             self._send_json(400, {"ok": False, "error": f"{type(exc).__name__}: {exc}", "message": str(exc)})
@@ -1870,6 +1890,7 @@ def _auto_learning_watcher() -> None:
                         msgs = json.loads(rm.read().decode("utf-8", errors="replace")) or []
                     if AUTO_LEARNING_STORE.needs_reflection(sid, msgs):
                         AUTO_LEARNING_STORE.record_from_session(sid, msgs, session_title=str(s.get("title") or ""))
+                    AUTO_LEARNING_STORE.assess_session_retrievals(sid, msgs, session_title=str(s.get("title") or ""))
                     LEARNING_PER_SESSION_ERRORS.pop(sid, None)
                 except Exception as sess_exc:
                     LEARNING_PER_SESSION_ERRORS[sid] = f"{type(sess_exc).__name__}: {sess_exc}"

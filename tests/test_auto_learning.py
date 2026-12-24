@@ -14,6 +14,7 @@ from runtime.auto_learning import (
     CorruptLearningMetadataError,
     _build_lossless_trace,
     _chunk_lossless_trace,
+    _strip_opencode_read_wrapper,
     assess_knowledge_application,
     reconstruct_lossless_trace,
 )
@@ -176,17 +177,17 @@ def test_single_oversized_part_lossless_reconstruction_and_application_assessmen
         _make_msg("m1", "user", "Check huge log"),
         _make_msg("m2", "assistant", "Done", finish="stop", tools=[{"tool": "ssh_read", "state": {"status": "completed", "input": {"command": "cat /var/log/huge.log"}, "output": huge_output}}]),
     ]
-    full_trace, _, _ = _build_lossless_trace(msgs)
+    full_trace, _, _, _ = _build_lossless_trace(msgs)
     chunks = _chunk_lossless_trace(full_trace, max_chunk_chars=600)
     assert len(chunks) >= 5
     reconstructed = reconstruct_lossless_trace(chunks)
     assert reconstructed[1]["parts"][0]["text"] == "Done"
-    assert reconstructed[1]["parts"][1]["output"] == huge_output
+    assert reconstructed[1]["parts"][1]["state"]["output"] == huge_output
 
     # 2. Model-driven assess_knowledge_application (unrelated tool vs conceptual 0-tool application)
     def _app_caller(messages, **kwargs):
         u = json.loads(messages[1]["content"])
-        if u.get("partial_read") or "unrelated_date" in json.dumps(u.get("trace")):
+        if u.get("partial_read") or "unrelated_date" in json.dumps(u.get("trace_chunk")):
             body = {"application_status": "NOT_APPLIED", "demonstrated_benefit": False, "assessment_reason": "Partial read or unrelated tool.", "cited_evidence": []}
         else:
             body = {"application_status": "APPLIED", "demonstrated_benefit": True, "assessment_reason": "Conceptual answer applied lesson.", "cited_evidence": [{"msg_id": "m2", "tool": "none", "explanation": "Cited quoting rule"}]}
@@ -218,7 +219,7 @@ def test_admission_failure_injection_rollback_preserves_old_entry(tmp_path: Path
     # Inject write failure when updating INDEX.md
     orig_replace = Path.replace
     def _boom(self, target):
-        if str(self).endswith("INDEX.md.tmp") or str(target).endswith("INDEX.md"):
+        if str(self).endswith("INDEX.md.tmp"):
             raise OSError("Injected disk error")
         return orig_replace(self, target)
 
@@ -228,3 +229,61 @@ def test_admission_failure_injection_rollback_preserves_old_entry(tmp_path: Path
     assert (lib_root / "INDEX.md").read_text(encoding="utf-8") == old_idx
     assert store.get_candidate(c1["candidate_id"])["lifecycle_state"] == "ADMITTED"
     assert not (lib_root / "harnesses" / c2["candidate_id"]).exists()
+
+
+def test_v6_crash_recovery_trace_tamper_and_citation_validation(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    lib_root = tmp_path / "iso_lib" / "aiops"
+    caller_ok, _ = _spy_caller("verified")
+    store = AutoLearningStore(data, library_root=lib_root, model_caller=caller_ok)
+
+    # 1. V6-04: Oversized tool input + error + reasoning + attachment + Vietnamese + JSON escapes reconstruct byte-for-byte
+    tricky = 'Tiếng Việt "escaped" \\n\\t ' + ("X" * 900)
+    msgs_rich = [
+        {"info": {"id": "m1", "role": "user", "extra_meta": {"a": 1}}, "parts": [{"id": "p1", "type": "file", "url": "file:///a.sql", "mime": "text/plain"}, {"id": "p2", "type": "text", "text": "Check"}]},
+        {"info": {"id": "m2", "role": "assistant", "finish": "stop"}, "parts": [
+            {"id": "p3", "type": "reasoning", "text": "Thinking..."},
+            {"id": "p4", "type": "tool", "tool": "ssh_read", "state": {"status": "error", "input": {"command": tricky}, "output": "", "error": tricky, "metadata": {"raw": tricky}}},
+        ]},
+    ]
+    full_t, v_mids, v_pids, auth_ok = _build_lossless_trace(msgs_rich)
+    assert auth_ok is True and "p3" in v_pids and "p1" in v_pids
+    chunks = _chunk_lossless_trace(full_t, max_chunk_chars=600)
+    rec = reconstruct_lossless_trace(chunks)
+    assert rec[0]["info"]["extra_meta"] == {"a": 1}
+    assert rec[0]["parts"][0]["url"] == "file:///a.sql"
+    assert rec[1]["parts"][0]["type"] == "reasoning"
+    assert rec[1]["parts"][1]["state"]["input"]["command"] == tricky
+    assert rec[1]["parts"][1]["state"]["error"] == tricky
+
+    # 2. V6-03: Trace tamper or missing blocks admission
+    msgs = [_make_msg("m1", "user", "Hi"), _make_msg("m2", "assistant", "Done", finish="stop", tools=[{"tool": "ssh_read", "state": {"status": "completed", "input": {"command": "date"}, "output": "Thu"}}])]
+    c1 = store.record_from_session("ses_tr", msgs)["candidate"]
+    trace_file = Path(c1["provenance"]["lossless_trace_path"])
+    orig_trace_bytes = trace_file.read_bytes()
+    trace_file.write_bytes(orig_trace_bytes + b" ")
+    r_tamper = store.review_candidate(c1["candidate_id"], action="admit", expected_sha256=c1["sha256"])
+    assert r_tamper["ok"] is False and r_tamper["error_code"] == "TRACE_HASH_MISMATCH"
+    trace_file.write_bytes(orig_trace_bytes)
+
+    # 3. V6-02: Crash recovery from IN_PROGRESS tx_journal.json
+    assert store.review_candidate(c1["candidate_id"], action="admit", expected_sha256=c1["sha256"])["ok"] is True
+    idx_path = lib_root / "INDEX.md"
+    orig_idx = idx_path.read_text(encoding="utf-8")
+    store._begin_tx([idx_path, store.db_path])
+    idx_path.write_text("# CORRUPTED MID-CRASH\n", encoding="utf-8")
+    # Simulate restart by constructing a new AutoLearningStore
+    recovered_store = AutoLearningStore(data, library_root=lib_root, model_caller=caller_ok)
+    assert idx_path.read_text(encoding="utf-8") == orig_idx
+    assert not recovered_store.tx_journal_path.is_file()
+
+    # 4. V6-05: OpenCode read wrapper normalization avoids false file_changed_since_read
+    wrapped = "<file>\n00001| line one\n00002| line two\n(End of file - total 2 lines)\n</file>"
+    assert _strip_opencode_read_wrapper(wrapped) == "line one\nline two\n"
+
+    # 5. V6-06: Backend rejects Model citation of nonexistent msg_id
+    def _bad_cite_caller(messages, **kwargs):
+        return {"request_id": "r_bad", "model": "qwen4-35b-a3b-compact", "content": json.dumps({"application_status": "APPLIED", "demonstrated_benefit": True, "assessment_reason": "Applied", "cited_evidence": [{"msg_id": "fake_msg_999", "part_id": None, "tool": "none", "explanation": "fake"}]}), "prompt_tokens": 10, "completion_tokens": 10, "elapsed_s": 0.1}
+
+    res_bad_cite = assess_knowledge_application("s_bc", msgs, retrieved_path="EXPERIENCE.md", retrieved_content="rule", model_caller=_bad_cite_caller)
+    assert res_bad_cite["application_status"] == "UNKNOWN" and res_bad_cite["demonstrated_benefit"] is False

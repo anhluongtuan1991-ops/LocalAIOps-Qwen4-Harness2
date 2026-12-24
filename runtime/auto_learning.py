@@ -1,16 +1,19 @@
-"""Model-Driven Automatic Learning & Knowledge Lifecycle (compatible with Harness² 39/39).
+"""Model-Driven Automatic Learning & Knowledge Lifecycle (V6 Target Closure).
 
-Implements MD-01 through MD-08 and the Content Integrity Mandate:
-- Lossless raw trace storage + chunked Model inspection (zero silent slicing).
-- Strict JSON type checking for all Model outputs.
-- Independent Model Knowledge Verification + bounded Self-Correction loop.
-- Full relevant catalog semantic deduplication (no arbitrary last-20 cutoff).
-- Supersession ONLY upon successful authorized Owner admission with rollback.
-- Exact artifact SHA-256 & source revision binding on admission.
-- Per-session locking, revision checkpoints, and chat-priority watcher yielding.
+Implements V6-01 through V6-07:
+- V6-01: Persistent revision-based Application Assessment (never inferred on GET).
+- V6-02: Write-ahead transaction journal (tx_journal.json) + atomic rollback + crash recovery.
+- V6-03: Re-compute actual lossless raw trace SHA-256 on disk before admission.
+- V6-04: 100% lossless trace preservation (all info fields, all parts, reasoning, attachments, metadata)
+         + reconstructable chunking for oversized input/output/error/metadata/text.
+- V6-05: Artifact revision provenance distinguishing tool_output_sha256 vs artifact_content_sha256 vs disk.
+- V6-06: Backend validation of Model-cited msg_id/part_id/tool/chronology in Application Assessment.
+- V6-07: Full-request context budget calculation (system + catalog + evidence + output reserve).
 """
 from __future__ import annotations
 
+import base64
+import copy
 import hashlib
 import json
 import os
@@ -37,10 +40,12 @@ LEARNING_CATEGORIES = (
 DEFAULT_STRATA_CHAT_URL = os.environ.get("AIOPS_STRATA_CHAT_URL", "http://127.0.0.1:8080/v1/chat/completions")
 DEFAULT_MODEL_ID = os.environ.get("AIOPS_LEARNING_MODEL", "qwen4-35b-a3b-compact")
 DEFAULT_TRACE_CHUNK_CHARS = int(os.environ.get("AIOPS_LEARNING_CHUNK_CHARS", "120000"))
+DEFAULT_CONTEXT_BUDGET_CHARS = int(os.environ.get("AIOPS_LEARNING_CONTEXT_CHARS", "400000"))
+DEFAULT_OUTPUT_RESERVE_CHARS = 32768
 
 
 class CorruptLearningMetadataError(RuntimeError):
-    """Raised when auto_learning/candidates.json exists but is corrupt JSON."""
+    """Raised when auto_learning/candidates.json or tx_journal.json is corrupt."""
 
 
 def _now_iso() -> str:
@@ -141,13 +146,14 @@ def default_strata_model_caller(
     }
 
 
-def _build_lossless_trace(messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], set[str], bool]:
-    """Build a 100% lossless trace (zero character/line truncation) with authoritative message IDs."""
+def _build_lossless_trace(messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], set[str], set[str], bool]:
+    """V6-04: Preserve 100% of raw message info, all parts (text/reasoning/tool/attachment/unknown), IDs & metadata."""
     trace_out: list[dict[str, Any]] = []
     valid_msg_ids: set[str] = set()
+    valid_part_ids: set[str] = set()
     all_authoritative_ids = True
     for idx, msg in enumerate(messages):
-        info = msg.get("info") or {}
+        info = copy.deepcopy(msg.get("info") or {})
         raw_mid = info.get("id")
         if isinstance(raw_mid, str) and raw_mid.strip():
             mid = raw_mid.strip()
@@ -157,41 +163,53 @@ def _build_lossless_trace(messages: list[dict[str, Any]]) -> tuple[list[dict[str
             auth_id = False
             all_authoritative_ids = False
         valid_msg_ids.add(mid)
-        role = str(info.get("role") or "")
-        finish = str(info.get("finish") or "")
         parts_out: list[dict[str, Any]] = []
-        for part in (msg.get("parts") or []):
-            ptype = part.get("type")
-            if ptype == "text":
-                txt = str(part.get("text") or "")
-                if txt.strip():
-                    parts_out.append({"type": "text", "text": txt})
-            elif ptype == "tool":
-                st = part.get("state") or {}
-                parts_out.append(
-                    {
-                        "type": "tool",
-                        "tool": str(part.get("tool") or ""),
-                        "status": str(st.get("status") or ""),
-                        "input": st.get("input"),
-                        "output": str(st.get("output") or ""),
-                        "error": str(st.get("error") or ""),
-                    }
-                )
+        for p_idx, part in enumerate(msg.get("parts") or []):
+            p_copy = copy.deepcopy(part)
+            pid = p_copy.get("id")
+            if isinstance(pid, str) and pid.strip():
+                valid_part_ids.add(pid.strip())
+            else:
+                p_copy.setdefault("part_index", p_idx)
+            parts_out.append(p_copy)
         trace_out.append(
             {
                 "msg_id": mid,
                 "authoritative_id_present": auth_id,
-                "role": role,
-                "finish": finish,
+                "info": info,
+                "role": str(info.get("role") or ""),
+                "finish": str(info.get("finish") or ""),
                 "parts": parts_out,
             }
         )
-    return trace_out, valid_msg_ids, all_authoritative_ids
+    return trace_out, valid_msg_ids, valid_part_ids, all_authoritative_ids
+
+
+def _split_oversized_part(msg: dict[str, Any], p_idx: int, part: dict[str, Any], max_chunk_chars: int) -> list[dict[str, Any]]:
+    """Split any oversized part (huge text, tool.state.output/error/input/metadata, attachment) losslessly."""
+    part_json_str = json.dumps(part, ensure_ascii=False)
+    slice_sz = max(200, max_chunk_chars - 350)
+    total_slices = max(1, (len(part_json_str) + slice_sz - 1) // slice_sz)
+    out: list[dict[str, Any]] = []
+    for s_idx in range(total_slices):
+        seg = part_json_str[s_idx * slice_sz : (s_idx + 1) * slice_sz]
+        out.append(
+            {
+                "msg_id": msg["msg_id"],
+                "authoritative_id_present": msg["authoritative_id_present"],
+                "info": msg["info"] if s_idx == 0 else None,
+                "part_slice": f"{p_idx + 1}/{len(msg['parts'])}",
+                "raw_part_json_slice": f"{s_idx + 1}/{total_slices}",
+                "role": msg["role"],
+                "finish": msg["finish"],
+                "raw_part_chunk": seg,
+            }
+        )
+    return out
 
 
 def _chunk_lossless_trace(full_trace: list[dict[str, Any]], max_chunk_chars: int) -> list[list[dict[str, Any]]]:
-    """Split lossless trace into sequential chunks; even a single oversized part is split reconstructably."""
+    """Split lossless trace into sequential chunks without dropping any message, part, or field."""
     if max_chunk_chars <= 0:
         max_chunk_chars = DEFAULT_TRACE_CHUNK_CHARS
     chunks: list[list[dict[str, Any]]] = []
@@ -210,55 +228,38 @@ def _chunk_lossless_trace(full_trace: list[dict[str, Any]], max_chunk_chars: int
 
     for msg in full_trace:
         msg_json = json.dumps(msg, ensure_ascii=False)
-        mlen = len(msg_json)
-        if mlen <= max_chunk_chars:
+        if len(msg_json) <= max_chunk_chars:
             _push_item(msg)
             continue
         parts = msg.get("parts") or []
+        if not parts:
+            _push_item(msg)
+            continue
         for p_idx, part in enumerate(parts):
-            plen = len(json.dumps(part, ensure_ascii=False))
-            if plen <= max_chunk_chars:
-                _push_item(
-                    {
-                        "msg_id": msg["msg_id"],
-                        "authoritative_id_present": msg["authoritative_id_present"],
-                        "part_slice": f"{p_idx + 1}/{len(parts)}",
-                        "role": msg["role"],
-                        "finish": msg["finish"],
-                        "parts": [part],
-                    }
-                )
+            part_wrap = {
+                "msg_id": msg["msg_id"],
+                "authoritative_id_present": msg["authoritative_id_present"],
+                "info": msg["info"] if p_idx == 0 else None,
+                "part_slice": f"{p_idx + 1}/{len(parts)}",
+                "role": msg["role"],
+                "finish": msg["finish"],
+                "parts": [part],
+            }
+            if len(json.dumps(part_wrap, ensure_ascii=False)) <= max_chunk_chars:
+                _push_item(part_wrap)
             else:
-                # Single oversized part (e.g. huge tool output or long text): split losslessly into reconstructable slices
-                field_key = "text" if part.get("type") == "text" else "output"
-                raw_str = str(part.get(field_key) or "")
-                slice_sz = max(200, max_chunk_chars - 300)
-                total_slices = max(1, (len(raw_str) + slice_sz - 1) // slice_sz)
-                for s_idx in range(total_slices):
-                    seg = raw_str[s_idx * slice_sz : (s_idx + 1) * slice_sz]
-                    part_copy = dict(part)
-                    part_copy[field_key] = seg
-                    _push_item(
-                        {
-                            "msg_id": msg["msg_id"],
-                            "authoritative_id_present": msg["authoritative_id_present"],
-                            "part_slice": f"{p_idx + 1}/{len(parts)}",
-                            "field_slice": f"{field_key}:{s_idx + 1}/{total_slices}",
-                            "role": msg["role"],
-                            "finish": msg["finish"],
-                            "parts": [part_copy],
-                        }
-                    )
+                for sub_item in _split_oversized_part(msg, p_idx, part, max_chunk_chars):
+                    _push_item(sub_item)
     if cur_chunk:
         chunks.append(cur_chunk)
     return chunks or [[]]
 
 
 def reconstruct_lossless_trace(chunks: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
-    """Reconstruct exact messages/parts from chunked lossless trace (for integrity verification)."""
+    """Reconstruct exact messages/info/parts byte-for-byte from chunked lossless trace."""
     by_msg: list[dict[str, Any]] = []
     msg_map: dict[str, dict[str, Any]] = {}
-    part_buf: dict[tuple[str, str], dict[str, Any]] = {}
+    raw_part_buf: dict[tuple[str, str], list[str]] = {}
 
     for chunk in chunks:
         for item in chunk:
@@ -267,29 +268,43 @@ def reconstruct_lossless_trace(chunks: list[list[dict[str, Any]]]) -> list[dict[
                 msg_obj = {
                     "msg_id": mid,
                     "authoritative_id_present": item.get("authoritative_id_present", True),
+                    "info": item.get("info") if item.get("info") is not None else {},
                     "role": item.get("role", ""),
                     "finish": item.get("finish", ""),
                     "parts": [],
                 }
                 msg_map[mid] = msg_obj
                 by_msg.append(msg_obj)
+            elif not msg_map[mid].get("info") and item.get("info"):
+                msg_map[mid]["info"] = item["info"]
+
             if "part_slice" not in item:
+                msg_map[mid]["parts"].extend(item.get("parts") or [])
+            elif "raw_part_json_slice" not in item:
                 msg_map[mid]["parts"].extend(item.get("parts") or [])
             else:
                 ps = str(item["part_slice"])
-                p_part = (item.get("parts") or [{}])[0]
                 key = (mid, ps)
-                if "field_slice" not in item:
-                    msg_map[mid]["parts"].append(p_part)
-                else:
-                    fkey = str(item["field_slice"]).split(":", 1)[0]
-                    if key not in part_buf:
-                        base_p = dict(p_part)
-                        part_buf[key] = base_p
-                        msg_map[mid]["parts"].append(base_p)
-                    else:
-                        part_buf[key][fkey] = str(part_buf[key].get(fkey) or "") + str(p_part.get(fkey) or "")
+                raw_part_buf.setdefault(key, []).append(str(item.get("raw_part_chunk") or ""))
+                s_cur, s_tot = str(item["raw_part_json_slice"]).split("/", 1)
+                if s_cur == s_tot:
+                    full_part = json.loads("".join(raw_part_buf[key]))
+                    msg_map[mid]["parts"].append(full_part)
     return by_msg
+
+
+def _compute_effective_chunk_chars(
+    *,
+    requested_max_chars: int,
+    sys_prompt: str,
+    catalog_view: list[dict[str, Any]],
+    total_budget_chars: int = DEFAULT_CONTEXT_BUDGET_CHARS,
+    output_reserve_chars: int = DEFAULT_OUTPUT_RESERVE_CHARS,
+) -> int:
+    """V6-07: Compute safe evidence chunk budget accounting for system prompt, catalog, and output reserve."""
+    overhead = len(sys_prompt) + len(json.dumps(catalog_view, ensure_ascii=False)) + 2048
+    available = max(1000, total_budget_chars - output_reserve_chars - overhead)
+    return min(requested_max_chars, available) if requested_max_chars > 0 else available
 
 
 def is_session_complete(messages: list[dict[str, Any]]) -> tuple[bool, str]:
@@ -341,14 +356,34 @@ def model_reflect_session(
     if not complete:
         return {"eligible": False, "retry_pending": True, "reason": comp_reason}
 
-    full_trace, valid_msg_ids, all_auth_ids = _build_lossless_trace(messages)
+    full_trace, valid_msg_ids, _, all_auth_ids = _build_lossless_trace(messages)
     raw_trace_bytes = json.dumps(messages, sort_keys=True, ensure_ascii=False).encode("utf-8")
     raw_trace_sha = _sha256_bytes(raw_trace_bytes)
     full_trace_chars = len(json.dumps(full_trace, ensure_ascii=False))
     last_msg_id = full_trace[-1]["msg_id"]
 
-    chunks = _chunk_lossless_trace(full_trace, max_chunk_chars)
+    sys_msg = (
+        "You are an AIOps Knowledge Reflection & Semantic Deduplication analyst. "
+        "Analyze the complete lossless conversation trace (and any prior chunk findings) and return ONLY a single valid JSON object. "
+        "Strict types required: "
+        "`should_learn` (boolean true/false, NEVER string), "
+        "`category` (one of: " + ", ".join(LEARNING_CATEGORIES) + "), "
+        "`title` (string), `cue` (string), "
+        "`applicability_conditions` (array of strings), "
+        "`generalized_lesson` (string), "
+        "`ephemeral_observations` (array of strings for volatile PIDs/timestamps/counts), "
+        "`evidence_citations` (array of {\"msg_id\": string, \"tool\": string, \"claim\": string, \"verified_by_output\": boolean}), "
+        "`semantic_relation` (\"unique\"|\"duplicate\"|\"supersedes\"|\"contradicts\"), "
+        "`target_id` (string or null), `relation_reason` (string). "
+        "If `correction_feedback` is provided, revise the lesson to remove or fix any unsupported claims using ONLY facts proven in the trace."
+    )
     catalog_view = _build_full_catalog_view(existing_catalog)
+    eff_chunk_chars = _compute_effective_chunk_chars(
+        requested_max_chars=max_chunk_chars,
+        sys_prompt=sys_msg,
+        catalog_view=catalog_view,
+    )
+    chunks = _chunk_lossless_trace(full_trace, eff_chunk_chars)
 
     prior_notes: list[dict[str, Any]] = []
     invocations: list[dict[str, Any]] = []
@@ -393,21 +428,6 @@ def model_reflect_session(
             prior_notes.append(note_obj)
             continue
 
-        sys_msg = (
-            "You are an AIOps Knowledge Reflection & Semantic Deduplication analyst. "
-            "Analyze the complete lossless conversation trace (and any prior chunk findings) and return ONLY a single valid JSON object. "
-            "Strict types required: "
-            "`should_learn` (boolean true/false, NEVER string), "
-            "`category` (one of: " + ", ".join(LEARNING_CATEGORIES) + "), "
-            "`title` (string), `cue` (string), "
-            "`applicability_conditions` (array of strings), "
-            "`generalized_lesson` (string), "
-            "`ephemeral_observations` (array of strings for volatile PIDs/timestamps/counts), "
-            "`evidence_citations` (array of {\"msg_id\": string, \"tool\": string, \"claim\": string, \"verified_by_output\": boolean}), "
-            "`semantic_relation` (\"unique\"|\"duplicate\"|\"supersedes\"|\"contradicts\"), "
-            "`target_id` (string or null), `relation_reason` (string). "
-            "If `correction_feedback` is provided, revise the lesson to remove or fix any unsupported claims using ONLY facts proven in the trace."
-        )
         u_payload_obj: dict[str, Any] = {
             "session_id": session_id,
             "session_title": session_title,
@@ -440,6 +460,7 @@ def model_reflect_session(
         "chunks_viewed": chunks_viewed,
         "full_coverage": chunks_viewed == len(chunks),
         "authoritative_msg_ids_complete": all_auth_ids,
+        "effective_chunk_chars": eff_chunk_chars,
     }
     primary_inv = invocations[-1] if invocations else {}
     should_learn = _require_bool(final_parsed, "should_learn")
@@ -548,18 +569,36 @@ def model_verify_knowledge(
     model_caller: Callable[..., dict[str, Any]] = default_strata_model_caller,
 ) -> dict[str, Any]:
     """Independent Model-driven verification against lossless authoritative session chunks."""
-    full_trace, _, _ = _build_lossless_trace(messages)
-    chunks = _chunk_lossless_trace(full_trace, max_chunk_chars)
+    full_trace, _, _, _ = _build_lossless_trace(messages)
     coverage = cand.get("evidence_coverage") or {}
     if coverage and not coverage.get("full_coverage"):
         return {
             "knowledge_verified": False,
             "verification_reason": "Incomplete evidence coverage during reflection; cannot claim full verification.",
             "unsupported_claims": ["incomplete_evidence_coverage"],
+            "verified_claims": [],
+            "hypotheses_or_recommendations": [],
             "verification_invocation": None,
         }
 
-    # For multi-chunk traces, inspect all chunks in verification too (never truncate)
+    sys_msg = (
+        "You are an independent Knowledge Verification Auditor. "
+        "Verify whether the candidate lesson is genuinely supported by independent verified tool outputs or verified facts in the trace. "
+        "Distinguish verified factual claims from hypotheses/recommendations. "
+        "Reject (`knowledge_verified: false`) if: (a) an error occurred and an unrelated tool succeeded without fixing the original error, "
+        "(b) any factual claim contradicts tool outputs, or (c) unresolved factual claims remain unsupported. "
+        "Return ONLY JSON with strict types: "
+        "{\"knowledge_verified\": boolean (true/false), \"verification_reason\": string, "
+        "\"verified_claims\": array of strings, \"hypotheses_or_recommendations\": array of strings, "
+        "\"unresolved_factual_claims\": array of strings}."
+    )
+    eff_chunk_chars = _compute_effective_chunk_chars(
+        requested_max_chars=max_chunk_chars,
+        sys_prompt=sys_msg,
+        catalog_view=[],
+    )
+    chunks = _chunk_lossless_trace(full_trace, eff_chunk_chars)
+
     prior_ver_notes: list[dict[str, Any]] = []
     ver_invocations: list[dict[str, Any]] = []
     parsed: dict[str, Any] = {}
@@ -577,17 +616,6 @@ def model_verify_knowledge(
             prior_ver_notes.append(_extract_json_object(inv.get("content") or ""))
             continue
 
-        sys_msg = (
-            "You are an independent Knowledge Verification Auditor. "
-            "Verify whether the candidate lesson is genuinely supported by independent verified tool outputs or verified facts in the trace. "
-            "Distinguish verified factual claims from hypotheses/recommendations. "
-            "Reject (`knowledge_verified: false`) if: (a) an error occurred and an unrelated tool succeeded without fixing the original error, "
-            "(b) any factual claim contradicts tool outputs, or (c) unresolved factual claims remain unsupported. "
-            "Return ONLY JSON with strict types: "
-            "{\"knowledge_verified\": boolean (true/false), \"verification_reason\": string, "
-            "\"verified_claims\": array of strings, \"hypotheses_or_recommendations\": array of strings, "
-            "\"unresolved_factual_claims\": array of strings}."
-        )
         u_payload = json.dumps(
             {
                 "candidate": {
@@ -621,7 +649,6 @@ def model_verify_knowledge(
     unsup = _require_str_list(parsed, unsup_key) if unsup_key in parsed else []
     verified_claims = _require_str_list(parsed, "verified_claims") if "verified_claims" in parsed else []
     hyps = _require_str_list(parsed, "hypotheses_or_recommendations") if "hypotheses_or_recommendations" in parsed else []
-    # V5-05: Never allow blanket verified=True when unresolved factual claims remain
     if unsup:
         k_verified = False
     return {
@@ -684,8 +711,170 @@ def _compute_lifecycle_state(cand: dict[str, Any]) -> str:
     return "CANDIDATE_PENDING"
 
 
+def _strip_opencode_read_wrapper(raw_output: str) -> str | None:
+    """Normalize OpenCode read tool wrapper (<file>\\n00001| ...) to compare raw content bytes."""
+    lines = (raw_output or "").splitlines()
+    if not lines:
+        return None
+    # OpenCode read wraps content in <file>...</file> or <type>...</type> with 5-digit line prefixes
+    start = 1 if lines[0].strip().startswith("<") else 0
+    end = len(lines) - 1 if len(lines) > start and lines[-1].strip().startswith("</") else len(lines)
+    inner: list[str] = []
+    for ln in lines[start:end]:
+        m = re.match(r"^\d{5}\|\s?(.*)$", ln)
+        if m:
+            inner.append(m.group(1))
+        elif ln.strip().startswith("(End of file"):
+            continue
+        else:
+            return None  # Not a standard full OpenCode read wrapper
+    return "\n".join(inner) + "\n" if inner else None
+
+
+def assess_knowledge_application(
+    session_id: str,
+    messages: list[dict[str, Any]],
+    *,
+    retrieved_path: str,
+    retrieved_content: str,
+    read_msg_index: int = 0,
+    partial_read: bool = False,
+    file_changed_since_read: bool = False,
+    max_chunk_chars: int = DEFAULT_TRACE_CHUNK_CHARS,
+    model_caller: Callable[..., dict[str, Any]] = default_strata_model_caller,
+) -> dict[str, Any]:
+    """V6-06: Model-driven assessment with strict backend validation of cited msg_id/part_id/tool/chronology."""
+    complete, comp_reason = is_session_complete(messages)
+    if not complete:
+        return {
+            "application_status": "UNKNOWN",
+            "demonstrated_benefit": False,
+            "assessment_reason": f"Session incomplete ({comp_reason}); cannot assess application.",
+            "cited_evidence": [],
+            "assessment_invocation": None,
+        }
+
+    full_trace, valid_msg_ids, valid_part_ids, _ = _build_lossless_trace(messages)
+    msg_index_map = {m["msg_id"]: idx for idx, m in enumerate(full_trace)}
+    msg_tools_map: dict[str, set[str]] = {}
+    for m in full_trace:
+        tset = {str(p.get("tool") or "") for p in (m.get("parts") or []) if p.get("type") == "tool"}
+        msg_tools_map[m["msg_id"]] = tset
+
+    sys_msg = (
+        "You are an AIOps Knowledge Application Auditor. "
+        "Assess whether the retrieved Experience file actually informed the assistant's investigation, method, tool actions, or conceptual answer in this session. "
+        "Return `NOT_APPLIED` if the session read the file but performed unrelated work, or if `partial_read` omitted the core lesson. "
+        "Conceptual answers without tool calls CAN be `APPLIED` if the reasoning/answer demonstrably uses the retrieved lesson. "
+        "Return `UNKNOWN` if evidence is insufficient or if the answer relied solely on pre-existing knowledge without traceable Experience adoption. "
+        "Cite exact `msg_id`, optional `part_id`, and `tool` (or \"none\" for conceptual text) occurring at or after the read. "
+        "Return ONLY strict JSON: {\"application_status\": \"APPLIED\"|\"NOT_APPLIED\"|\"UNKNOWN\", "
+        "\"demonstrated_benefit\": boolean, \"assessment_reason\": string, "
+        "\"cited_evidence\": [{\"msg_id\": string, \"part_id\": string|null, \"tool\": string, \"explanation\": string}]}."
+    )
+    eff_chunk_chars = _compute_effective_chunk_chars(
+        requested_max_chars=max_chunk_chars,
+        sys_prompt=sys_msg + retrieved_content,
+        catalog_view=[],
+    )
+    chunks = _chunk_lossless_trace(full_trace, eff_chunk_chars)
+    prior_notes: list[dict[str, Any]] = []
+    parsed: dict[str, Any] = {}
+    inv_meta: dict[str, Any] | None = None
+
+    for c_idx, chunk in enumerate(chunks):
+        is_last = (c_idx == len(chunks) - 1)
+        if not is_last:
+            sys_c = "Inspect trace chunk for actions/reasoning related to the retrieved Experience. Return JSON: {\"notes\": [\"...\"]}."
+            u_c = json.dumps({"retrieved_path": retrieved_path, "trace_chunk": chunk}, ensure_ascii=False)
+            inv_c = model_caller([{"role": "system", "content": sys_c}, {"role": "user", "content": u_c}])
+            prior_notes.append(_extract_json_object(inv_c.get("content") or ""))
+            continue
+
+        u_payload = json.dumps(
+            {
+                "session_id": session_id,
+                "retrieved_path": retrieved_path,
+                "retrieved_content": retrieved_content,
+                "partial_read": partial_read,
+                "file_changed_since_read": file_changed_since_read,
+                "prior_chunk_notes": prior_notes,
+                "trace_chunk": chunk,
+            },
+            ensure_ascii=False,
+        )
+        inv = model_caller([{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}])
+        inv_meta = {
+            "request_id": inv.get("request_id"),
+            "model": inv.get("model"),
+            "input_sha256": _sha256_text(u_payload),
+            "prompt_tokens": inv.get("prompt_tokens", 0),
+            "completion_tokens": inv.get("completion_tokens", 0),
+            "elapsed_s": inv.get("elapsed_s", 0.0),
+        }
+        parsed = _extract_json_object(inv.get("content") or "")
+
+    app_st = _require_str(parsed, "application_status").upper()
+    if app_st not in ("APPLIED", "NOT_APPLIED", "UNKNOWN"):
+        raise ValueError(f"Strict schema error: invalid application_status '{app_st}'")
+    benefit = _require_bool(parsed, "demonstrated_benefit")
+    reason = _require_str(parsed, "assessment_reason")
+    cites = parsed.get("cited_evidence")
+    if not isinstance(cites, list):
+        raise ValueError("Strict schema type mismatch: 'cited_evidence' must be list")
+
+    # V6-06 Backend Evidence Validation: verify every cited msg_id, part_id, tool, and chronology
+    valid_cites: list[dict[str, Any]] = []
+    invalid_cite_reasons: list[str] = []
+    for c_item in cites:
+        if not isinstance(c_item, dict):
+            invalid_cite_reasons.append("citation_not_dict")
+            continue
+        cmid = str(c_item.get("msg_id") or "")
+        cpid = c_item.get("part_id")
+        ctool = str(c_item.get("tool") or "")
+        if cmid not in valid_msg_ids:
+            invalid_cite_reasons.append(f"nonexistent_msg_id:{cmid}")
+            continue
+        if msg_index_map.get(cmid, -1) < read_msg_index:
+            invalid_cite_reasons.append(f"precedes_read:{cmid}")
+            continue
+        if cpid is not None and str(cpid).strip() and str(cpid) not in valid_part_ids:
+            invalid_cite_reasons.append(f"nonexistent_part_id:{cpid}")
+            continue
+        if ctool not in ("none", "text", "") and ctool not in msg_tools_map.get(cmid, set()):
+            invalid_cite_reasons.append(f"tool_not_in_msg:{ctool}@{cmid}")
+            continue
+        valid_cites.append(c_item)
+
+    if invalid_cite_reasons:
+        return {
+            "application_status": "UNKNOWN",
+            "demonstrated_benefit": False,
+            "assessment_reason": f"Backend rejected invalid Model citations ({', '.join(invalid_cite_reasons)}); original: {reason}",
+            "cited_evidence": valid_cites,
+            "invalid_citations": invalid_cite_reasons,
+            "assessment_invocation": inv_meta,
+        }
+    if app_st == "APPLIED" and (not valid_cites or partial_read):
+        return {
+            "application_status": "UNKNOWN" if not valid_cites else "NOT_APPLIED",
+            "demonstrated_benefit": False,
+            "assessment_reason": f"Downgraded APPLIED ({'missing valid post-read citations' if not valid_cites else 'partial_read=True'}): {reason}",
+            "cited_evidence": valid_cites,
+            "assessment_invocation": inv_meta,
+        }
+    return {
+        "application_status": app_st,
+        "demonstrated_benefit": benefit,
+        "assessment_reason": reason,
+        "cited_evidence": valid_cites,
+        "assessment_invocation": inv_meta,
+    }
+
+
 class AutoLearningStore:
-    """Thread-safe lifecycle store with lossless traces, per-session locks, and SHA-256 bound admission."""
+    """Thread-safe lifecycle store with write-ahead tx journal, crash recovery, and persistent assessments."""
 
     def __init__(
         self,
@@ -700,6 +889,7 @@ class AutoLearningStore:
         self.cand_dir = self.root / "candidates"
         self.trace_dir = self.root / "traces"
         self.db_path = self.root / "candidates.json"
+        self.tx_journal_path = self.root / "tx_journal.json"
         self.library_root = Path(library_root) if library_root else (self.data_dir / "harness_library" / "aiops")
         self.max_chunk_chars = max_chunk_chars
         self.model_caller = model_caller
@@ -709,6 +899,7 @@ class AutoLearningStore:
         self.root.mkdir(parents=True, exist_ok=True)
         self.cand_dir.mkdir(parents=True, exist_ok=True)
         self.trace_dir.mkdir(parents=True, exist_ok=True)
+        self.recover_incomplete_transactions()
 
     def _get_session_lock(self, session_id: str) -> threading.Lock:
         with self._session_locks_guard:
@@ -716,9 +907,67 @@ class AutoLearningStore:
                 self._session_locks[session_id] = threading.Lock()
             return self._session_locks[session_id]
 
+    def recover_incomplete_transactions(self) -> bool:
+        """V6-02: Recover from interrupted review/admission transaction using tx_journal.json."""
+        with self._lock:
+            if not self.tx_journal_path.is_file():
+                return False
+            raw = self.tx_journal_path.read_text(encoding="utf-8")
+            try:
+                tx = json.loads(raw)
+            except json.JSONDecodeError:
+                bak = self.tx_journal_path.with_suffix(f".json.corrupt.{int(time.time())}.bak")
+                bak.write_text(raw, encoding="utf-8")
+                self.tx_journal_path.unlink(missing_ok=True)
+                return False
+            if not isinstance(tx, dict) or tx.get("status") != "IN_PROGRESS":
+                self.tx_journal_path.unlink(missing_ok=True)
+                return False
+
+            # Restore backed-up files in reverse order
+            for item in tx.get("file_backups") or []:
+                fpath = Path(item["path"])
+                if item.get("existed") and item.get("content_b64") is not None:
+                    fpath.parent.mkdir(parents=True, exist_ok=True)
+                    tmp = fpath.with_suffix(fpath.suffix + f".rec.{os.getpid()}")
+                    tmp.write_bytes(base64.b64decode(item["content_b64"]))
+                    tmp.replace(fpath)
+                elif not item.get("existed") and fpath.is_file():
+                    fpath.unlink()
+            for d_str in tx.get("created_dirs") or []:
+                d_p = Path(d_str)
+                if d_p.is_dir() and not any(d_p.iterdir()):
+                    d_p.rmdir()
+            self.tx_journal_path.unlink(missing_ok=True)
+            return True
+
+    def _begin_tx(self, file_paths: list[Path], created_dirs: list[Path] | None = None) -> dict[str, Any]:
+        backups = []
+        for fp in file_paths:
+            if fp.is_file():
+                backups.append({"path": str(fp), "existed": True, "content_b64": base64.b64encode(fp.read_bytes()).decode("ascii")})
+            else:
+                backups.append({"path": str(fp), "existed": False, "content_b64": None})
+        tx = {
+            "status": "IN_PROGRESS",
+            "started_at": _now_iso(),
+            "file_backups": backups,
+            "created_dirs": [str(d) for d in (created_dirs or [])],
+        }
+        tmp = self.tx_journal_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(tx, indent=2), encoding="utf-8")
+        tmp.replace(self.tx_journal_path)
+        return tx
+
+    def _commit_tx(self) -> None:
+        self.tx_journal_path.unlink(missing_ok=True)
+
+    def _rollback_tx(self) -> None:
+        self.recover_incomplete_transactions()
+
     def _load(self) -> dict[str, Any]:
         if not self.db_path.is_file():
-            return {"candidates": {}, "reflected_sessions": {}}
+            return {"candidates": {}, "reflected_sessions": {}, "application_assessments": {}, "assessment_history": []}
         raw = self.db_path.read_text(encoding="utf-8")
         try:
             data = json.loads(raw)
@@ -730,6 +979,8 @@ class AutoLearningStore:
             raise CorruptLearningMetadataError("candidates.json root must be a JSON object")
         data.setdefault("candidates", {})
         data.setdefault("reflected_sessions", {})
+        data.setdefault("application_assessments", {})
+        data.setdefault("assessment_history", [])
         return data
 
     def _save(self, state: dict[str, Any]) -> None:
@@ -738,7 +989,6 @@ class AutoLearningStore:
         tmp.replace(self.db_path)
 
     def needs_reflection(self, session_id: str, messages: list[dict[str, Any]]) -> bool:
-        """Revision/checkpoint check: True if never reflected, previously incomplete, or session has new messages."""
         if not messages:
             return False
         raw_sha = _sha256_text(json.dumps(messages, sort_keys=True, ensure_ascii=False))
@@ -772,7 +1022,6 @@ class AutoLearningStore:
             return c
 
     def _allocate_candidate_id(self, cands: dict[str, Any], session_id: str, raw_sha: str) -> str:
-        """Allocate unique candidate_id without ever overwriting quarantined or distinct-revision history."""
         base_id = f"auto_{_sha256_text(f'{session_id}:{raw_sha}')[:10]}"
         if base_id not in cands:
             return base_id
@@ -789,7 +1038,6 @@ class AutoLearningStore:
                 state = self._load()
                 existing_catalog = list((state.get("candidates") or {}).values())
 
-            # Persist full lossless authoritative trace first
             raw_bytes = json.dumps(messages, sort_keys=True, ensure_ascii=False).encode("utf-8")
             raw_sha = _sha256_bytes(raw_bytes)
             trace_path = self.trace_dir / f"{session_id}_{raw_sha[:12]}.json"
@@ -832,11 +1080,12 @@ class AutoLearningStore:
                     "knowledge_verified": False,
                     "verification_reason": f"Skipped verification because schema invalid: {schema_reason}",
                     "unsupported_claims": [],
+                    "verified_claims": [],
+                    "hypotheses_or_recommendations": [],
                     "verification_invocation": None,
                 }
             )
 
-            # Bounded 1-pass Model Self-Correction -> Re-verification when verification rejects claims
             self_correction_attempted = False
             initial_verification = None
             if schema_ok and not ver_res["knowledge_verified"]:
@@ -896,6 +1145,8 @@ class AutoLearningStore:
                     "knowledge_verified": bool(ver_res["knowledge_verified"]),
                     "verification_reason": ver_res["verification_reason"],
                     "unsupported_claims": ver_res["unsupported_claims"],
+                    "verified_claims": ver_res.get("verified_claims", []),
+                    "hypotheses_or_recommendations": ver_res.get("hypotheses_or_recommendations", []),
                     "verification_invocation": ver_res["verification_invocation"],
                     "self_correction_attempted": self_correction_attempted,
                     "initial_verification": initial_verification,
@@ -913,7 +1164,6 @@ class AutoLearningStore:
                 tmp_md.replace(exp_path)
                 art_sha = _sha256_bytes(md_bytes)
                 cand["sha256"] = art_sha
-                # MD-04: Bind verification to exact artifact SHA-256 and source revision
                 if cand["knowledge_verified"]:
                     cand["verified_artifact_sha256"] = art_sha
                     cand["verified_source_revision"] = raw_sha
@@ -921,7 +1171,6 @@ class AutoLearningStore:
                     cand["verified_artifact_sha256"] = None
                     cand["verified_source_revision"] = None
 
-                # MD-03: NEVER mark old knowledge stale here; supersession happens ONLY upon authorized admission!
                 cands[candidate_id] = cand
                 state["reflected_sessions"][session_id] = {
                     "eligible": True,
@@ -936,14 +1185,13 @@ class AutoLearningStore:
                 self._save(state)
                 return {"ok": True, "eligible": True, "candidate": cand}
 
-    def _remove_from_index(self, entry_id: str) -> None:
-        idx_path = self.library_root / "INDEX.md"
+    def _build_index_without_entry(self, idx_path: Path, entry_id: str) -> str | None:
         if not idx_path.is_file():
-            return
+            return None
         idx_text = idx_path.read_text(encoding="utf-8")
         header = f"## `harnesses/{entry_id}/`"
         if header not in idx_text:
-            return
+            return None
         out_lines: list[str] = []
         skipping = False
         for line in idx_text.splitlines():
@@ -955,10 +1203,7 @@ class AutoLearningStore:
                 skipping = False
             if not skipping:
                 out_lines.append(line)
-        updated = "\n".join(out_lines).strip() + "\n"
-        tmp_idx = idx_path.with_suffix(".md.tmp")
-        tmp_idx.write_text(updated, encoding="utf-8")
-        tmp_idx.replace(idx_path)
+        return "\n".join(out_lines).strip() + "\n"
 
     def review_candidate(
         self,
@@ -969,7 +1214,7 @@ class AutoLearningStore:
         review_note: str = "",
         target_library_root: Path | None = None,
     ) -> dict[str, Any]:
-        """Controlled admission/rejection/staleness with MANDATORY SHA-256 + verified hash binding + rollback."""
+        """V6-02 & V6-03: Full transactional admission/reject/mark_stale with trace SHA verification & tx journal."""
         act = (action or "").strip().lower()
         if act not in ("admit", "reject", "mark_stale"):
             return {"ok": False, "error_code": "INVALID_ACTION", "error": f"Unsupported action: {action}"}
@@ -997,23 +1242,32 @@ class AutoLearningStore:
                     "error": "Candidate artifact changed since Owner viewed it.",
                 }
 
-            if act == "reject":
-                cand["admission_status"] = "REJECTED"
-                cand["reviewed_at"] = _now_iso()
-                cand["review_note"] = review_note or "Rejected by Owner review"
-                cand["lifecycle_state"] = _compute_lifecycle_state(cand)
-                self._remove_from_index(candidate_id)
-                self._save(state)
-                return {"ok": True, "candidate": cand}
+            lib_root = Path(target_library_root) if target_library_root else self.library_root
+            idx_path = lib_root / "INDEX.md"
 
-            if act == "mark_stale":
-                cand["stale_flag"] = True
-                cand["stale_reason"] = review_note or "Marked stale by Owner/QA"
-                cand["reviewed_at"] = _now_iso()
-                cand["lifecycle_state"] = _compute_lifecycle_state(cand)
-                self._remove_from_index(candidate_id)
-                self._save(state)
-                return {"ok": True, "candidate": cand}
+            if act in ("reject", "mark_stale"):
+                self._begin_tx([idx_path, self.db_path])
+                try:
+                    if act == "reject":
+                        cand["admission_status"] = "REJECTED"
+                        cand["reviewed_at"] = _now_iso()
+                        cand["review_note"] = review_note or "Rejected by Owner review"
+                    else:
+                        cand["stale_flag"] = True
+                        cand["stale_reason"] = review_note or "Marked stale by Owner/QA"
+                        cand["reviewed_at"] = _now_iso()
+                    cand["lifecycle_state"] = _compute_lifecycle_state(cand)
+                    new_idx = self._build_index_without_entry(idx_path, candidate_id)
+                    if new_idx is not None:
+                        tmp_idx = idx_path.with_suffix(".md.tmp")
+                        tmp_idx.write_text(new_idx, encoding="utf-8")
+                        tmp_idx.replace(idx_path)
+                    self._save(state)
+                    self._commit_tx()
+                    return {"ok": True, "candidate": cand}
+                except Exception as exc:
+                    self._rollback_tx()
+                    return {"ok": False, "error_code": "REVIEW_ROLLBACK", "error": f"{type(exc).__name__}: {exc}"}
 
             # act == "admit"
             if cand.get("stale_flag"):
@@ -1026,35 +1280,63 @@ class AutoLearningStore:
                     "error_code": "UNVERIFIED_CANDIDATE_BLOCKED",
                     "error": cand.get("verification_reason") or cand.get("schema_reason") or "Candidate failed verification",
                 }
-            # MD-04: Stored verified hash + source revision check
             if str(cand.get("verified_artifact_sha256") or "").lower() != actual_sha.lower():
                 return {
                     "ok": False,
                     "error_code": "VERIFIED_HASH_MISMATCH",
                     "error": "Artifact hash does not match verified_artifact_sha256 (tampered or unverified).",
                 }
-            if (cand.get("provenance") or {}).get("raw_trace_sha256") != cand.get("verified_source_revision"):
+
+            # V6-03: Read actual raw lossless trace on disk and recompute SHA-256!
+            prov = cand.get("provenance") or {}
+            trace_path_str = prov.get("lossless_trace_path")
+            if not trace_path_str or not Path(trace_path_str).is_file():
                 return {
                     "ok": False,
-                    "error_code": "SOURCE_REVISION_MISMATCH",
-                    "error": "Source trace revision does not match verified_source_revision.",
+                    "error_code": "TRACE_MISSING",
+                    "error": "Lossless raw trace file is missing on disk; cannot verify provenance.",
+                }
+            actual_trace_sha = _sha256_bytes(Path(trace_path_str).read_bytes())
+            if actual_trace_sha != prov.get("raw_trace_sha256") or actual_trace_sha != cand.get("verified_source_revision"):
+                return {
+                    "ok": False,
+                    "error_code": "TRACE_HASH_MISMATCH",
+                    "error": "Actual raw trace SHA-256 on disk does not match verified_source_revision.",
                 }
 
-            lib_root = Path(target_library_root) if target_library_root else self.library_root
             entry_dir = lib_root / "harnesses" / candidate_id
-            idx_path = lib_root / "INDEX.md"
-            had_idx = idx_path.is_file()
-            prev_idx_bytes = idx_path.read_bytes() if had_idx else None
-            created_entry_dir = not entry_dir.exists()
+            dst_exp = entry_dir / "EXPERIENCE.md"
+            created_dirs = [] if entry_dir.exists() else [entry_dir]
+            self._begin_tx([dst_exp, idx_path, self.db_path], created_dirs=created_dirs)
 
             try:
                 entry_dir.mkdir(parents=True, exist_ok=True)
-                dst_exp = entry_dir / "EXPERIENCE.md"
                 tmp_dst = entry_dir / f".EXPERIENCE.md.tmp.{os.getpid()}"
                 tmp_dst.write_bytes(raw_bytes)
                 tmp_dst.replace(dst_exp)
 
-                idx_text = prev_idx_bytes.decode("utf-8") if prev_idx_bytes is not None else f"# Library — {lib_root.name}\n"
+                idx_text = idx_path.read_text(encoding="utf-8") if idx_path.is_file() else f"# Library — {lib_root.name}\n"
+                cands = state.get("candidates") or {}
+                sup_id = cand.get("supersedes")
+                if cand.get("dedup_status") == "supersedes" and isinstance(sup_id, str) and sup_id in cands:
+                    # Remove superseded entry from idx_text atomically in the same INDEX.md write
+                    sup_header = f"## `harnesses/{sup_id}/`"
+                    if sup_header in idx_text:
+                        lines_kept: list[str] = []
+                        skip = False
+                        for ln in idx_text.splitlines():
+                            if ln.strip() == sup_header:
+                                skip = True
+                                continue
+                            if skip and ln.strip().startswith("## "):
+                                skip = False
+                            if not skip:
+                                lines_kept.append(ln)
+                        idx_text = "\n".join(lines_kept).strip() + "\n"
+                    cands[sup_id]["stale_flag"] = True
+                    cands[sup_id]["stale_reason"] = f"Superseded by admitted {candidate_id} (v{cand.get('version', 1)})"
+                    cands[sup_id]["lifecycle_state"] = _compute_lifecycle_state(cands[sup_id])
+
                 header = f"## `harnesses/{candidate_id}/`"
                 entry_block = (
                     f"{header}\n"
@@ -1070,33 +1352,93 @@ class AutoLearningStore:
                 tmp_idx = idx_path.with_suffix(".md.tmp")
                 tmp_idx.write_text(idx_text, encoding="utf-8")
                 tmp_idx.replace(idx_path)
+
+                cand["admission_status"] = "ADMITTED"
+                cand["admitted_at"] = _now_iso()
+                cand["admitted_path"] = str(dst_exp)
+                cand["admitted_sha256"] = actual_sha
+                cand["review_note"] = review_note or "Admitted by Owner review"
+                cand["lifecycle_state"] = _compute_lifecycle_state(cand)
+                self._save(state)
+                self._commit_tx()
+                return {"ok": True, "candidate": cand}
             except Exception as exc:
-                # Rollback on partial failure, preserving old INDEX.md and old superseded entry
-                if created_entry_dir and entry_dir.is_dir():
-                    shutil.rmtree(entry_dir, ignore_errors=True)
-                if prev_idx_bytes is not None:
-                    idx_path.write_bytes(prev_idx_bytes)
-                elif not had_idx and idx_path.is_file():
-                    idx_path.unlink()
+                self._rollback_tx()
                 return {"ok": False, "error_code": "ADMISSION_ROLLBACK", "error": f"{type(exc).__name__}: {exc}"}
 
-            # MD-03: Supersede old entry ONLY after new entry + INDEX.md succeeded atomically!
-            cands = state.get("candidates") or {}
-            sup_id = cand.get("supersedes")
-            if cand.get("dedup_status") == "supersedes" and isinstance(sup_id, str) and sup_id in cands:
-                cands[sup_id]["stale_flag"] = True
-                cands[sup_id]["stale_reason"] = f"Superseded by admitted {candidate_id} (v{cand.get('version', 1)})"
-                cands[sup_id]["lifecycle_state"] = _compute_lifecycle_state(cands[sup_id])
-                self._remove_from_index(sup_id)
+    def assess_session_retrievals(self, session_id: str, messages: list[dict[str, Any]], *, session_title: str = "") -> list[dict[str, Any]]:
+        """V6-01: Persistent revision-based Application Assessment (never duplicates unchanged revisions)."""
+        complete, _ = is_session_complete(messages)
+        if not complete:
+            return []
+        raw_sha = _sha256_text(json.dumps(messages, sort_keys=True, ensure_ascii=False))
+        sess_lock = self._get_session_lock(session_id)
+        results: list[dict[str, Any]] = []
 
-            cand["admission_status"] = "ADMITTED"
-            cand["admitted_at"] = _now_iso()
-            cand["admitted_path"] = str(dst_exp)
-            cand["admitted_sha256"] = actual_sha
-            cand["review_note"] = review_note or "Admitted by Owner review"
-            cand["lifecycle_state"] = _compute_lifecycle_state(cand)
-            self._save(state)
-            return {"ok": True, "candidate": cand}
+        with sess_lock:
+            for m_idx, m in enumerate(messages):
+                info = m.get("info") or {}
+                mid = str(info.get("id") or f"unindexed_msg_{m_idx}")
+                for p in (m.get("parts") or []):
+                    if p.get("type") != "tool" or p.get("tool") != "read":
+                        continue
+                    st = p.get("state") or {}
+                    if st.get("status") != "completed":
+                        continue
+                    out_txt = str(st.get("output") or "")
+                    inp = st.get("input") or {}
+                    fp = str(inp.get("filePath") or "")
+                    if "EXPERIENCE.md" not in fp or not out_txt.strip():
+                        continue
+                    assess_key = f"{session_id}:{mid}"
+                    with self._lock:
+                        state = self._load()
+                        existing = (state.get("application_assessments") or {}).get(assess_key)
+                        if isinstance(existing, dict) and existing.get("raw_trace_sha256") == raw_sha:
+                            results.append(existing)
+                            continue
+                    partial_read = bool(inp.get("offset") is not None or inp.get("limit") is not None or (st.get("metadata") or {}).get("truncated"))
+                    norm_txt = _strip_opencode_read_wrapper(out_txt)
+                    read_art_sha = _sha256_text(norm_txt) if norm_txt is not None else None
+                    disk_sha = _sha256_bytes(Path(fp).read_bytes()) if Path(fp).is_file() else None
+                    file_changed = bool(read_art_sha and disk_sha and read_art_sha != disk_sha)
+
+                    app_res = assess_knowledge_application(
+                        session_id,
+                        messages,
+                        retrieved_path=fp,
+                        retrieved_content=out_txt,
+                        read_msg_index=m_idx,
+                        partial_read=partial_read,
+                        file_changed_since_read=file_changed,
+                        max_chunk_chars=self.max_chunk_chars,
+                        model_caller=self.model_caller,
+                    )
+                    record = {
+                        "assessment_key": assess_key,
+                        "session_id": session_id,
+                        "msg_id": mid,
+                        "session_title": session_title,
+                        "filePath": fp,
+                        "raw_trace_sha256": raw_sha,
+                        "tool_output_sha256": _sha256_text(out_txt),
+                        "artifact_content_sha256": read_art_sha,
+                        "current_disk_sha256": disk_sha,
+                        "file_changed_since_read": file_changed,
+                        "assessed_at": _now_iso(),
+                        **app_res,
+                    }
+                    with self._lock:
+                        state = self._load()
+                        state["application_assessments"][assess_key] = record
+                        state["assessment_history"].append(record)
+                        self._save(state)
+                    results.append(record)
+        return results
+
+    def get_stored_assessments(self) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            return dict((self._load().get("application_assessments") or {}))
 
     def status_summary(
         self,
@@ -1124,6 +1466,7 @@ class AutoLearningStore:
                 "stale_candidates": sum(1 for c in cands if c.get("stale_flag")),
                 "counts_by_lifecycle_state": counts,
                 "reflected_sessions_count": len(state.get("reflected_sessions") or {}),
+                "application_assessments_count": len(state.get("application_assessments") or {}),
                 "last_watcher_error": last_watcher_error,
                 "per_session_errors": per_session_errors or {},
                 "admission_policy": {
@@ -1137,74 +1480,14 @@ class AutoLearningStore:
             }
 
 
-def assess_knowledge_application(
-    session_id: str,
-    messages: list[dict[str, Any]],
-    *,
-    retrieved_path: str,
-    retrieved_content: str,
-    partial_read: bool = False,
-    file_changed_since_read: bool = False,
-    model_caller: Callable[..., dict[str, Any]] = default_strata_model_caller,
-) -> dict[str, Any]:
-    """Model-driven assessment of whether retrieved Experience was actually applied (never tool-count heuristic)."""
-    full_trace, valid_msg_ids, _ = _build_lossless_trace(messages)
-    sys_msg = (
-        "You are an AIOps Knowledge Application Auditor. "
-        "Assess whether the retrieved Experience file actually informed the assistant's investigation, method, tool actions, or conceptual answer in this session. "
-        "Return `NOT_APPLIED` if the session read the file but performed unrelated work, or if `partial_read` omitted the core lesson. "
-        "Conceptual answers without tool calls CAN be `APPLIED` if the reasoning/answer demonstrably uses the retrieved lesson. "
-        "Return `UNKNOWN` if evidence is insufficient. "
-        "Return ONLY strict JSON: {\"application_status\": \"APPLIED\"|\"NOT_APPLIED\"|\"UNKNOWN\", "
-        "\"demonstrated_benefit\": boolean, \"assessment_reason\": string, "
-        "\"cited_evidence\": [{\"msg_id\": string, \"tool\": string, \"explanation\": string}]}."
-    )
-    u_payload = json.dumps(
-        {
-            "session_id": session_id,
-            "retrieved_path": retrieved_path,
-            "retrieved_content": retrieved_content,
-            "partial_read": partial_read,
-            "file_changed_since_read": file_changed_since_read,
-            "trace": full_trace,
-        },
-        ensure_ascii=False,
-    )
-    inv = model_caller([{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}])
-    parsed = _extract_json_object(inv.get("content") or "")
-    app_st = _require_str(parsed, "application_status").upper()
-    if app_st not in ("APPLIED", "NOT_APPLIED", "UNKNOWN"):
-        raise ValueError(f"Strict schema error: invalid application_status '{app_st}'")
-    benefit = _require_bool(parsed, "demonstrated_benefit")
-    reason = _require_str(parsed, "assessment_reason")
-    cites = parsed.get("cited_evidence")
-    if not isinstance(cites, list):
-        raise ValueError("Strict schema type mismatch: 'cited_evidence' must be list")
-    return {
-        "application_status": app_st,
-        "demonstrated_benefit": benefit,
-        "assessment_reason": reason,
-        "cited_evidence": cites,
-        "assessment_invocation": {
-            "request_id": inv.get("request_id"),
-            "model": inv.get("model"),
-            "input_sha256": _sha256_text(u_payload),
-            "prompt_tokens": inv.get("prompt_tokens", 0),
-            "completion_tokens": inv.get("completion_tokens", 0),
-            "elapsed_s": inv.get("elapsed_s", 0.0),
-        },
-    }
-
-
 def collect_opencode_retrieval_evidence(
     oc_url: str,
     workspace_dir: str,
     *,
+    store: AutoLearningStore | None = None,
     limit_sessions: int = 100,
-    assess_application: bool = False,
-    model_caller: Callable[..., dict[str, Any]] = default_strata_model_caller,
 ) -> list[dict[str, Any]]:
-    """Scan OpenCode sessions for factual discovery/retrieval telemetry; application_status is UNKNOWN unless Model-assessed."""
+    """V6-01 & V6-05: Factual retrieval telemetry joined with stored persistent assessments (no inference on GET)."""
     qdir = urllib.parse.quote(workspace_dir, safe="")
     try:
         with urllib.request.urlopen(f"{oc_url.rstrip('/')}/session?directory={qdir}", timeout=3) as r:
@@ -1213,6 +1496,7 @@ def collect_opencode_retrieval_evidence(
         return []
     if not isinstance(sessions, list):
         return []
+    stored_assessments = store.get_stored_assessments() if store is not None else {}
     evidence: list[dict[str, Any]] = []
     for s in sessions[:limit_sessions]:
         sid = s.get("id")
@@ -1223,6 +1507,7 @@ def collect_opencode_retrieval_evidence(
                 msgs = json.loads(r.read().decode("utf-8", errors="replace"))
         except Exception:
             continue
+        raw_sha = _sha256_text(json.dumps(msgs or [], sort_keys=True, ensure_ascii=False))
         for m in (msgs or []):
             info = m.get("info") or {}
             mid = str(info.get("id") or "")
@@ -1241,28 +1526,30 @@ def collect_opencode_retrieval_evidence(
                     if not (is_index or is_exp):
                         continue
                     partial_read = bool(inp.get("offset") is not None or inp.get("limit") is not None or (st.get("metadata") or {}).get("truncated"))
-                    read_sha = _sha256_text(out_txt)
+                    tool_out_sha = _sha256_text(out_txt)
+                    norm_txt = _strip_opencode_read_wrapper(out_txt)
+                    art_read_sha = _sha256_text(norm_txt) if (norm_txt is not None and not partial_read) else None
                     disk_sha = _sha256_bytes(Path(fp).read_bytes()) if Path(fp).is_file() else None
-                    file_changed = bool(disk_sha and disk_sha != read_sha) if not partial_read else False
+                    if art_read_sha is None or disk_sha is None:
+                        file_changed: bool | str = "UNKNOWN"
+                    else:
+                        file_changed = (art_read_sha != disk_sha)
 
-                    app_res: dict[str, Any] = {
-                        "application_status": "UNKNOWN",
-                        "demonstrated_benefit": None,
-                        "assessment_reason": "Application not assessed by Model (factual retrieval telemetry only).",
-                    }
-                    if assess_application and is_exp:
-                        try:
-                            app_res = assess_knowledge_application(
-                                sid,
-                                msgs,
-                                retrieved_path=fp,
-                                retrieved_content=out_txt,
-                                partial_read=partial_read,
-                                file_changed_since_read=file_changed,
-                                model_caller=model_caller,
-                            )
-                        except Exception as exc:
-                            app_res["assessment_reason"] = f"Model assessment error: {exc}"
+                    stored = stored_assessments.get(f"{sid}:{mid}")
+                    if isinstance(stored, dict) and stored.get("raw_trace_sha256") == raw_sha:
+                        app_info = {
+                            "application_status": stored.get("application_status", "UNKNOWN"),
+                            "demonstrated_benefit": stored.get("demonstrated_benefit"),
+                            "assessment_reason": stored.get("assessment_reason"),
+                            "cited_evidence": stored.get("cited_evidence", []),
+                            "assessment_invocation": stored.get("assessment_invocation"),
+                        }
+                    else:
+                        app_info = {
+                            "application_status": "UNKNOWN",
+                            "demonstrated_benefit": None,
+                            "assessment_reason": "Awaiting background/explicit Model assessment for current session revision.",
+                        }
 
                     evidence.append(
                         {
@@ -1270,13 +1557,14 @@ def collect_opencode_retrieval_evidence(
                             "msg_id": mid,
                             "session_title": s.get("title"),
                             "filePath": fp,
-                            "discovery_status": "INDEX_DISCOVERED" if is_index else "EXPERIENCE_READ",
+                            "discovery_status": "DISCOVERED" if is_index else "RETRIEVED",
                             "retrieval_status": "PARTIAL_READ" if partial_read else "RETRIEVED",
-                            "read_content_sha256": read_sha,
-                            "current_disk_sha256": disk_sha,
+                            "tool_output_sha256": tool_out_sha,
+                            "artifact_content_sha256": art_read_sha or "UNKNOWN",
+                            "current_disk_sha256": disk_sha or "UNKNOWN",
                             "file_changed_since_read": file_changed,
                             "output_bytes": len(out_txt.encode("utf-8")),
-                            **app_res,
+                            **app_info,
                         }
                     )
     return evidence
