@@ -192,4 +192,60 @@ describe('AiopsPpcPage K4-FINAL-CLOSURE component gates', () => {
       .element(screen.getByRole('button', { name: 'Đọc lại nội dung mới' }))
       .toBeVisible()
   })
+
+  it('renders Core Learning status and candidates distinguishing SCHEMA_VALID from knowledge_verified', async () => {
+    vi.spyOn(adminApi, 'getHarnessState').mockResolvedValue(buildState(SHA_1))
+    vi.spyOn(adminApi, 'getLearningStatus').mockResolvedValue({
+      ok: true,
+      auto_reflection_enabled: false,
+      model_driven: true,
+      requires_owner_admission: true,
+      live_reflect_501_preserved: true,
+      total_candidates: 21,
+      counts_by_lifecycle_state: {
+        FAILED_UNKNOWN: 18,
+        STALE: 2,
+        SCHEMA_VALID: 1,
+      },
+      last_watcher_error: null,
+    })
+    vi.spyOn(adminApi, 'getLearningCandidates').mockResolvedValue({
+      ok: true,
+      candidates: [
+        {
+          candidate_id: 'auto_82a982aa77',
+          lifecycle_state: 'SCHEMA_VALID',
+          schema_valid: true,
+          knowledge_verified: false,
+          session_id: 'ses_d5a724fc4ffexUr91WSbnDt2gs',
+          cue: 'ssh_read BLOCKED fallback -> ss -ltnp',
+          sha256: SHA_1,
+          version: 1,
+          provenance: { source_type: 'model_driven_session_reflection' },
+        },
+      ],
+    })
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <SidebarProvider>
+          <AiopsPpcPage />
+        </SidebarProvider>
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('auto_82a982aa77', { exact: true }))
+      .toBeVisible()
+    await expect
+      .element(screen.getByText(/Hợp lệ schema \(SCHEMA_VALID\)/))
+      .toBeVisible()
+    await expect
+      .element(screen.getByText(/knowledge_verified: false/))
+      .toBeVisible()
+  })
 })

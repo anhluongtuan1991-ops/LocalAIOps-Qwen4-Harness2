@@ -37,7 +37,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
-import { adminApi } from '@/lib/admin-api'
+import { adminApi, type LearningCandidateEntry } from '@/lib/admin-api'
 import type {
   ExperienceEntry,
   PpcCandidateEntry,
@@ -334,6 +334,50 @@ function PpcModeBadge({ mode }: { mode: ExperienceEntry['mode'] }) {
   )
 }
 
+const LIFECYCLE_BADGE_MAP: Record<
+  string,
+  { label: string; className: string }
+> = {
+  CANDIDATE_PENDING: {
+    label: 'Chờ xử lý (CANDIDATE_PENDING)',
+    className: 'border-amber-200 bg-amber-50 text-amber-800',
+  },
+  SCHEMA_VALID: {
+    label: 'Hợp lệ schema (SCHEMA_VALID)',
+    className: 'border-sky-200 bg-sky-50 text-sky-700',
+  },
+  KNOWLEDGE_VERIFIED: {
+    label: 'Đã kiểm chứng tri thức (KNOWLEDGE_VERIFIED)',
+    className: 'border-teal-200 bg-teal-50 text-teal-700',
+  },
+  ADMITTED: {
+    label: 'Đã tiếp nhận (ADMITTED)',
+    className: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  },
+  STALE: {
+    label: 'Lỗi thời (STALE)',
+    className: 'border-amber-200 bg-amber-50 text-amber-800',
+  },
+  REJECTED: {
+    label: 'Đã từ chối (REJECTED)',
+    className: 'border-rose-200 bg-rose-50 text-rose-700',
+  },
+  FAILED_UNKNOWN: {
+    label: 'Lỗi / Chưa rõ (FAILED_UNKNOWN)',
+    className: 'border-rose-200 bg-rose-50 text-rose-700',
+  },
+}
+
+function getLifecycleBadge(state?: string) {
+  const key = state?.trim() || 'UNKNOWN'
+  return (
+    LIFECYCLE_BADGE_MAP[key] ?? {
+      label: key === 'UNKNOWN' ? 'Chưa rõ (UNKNOWN)' : key,
+      className: 'border-slate-200 bg-slate-50 text-slate-600',
+    }
+  )
+}
+
 export function AiopsPpcPage() {
   const queryClient = useQueryClient()
   const [modeFilter, setModeFilter] = useState<
@@ -388,6 +432,29 @@ export function AiopsPpcPage() {
     retry: false,
     refetchInterval: (q) => (q.state.data?.ppc_state?.running ? 3000 : false),
   })
+
+  const {
+    data: learningStatus,
+    isLoading: isLearningStatusLoading,
+    refetch: refetchLearningStatus,
+  } = useQuery({
+    queryKey: ['learning-status'],
+    queryFn: () => adminApi.getLearningStatus(),
+    retry: false,
+  })
+
+  const {
+    data: learningCandidatesResp,
+    isLoading: isLearningCandidatesLoading,
+    refetch: refetchLearningCandidates,
+  } = useQuery({
+    queryKey: ['learning-candidates'],
+    queryFn: () => adminApi.getLearningCandidates(),
+    retry: false,
+  })
+
+  const [expandedLearningCandidateId, setExpandedLearningCandidateId] =
+    useState<string | null>(null)
 
   const candidateList = data?.candidate_experiences ?? null
   const isPpcRunning = data?.ppc_state?.running === true || ppcSubmitting
@@ -1265,6 +1332,278 @@ export function AiopsPpcPage() {
                   </Button>
                 </div>
               </div>
+            </div>
+
+            {/* Trạng thái & Ứng viên Auto-Learning (Core /api/learning/status & /candidates) */}
+            <div className='mt-4 space-y-3 rounded-lg border border-slate-200 bg-white p-4'>
+              <div className='flex flex-wrap items-center justify-between gap-2'>
+                <div>
+                  <h3 className='text-sm font-semibold text-slate-900'>
+                    Trạng thái Auto-Learning &amp; Vòng đời Ứng viên (Core)
+                  </h3>
+                  <p className='text-xs text-slate-500'>
+                    Dữ liệu trực tiếp từ{' '}
+                    <code className='font-mono'>/api/learning/status</code> và{' '}
+                    <code className='font-mono'>/api/learning/candidates</code>.{' '}
+                    Phân biệt rõ hợp lệ schema (<code className='font-mono'>SCHEMA_VALID</code>) với đã kiểm chứng tri thức (<code className='font-mono'>KNOWLEDGE_VERIFIED</code>).
+                  </p>
+                </div>
+                <Button
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  className='h-7 text-xs'
+                  onClick={() => {
+                    void refetchLearningStatus()
+                    void refetchLearningCandidates()
+                  }}
+                >
+                  Làm mới Learning
+                </Button>
+              </div>
+
+              {isLearningStatusLoading ? (
+                <div className='rounded-md border border-slate-200 px-3 py-2 text-xs text-slate-500'>
+                  Đang tải trạng thái Auto-Learning từ Core...
+                </div>
+              ) : !learningStatus ? (
+                <div className='rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600'>
+                  Chưa có dữ liệu từ <code className='font-mono'>/api/learning/status</code> (chế độ Mock hoặc chưa kết nối Core).
+                </div>
+              ) : !learningStatus.ok ? (
+                <div className='rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700'>
+                  Không thể đọc <code className='font-mono'>/api/learning/status</code>
+                  {learningStatus.http_status ? ` (HTTP ${learningStatus.http_status})` : ''}
+                  {learningStatus.error ? `: ${learningStatus.error}` : ''}
+                </div>
+              ) : (
+                <div className='space-y-2.5'>
+                  <div className='flex flex-wrap gap-1.5 text-[11px]'>
+                    <Badge variant='outline' className='border-slate-200 bg-slate-50 text-slate-700'>
+                      model_driven:{' '}
+                      <span className='ml-1 font-mono font-semibold'>
+                        {String(learningStatus.model_driven ?? 'unknown')}
+                      </span>
+                    </Badge>
+                    <Badge variant='outline' className='border-slate-200 bg-slate-50 text-slate-700'>
+                      auto_reflection_enabled:{' '}
+                      <span className='ml-1 font-mono font-semibold'>
+                        {String(learningStatus.auto_reflection_enabled ?? 'unknown')}
+                      </span>
+                    </Badge>
+                    <Badge variant='outline' className='border-slate-200 bg-slate-50 text-slate-700'>
+                      requires_owner_admission:{' '}
+                      <span className='ml-1 font-mono font-semibold'>
+                        {String(learningStatus.requires_owner_admission ?? 'unknown')}
+                      </span>
+                    </Badge>
+                    <Badge variant='outline' className='border-amber-200 bg-amber-50 text-amber-800'>
+                      live_reflect_501_preserved:{' '}
+                      <span className='ml-1 font-mono font-semibold'>
+                        {String(learningStatus.live_reflect_501_preserved ?? 'unknown')}
+                      </span>
+                    </Badge>
+                    {learningStatus.last_watcher_error ? (
+                      <Badge variant='outline' className='border-rose-200 bg-rose-50 text-rose-700'>
+                        watcher_error: {learningStatus.last_watcher_error}
+                      </Badge>
+                    ) : (
+                      <Badge variant='outline' className='border-emerald-200 bg-emerald-50 text-emerald-700'>
+                        last_watcher_error: null
+                      </Badge>
+                    )}
+                  </div>
+
+                  {learningStatus.counts_by_lifecycle_state && (
+                    <div className='flex flex-wrap items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50/70 px-3 py-2 text-[11px]'>
+                      <span className='font-medium text-slate-700'>
+                        Phân bổ vòng đời ({learningStatus.total_candidates ?? 0} ứng viên):
+                      </span>
+                      {Object.entries(learningStatus.counts_by_lifecycle_state).map(
+                        ([stateKey, count]) => {
+                          const badge = getLifecycleBadge(stateKey)
+                          return (
+                            <Badge
+                              key={stateKey}
+                              variant='outline'
+                              className={`text-[10px] ${badge.className}`}
+                            >
+                              {stateKey}: {count}
+                            </Badge>
+                          )
+                        }
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {isLearningCandidatesLoading ? (
+                <div className='rounded-md border border-slate-200 px-3 py-2 text-xs text-slate-500'>
+                  Đang tải danh sách ứng viên Auto-Learning...
+                </div>
+              ) : learningCandidatesResp && !learningCandidatesResp.ok ? (
+                <div className='rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700'>
+                  Không thể đọc <code className='font-mono'>/api/learning/candidates</code>
+                  {learningCandidatesResp.http_status
+                    ? ` (HTTP ${learningCandidatesResp.http_status})`
+                    : ''}
+                  {learningCandidatesResp.error ? `: ${learningCandidatesResp.error}` : ''}
+                </div>
+              ) : learningCandidatesResp && learningCandidatesResp.candidates.length > 0 ? (
+                <div className='divide-y divide-slate-200 rounded-md border border-slate-200'>
+                  {learningCandidatesResp.candidates.map(
+                    (cand: LearningCandidateEntry) => {
+                      const badge = getLifecycleBadge(cand.lifecycle_state)
+                      const isExpanded =
+                        expandedLearningCandidateId === cand.candidate_id
+                      return (
+                        <div key={cand.candidate_id} className='px-3 py-2.5'>
+                          <div className='flex flex-wrap items-start justify-between gap-2'>
+                            <div className='min-w-0 flex-1 space-y-1'>
+                              <div className='flex flex-wrap items-center gap-1.5'>
+                                <span className='font-mono text-xs font-semibold text-slate-900'>
+                                  {cand.candidate_id}
+                                </span>
+                                <Badge
+                                  variant='outline'
+                                  className={`text-[10px] ${badge.className}`}
+                                >
+                                  {badge.label}
+                                </Badge>
+                                {cand.knowledge_verified === true ? (
+                                  <Badge
+                                    variant='outline'
+                                    className='border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                                  >
+                                    knowledge_verified: true
+                                  </Badge>
+                                ) : (
+                                  <Badge
+                                    variant='outline'
+                                    className='border-amber-200 bg-amber-50 text-[10px] text-amber-800'
+                                  >
+                                    knowledge_verified: {String(cand.knowledge_verified ?? false)}
+                                  </Badge>
+                                )}
+                                {cand.version !== undefined && (
+                                  <span className='font-mono text-[10px] text-slate-500'>
+                                    v{cand.version}
+                                  </span>
+                                )}
+                              </div>
+                              <div className='flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600'>
+                                {cand.session_id && (
+                                  <span>
+                                    Nguồn:{' '}
+                                    <code className='font-mono text-slate-800'>
+                                      {cand.session_id}
+                                    </code>
+                                    {cand.session_title ? ` (${cand.session_title})` : ''}
+                                  </span>
+                                )}
+                                {cand.provenance?.source_type && (
+                                  <span>
+                                    Provenance:{' '}
+                                    <code className='font-mono'>
+                                      {cand.provenance.source_type}
+                                    </code>
+                                  </span>
+                                )}
+                                {cand.sha256 && (
+                                  <span title={cand.sha256}>
+                                    SHA-256:{' '}
+                                    <code className='font-mono'>
+                                      {cand.sha256.slice(0, 12)}…
+                                    </code>
+                                  </span>
+                                )}
+                              </div>
+                              {cand.cue && (
+                                <p className='text-xs text-slate-700'>{cand.cue}</p>
+                              )}
+                            </div>
+                            <Button
+                              type='button'
+                              variant='ghost'
+                              size='sm'
+                              className='h-7 shrink-0 text-[11px] text-slate-600'
+                              onClick={() =>
+                                setExpandedLearningCandidateId(
+                                  isExpanded ? null : cand.candidate_id
+                                )
+                              }
+                            >
+                              {isExpanded ? 'Thu gọn' : 'Chi tiết'}
+                            </Button>
+                          </div>
+
+                          {isExpanded && (
+                            <div className='mt-2 space-y-2 rounded border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-slate-700'>
+                              {cand.generalized_lesson && (
+                                <div>
+                                  <span className='font-semibold text-slate-900'>
+                                    Bài học tổng quát:{' '}
+                                  </span>
+                                  <span>{cand.generalized_lesson}</span>
+                                </div>
+                              )}
+                              {cand.applicability_conditions &&
+                                cand.applicability_conditions.length > 0 && (
+                                  <div>
+                                    <div className='font-semibold text-slate-900'>
+                                      Điều kiện áp dụng:
+                                    </div>
+                                    <ul className='ml-4 list-disc space-y-0.5'>
+                                      {cand.applicability_conditions.map((c, idx) => (
+                                        <li key={idx}>{c}</li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+                              {cand.evidence_citations &&
+                                cand.evidence_citations.length > 0 && (
+                                  <div>
+                                    <div className='font-semibold text-slate-900'>
+                                      Bằng chứng trích dẫn:
+                                    </div>
+                                    <ul className='ml-4 list-disc space-y-0.5 font-mono text-[10px]'>
+                                      {cand.evidence_citations.map((ev, idx) => (
+                                        <li key={idx}>{ev}</li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+                              <div className='flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-200 pt-1.5 text-[10px] text-slate-600'>
+                                <span>
+                                  schema_valid: <code>{String(cand.schema_valid ?? 'unknown')}</code>
+                                </span>
+                                {cand.validation_reason && (
+                                  <span>validation_reason: {cand.validation_reason}</span>
+                                )}
+                                {cand.verification_reason && (
+                                  <span>verification_reason: {cand.verification_reason}</span>
+                                )}
+                                {cand.stale_reason && (
+                                  <span className='text-amber-800'>
+                                    stale_reason: {cand.stale_reason}
+                                  </span>
+                                )}
+                                {cand.provenance?.raw_trace_sha256 && (
+                                  <span>
+                                    raw_trace_sha256:{' '}
+                                    <code>{cand.provenance.raw_trace_sha256.slice(0, 12)}…</code>
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )
+                    }
+                  )}
+                </div>
+              ) : null}
             </div>
 
             {/* Tách biệt rạch ròi Teacher Candidate Dossiers (K1) với Native Local Learned */}

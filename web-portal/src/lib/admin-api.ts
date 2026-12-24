@@ -99,6 +99,114 @@ export interface MonitorRecentRequest {
   output_tokens: number | null
 }
 
+export type LearningLifecycleState =
+  | 'CANDIDATE_PENDING'
+  | 'SCHEMA_VALID'
+  | 'KNOWLEDGE_VERIFIED'
+  | 'ADMITTED'
+  | 'STALE'
+  | 'REJECTED'
+  | 'FAILED_UNKNOWN'
+  | string
+
+export interface LearningStatusResponse {
+  ok: boolean
+  auto_reflection_enabled?: boolean
+  model_driven?: boolean
+  auto_promote?: boolean
+  requires_owner_admission?: boolean
+  live_reflect_501_preserved?: boolean
+  teacher_mcp_enabled?: boolean
+  total_candidates?: number
+  stale_candidates?: number
+  counts_by_lifecycle_state?: Record<string, number>
+  reflected_sessions_count?: number
+  last_watcher_error?: string | null
+  admission_policy?: {
+    candidate_storage?: string
+    target_library?: string
+    sha256_verification_required?: boolean
+    knowledge_verification_required?: boolean
+    never_auto_promote_unverified?: boolean
+  }
+  http_status?: number
+  error?: string | null
+}
+
+export interface LearningRetrievalEvidenceItem {
+  session_id: string
+  msg_id?: string
+  session_title?: string
+  filePath: string
+  retrieval_status: 'RETRIEVED' | 'APPLIED' | 'UNKNOWN' | string
+  output_bytes?: number
+}
+
+export interface LearningRetrievalEvidenceResponse {
+  ok: boolean
+  items: LearningRetrievalEvidenceItem[]
+  http_status?: number
+  error?: string | null
+}
+
+export interface LearningCandidateProvenance {
+  source_type?: string
+  session_id?: string
+  raw_trace_sha256?: string
+  message_count?: number
+  last_message_id?: string
+  extracted_at?: string
+  auto_promoted?: boolean
+  model_invocation?: {
+    request_id?: string
+    model?: string
+    input_trace_sha256?: string
+    prompt_tokens?: number
+    completion_tokens?: number
+    elapsed_s?: number
+  }
+}
+
+export interface LearningCandidateEntry {
+  candidate_id: string
+  eligible?: boolean
+  session_id?: string
+  session_title?: string
+  category?: string
+  cue?: string
+  generalized_lesson?: string
+  applicability_conditions?: string[]
+  evidence_citations?: string[]
+  evidence_refs?: string[]
+  lifecycle_state?: LearningLifecycleState
+  schema_valid?: boolean
+  schema_reason?: string | null
+  knowledge_verified?: boolean
+  verification_reason?: string | null
+  verification_invocation?: Record<string, unknown> | null
+  validation_status?: string
+  validation_reason?: string | null
+  admission_status?: string
+  dedup_status?: string
+  stale_flag?: boolean
+  stale_reason?: string | null
+  supersedes?: string | null
+  semantic_relation?: string | null
+  unsupported_claims?: string[]
+  version?: string | number
+  sha256?: string
+  artifact_path?: string
+  created_at?: string
+  provenance?: LearningCandidateProvenance
+}
+
+export interface LearningCandidatesResponse {
+  ok: boolean
+  candidates: LearningCandidateEntry[]
+  http_status?: number
+  error?: string | null
+}
+
 export interface MonitorTelemetryData {
   connection_state: 'ready' | 'busy' | 'disconnected' | 'stale'
   live_state: string | null
@@ -2312,6 +2420,114 @@ export const adminApi = {
       commands,
       parts: allParts,
       messages,
+    }
+  },
+
+  async getLearningStatus(): Promise<LearningStatusResponse | null> {
+    if (IS_ROUND_A_MOCK) return null
+    try {
+      const res = await fetch('/api/learning/status', {
+        headers: { Accept: 'application/json' },
+      })
+      const raw = (await res.json().catch(() => null)) as Record<
+        string,
+        unknown
+      > | null
+      if (!res.ok || !raw || raw.ok !== true) {
+        return {
+          ok: false,
+          http_status: res.status,
+          error:
+            (raw && typeof raw.error === 'string' && raw.error) ||
+            `HTTP ${res.status}`,
+        }
+      }
+      return raw as unknown as LearningStatusResponse
+    } catch (e) {
+      return {
+        ok: false,
+        error: e instanceof Error ? e.message : 'Lỗi kết nối /api/learning/status',
+      }
+    }
+  },
+
+  async getLearningRetrievalEvidence(
+    sessionId?: string
+  ): Promise<LearningRetrievalEvidenceResponse | null> {
+    if (IS_ROUND_A_MOCK) return null
+    try {
+      const res = await fetch('/api/learning/retrieval-evidence', {
+        headers: { Accept: 'application/json' },
+      })
+      const raw = (await res.json().catch(() => null)) as Record<
+        string,
+        unknown
+      > | null
+      if (!res.ok || !raw || raw.ok !== true) {
+        return {
+          ok: false,
+          items: [],
+          http_status: res.status,
+          error:
+            (raw && typeof raw.error === 'string' && raw.error) ||
+            `HTTP ${res.status}`,
+        }
+      }
+      const allItems = Array.isArray(raw.items)
+        ? (raw.items as LearningRetrievalEvidenceItem[])
+        : []
+      const items = sessionId
+        ? allItems.filter((item) => item.session_id === sessionId)
+        : allItems
+      return {
+        ok: true,
+        items,
+      }
+    } catch (e) {
+      return {
+        ok: false,
+        items: [],
+        error:
+          e instanceof Error
+            ? e.message
+            : 'Lỗi kết nối /api/learning/retrieval-evidence',
+      }
+    }
+  },
+
+  async getLearningCandidates(): Promise<LearningCandidatesResponse | null> {
+    if (IS_ROUND_A_MOCK) return null
+    try {
+      const res = await fetch('/api/learning/candidates', {
+        headers: { Accept: 'application/json' },
+      })
+      const raw = (await res.json().catch(() => null)) as Record<
+        string,
+        unknown
+      > | null
+      if (!res.ok || !raw || raw.ok !== true) {
+        return {
+          ok: false,
+          candidates: [],
+          http_status: res.status,
+          error:
+            (raw && typeof raw.error === 'string' && raw.error) ||
+            `HTTP ${res.status}`,
+        }
+      }
+      return {
+        ok: true,
+        candidates: Array.isArray(raw.candidates)
+          ? (raw.candidates as LearningCandidateEntry[])
+          : [],
+      }
+    } catch (e) {
+      return {
+        ok: false,
+        candidates: [],
+        error:
+          e instanceof Error ? e.message : 'Lỗi kết nối /api/learning/candidates',
+      }
     }
   },
 }

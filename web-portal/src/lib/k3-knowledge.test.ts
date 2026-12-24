@@ -642,4 +642,95 @@ describe('K3-FINAL-UI Knowledge API Contract & Status Regression (TEST ONLY)', (
     expect(st.opencode_busy_count).toBeNull()
     expect(st.opencode_pending_count).toBeNull()
   })
+
+  it('Learning API integration parses /api/learning/status, /candidates, and /retrieval-evidence faithfully and surfaces HTTP errors', async () => {
+    vi.stubEnv('VITE_OPENCODE_MOCK', 'false')
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            auto_reflection_enabled: false,
+            model_driven: true,
+            requires_owner_admission: true,
+            live_reflect_501_preserved: true,
+            total_candidates: 21,
+            counts_by_lifecycle_state: {
+              FAILED_UNKNOWN: 18,
+              STALE: 2,
+              SCHEMA_VALID: 1,
+            },
+            last_watcher_error: null,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: false, error: 'Forbidden' }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            items: [
+              {
+                session_id: 'ses_target',
+                msg_id: 'msg_1',
+                filePath: '/data/aiops-qwen4/harness_library/aiops/INDEX.md',
+                retrieval_status: 'RETRIEVED',
+                output_bytes: 1839,
+              },
+              {
+                session_id: 'ses_other',
+                msg_id: 'msg_2',
+                filePath: '/data/aiops-qwen4/harness_library/aiops/harnesses/ses_051a9acd7181/EXPERIENCE.md',
+                retrieval_status: 'RETRIEVED',
+                output_bytes: 2563,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            candidates: [
+              {
+                candidate_id: 'auto_82a982aa77',
+                lifecycle_state: 'SCHEMA_VALID',
+                schema_valid: true,
+                knowledge_verified: false,
+                session_id: 'ses_d5a724fc4ffexUr91WSbnDt2gs',
+                sha256: '6db12c3e8d30fb04177467b5923a188e5817abce867962fd8edb92165485ae98',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+
+    const statusOk = await adminApi.getLearningStatus()
+    expect(statusOk?.ok).toBe(true)
+    expect(statusOk?.model_driven).toBe(true)
+    expect(statusOk?.counts_by_lifecycle_state?.SCHEMA_VALID).toBe(1)
+
+    const status403 = await adminApi.getLearningStatus()
+    expect(status403?.ok).toBe(false)
+    expect(status403?.http_status).toBe(403)
+
+    const evidence = await adminApi.getLearningRetrievalEvidence('ses_target')
+    expect(evidence?.ok).toBe(true)
+    expect(evidence?.items).toHaveLength(1)
+    expect(evidence?.items[0].retrieval_status).toBe('RETRIEVED')
+
+    const cands = await adminApi.getLearningCandidates()
+    expect(cands?.ok).toBe(true)
+    expect(cands?.candidates[0].lifecycle_state).toBe('SCHEMA_VALID')
+    expect(cands?.candidates[0].knowledge_verified).toBe(false)
+  })
 })

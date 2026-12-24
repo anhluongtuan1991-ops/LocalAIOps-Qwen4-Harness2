@@ -42,7 +42,11 @@ import {
   ExecutionPlanViewer,
 } from '@/components/execution-plan-viewer'
 import { formatFileSize } from '@/features/aiops-chat/hooks/use-chat-attachments'
-import { adminApi } from '@/lib/admin-api'
+import {
+  adminApi,
+  type LearningRetrievalEvidenceResponse,
+  type LearningStatusResponse,
+} from '@/lib/admin-api'
 import {
   downloadAssetOriginalBytes,
   fetchFullPlanTextWithQuota,
@@ -551,6 +555,20 @@ function PanelInner({
     queryKey: ['admin-harness'],
     enabled: activeTab.kind === 'knowledge',
     queryFn: () => adminApi.getHarnessState(),
+    retry: false,
+  })
+
+  const { data: learningRetrievalResp } = useQuery({
+    queryKey: ['learning-retrieval-evidence', sessionId],
+    enabled: !IS_ROUND_A_MOCK && activeTab.kind === 'knowledge',
+    queryFn: () => adminApi.getLearningRetrievalEvidence(sessionId || undefined),
+    retry: false,
+  })
+
+  const { data: learningStatusResp } = useQuery({
+    queryKey: ['learning-status'],
+    enabled: !IS_ROUND_A_MOCK && activeTab.kind === 'knowledge',
+    queryFn: () => adminApi.getLearningStatus(),
     retry: false,
   })
 
@@ -1601,6 +1619,9 @@ function PanelInner({
             }
             onRetry={() => void refetchKnowledge()}
             reflectionStatus={harnessStateForReflect?.reflection_status ?? null}
+            learningRetrieval={learningRetrievalResp ?? null}
+            learningStatus={learningStatusResp ?? null}
+            sessionId={sessionId}
             selectedPath={selectedKnowledgePath}
             onSelectPath={(p) =>
               setSelectedKnowledgePath((prev) => (prev === p ? null : p))
@@ -1666,6 +1687,9 @@ function KnowledgeTraceTabView({
   errorMessage,
   onRetry,
   reflectionStatus,
+  learningRetrieval,
+  learningStatus,
+  sessionId,
   selectedPath,
   onSelectPath,
   hasWhitelistedParams,
@@ -1685,6 +1709,9 @@ function KnowledgeTraceTabView({
     reason?: string
     ppc_endpoint?: string
   } | null
+  learningRetrieval: LearningRetrievalEvidenceResponse | null
+  learningStatus: LearningStatusResponse | null
+  sessionId?: string
   selectedPath: string | null
   onSelectPath: (path: string) => void
   hasWhitelistedParams: boolean
@@ -1879,6 +1906,82 @@ function KnowledgeTraceTabView({
                 {selectedFileContent}
               </pre>
             )}
+          </div>
+        )}
+      </div>
+
+      <div className='space-y-2 rounded-lg border border-slate-200 bg-white p-3'>
+        <div className='flex flex-wrap items-center justify-between gap-2'>
+          <span className='font-medium text-slate-900'>
+            Bằng chứng truy xuất từ Core (/api/learning/retrieval-evidence)
+          </span>
+          {learningStatus?.ok && (
+            <div className='flex flex-wrap items-center gap-1'>
+              <Badge
+                variant='outline'
+                className='border-slate-200 bg-slate-50 text-[10px] text-slate-700'
+              >
+                model_driven: {String(learningStatus.model_driven ?? 'unknown')}
+              </Badge>
+              <Badge
+                variant='outline'
+                className='border-slate-200 bg-slate-50 text-[10px] text-slate-700'
+              >
+                auto_reflection: {String(learningStatus.auto_reflection_enabled ?? 'unknown')}
+              </Badge>
+            </div>
+          )}
+        </div>
+        {!learningRetrieval ? (
+          <div className='text-[11px] text-slate-500'>
+            Chưa có dữ liệu từ <code className='font-mono'>/api/learning/retrieval-evidence</code>.
+          </div>
+        ) : !learningRetrieval.ok ? (
+          <div className='rounded border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-700'>
+            Không đọc được <code className='font-mono'>/api/learning/retrieval-evidence</code>
+            {learningRetrieval.http_status ? ` (HTTP ${learningRetrieval.http_status})` : ''}
+            {learningRetrieval.error ? `: ${learningRetrieval.error}` : ''}
+          </div>
+        ) : learningRetrieval.items.length === 0 ? (
+          <div className='text-[11px] text-slate-500'>
+            {sessionId
+              ? `Phiên ${sessionId} chưa ghi nhận lượt truy xuất kiến thức hoàn tất nào trên Core.`
+              : 'Chưa ghi nhận lượt truy xuất kiến thức hoàn tất nào trên Core.'}
+          </div>
+        ) : (
+          <div className='space-y-1.5'>
+            {learningRetrieval.items.map((item, idx) => (
+              <div
+                key={`${item.session_id}-${item.msg_id ?? idx}-${item.filePath}`}
+                className='flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px]'
+              >
+                <div className='min-w-0 flex-1'>
+                  <div className='truncate font-mono text-slate-800' title={item.filePath}>
+                    {item.filePath}
+                  </div>
+                  <div className='text-[10px] text-slate-500'>
+                    {item.msg_id ? `msg: ${item.msg_id} · ` : ''}
+                    {item.output_bytes !== undefined ? `${item.output_bytes} B` : ''}
+                  </div>
+                </div>
+                <Badge
+                  variant='outline'
+                  className={
+                    item.retrieval_status === 'APPLIED'
+                      ? 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                      : item.retrieval_status === 'RETRIEVED'
+                        ? 'border-sky-200 bg-sky-50 text-[10px] text-sky-700'
+                        : 'border-slate-200 bg-slate-100 text-[10px] text-slate-600'
+                  }
+                >
+                  {item.retrieval_status === 'APPLIED'
+                    ? 'Đã vận dụng (APPLIED)'
+                    : item.retrieval_status === 'RETRIEVED'
+                      ? 'Đã truy xuất (RETRIEVED — chưa xác nhận vận dụng)'
+                      : item.retrieval_status || 'Chưa rõ (UNKNOWN)'}
+                </Badge>
+              </div>
+            ))}
           </div>
         )}
       </div>
