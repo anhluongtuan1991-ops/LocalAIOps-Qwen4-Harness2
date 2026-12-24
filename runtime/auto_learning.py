@@ -1601,7 +1601,17 @@ class AutoLearningStore:
                     part_ident = str(p.get("id") or st.get("callID") or f"part_{p_idx}")
                     assess_key = f"{session_id}:{mid}:{part_ident}:{_sha256_text(fp)[:8]}"
                     partial_read = bool(inp.get("offset") is not None or inp.get("limit") is not None or (st.get("metadata") or {}).get("truncated"))
-                    prov_cmp = compare_artifact_read_to_disk(out_txt, Path(fp), partial_read=partial_read)
+                    snap_dir = Path(os.environ.get("AIOPS_READ_SNAPSHOT_DIR", str(self.root / "read_snapshots")))
+                    call_id = str(st.get("callID") or p.get("callID") or "")
+                    snapshot = load_read_snapshot(snap_dir, session_id, call_id)
+                    prov_cmp = compare_artifact_read_to_disk(
+                        out_txt,
+                        Path(fp),
+                        partial_read=partial_read,
+                        snapshot=snapshot,
+                        session_id=session_id,
+                        call_id=call_id or None,
+                    )
                     with self._lock:
                         state = self._load()
                         existing = (state.get("application_assessments") or {}).get(assess_key)
