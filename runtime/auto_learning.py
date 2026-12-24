@@ -93,7 +93,8 @@ def _invoke_model_with_budget(
             pass
         if exc.code == 400 and ("context" in body.lower() or "exceeds" in body.lower()):
             b = dict(budget)
-            b["runtime_overflow_error"] = body[:400]
+            b["runtime_overflow_error"] = body
+            b["runtime_overflow_error_sha256"] = _sha256_text(body)
             raise ContextBudgetExceededError(b, stage) from exc
         raise
 
@@ -192,7 +193,8 @@ def default_strata_model_caller(
                 b = count_chat_tokens(messages)
             except Exception:
                 b = {"mode": "UNKNOWN", "tokens": 0}
-            b["runtime_overflow_error"] = body[:400]
+            b["runtime_overflow_error"] = body
+            b["runtime_overflow_error_sha256"] = _sha256_text(body)
             raise ContextBudgetExceededError(b, "strata_http_400") from exc
         raise
     choices = raw.get("choices") or []
@@ -265,6 +267,7 @@ def _split_oversized_part(msg: dict[str, Any], p_idx: int, part: dict[str, Any],
                 "msg_id": msg["msg_id"],
                 "authoritative_id_present": msg["authoritative_id_present"],
                 "info": msg["info"] if s_idx == 0 else None,
+                "extra_fields": msg.get("extra_fields") if s_idx == 0 else None,
                 "part_slice": f"{p_idx + 1}/{len(msg['parts'])}",
                 "raw_part_json_slice": f"{s_idx + 1}/{total_slices}",
                 "role": msg["role"],
@@ -451,8 +454,85 @@ def _split_overflowing_chunk(chunk: list[dict[str, Any]]) -> tuple[list[dict[str
         return None
     sub = _chunk_lossless_trace([item], max(100, item_len // 2))
     if len(sub) >= 2:
+        orig_ps = item.get("part_slice")
+        if orig_ps is not None:
+            for sc in sub:
+                for sub_it in sc:
+                    if "part_slice" in sub_it:
+                        sub_it["part_slice"] = orig_ps
         return sub[0], [x for sc in sub[1:] for x in sc]
     return None
+
+
+def _build_coverage_manifest(
+    *,
+    full_trace: list[dict[str, Any]],
+    initial_chunks: list[list[dict[str, Any]]],
+    dispatched_chunks: int,
+    succeeded_chunks: list[list[dict[str, Any]]],
+    pending_count: int,
+    overflow_splits: int,
+    synthesized: bool,
+    eff_chunk_chars: int,
+    all_auth_ids: bool,
+) -> dict[str, Any]:
+    """Build immutable source-vs-analyzed manifest verifying lossless delivery without tautology."""
+    source_msg_ids = [m["msg_id"] for m in full_trace]
+    source_trace_sha = _sha256_text(json.dumps(full_trace, sort_keys=True, ensure_ascii=False))
+    total_chars = len(json.dumps(full_trace, ensure_ascii=False))
+    viewed_chars = sum(len(json.dumps(ch, ensure_ascii=False)) for ch in succeeded_chunks)
+
+    analyzed_trace = reconstruct_lossless_trace(succeeded_chunks) if succeeded_chunks else []
+    analyzed_msg_ids = [m["msg_id"] for m in analyzed_trace]
+    analyzed_trace_sha = _sha256_text(json.dumps(analyzed_trace, sort_keys=True, ensure_ascii=False)) if analyzed_trace else ""
+
+    seen: set[str] = set()
+    dup_ids: list[str] = []
+    for mid in analyzed_msg_ids:
+        if mid in seen and mid not in dup_ids:
+            dup_ids.append(mid)
+        seen.add(mid)
+    missing_ids = [mid for mid in source_msg_ids if mid not in seen]
+    order_preserved = analyzed_msg_ids == source_msg_ids
+    exact_source_match = bool(analyzed_trace_sha == source_trace_sha and order_preserved and not missing_ids and not dup_ids)
+    full_cov = bool(exact_source_match and pending_count == 0)
+
+    return {
+        "total_chars": total_chars,
+        "viewed_chars": viewed_chars,
+        "chunks_total": len(succeeded_chunks) + pending_count,
+        "chunks_viewed": len(succeeded_chunks),
+        "full_coverage": full_cov,
+        "coverage_status": "COMPLETE" if full_cov else "INCOMPLETE",
+        "overflow_recovered": bool(overflow_splits > 0 and full_cov),
+        "overflow_retries": overflow_splits,
+        "authoritative_msg_ids_complete": all_auth_ids,
+        "effective_chunk_chars": eff_chunk_chars,
+        "semantic_summary_lossless": False,
+        "source_manifest": {
+            "message_count": len(full_trace),
+            "msg_ids": source_msg_ids,
+            "source_trace_sha256": source_trace_sha,
+            "initial_chunks": len(initial_chunks),
+            "total_chars": total_chars,
+        },
+        "analyzed_manifest": {
+            "reconstructed_message_count": len(analyzed_trace),
+            "reconstructed_msg_ids": analyzed_msg_ids,
+            "reconstructed_trace_sha256": analyzed_trace_sha,
+            "missing_msg_ids": missing_ids,
+            "duplicate_msg_ids": dup_ids,
+            "order_preserved": order_preserved,
+            "exact_source_match": exact_source_match,
+        },
+        "pipeline_stages": {
+            "source_stored": True,
+            "dispatched_chunks": dispatched_chunks,
+            "model_invocations_succeeded": len(succeeded_chunks),
+            "analyzed_chunks": len(succeeded_chunks),
+            "synthesized": synthesized,
+        },
+    }
 
 
 def _summarize_text_slices(
@@ -645,8 +725,11 @@ def model_reflect_session(
         sys_prompt=sys_msg,
         catalog_view=catalog_view,
     )
-    pending_chunks: deque[list[dict[str, Any]]] = deque(_chunk_lossless_trace(full_trace, eff_chunk_chars))
+    initial_chunks = _chunk_lossless_trace(full_trace, eff_chunk_chars)
+    pending_chunks: deque[list[dict[str, Any]]] = deque(initial_chunks)
     overflow_splits = 0
+    dispatched_chunks = 0
+    succeeded_chunks: list[list[dict[str, Any]]] = []
     prior_notes: list[dict[str, Any]] = []
     invocations: list[dict[str, Any]] = []
     viewed_chars = 0
@@ -658,6 +741,7 @@ def model_reflect_session(
         chunk_str = json.dumps(chunk, ensure_ascii=False)
         is_last = len(pending_chunks) == 0
         est_total = chunks_viewed + 1 + len(pending_chunks)
+        dispatched_chunks += 1
 
         try:
             if not is_last:
@@ -695,6 +779,7 @@ def model_reflect_session(
                 )
                 note_obj = _extract_json_object(inv.get("content") or "")
                 prior_notes.append(note_obj)
+                succeeded_chunks.append(chunk)
                 viewed_chars += len(chunk_str)
                 chunks_viewed += 1
                 continue
@@ -730,6 +815,7 @@ def model_reflect_session(
                 }
             )
             final_parsed = _extract_json_object(inv.get("content") or "")
+            succeeded_chunks.append(chunk)
             viewed_chars += len(chunk_str)
             chunks_viewed += 1
             break
@@ -770,33 +856,30 @@ def model_reflect_session(
                 "context_budget_exceeded": True,
                 "token_budget": exc.budget,
                 "reason": str(exc),
-                "evidence_coverage": {
-                    "total_chars": full_trace_chars,
-                    "viewed_chars": viewed_chars,
-                    "chunks_total": chunks_viewed + 1 + len(pending_chunks),
-                    "chunks_viewed": chunks_viewed,
-                    "full_coverage": False,
-                    "coverage_status": "INCOMPLETE",
-                    "overflow_recovered": False,
-                    "overflow_retries": overflow_splits,
-                    "authoritative_msg_ids_complete": all_auth_ids,
-                },
+                "evidence_coverage": _build_coverage_manifest(
+                    full_trace=full_trace,
+                    initial_chunks=initial_chunks,
+                    dispatched_chunks=dispatched_chunks,
+                    succeeded_chunks=succeeded_chunks,
+                    pending_count=1 + len(pending_chunks),
+                    overflow_splits=overflow_splits,
+                    synthesized=False,
+                    eff_chunk_chars=eff_chunk_chars,
+                    all_auth_ids=all_auth_ids,
+                ),
             }
 
-    chunks = [[]] * max(1, chunks_viewed)
-    overflow_retries = overflow_splits
-
-    coverage = {
-        "total_chars": full_trace_chars,
-        "viewed_chars": viewed_chars,
-        "chunks_total": len(chunks),
-        "chunks_viewed": chunks_viewed,
-        "full_coverage": chunks_viewed == len(chunks),
-        "overflow_recovered": overflow_retries > 0,
-        "overflow_retries": overflow_retries,
-        "authoritative_msg_ids_complete": all_auth_ids,
-        "effective_chunk_chars": eff_chunk_chars,
-    }
+    coverage = _build_coverage_manifest(
+        full_trace=full_trace,
+        initial_chunks=initial_chunks,
+        dispatched_chunks=dispatched_chunks,
+        succeeded_chunks=succeeded_chunks,
+        pending_count=len(pending_chunks),
+        overflow_splits=overflow_splits,
+        synthesized=bool(final_parsed),
+        eff_chunk_chars=eff_chunk_chars,
+        all_auth_ids=all_auth_ids,
+    )
     primary_inv = invocations[-1] if invocations else {}
     should_learn = _require_bool(final_parsed, "should_learn")
     if not should_learn:
@@ -904,7 +987,7 @@ def model_verify_knowledge(
     model_caller: Callable[..., dict[str, Any]] = default_strata_model_caller,
 ) -> dict[str, Any]:
     """Independent Model-driven verification against lossless authoritative session chunks."""
-    full_trace, _, _, _ = _build_lossless_trace(messages)
+    full_trace, _, _, all_ver_auth_ids = _build_lossless_trace(messages)
     coverage = cand.get("evidence_coverage") or {}
     if coverage and not coverage.get("full_coverage"):
         return {
@@ -932,9 +1015,13 @@ def model_verify_knowledge(
         sys_prompt=sys_msg,
         catalog_view=[],
     )
-    pending_ver: deque[list[dict[str, Any]]] = deque(_chunk_lossless_trace(full_trace, eff_chunk_chars))
+    initial_ver_chunks = _chunk_lossless_trace(full_trace, eff_chunk_chars)
+    pending_ver: deque[list[dict[str, Any]]] = deque(initial_ver_chunks)
     prior_ver_notes: list[dict[str, Any]] = []
     ver_invocations: list[dict[str, Any]] = []
+    ver_succeeded: list[list[dict[str, Any]]] = []
+    ver_dispatched = 0
+    ver_overflow_splits = 0
     parsed: dict[str, Any] = {}
     ver_chunks_done = 0
 
@@ -942,6 +1029,7 @@ def model_verify_knowledge(
         chunk = pending_ver.popleft()
         is_last = len(pending_ver) == 0
         est_total = ver_chunks_done + 1 + len(pending_ver)
+        ver_dispatched += 1
         try:
             if not is_last:
                 sys_c = (
@@ -966,6 +1054,7 @@ def model_verify_knowledge(
                     }
                 )
                 prior_ver_notes.append(_extract_json_object(inv.get("content") or ""))
+                ver_succeeded.append(chunk)
                 ver_chunks_done += 1
                 continue
 
@@ -1001,6 +1090,7 @@ def model_verify_knowledge(
                 }
             )
             parsed = _extract_json_object(inv.get("content") or "")
+            ver_succeeded.append(chunk)
             break
         except ContextBudgetExceededError as exc:
             split_pair = _split_overflowing_chunk(chunk)
@@ -1008,6 +1098,7 @@ def model_verify_knowledge(
                 left_c, right_c = split_pair
                 pending_ver.appendleft(right_c)
                 pending_ver.appendleft(left_c)
+                ver_overflow_splits += 1
                 continue
             condensed_ver = _consolidate_list_via_model(
                 model_caller,
@@ -1018,6 +1109,7 @@ def model_verify_knowledge(
             if condensed_ver is not None:
                 prior_ver_notes = condensed_ver
                 pending_ver.appendleft(chunk)
+                ver_overflow_splits += 1
                 continue
             return {
                 "knowledge_verified": False,
@@ -1029,8 +1121,30 @@ def model_verify_knowledge(
                 "hypotheses_or_recommendations": [],
                 "verification_invocation": ver_invocations[-1] if ver_invocations else None,
                 "verification_invocations": ver_invocations,
+                "evidence_coverage": _build_coverage_manifest(
+                    full_trace=full_trace,
+                    initial_chunks=initial_ver_chunks,
+                    dispatched_chunks=ver_dispatched,
+                    succeeded_chunks=ver_succeeded,
+                    pending_count=1 + len(pending_ver),
+                    overflow_splits=ver_overflow_splits,
+                    synthesized=False,
+                    eff_chunk_chars=eff_chunk_chars,
+                    all_auth_ids=all_ver_auth_ids,
+                ),
             }
 
+    ver_coverage = _build_coverage_manifest(
+        full_trace=full_trace,
+        initial_chunks=initial_ver_chunks,
+        dispatched_chunks=ver_dispatched,
+        succeeded_chunks=ver_succeeded,
+        pending_count=len(pending_ver),
+        overflow_splits=ver_overflow_splits,
+        synthesized=bool(parsed),
+        eff_chunk_chars=eff_chunk_chars,
+        all_auth_ids=all_ver_auth_ids,
+    )
     k_verified = _require_bool(parsed, "knowledge_verified")
     v_reason = _require_str(parsed, "verification_reason")
     unsup_key = "unresolved_factual_claims" if "unresolved_factual_claims" in parsed else "unsupported_claims"
@@ -1047,6 +1161,7 @@ def model_verify_knowledge(
         "hypotheses_or_recommendations": hyps,
         "verification_invocation": ver_invocations[-1] if ver_invocations else None,
         "verification_invocations": ver_invocations,
+        "evidence_coverage": ver_coverage,
     }
 
 
@@ -1128,7 +1243,7 @@ def assess_knowledge_application(
             "assessment_invocation": None,
         }
 
-    full_trace, valid_msg_ids, _, _ = _build_lossless_trace(messages)
+    full_trace, valid_msg_ids, _, all_app_auth_ids = _build_lossless_trace(messages)
     msg_index_map = {m["msg_id"]: idx for idx, m in enumerate(full_trace)}
     msg_part_ids_map: dict[str, dict[str, int]] = {}
     msg_part_tool_map: dict[tuple[str, str], str] = {}
@@ -1165,8 +1280,11 @@ def assess_knowledge_application(
         sys_prompt=sys_msg + retrieved_content,
         catalog_view=[],
     )
-    pending_app: deque[list[dict[str, Any]]] = deque(_chunk_lossless_trace(full_trace, eff_chunk_chars))
+    initial_app_chunks = _chunk_lossless_trace(full_trace, eff_chunk_chars)
+    pending_app: deque[list[dict[str, Any]]] = deque(initial_app_chunks)
     app_overflow_splits = 0
+    app_dispatched = 0
+    app_succeeded: list[list[dict[str, Any]]] = []
     prior_notes: list[dict[str, Any]] = []
     parsed: dict[str, Any] = {}
     inv_meta: dict[str, Any] | None = None
@@ -1176,6 +1294,7 @@ def assess_knowledge_application(
     while pending_app:
         chunk = pending_app.popleft()
         is_last = len(pending_app) == 0
+        app_dispatched += 1
         try:
             if not is_last:
                 sys_c = "Inspect trace chunk for actions/reasoning related to the retrieved Experience. Return JSON: {\"notes\": [\"...\"]}."
@@ -1186,6 +1305,7 @@ def assess_knowledge_application(
                     stage=f"assess_chunk_{app_chunks_done + 1}",
                 )
                 prior_notes.append(_extract_json_object(inv_c.get("content") or ""))
+                app_succeeded.append(chunk)
                 app_chunks_done += 1
                 continue
 
@@ -1218,6 +1338,7 @@ def assess_knowledge_application(
                 "elapsed_s": inv.get("elapsed_s", 0.0),
             }
             parsed = _extract_json_object(inv.get("content") or "")
+            app_succeeded.append(chunk)
             break
         except ContextBudgetExceededError as exc:
             split_pair = _split_overflowing_chunk(chunk)
@@ -1258,7 +1379,30 @@ def assess_knowledge_application(
                 "assessment_reason": str(exc),
                 "cited_evidence": [],
                 "assessment_invocation": None,
+                "evidence_coverage": _build_coverage_manifest(
+                    full_trace=full_trace,
+                    initial_chunks=initial_app_chunks,
+                    dispatched_chunks=app_dispatched,
+                    succeeded_chunks=app_succeeded,
+                    pending_count=1 + len(pending_app),
+                    overflow_splits=app_overflow_splits,
+                    synthesized=False,
+                    eff_chunk_chars=eff_chunk_chars,
+                    all_auth_ids=all_app_auth_ids,
+                ),
             }
+
+    app_coverage = _build_coverage_manifest(
+        full_trace=full_trace,
+        initial_chunks=initial_app_chunks,
+        dispatched_chunks=app_dispatched,
+        succeeded_chunks=app_succeeded,
+        pending_count=len(pending_app),
+        overflow_splits=app_overflow_splits,
+        synthesized=bool(parsed),
+        eff_chunk_chars=eff_chunk_chars,
+        all_auth_ids=all_app_auth_ids,
+    )
 
     app_st = _require_str(parsed, "application_status").upper()
     if app_st not in ("APPLIED", "NOT_APPLIED", "UNKNOWN"):
@@ -1311,6 +1455,7 @@ def assess_knowledge_application(
             "cited_evidence": valid_cites,
             "invalid_citations": invalid_cite_reasons,
             "assessment_invocation": inv_meta,
+            "evidence_coverage": app_coverage,
         }
     if app_st == "APPLIED" and (not valid_cites or partial_read):
         return {
@@ -1319,6 +1464,7 @@ def assess_knowledge_application(
             "assessment_reason": f"Downgraded APPLIED ({'missing valid post-read citations' if not valid_cites else 'partial_read=True'}): {reason}",
             "cited_evidence": valid_cites,
             "assessment_invocation": inv_meta,
+            "evidence_coverage": app_coverage,
         }
     return {
         "application_status": app_st,
@@ -1326,6 +1472,7 @@ def assess_knowledge_application(
         "assessment_reason": reason,
         "cited_evidence": valid_cites,
         "assessment_invocation": inv_meta,
+        "evidence_coverage": app_coverage,
     }
 
 
