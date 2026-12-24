@@ -80,7 +80,7 @@ def default_strata_model_caller(
     messages: list[dict[str, str]],
     *,
     model: str = DEFAULT_MODEL_ID,
-    timeout_s: int = 120,
+    timeout_s: int = 300,
 ) -> dict[str, Any]:
     """Invoke Strata /v1/chat/completions and return content + invocation metadata."""
     t0 = time.monotonic()
@@ -88,7 +88,7 @@ def default_strata_model_caller(
         "model": model,
         "messages": messages,
         "temperature": 0.0,
-        "max_tokens": 2048,
+        "max_tokens": 4096,
     }
     req = urllib.request.Request(
         DEFAULT_STRATA_CHAT_URL,
