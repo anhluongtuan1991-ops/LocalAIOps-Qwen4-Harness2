@@ -140,31 +140,32 @@ def verify_sql_database_scope(
                 "risk": "Unparsed SQL cannot be verified to stay within allowed databases.",
                 "dialect": dialect,
             }
-        # Only permit procedural fallback when parentheses/brackets are balanced AND SQL actually uses
-        # recognized procedural/DDL constructs (never let malformed SELECT/DML slip through!).
-        stripped_chk = re.sub(r"/\*.*?\*/", " ", sql, flags=re.DOTALL)
-        stripped_chk = re.sub(r"--[^\r\n]*", " ", stripped_chk)
-        stripped_chk = re.sub(r"N?'(?:''|[^'])*'", "''", stripped_chk)
-        balanced = (
-            stripped_chk.count("(") == stripped_chk.count(")")
-            and stripped_chk.count("[") == stripped_chk.count("]")
-        )
-        has_proc_kw = bool(
-            re.search(
-                r"\b(?:DECLARE|CREATE\s+(?:OR\s+ALTER\s+)?(?:PROC|PROCEDURE|FUNCTION|TRIGGER)|ALTER\s+(?:PROC|PROCEDURE|FUNCTION|TRIGGER)|BEGIN\b|EXEC|EXECUTE|SET\s+@|IF\s+|WHILE\s+)\b",
+        # Normalize parser-supported T-SQL `CREATE OR ALTER PROCEDURE` -> `CREATE PROCEDURE` and re-parse;
+        # or allow verified single-statement `EXEC [schema.]proc` (without dynamic SQL or cross-DB 3-part name).
+        normalized = re.sub(r"\bCREATE\s+OR\s+ALTER\s+(PROCEDURE|PROC|FUNCTION|TRIGGER|VIEW)\b", r"CREATE \1", sql, flags=re.IGNORECASE)
+        trees = []
+        if normalized != sql:
+            try:
+                trees = sqlglot.parse(normalized, read=dialect, error_level=sqlglot.ErrorLevel.RAISE)
+            except Exception:
+                trees = []
+        if not trees:
+            stripped_chk = re.sub(r"/\*.*?\*/", " ", sql, flags=re.DOTALL)
+            stripped_chk = re.sub(r"--[^\r\n]*", " ", stripped_chk)
+            stripped_chk = re.sub(r"N?'(?:''|[^'])*'", "''", stripped_chk).strip()
+            exec_only = re.fullmatch(
+                r"(?:EXEC|EXECUTE)\s+(?:\[[^\]]+\]|[A-Za-z_][A-Za-z0-9_@#$]*)(?:\.(?:\[[^\]]+\]|[A-Za-z_][A-Za-z0-9_@#$]*))?(?:\s+[^;]+)?\;?",
                 stripped_chk,
                 flags=re.IGNORECASE,
             )
-        )
-        if not balanced or not has_proc_kw:
-            return {
-                "ok": False,
-                "error_code": "DB_SCOPE_UNVERIFIED",
-                "reason": f"SQL AST parse error ({type(exc).__name__}): {str(exc)[:160]}",
-                "risk": "Malformed or unverified SQL cannot be verified to stay within allowed databases.",
-                "dialect": dialect,
-            }
-        trees = []
+            if not exec_only:
+                return {
+                    "ok": False,
+                    "error_code": "DB_SCOPE_UNVERIFIED",
+                    "reason": f"SQL AST parse error ({type(exc).__name__}): {str(exc)[:160]}",
+                    "risk": "Malformed or parser-unsupported SQL cannot be verified to stay within allowed databases.",
+                    "dialect": dialect,
+                }
 
     trees = [t for t in trees if t is not None]
     if not trees and not allow_procedural:

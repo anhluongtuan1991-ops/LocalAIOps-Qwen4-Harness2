@@ -11,12 +11,13 @@ from runtime.inventory import InventoryStore
 from runtime.sql_safety import classify_sql_statement, verify_sql_database_scope
 
 
-def test_def01_opencode_context_and_ssh_read_permission(tmp_path: Path) -> None:
+def test_def01_opencode_context_and_ssh_read_permission(tmp_path: Path, monkeypatch) -> None:
     ws = tmp_path / "portal_live"
     data = tmp_path / "data"
     ws.mkdir()
     data.mkdir()
     (ws / "opencode.json").write_text(json.dumps({"permission": {"bash": {"*": "ask"}}}), encoding="utf-8")
+    monkeypatch.setenv("AIOPS_STRATA_CONTEXT", "262144")
     cfg_path = configure_portal_opencode_permissions(ws, data)
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
     limit = cfg["provider"]["strata"]["models"]["qwen4-35b-a3b-compact"]["limit"]

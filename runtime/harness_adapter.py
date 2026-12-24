@@ -207,22 +207,49 @@ def configure_portal_opencode_permissions(ws_dir: Path, data_dir: Path) -> Path:
     perm.setdefault("db_read", "allow")
     perm.setdefault("ssh_read", "allow")
     cfg["permission"] = perm
-    # A03: Resolve context window from approved Strata runtime config (env / live Strata / existing config)
-    resolved_ctx = 0
+    # A03: Resolve actual runtime-allocated context for the active model (never hardcode or use n_ctx_train)
+    resolved_ctx: int | None = None
     env_ctx = os.environ.get("AIOPS_STRATA_CONTEXT", "").strip()
     if env_ctx.isdigit() and int(env_ctx) > 0:
         resolved_ctx = int(env_ctx)
-    if not resolved_ctx:
+    if resolved_ctx is None:
+        # Inspect running Strata process --max-context or launch config matching active model
+        try:
+            proc_root = Path("/proc")
+            if proc_root.is_dir():
+                for p in proc_root.iterdir():
+                    if not p.name.isdigit():
+                        continue
+                    try:
+                        raw_cmd = (p / "cmdline").read_bytes()
+                    except OSError:
+                        continue
+                    args = [a for a in raw_cmd.decode("utf-8", errors="replace").split("\x00") if a]
+                    joined = " ".join(args)
+                    if "strata" in joined and ("--serve" in args or "serve.server" in joined):
+                        if "--max-context" in args:
+                            idx_mc = args.index("--max-context")
+                            if idx_mc + 1 < len(args) and args[idx_mc + 1].isdigit():
+                                resolved_ctx = int(args[idx_mc + 1])
+                                break
+                        if "--config" in args:
+                            idx_cfg = args.index("--config")
+                            if idx_cfg + 1 < len(args) and Path(args[idx_cfg + 1]).is_file():
+                                lcfg = json.loads(Path(args[idx_cfg + 1]).read_text(encoding="utf-8"))
+                                mc = lcfg.get("max_context") or lcfg.get("context")
+                                if isinstance(mc, int) and mc > 0:
+                                    resolved_ctx = mc
+                                    break
+        except Exception:
+            pass
+    if resolved_ctx is None:
         try:
             import urllib.request
-            with urllib.request.urlopen("http://127.0.0.1:8080/v1/models", timeout=1.5) as r:
-                mdata = json.loads(r.read().decode("utf-8", errors="replace"))
-                for item in (mdata.get("data") or []):
-                    meta = item.get("meta") or {}
-                    ctx_val = item.get("max_context") or meta.get("n_ctx_train") or meta.get("max_context")
-                    if isinstance(ctx_val, int) and ctx_val > 0:
-                        resolved_ctx = ctx_val
-                        break
+            with urllib.request.urlopen("http://127.0.0.1:8080/props", timeout=1.5) as r:
+                pdata = json.loads(r.read().decode("utf-8", errors="replace"))
+                n_ctx = (pdata.get("default_generation_settings") or {}).get("n_ctx")
+                if isinstance(n_ctx, int) and n_ctx > 0:
+                    resolved_ctx = n_ctx
         except Exception:
             pass
     provider = cfg.get("provider")
@@ -237,14 +264,12 @@ def configure_portal_opencode_permissions(ws_dir: Path, data_dir: Path) -> Path:
     qwen_model = strata_models.get("qwen4-35b-a3b-compact")
     if not isinstance(qwen_model, dict):
         qwen_model = {}
-    existing_ctx = ((qwen_model.get("limit") or {}).get("context")) if isinstance(qwen_model.get("limit"), dict) else None
-    if not resolved_ctx:
-        resolved_ctx = int(existing_ctx) if isinstance(existing_ctx, int) and existing_ctx > 65536 else 262144
-    qwen_model["limit"] = {"context": resolved_ctx, "output": 16384}
-    strata_models["qwen4-35b-a3b-compact"] = qwen_model
-    strata_prov["models"] = strata_models
-    provider["strata"] = strata_prov
-    cfg["provider"] = provider
+    if resolved_ctx is not None:
+        qwen_model["limit"] = {"context": resolved_ctx, "output": 16384}
+        strata_models["qwen4-35b-a3b-compact"] = qwen_model
+        strata_prov["models"] = strata_models
+        provider["strata"] = strata_prov
+        cfg["provider"] = provider
     oc_cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return oc_cfg_path
 

@@ -840,16 +840,15 @@ class InventoryStore:
         if in_sq or in_dq:
             return {"ok": False, "reason": "Unclosed quote in ssh_read command"}
 
-        safe_cmds = {
-            "cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "wc", "sort", "uniq",
+        # Positive read-only utility allowlist (all other commands/flags route to bash with ASK)
+        pure_read_cmds = {
+            "cat", "head", "grep", "egrep", "fgrep", "rg", "wc", "sort", "uniq",
             "cut", "tr", "ls", "ll", "stat", "file", "readlink", "realpath", "which",
             "id", "whoami", "hostname", "uname", "uptime", "date", "timedatectl",
             "df", "du", "free", "lscpu", "lsblk", "lsmod", "lspci", "lsusb",
-            "ps", "top", "vmstat", "iostat", "mpstat", "sar", "ss", "netstat",
-            "ip", "route", "arp", "dig", "nslookup", "getent", "curl",
-            "systemctl", "journalctl", "dmesg", "docker", "nvidia-smi", "pwd",
-            "nginx", "haproxy",
-            "find", "sed", "awk", "jq", "echo", "printf", "test", "true", "false",
+            "ps", "vmstat", "iostat", "mpstat", "sar", "ss", "netstat",
+            "route", "arp", "dig", "nslookup", "getent", "journalctl", "dmesg",
+            "nvidia-smi", "pwd", "jq", "echo", "printf", "test", "true", "false",
         }
         segments: list[str] = []
         last = 0
@@ -868,47 +867,69 @@ class InventoryStore:
             if not parts:
                 return {"ok": False, "reason": "Empty command segment"}
             base = os.path.basename(parts[0])
-            if base not in safe_cmds:
-                return {"ok": False, "reason": f"Command '{base}' is not in the ssh_read allowlist; use bash for approval"}
             args = parts[1:]
             args_lower = [a.lower() for a in args]
-            if base == "tail" and any(a in ("-f", "--follow") or a.startswith("--follow=") or (a.startswith("-") and not a.startswith("--") and "f" in a[1:]) for a in args_lower):
-                return {"ok": False, "reason": "tail -f/--follow (streaming block) is forbidden in ssh_read"}
+            if base in pure_read_cmds:
+                continue
+            if base == "tail":
+                if any(a in ("-f", "--follow") or a.startswith("--follow=") or (a.startswith("-") and not a.startswith("--") and "f" in a[1:]) for a in args_lower):
+                    return {"ok": False, "reason": "tail -f/--follow requires bash"}
+                continue
             if base == "sed":
-                if any(a == "-i" or a.startswith("-i") or a in ("-f", "--file") or a.startswith("--file=") for a in args_lower):
-                    return {"ok": False, "reason": "sed -i/-f is forbidden in ssh_read"}
-                if any(re.search(r"(?:^|[;/])w\s+\S", a) for a in args):
-                    return {"ok": False, "reason": "sed write command ('w') is forbidden in ssh_read"}
+                if not args or any(a.startswith(("-i", "-f", "--file")) or re.search(r"(?:^|[;/])w\s+\S", a) for a in args):
+                    return {"ok": False, "reason": "Only non-mutating inline sed expressions are allowed in ssh_read"}
+                continue
             if base == "awk":
                 if any("system(" in a or "getline" in a or ">" in a for a in args_lower):
-                    return {"ok": False, "reason": "awk system()/getline/redirection is forbidden in ssh_read"}
-            if base == "find" and any(a in ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls") for a in args_lower):
-                return {"ok": False, "reason": "Mutating/output find flags (-delete/-exec/-fprint) are forbidden in ssh_read"}
-            if base == "nginx" and not any(a in ("-t", "-T", "-v", "-V") for a in args):
-                return {"ok": False, "reason": "nginx in ssh_read only allows -t/-T/-v/-V config/version checks"}
-            if base == "haproxy" and not any(a in ("-c", "-v", "-vv") for a in args_lower):
-                return {"ok": False, "reason": "haproxy in ssh_read only allows -c/-v/-vv config/version checks"}
+                    return {"ok": False, "reason": "awk with external I/O requires bash"}
+                continue
+            if base == "find":
+                if any(a.startswith(("-delete", "-exec", "-ok", "-fprint", "-fls")) for a in args_lower):
+                    return {"ok": False, "reason": "find with action flags requires bash"}
+                continue
+            if base == "nginx" and args in (["-t"], ["-T"], ["-v"], ["-V"]):
+                continue
+            if base == "haproxy" and any(a in ("-c", "-v", "-vv") for a in args_lower):
+                continue
             if base == "curl":
-                for idx_a, a in enumerate(args_lower):
-                    if a in ("-d", "--data", "--data-raw", "--data-binary", "--data-urlencode", "-f", "--form", "-t", "--upload-file", "-o", "--output", "-k", "--config", "--trace", "--trace-ascii", "--dump-header") or a.startswith(("--data=", "--output=", "--config=", "--trace")):
-                        return {"ok": False, "reason": f"Mutating/output/config curl flag '{a}' is forbidden in ssh_read"}
-                    if a in ("-x", "--request") and idx_a + 1 < len(args_lower) and args_lower[idx_a + 1] not in ("get", "head"):
-                        return {"ok": False, "reason": f"Non-GET curl method '{args_lower[idx_a + 1]}' is forbidden in ssh_read"}
+                # Only allow simple GET/HEAD curl with -s/-S/-I/-i/-L/-v/-H/--max-time/--connect-timeout
+                allowed_curl_flags = {"-s", "--silent", "-i", "--include", "-l", "--location", "-v", "--verbose", "-h", "--header", "--max-time", "--connect-timeout", "-m", "-k", "--insecure", "-w", "--write-out"}
+                bad_curl = False
+                skip_next = False
+                for a in args_lower:
+                    if skip_next:
+                        skip_next = False
+                        continue
+                    if a.startswith("http://") or a.startswith("https://"):
+                        continue
+                    if a in ("-h", "--header", "--max-time", "--connect-timeout", "-m", "-w", "--write-out"):
+                        skip_next = True
+                        continue
+                    if a in allowed_curl_flags:
+                        continue
+                    bad_curl = True
+                    break
+                if not bad_curl:
+                    continue
+                return {"ok": False, "reason": "Only read-only GET curl is allowed in ssh_read; use bash for approval"}
             if base == "systemctl":
                 subcmds = [a for a in args_lower if not a.startswith("-")]
-                allowed_sc = {"status", "is-active", "is-enabled", "is-failed", "show", "list-units", "list-unit-files", "list-timers", "cat"}
-                if not subcmds or subcmds[0] not in allowed_sc:
-                    return {"ok": False, "reason": f"systemctl subcommand '{subcmds[0] if subcmds else ''}' requires approval via bash"}
+                if subcmds and subcmds[0] in {"status", "is-active", "is-enabled", "is-failed", "show", "list-units", "list-unit-files", "list-timers", "cat"}:
+                    continue
+                return {"ok": False, "reason": f"systemctl '{subcmds[0] if subcmds else ''}' requires bash"}
             if base == "docker":
                 subcmds = [a for a in args_lower if not a.startswith("-")]
-                allowed_dk = {"ps", "images", "stats", "logs", "inspect", "info", "version", "top", "port"}
-                if not subcmds or subcmds[0] not in allowed_dk:
-                    return {"ok": False, "reason": f"docker subcommand '{subcmds[0] if subcmds else ''}' requires approval via bash"}
+                if subcmds and subcmds[0] in {"ps", "images", "stats", "logs", "inspect", "info", "version", "top", "port"}:
+                    continue
+                return {"ok": False, "reason": f"docker '{subcmds[0] if subcmds else ''}' requires bash"}
             if base == "ip":
-                if any(a in ("add", "del", "delete", "set", "flush", "replace", "change") for a in args_lower):
-                    return {"ok": False, "reason": "Mutating ip subcommand is forbidden in ssh_read"}
-            if base == "top" and "-b" not in args_lower and "-bn1" not in args_lower:
-                return {"ok": False, "reason": "Interactive top without -b is forbidden in ssh_read"}
+                subcmds = [a for a in args_lower if not a.startswith("-")]
+                if subcmds and subcmds[0] in {"addr", "address", "route", "link", "neigh"} and (len(subcmds) == 1 or subcmds[1] in {"show", "list"}):
+                    continue
+                return {"ok": False, "reason": "Only ip show/list is allowed in ssh_read"}
+            if base == "top" and ("-b" in args_lower or "-bn1" in args_lower):
+                continue
+            return {"ok": False, "reason": f"Command '{base}' is not in the ssh_read read-only allowlist; use bash for approval"}
 
         return {"ok": True, "reason": "Read-only SSH command verified"}
 

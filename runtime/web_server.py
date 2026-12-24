@@ -1092,12 +1092,20 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/learning/status":
             enabled = os.environ.get("AIOPS_AUTO_LEARNING_REFLECTION", "1") != "0"
-            self._send_json(200, {"ok": True, **AUTO_LEARNING_STORE.status_summary(auto_reflection_enabled=enabled)})
+            try:
+                summary = AUTO_LEARNING_STORE.status_summary(auto_reflection_enabled=enabled, last_watcher_error=LAST_LEARNING_WATCHER_ERROR)
+                self._send_json(200, {"ok": True, **summary})
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error_code": "LEARNING_METADATA_CORRUPT", "error": str(exc)})
             return
         if path == "/api/learning/candidates":
             qs = urllib.parse.parse_qs(parsed.query)
             st_filter = (qs.get("status") or [None])[0]
-            self._send_json(200, {"ok": True, "candidates": AUTO_LEARNING_STORE.list_candidates(status=st_filter)})
+            try:
+                cands = AUTO_LEARNING_STORE.list_candidates(status=st_filter)
+                self._send_json(200, {"ok": True, "candidates": cands})
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error_code": "LEARNING_METADATA_CORRUPT", "error": str(exc)})
             return
         if path == "/api/learning/retrieval-evidence":
             oc_url = os.environ.get("OPENCODE_SERVE_URL", "http://127.0.0.1:4096")
@@ -1745,24 +1753,21 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
             if path.startswith("/api/learning/sessions/") and path.endswith("/reflect-candidate"):
-                body = self._read_json()
+                self._read_json()
                 sid = path.split("/")[4]
                 oc_url = os.environ.get("OPENCODE_SERVE_URL", "http://127.0.0.1:4096").rstrip("/")
                 ws_dir = str(DEFAULT_DATA_DIR / "workspace" / "portal_live")
                 qdir = urllib.parse.quote(ws_dir, safe="")
-                msgs = body.get("messages")
-                title = str(body.get("session_title") or "")
-                if not isinstance(msgs, list):
-                    import urllib.request as _ur
-                    with _ur.urlopen(f"{oc_url}/session/{urllib.parse.quote(sid, safe='')}/message?directory={qdir}", timeout=10) as r:
-                        msgs = json.loads(r.read().decode("utf-8", errors="replace"))
-                    if not title:
-                        try:
-                            with _ur.urlopen(f"{oc_url}/session/{urllib.parse.quote(sid, safe='')}?directory={qdir}", timeout=5) as r2:
-                                sinfo = json.loads(r2.read().decode("utf-8", errors="replace"))
-                                title = str((sinfo or {}).get("title") or "")
-                        except Exception:
-                            pass
+                import urllib.request as _ur
+                with _ur.urlopen(f"{oc_url}/session/{urllib.parse.quote(sid, safe='')}/message?directory={qdir}", timeout=10) as r:
+                    msgs = json.loads(r.read().decode("utf-8", errors="replace"))
+                title = ""
+                try:
+                    with _ur.urlopen(f"{oc_url}/session/{urllib.parse.quote(sid, safe='')}?directory={qdir}", timeout=5) as r2:
+                        sinfo = json.loads(r2.read().decode("utf-8", errors="replace"))
+                        title = str((sinfo or {}).get("title") or "")
+                except Exception:
+                    pass
                 res = AUTO_LEARNING_STORE.record_from_session(sid, msgs or [], session_title=title)
                 self._send_json(200 if res.get("ok") else 422, res)
                 return
@@ -1820,8 +1825,12 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json(404, {"error": "not_found"})
 
 
+LAST_LEARNING_WATCHER_ERROR: str | None = None
+
+
 def _auto_learning_watcher() -> None:
-    """Background watcher: extract candidates from newly completed portal_live sessions (never auto-promotes)."""
+    """Background watcher: reflect revised/completed portal_live sessions (never auto-promotes, no 15-session cap)."""
+    global LAST_LEARNING_WATCHER_ERROR
     import urllib.request as _ur
 
     oc_url = os.environ.get("OPENCODE_SERVE_URL", "http://127.0.0.1:4096").rstrip("/")
@@ -1831,20 +1840,24 @@ def _auto_learning_watcher() -> None:
         try:
             with _ur.urlopen(f"{oc_url}/session/status?directory={qdir}", timeout=4) as rs:
                 statuses = json.loads(rs.read().decode("utf-8", errors="replace")) or {}
-            with _ur.urlopen(f"{oc_url}/session?directory={qdir}", timeout=4) as r:
+            with _ur.urlopen(f"{oc_url}/session?directory={qdir}", timeout=6) as r:
                 sessions = json.loads(r.read().decode("utf-8", errors="replace")) or []
-            for s in sessions[:15]:
+            if isinstance(sessions, list):
+                sessions = sorted(sessions, key=lambda s: float(((s.get("time") or {}).get("updated") or 0)), reverse=True)
+            for s in sessions:
                 sid = str(s.get("id") or "")
-                if not sid or AUTO_LEARNING_STORE.has_reflected_session(sid):
+                if not sid:
                     continue
                 st_type = (statuses.get(sid) or {}).get("type", "idle") if isinstance(statuses, dict) else "idle"
                 if st_type == "busy":
                     continue
-                with _ur.urlopen(f"{oc_url}/session/{urllib.parse.quote(sid, safe='')}/message?directory={qdir}", timeout=5) as rm:
+                with _ur.urlopen(f"{oc_url}/session/{urllib.parse.quote(sid, safe='')}/message?directory={qdir}", timeout=6) as rm:
                     msgs = json.loads(rm.read().decode("utf-8", errors="replace")) or []
-                AUTO_LEARNING_STORE.record_from_session(sid, msgs, session_title=str(s.get("title") or ""))
-        except Exception:
-            pass
+                if AUTO_LEARNING_STORE.needs_reflection(sid, msgs):
+                    AUTO_LEARNING_STORE.record_from_session(sid, msgs, session_title=str(s.get("title") or ""))
+            LAST_LEARNING_WATCHER_ERROR = None
+        except Exception as exc:
+            LAST_LEARNING_WATCHER_ERROR = f"{type(exc).__name__}: {exc}"
         time.sleep(20)
 
 
