@@ -1602,6 +1602,7 @@ class AutoLearningStore:
                     assess_key = f"{session_id}:{mid}:{part_ident}:{_sha256_text(fp)[:8]}"
                     partial_read = bool(inp.get("offset") is not None or inp.get("limit") is not None or (st.get("metadata") or {}).get("truncated"))
                     snap_dir = Path(os.environ.get("AIOPS_READ_SNAPSHOT_DIR", str(self.root / "read_snapshots")))
+                    cas_dir = Path(os.environ.get("AIOPS_CAS_DIR", str(self.root / "cas_blobs")))
                     call_id = str(st.get("callID") or p.get("callID") or "")
                     snapshot = load_read_snapshot(snap_dir, session_id, call_id)
                     prov_cmp = compare_artifact_read_to_disk(
@@ -1611,6 +1612,9 @@ class AutoLearningStore:
                         snapshot=snapshot,
                         session_id=session_id,
                         call_id=call_id or None,
+                        msg_id=mid,
+                        part_id=part_ident,
+                        cas_dir=cas_dir,
                     )
                     with self._lock:
                         state = self._load()
@@ -1750,7 +1754,9 @@ def collect_opencode_retrieval_evidence(
                         continue
                     partial_read = bool(inp.get("offset") is not None or inp.get("limit") is not None or (st.get("metadata") or {}).get("truncated"))
                     snap_dir = Path(os.environ.get("AIOPS_READ_SNAPSHOT_DIR", str(store.root / "read_snapshots" if store else "/data/aiops-qwen4/auto_learning/read_snapshots")))
+                    cas_dir = Path(os.environ.get("AIOPS_CAS_DIR", str(store.root / "cas_blobs" if store else "/data/aiops-qwen4/auto_learning/cas_blobs")))
                     call_id = str(st.get("callID") or p.get("callID") or "")
+                    part_ident = str(p.get("id") or st.get("callID") or f"part_{p_idx}")
                     snapshot = load_read_snapshot(snap_dir, sid, call_id)
                     prov_cmp = compare_artifact_read_to_disk(
                         out_txt,
@@ -1759,8 +1765,10 @@ def collect_opencode_retrieval_evidence(
                         snapshot=snapshot,
                         session_id=sid,
                         call_id=call_id or None,
+                        msg_id=mid,
+                        part_id=part_ident,
+                        cas_dir=cas_dir,
                     )
-                    part_ident = str(p.get("id") or st.get("callID") or f"part_{p_idx}")
                     assess_key = f"{sid}:{mid}:{part_ident}:{_sha256_text(fp)[:8]}"
 
                     stored = stored_assessments.get(assess_key)

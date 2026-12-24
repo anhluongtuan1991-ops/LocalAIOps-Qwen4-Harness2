@@ -107,9 +107,25 @@ def test_c06_crlf_and_no_trailing_newline_not_flagged_changed(tmp_path: Path) ->
     assert cmp_no_snap["file_changed_since_read"] == "UNKNOWN"
     assert cmp_no_snap["normalized_equivalence"] is True
 
-    # With exact read-time snapshot matching disk bytes, revision_status is SAME
-    snap = {"read_time_artifact_sha256": hashlib.sha256(raw_bytes).hexdigest(), "artifact_size": len(raw_bytes)}
-    cmp_with_snap = compare_artifact_read_to_disk(wrapped_crlf, f_crlf, partial_read=False, snapshot=snap)
+    # With exact read-time snapshot matching disk bytes & all mandatory binding fields, revision_status is SAME
+    sha_crlf = hashlib.sha256(raw_bytes).hexdigest()
+    snap = {
+        "artifact_id": "art_crlf",
+        "artifact_revision": f"1:1:{len(raw_bytes)}:{sha_crlf[:16]}",
+        "session_id": "ses_1",
+        "message_id": "msg_1",
+        "part_id": "prt_1",
+        "call_id": "call_1",
+        "filePath": str(f_crlf),
+        "read_ranges": [{"start_line": 1, "end_line": 2}],
+        "original_artifact_sha256": sha_crlf,
+        "read_time_artifact_sha256": sha_crlf,
+        "tool_output_sha256": hashlib.sha256(wrapped_crlf.encode("utf-8")).hexdigest(),
+        "revision_verified": True,
+        "artifact_size": len(raw_bytes),
+        "read_timestamp": "2026-12-24T06:00:00Z",
+    }
+    cmp_with_snap = compare_artifact_read_to_disk(wrapped_crlf, f_crlf, partial_read=False, snapshot=snap, session_id="ses_1", call_id="call_1", msg_id="msg_1", part_id="prt_1")
     assert cmp_with_snap["revision_status"] == "SAME"
     assert cmp_with_snap["file_changed_since_read"] is False
 

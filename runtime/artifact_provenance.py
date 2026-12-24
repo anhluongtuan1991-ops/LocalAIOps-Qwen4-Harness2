@@ -381,6 +381,69 @@ def load_read_snapshot(snapshot_dir: Path | None, session_id: str, call_id: str)
         return None
 
 
+def _is_sha256(val: Any) -> bool:
+    return isinstance(val, str) and len(val) == 64 and all(c in "0123456789abcdef" for c in val.lower())
+
+
+def resolve_cas_blob_path(cas_dir: Path, sha256_hex: str) -> Path | None:
+    if not _is_sha256(sha256_hex):
+        return None
+    return cas_dir / sha256_hex[:2] / f"{sha256_hex}.blob"
+
+
+def store_cas_blob(cas_dir: Path, src_path: Path) -> dict[str, Any]:
+    """C06-P0-3: Atomic, streaming, content-addressed immutable raw byte storage with post-write verify."""
+    if not src_path.is_file():
+        raise FileNotFoundError(str(src_path))
+    cas_dir.mkdir(parents=True, exist_ok=True)
+    tmp_dir = cas_dir / "_tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    tmp_file = tmp_dir / f"{os.getpid()}_{int(time.time() * 1000)}.tmp"
+    h = hashlib.sha256()
+    size = 0
+    try:
+        with src_path.open("rb") as rf:
+            st_before = os.fstat(rf.fileno())
+            with tmp_file.open("wb") as wf:
+                while True:
+                    buf = rf.read(1024 * 1024)
+                    if not buf:
+                        break
+                    h.update(buf)
+                    wf.write(buf)
+                    size += len(buf)
+                wf.flush()
+                os.fsync(wf.fileno())
+            st_after = os.fstat(rf.fileno())
+            if (st_before.st_ino, st_before.st_size, st_before.st_mtime_ns) != (st_after.st_ino, st_after.st_size, st_after.st_mtime_ns):
+                raise RuntimeError("TOCTOU_source_changed_during_cas_store")
+        sha = h.hexdigest()
+        sub = cas_dir / sha[:2]
+        sub.mkdir(parents=True, exist_ok=True)
+        final_p = sub / f"{sha}.blob"
+        if not final_p.exists():
+            os.replace(tmp_file, final_p)
+            if _sha256_file_stream(final_p) != sha:
+                final_p.unlink(missing_ok=True)
+                raise RuntimeError("CAS_post_write_sha256_mismatch")
+        else:
+            tmp_file.unlink(missing_ok=True)
+        return {"sha256": sha, "size": size, "blob_path": str(final_p)}
+    finally:
+        if tmp_file.exists():
+            tmp_file.unlink(missing_ok=True)
+
+
+def load_cas_blob(cas_dir: Path, sha256_hex: str) -> bytes | None:
+    bp = resolve_cas_blob_path(cas_dir, sha256_hex)
+    if bp is None or not bp.is_file():
+        return None
+    data = bp.read_bytes()
+    if _sha256_bytes(data) != sha256_hex:
+        return None
+    return data
+
+
 def compare_artifact_read_to_disk(
     raw_output: str,
     disk_path: Path,
@@ -389,11 +452,15 @@ def compare_artifact_read_to_disk(
     snapshot: dict[str, Any] | None = None,
     session_id: str | None = None,
     call_id: str | None = None,
+    msg_id: str | None = None,
+    part_id: str | None = None,
+    cas_dir: Path | None = None,
 ) -> dict[str, Any]:
     """C06: Strict separation of original/read-time/tool-output/current-disk/normalized hashes.
 
-    Verifies snapshot binding (session_id, call_id, filePath, tool_output_sha256) before trusting SAME/CHANGED.
-    NEVER claims revision_status='SAME' from normalized text equivalence or without a verified read-time snapshot.
+    Enforces mandatory snapshot binding (artifact_id, artifact_revision, session_id, message_id,
+    part_id, call_id, filePath, read_ranges, artifact_size, raw_sha256, tool_output_sha256,
+    read_timestamp, revision_verified=True) and optional CAS blob hash verification.
     """
     tool_out_sha = _sha256_text(raw_output)
     parsed = parse_opencode_read_output(raw_output)
@@ -401,40 +468,72 @@ def compare_artifact_read_to_disk(
     is_partial = bool(partial_read or parsed.get("partial_read"))
 
     disk_exists = disk_path.is_file()
-    disk_bytes = disk_path.read_bytes() if disk_exists else None
-    disk_sha = _sha256_bytes(disk_bytes) if disk_bytes is not None else "UNKNOWN"
-    artifact_size = (
-        snapshot.get("artifact_size")
-        if isinstance(snapshot, dict) and snapshot.get("artifact_size") is not None
-        else (len(disk_bytes) if disk_bytes is not None else None)
-    )
+    disk_sha = _sha256_file_stream(disk_path) if disk_exists else "UNKNOWN"
+    disk_size = disk_path.stat().st_size if disk_exists else None
 
     inner_text = parsed.get("inner_text")
     norm_read_sha = _sha256_text(_normalize_lf_no_trailing(inner_text)) if inner_text is not None else "UNKNOWN"
-    norm_disk_sha = (
-        _sha256_text(_normalize_lf_no_trailing(disk_bytes.decode("utf-8", errors="replace")))
-        if disk_bytes is not None
-        else "UNKNOWN"
-    )
+    if disk_exists and disk_size is not None and disk_size <= 16 * 1024 * 1024:
+        norm_disk_sha = _sha256_text(_normalize_lf_no_trailing(disk_path.read_text(encoding="utf-8", errors="replace")))
+    else:
+        norm_disk_sha = "UNKNOWN"
     norm_eq: bool | str = (
         (norm_read_sha == norm_disk_sha)
         if (norm_read_sha != "UNKNOWN" and norm_disk_sha != "UNKNOWN" and not is_partial)
         else "UNKNOWN"
     )
 
-    # C06-02: Bind snapshot to session_id, call_id, filePath, and tool_output_sha256
-    snap_valid = isinstance(snapshot, dict) and bool(snapshot.get("read_time_artifact_sha256"))
-    if snap_valid and session_id and snapshot.get("session_id") and snapshot.get("session_id") != session_id:
-        snap_valid = False
-    if snap_valid and call_id and snapshot.get("call_id") and snapshot.get("call_id") != call_id:
-        snap_valid = False
-    if snap_valid and snapshot.get("filePath") and str(snapshot.get("filePath")) != str(disk_path):
-        snap_valid = False
-    if snap_valid and snapshot.get("tool_output_sha256") and snapshot.get("tool_output_sha256") != tool_out_sha:
-        snap_valid = False
+    # C06-P0-2: Mandatory snapshot binding verification
+    snap_valid = isinstance(snapshot, dict)
+    if snap_valid:
+        req_str = (
+            "artifact_id",
+            "artifact_revision",
+            "session_id",
+            "call_id",
+            "filePath",
+            "read_timestamp",
+        )
+        if any(not isinstance(snapshot.get(k), str) or not str(snapshot.get(k)).strip() for k in req_str):
+            snap_valid = False
+        if snapshot.get("revision_verified") is not True:
+            snap_valid = False
+        if not _is_sha256(snapshot.get("read_time_artifact_sha256")) or not _is_sha256(snapshot.get("original_artifact_sha256")):
+            snap_valid = False
+        if snapshot.get("read_time_artifact_sha256") != snapshot.get("original_artifact_sha256"):
+            snap_valid = False
+        if not _is_sha256(snapshot.get("tool_output_sha256")) or snapshot.get("tool_output_sha256") != tool_out_sha:
+            snap_valid = False
+        if not isinstance(snapshot.get("artifact_size"), int) or int(snapshot["artifact_size"]) < 0:
+            snap_valid = False
+        snap_ranges = snapshot.get("read_ranges")
+        if not isinstance(snap_ranges, list) or not snap_ranges:
+            snap_valid = False
+        eff_msg_id = msg_id or snapshot.get("message_id")
+        eff_part_id = part_id or snapshot.get("part_id")
+        if not isinstance(eff_msg_id, str) or not eff_msg_id.strip():
+            snap_valid = False
+        if not isinstance(eff_part_id, str) or not eff_part_id.strip():
+            snap_valid = False
+        if msg_id and snapshot.get("message_id") and snapshot.get("message_id") != msg_id:
+            snap_valid = False
+        if part_id and snapshot.get("part_id") and snapshot.get("part_id") != part_id:
+            snap_valid = False
+        if session_id and snapshot.get("session_id") != session_id:
+            snap_valid = False
+        if call_id and snapshot.get("call_id") != call_id:
+            snap_valid = False
+        if str(snapshot.get("filePath")) != str(disk_path):
+            snap_valid = False
+
+    if snap_valid and (cas_dir is not None or snapshot.get("cas_blob_path")):
+        bp = resolve_cas_blob_path(cas_dir, str(snapshot["read_time_artifact_sha256"])) if cas_dir is not None else Path(str(snapshot["cas_blob_path"]))
+        if bp is None or not bp.is_file() or _sha256_file_stream(bp) != snapshot["read_time_artifact_sha256"]:
+            snap_valid = False
 
     snap_read_sha = str(snapshot.get("read_time_artifact_sha256")) if snap_valid else None
-    snap_orig_sha = str(snapshot.get("original_artifact_sha256") or snap_read_sha) if snap_valid else None
+    snap_orig_sha = str(snapshot.get("original_artifact_sha256")) if snap_valid else None
+    artifact_size = int(snapshot["artifact_size"]) if snap_valid else disk_size
 
     if snap_read_sha and disk_sha != "UNKNOWN":
         revision_status = "SAME" if snap_read_sha == disk_sha else "CHANGED"
@@ -443,7 +542,11 @@ def compare_artifact_read_to_disk(
     else:
         revision_status = "UNKNOWN"
         file_changed = "UNKNOWN"
-        provenance_note = "snapshot_binding_mismatch" if isinstance(snapshot, dict) and not snap_valid else ("partial_read_no_snapshot" if is_partial else "no_read_time_snapshot")
+        provenance_note = (
+            "snapshot_binding_failed"
+            if isinstance(snapshot, dict) and not snap_valid
+            else ("partial_read_no_snapshot" if is_partial else "no_read_time_snapshot")
+        )
 
     return {
         "original_artifact_sha256": snap_orig_sha or "UNKNOWN",

@@ -1145,22 +1145,49 @@ class Handler(BaseHTTPRequestHandler):
                 return
             raw_bytes = target.read_bytes()
             sha = hashlib.sha256(raw_bytes).hexdigest()
+            rev_source = "current_disk"
             if req_rev and req_rev != sha:
-                self._send_json(
-                    409,
-                    {
-                        "ok": False,
-                        "error": "revision_unavailable",
-                        "requested_revision": req_rev,
-                        "current_disk_sha256": sha,
-                    },
-                )
-                return
+                # C06-P0-4: Check immutable CAS only if a snapshot binds this exact artifact path to req_rev
+                from runtime.artifact_provenance import load_cas_blob
+                snap_dir = Path(os.environ.get("AIOPS_READ_SNAPSHOT_DIR", str(DEFAULT_DATA_DIR / "auto_learning" / "read_snapshots")))
+                cas_dir = Path(os.environ.get("AIOPS_CAS_DIR", str(DEFAULT_DATA_DIR / "auto_learning" / "cas_blobs")))
+                bound = False
+                if snap_dir.is_dir():
+                    for sp in snap_dir.glob("*.json"):
+                        try:
+                            s_obj = json.loads(sp.read_text(encoding="utf-8"))
+                            if (
+                                isinstance(s_obj, dict)
+                                and s_obj.get("revision_verified") is True
+                                and s_obj.get("read_time_artifact_sha256") == req_rev
+                                and str(Path(str(s_obj.get("filePath") or "")).resolve()) == str(target)
+                            ):
+                                bound = True
+                                break
+                        except Exception:
+                            continue
+                cas_bytes = load_cas_blob(cas_dir, req_rev) if bound else None
+                if cas_bytes is not None:
+                    raw_bytes = cas_bytes
+                    sha = req_rev
+                    rev_source = "cas_immutable"
+                else:
+                    self._send_json(
+                        409,
+                        {
+                            "ok": False,
+                            "error": "revision_unavailable",
+                            "requested_revision": req_rev,
+                            "current_disk_sha256": sha,
+                        },
+                    )
+                    return
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Disposition", f'attachment; filename="{target.name}"')
             self.send_header("Content-Length", str(len(raw_bytes)))
             self.send_header("X-Artifact-SHA256", sha)
+            self.send_header("X-Artifact-Revision-Source", rev_source)
             self.end_headers()
             self.wfile.write(raw_bytes)
             return

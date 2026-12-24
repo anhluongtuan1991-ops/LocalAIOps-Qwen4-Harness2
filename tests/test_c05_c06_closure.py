@@ -143,22 +143,53 @@ def test_c06_t06_t07_t09_concurrent_mod_byte_identity_and_session_isolation(tmp_
     sha2 = hashlib.sha256(rev2).hexdigest()
     assert sha1 != sha2
 
+    oc_out = f"<path>{f}</path>\n<type>file</type>\n<content>\n1: Dòng 1\n2: Dòng 2\n\n(End of file - total 2 lines)\n</content>"
+    t_sha = hashlib.sha256(oc_out.encode("utf-8")).hexdigest()
     snap_dir = tmp_path / "snaps"
     snap_dir.mkdir()
     (snap_dir / "ses_A_call_1.json").write_text(
-        json.dumps({"read_time_artifact_sha256": sha1, "original_artifact_sha256": sha1, "artifact_size": len(rev1)}),
+        json.dumps({
+            "artifact_id": "art_doc",
+            "artifact_revision": f"1:1:{len(rev1)}:{sha1[:16]}",
+            "session_id": "ses_A",
+            "message_id": "msg_A",
+            "part_id": "prt_A",
+            "call_id": "call_1",
+            "filePath": str(f),
+            "read_ranges": [{"start_line": 1, "end_line": 2}],
+            "original_artifact_sha256": sha1,
+            "read_time_artifact_sha256": sha1,
+            "tool_output_sha256": t_sha,
+            "revision_verified": True,
+            "artifact_size": len(rev1),
+            "read_timestamp": "2026-12-24T06:00:00Z",
+        }),
         encoding="utf-8",
     )
     # Concurrent modification on disk to rev2
     f.write_bytes(rev2)
     (snap_dir / "ses_B_call_2.json").write_text(
-        json.dumps({"read_time_artifact_sha256": sha2, "original_artifact_sha256": sha2, "artifact_size": len(rev2)}),
+        json.dumps({
+            "artifact_id": "art_doc",
+            "artifact_revision": f"1:2:{len(rev2)}:{sha2[:16]}",
+            "session_id": "ses_B",
+            "message_id": "msg_B",
+            "part_id": "prt_B",
+            "call_id": "call_2",
+            "filePath": str(f),
+            "read_ranges": [{"start_line": 1, "end_line": 2}],
+            "original_artifact_sha256": sha2,
+            "read_time_artifact_sha256": sha2,
+            "tool_output_sha256": t_sha,
+            "revision_verified": True,
+            "artifact_size": len(rev2),
+            "read_timestamp": "2026-12-24T06:00:01Z",
+        }),
         encoding="utf-8",
     )
 
-    oc_out = f"<path>{f}</path>\n<type>file</type>\n<content>\n1: Dòng 1\n2: Dòng 2\n\n(End of file - total 2 lines)\n</content>"
-    cmp_a = compare_artifact_read_to_disk(oc_out, f, snapshot=load_read_snapshot(snap_dir, "ses_A", "call_1"))
-    cmp_b = compare_artifact_read_to_disk(oc_out, f, snapshot=load_read_snapshot(snap_dir, "ses_B", "call_2"))
+    cmp_a = compare_artifact_read_to_disk(oc_out, f, snapshot=load_read_snapshot(snap_dir, "ses_A", "call_1"), session_id="ses_A", call_id="call_1", msg_id="msg_A", part_id="prt_A")
+    cmp_b = compare_artifact_read_to_disk(oc_out, f, snapshot=load_read_snapshot(snap_dir, "ses_B", "call_2"), session_id="ses_B", call_id="call_2", msg_id="msg_B", part_id="prt_B")
 
     # Session A saw rev1 while disk now has rev2 -> CHANGED, even though normalized text is equivalent!
     assert cmp_a["revision_status"] == "CHANGED"

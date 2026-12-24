@@ -26,7 +26,8 @@ DEFAULT_STRATA_MODELS_URL = os.environ.get("AIOPS_STRATA_MODELS_URL", "http://12
 DEFAULT_FALLBACK_CONTEXT_LIMIT = 262144
 DEFAULT_FALLBACK_OUTPUT_RESERVE = 16384
 
-_RUNTIME_CTX_CACHE: dict[str, Any] = {"ts": 0.0, "context_limit": None, "source": "uninitialized"}
+_RUNTIME_CTX_CACHE: dict[tuple[str, str], dict[str, Any]] = {}
+DEFAULT_ACTIVE_MODEL_ID = os.environ.get("AIOPS_LEARNING_MODEL", "qwen4-35b-a3b-compact")
 
 
 def _bytes_to_unicode() -> dict[int, str]:
@@ -212,44 +213,66 @@ def _load_tokenizer(tok_dir_str: str) -> Qwen4BPETokenizer | None:
     return None
 
 
-def get_runtime_context_capability(*, force_refresh: bool = False) -> dict[str, Any]:
-    """Query Strata /v1/models for actual allocated context_limit; obey explicit env override."""
-    env_ctx = os.environ.get("AIOPS_CONTEXT_LIMIT")
+def get_runtime_context_capability(*, force_refresh: bool = False, model_id: str | None = None) -> dict[str, Any]:
+    """C05-P1-1: Query Strata /v1/models for the active model_id; env/missing-field/fallback are unverified."""
+    eff_model = (model_id or DEFAULT_ACTIVE_MODEL_ID).strip()
+    models_url = os.environ.get("AIOPS_STRATA_MODELS_URL", DEFAULT_STRATA_MODELS_URL)
     out_res = int(os.environ.get("AIOPS_OUTPUT_RESERVE_TOKENS", str(DEFAULT_FALLBACK_OUTPUT_RESERVE)))
+
+    env_ctx = os.environ.get("AIOPS_CONTEXT_LIMIT")
     if env_ctx and env_ctx.isdigit():
         ctx = int(env_ctx)
         return {
+            "model_id": eff_model,
             "context_limit": ctx,
             "output_reserve": min(out_res, max(0, ctx - 1)),
             "source": "env_override",
-            "context_verified": True,
+            "context_verified": False,
         }
+
+    cache_key = (models_url, eff_model)
     now = time.monotonic()
-    if not force_refresh and _RUNTIME_CTX_CACHE["context_limit"] and (now - _RUNTIME_CTX_CACHE["ts"]) < 60.0:
-        ctx = int(_RUNTIME_CTX_CACHE["context_limit"])
-        return {
-            "context_limit": ctx,
-            "output_reserve": min(out_res, max(0, ctx - 1)),
-            "source": _RUNTIME_CTX_CACHE["source"],
-            "context_verified": True,
-        }
+    cached = _RUNTIME_CTX_CACHE.get(cache_key)
+    if not force_refresh and cached and (now - cached["ts"]) < 60.0:
+        return dict(cached["val"])
+
     try:
-        with urllib.request.urlopen(DEFAULT_STRATA_MODELS_URL, timeout=2.0) as r:
+        with urllib.request.urlopen(models_url, timeout=2.0) as r:
             data = json.loads(r.read().decode("utf-8", errors="replace"))
         models = data.get("data") or []
-        if models and isinstance(models[0], dict):
-            m0 = models[0]
-            ctx = int((m0.get("limit") or {}).get("context") or m0.get("context_length") or m0.get("max_model_len") or DEFAULT_FALLBACK_CONTEXT_LIMIT)
-            _RUNTIME_CTX_CACHE.update({"ts": now, "context_limit": ctx, "source": "strata_v1_models"})
+        matched = next((m for m in models if isinstance(m, dict) and str(m.get("id") or "") == eff_model), None)
+        if matched is None:
             return {
-                "context_limit": ctx,
-                "output_reserve": min(out_res, max(0, ctx - 1)),
-                "source": "strata_v1_models",
-                "context_verified": True,
+                "model_id": eff_model,
+                "context_limit": DEFAULT_FALLBACK_CONTEXT_LIMIT,
+                "output_reserve": min(out_res, DEFAULT_FALLBACK_CONTEXT_LIMIT - 1),
+                "source": "model_not_found_in_v1_models",
+                "context_verified": False,
             }
+        raw_ctx = (matched.get("limit") or {}).get("context") or matched.get("context_length") or matched.get("max_model_len")
+        if not isinstance(raw_ctx, (int, float)) or int(raw_ctx) <= 0:
+            return {
+                "model_id": eff_model,
+                "context_limit": DEFAULT_FALLBACK_CONTEXT_LIMIT,
+                "output_reserve": min(out_res, DEFAULT_FALLBACK_CONTEXT_LIMIT - 1),
+                "source": "v1_models_missing_context_field",
+                "context_verified": False,
+            }
+        ctx = int(raw_ctx)
+        val = {
+            "model_id": eff_model,
+            "context_limit": ctx,
+            "output_reserve": min(out_res, max(0, ctx - 1)),
+            "source": "strata_v1_models",
+            "context_verified": True,
+        }
+        _RUNTIME_CTX_CACHE[cache_key] = {"ts": now, "val": val}
+        return dict(val)
     except Exception:
         pass
+
     return {
+        "model_id": eff_model,
         "context_limit": DEFAULT_FALLBACK_CONTEXT_LIMIT,
         "output_reserve": min(out_res, DEFAULT_FALLBACK_CONTEXT_LIMIT - 1),
         "source": "fallback_unverified",
@@ -257,39 +280,45 @@ def get_runtime_context_capability(*, force_refresh: bool = False) -> dict[str, 
     }
 
 
-def _conservative_estimate_chat_tokens(messages: list[dict[str, Any]]) -> int:
-    """C05-02: Proven safe ByteLevel BPE upper bound: <= 1 token per UTF-8 byte + framing overhead."""
+def _conservative_estimate_chat_tokens(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None) -> int:
+    """C05-P1-2: Proven ByteLevel BPE upper bound over full serialized request (messages + structured tools)."""
     total = 64
     for m in messages:
-        role = str(m.get("role") or "user")
-        content = str(m.get("content") or "")
-        utf8_len = len(role.encode("utf-8", errors="replace")) + len(content.encode("utf-8", errors="replace"))
-        total += utf8_len + 32
+        # Serialize entire message object so tool_calls, tool_call_id, attachments, and metadata are all counted
+        serialized = json.dumps(m, ensure_ascii=False)
+        total += len(serialized.encode("utf-8", errors="replace")) + 32
+    if tools:
+        total += len(json.dumps(tools, ensure_ascii=False).encode("utf-8", errors="replace")) + 64
     return total
 
 
 def count_chat_tokens(
     messages: list[dict[str, Any]],
     *,
+    tools: list[dict[str, Any]] | None = None,
     context_limit: int | None = None,
     output_reserve: int | None = None,
+    model_id: str | None = None,
 ) -> dict[str, Any]:
-    """C05-01/C05-02: Separate token_count, safety_margin, output_reserve, effective_context, available_input_budget."""
-    cap = get_runtime_context_capability()
+    """C05-P1-1/C05-P1-2: Separate token_estimate, safety_bound, output_reserve, effective_context, available_input_budget."""
+    cap = get_runtime_context_capability(model_id=model_id)
     ctx_lim = int(context_limit if context_limit is not None else cap["context_limit"])
     out_res = int(output_reserve if output_reserve is not None else cap["output_reserve"])
-    ctx_verified = bool(cap.get("context_verified", False)) or (context_limit is not None)
+    ctx_verified = bool(cap.get("context_verified", False)) and (context_limit is None)
 
     if not isinstance(messages, list):
+        avail_raw = max(0, ctx_lim - out_res)
         return {
+            "token_estimate": 0,
             "token_count": 0,
             "tokens": 0,
+            "safety_bound": 0,
             "safety_margin": 0,
             "output_reserve": out_res,
             "effective_context": ctx_lim,
             "context_limit": ctx_lim,
-            "available_input_budget": max(0, ctx_lim - out_res),
-            "available_input_tokens": max(0, ctx_lim - out_res),
+            "available_input_budget": avail_raw,
+            "available_input_tokens": avail_raw,
             "mode": "UNKNOWN",
             "tokenizer_impl": "none",
             "context_verified": ctx_verified,
@@ -302,18 +331,29 @@ def count_chat_tokens(
     if tok is not None:
         try:
             n_tok = tok.count_chat_messages(messages)
-            margin = max(64, int(n_tok * 0.04) + 32)
-            avail_in = max(0, ctx_lim - out_res - margin)
+            # Include any structured fields (tool_calls, attachments, etc.) and tool schemas
+            extra_struct = []
+            for m in messages:
+                extra = {k: v for k, v in m.items() if k not in ("role", "content")}
+                if extra:
+                    extra_struct.append(extra)
+            if extra_struct:
+                n_tok += tok.count_text_tokens(json.dumps(extra_struct, ensure_ascii=False))
+            if tools:
+                n_tok += tok.count_text_tokens(json.dumps(tools, ensure_ascii=False)) + 32
+            bound = max(64, int(n_tok * 0.04) + 32)
+            avail_in = max(0, ctx_lim - out_res - bound)
             return {
+                "token_estimate": n_tok,
                 "token_count": n_tok,
                 "tokens": n_tok,
-                "safety_margin": margin,
+                "safety_bound": bound,
+                "safety_margin": bound,
                 "output_reserve": out_res,
                 "effective_context": ctx_lim,
                 "context_limit": ctx_lim,
                 "available_input_budget": avail_in,
                 "available_input_tokens": avail_in,
-                # Pure-Python BPE approximation + external Strata ChatML overhead -> ESTIMATED (honest, never false EXACT)
                 "mode": "ESTIMATED",
                 "tokenizer_impl": "pure_python_qwen4_bpe",
                 "context_verified": ctx_verified,
@@ -323,13 +363,15 @@ def count_chat_tokens(
         except Exception:
             pass
 
-    est = _conservative_estimate_chat_tokens(messages)
-    margin = 0  # already 1-byte/token upper bound
-    avail_in = max(0, ctx_lim - out_res - margin)
+    est = _conservative_estimate_chat_tokens(messages, tools=tools)
+    bound = 0  # already 1-byte/token upper bound over full serialized JSON
+    avail_in = max(0, ctx_lim - out_res - bound)
     return {
+        "token_estimate": est,
         "token_count": est,
         "tokens": est,
-        "safety_margin": margin,
+        "safety_bound": bound,
+        "safety_margin": bound,
         "output_reserve": out_res,
         "effective_context": ctx_lim,
         "context_limit": ctx_lim,
