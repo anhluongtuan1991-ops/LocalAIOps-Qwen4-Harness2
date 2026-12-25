@@ -1969,14 +1969,11 @@ def _auto_learning_watcher() -> None:
         try:
             # MD-07: Prioritize active user chat & 3-session parallel workloads
             slot_st = _query_strata_slot_status()
-            if slot_st.get("status") != "measured" or (slot_st.get("running") or 0) > 0:
+            if slot_st.get("status") != "measured" or (slot_st.get("running") or 0) > 0 or (slot_st.get("queued") or 0) > 0:
                 time.sleep(10)
                 continue
             with _ur.urlopen(f"{oc_url}/session/status?directory={qdir}", timeout=4) as rs:
                 statuses = json.loads(rs.read().decode("utf-8", errors="replace")) or {}
-            if isinstance(statuses, dict) and any((v or {}).get("type") == "busy" for v in statuses.values()):
-                time.sleep(10)
-                continue
             with _ur.urlopen(f"{oc_url}/session?directory={qdir}", timeout=6) as r:
                 sessions = json.loads(r.read().decode("utf-8", errors="replace")) or []
             if isinstance(sessions, list):
@@ -1985,9 +1982,11 @@ def _auto_learning_watcher() -> None:
                 sid = str(s.get("id") or "")
                 if not sid:
                     continue
+                if isinstance(statuses, dict) and (statuses.get(sid) or {}).get("type") == "busy":
+                    continue
                 # Re-check chat priority before reflecting each session
                 slot_now = _query_strata_slot_status()
-                if (slot_now.get("running") or 0) > 0:
+                if (slot_now.get("running") or 0) > 0 or (slot_now.get("queued") or 0) > 0:
                     break
                 try:
                     with _ur.urlopen(f"{oc_url}/session/{urllib.parse.quote(sid, safe='')}/message?directory={qdir}", timeout=6) as rm:
