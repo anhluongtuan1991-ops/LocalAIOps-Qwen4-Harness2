@@ -9,6 +9,7 @@ import {
   type AdminLockState,
   type AdminStatus,
   type ExperienceEntry,
+  type HarnessIntegrityPayload,
   type HarnessState,
   type InventoryCredential,
   type InventoryEndpoint,
@@ -1551,6 +1552,8 @@ export const adminApi = {
           entries?: TeacherExperienceMeta[]
         } | null
         reflection_status?: ReflectionStatusInfo | null
+        integrity?: HarnessIntegrityPayload | null
+        automatic_learning?: Record<string, unknown> | null
         sync_items?: HarnessState['sync_items']
         last_manifest?: HarnessState['last_manifest']
         experiences?: Array<{
@@ -1743,9 +1746,17 @@ export const adminApi = {
       return {
         harness_files_count: data.files?.length ?? 0,
         harness2_count:
-          typeof data.harness2_count === 'number' ? data.harness2_count : null,
+          typeof data.harness2_count === 'number'
+            ? data.harness2_count
+            : typeof data.integrity?.upstream_harness2?.verified_count === 'number'
+              ? data.integrity.upstream_harness2.verified_count
+              : null,
         harness2_total:
-          typeof data.harness2_total === 'number' ? data.harness2_total : null,
+          typeof data.harness2_total === 'number'
+            ? data.harness2_total
+            : typeof data.integrity?.upstream_harness2?.expected_count === 'number'
+              ? data.integrity.upstream_harness2.expected_count
+              : null,
         active_workspace:
           typeof data.active_workspace === 'string'
             ? data.active_workspace
@@ -1899,6 +1910,8 @@ export const adminApi = {
               .filter((x): x is PpcCandidateEntry => x !== null)
           : null,
         reflection_status: data.reflection_status ?? null,
+        integrity: data.integrity ?? null,
+        automatic_learning: data.automatic_learning ?? null,
         last_manifest: lastManifest,
         strata_slots:
           data.strata_slots && typeof data.strata_slots === 'object'

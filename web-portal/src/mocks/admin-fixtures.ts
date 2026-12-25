@@ -199,6 +199,123 @@ export interface KnowledgeUsageInfo {
   memory_reads: Array<string | KnowledgeUsageEvent>
 }
 
+export type HarnessIntegrityStatus =
+  | 'MATCH'
+  | 'MISMATCH'
+  | 'MISSING'
+  | 'UNKNOWN'
+  | 'ERROR'
+  | string
+
+export interface HarnessIntegrityFileEntry {
+  name?: string
+  id?: string
+  path: string
+  source_sha256?: string | null
+  target_sha256?: string | null
+  sha256?: string | null
+  bytes?: number
+  in_index?: boolean
+  status: HarnessIntegrityStatus
+  reason?: string | null
+}
+
+export interface HarnessIntegrityPayload {
+  schema_version?: string
+  verified_at?: string | null
+  scope?: string | null
+  overall_status: HarnessIntegrityStatus
+  upstream_harness2?: {
+    status: HarnessIntegrityStatus
+    source_path?: string
+    manifest_source?: string
+    expected_count?: number | null
+    actual_count?: number | null
+    verified_count?: number | null
+    missing_files?: string[]
+    mismatched_files?: string[]
+    error?: string | null
+    unknown_reason?: string | null
+  } | null
+  skills?: {
+    status: HarnessIntegrityStatus
+    source_dir?: string
+    target_dir?: string
+    expected_count?: number | null
+    actual_count?: number | null
+    verified_count?: number | null
+    runtime_discovered_count?: number | null
+    runtime_accessible?: boolean | null
+    missing_files?: string[]
+    mismatched_files?: string[]
+    extra_target_files?: string[]
+    files?: HarnessIntegrityFileEntry[]
+    error?: string | null
+    unknown_reason?: string | null
+  } | null
+  memory?: {
+    status: HarnessIntegrityStatus
+    source_path?: string
+    target_path?: string
+    source_sha256?: string | null
+    target_sha256?: string | null
+    source_bytes?: number | null
+    target_bytes?: number | null
+    runtime_accessible?: boolean | null
+    missing_files?: string[]
+    mismatched_files?: string[]
+    on_demand_modules?: {
+      status: HarnessIntegrityStatus
+      source_count?: number | null
+      target_count?: number | null
+      verified_count?: number | null
+      missing_files?: string[]
+      mismatched_files?: string[]
+    } | null
+    error?: string | null
+    unknown_reason?: string | null
+  } | null
+  experience_library?: {
+    status: HarnessIntegrityStatus
+    library_root?: string
+    index_path?: string
+    index_sha256?: string | null
+    index_entry_count?: number | null
+    artifact_count?: number | null
+    admitted_count?: number | null
+    verified_count?: number | null
+    missing_files?: string[]
+    mismatched_files?: string[]
+    index_inconsistencies?: string[]
+    portal_live_accessible?: boolean | null
+    agents_pointer_present?: boolean | null
+    entries?: HarnessIntegrityFileEntry[]
+    error?: string | null
+    unknown_reason?: string | null
+  } | null
+  teacher_library?: {
+    status: HarnessIntegrityStatus
+    root_dir?: string
+    index_path?: string
+    index_sha256?: string | null
+    entry_count?: number | null
+    teacher_mcp_enabled?: boolean | null
+    portal_live_accessible?: boolean | null
+    error?: string | null
+    unknown_reason?: string | null
+  } | null
+  reflection_capability?: {
+    live_session_reflect_mode?: string
+    live_session_reflect_http_status?: number
+    task_scoped_ppc_available?: boolean
+    ppc_endpoint?: string
+    automatic_reflection_enabled?: boolean
+    automatic_admission_enabled?: boolean
+    teacher_mcp_enabled?: boolean
+    note?: string
+  } | null
+}
+
 export interface HarnessState {
   harness_files_count: number
   harness2_count?: number | null
@@ -232,6 +349,8 @@ export interface HarnessState {
   } | null
   candidate_experiences?: PpcCandidateEntry[] | null
   reflection_status?: ReflectionStatusInfo | null
+  integrity?: HarnessIntegrityPayload | null
+  automatic_learning?: Record<string, unknown> | null
   last_manifest?: {
     id?: string
     timestamp?: string

@@ -378,6 +378,15 @@ function getLifecycleBadge(state?: string) {
   )
 }
 
+function getIntegrityBadgeClass(status?: string | null) {
+  const s = (status ?? 'UNKNOWN').toUpperCase()
+  if (s === 'MATCH') return 'border-emerald-200 bg-emerald-50 text-emerald-700'
+  if (s === 'MISMATCH' || s === 'MISSING')
+    return 'border-amber-200 bg-amber-50 text-amber-800'
+  if (s === 'ERROR') return 'border-rose-200 bg-rose-50 text-rose-700'
+  return 'border-slate-200 bg-slate-100 text-slate-600'
+}
+
 export function AiopsPpcPage() {
   const queryClient = useQueryClient()
   const [modeFilter, setModeFilter] = useState<
@@ -473,6 +482,11 @@ export function AiopsPpcPage() {
   const [expandedLearningCandidateId, setExpandedLearningCandidateId] =
     useState<string | null>(null)
   const [techDiagnosticsOpen, setTechDiagnosticsOpen] = useState(false)
+  const [integrityFilter, setIntegrityFilter] = useState<'all' | 'issues' | 'match'>('all')
+  const [selectedIntegrityFile, setSelectedIntegrityFile] = useState<{
+    label: string
+    relPath: string
+  } | null>(null)
 
   const candidateList = data?.candidate_experiences ?? null
   const isPpcRunning = data?.ppc_state?.running === true || ppcSubmitting
@@ -864,6 +878,126 @@ export function AiopsPpcPage() {
           </div>
         </div>
 
+        {/* U02: Tổng quan Harness Integrity (harness_integrity_v1) */}
+        <div className='rounded-lg border border-slate-200 bg-white px-4 py-3'>
+          <div className='flex flex-wrap items-center justify-between gap-2'>
+            <div className='flex flex-wrap items-center gap-2'>
+              <span className='text-xs font-semibold text-slate-900'>
+                Đối soát toàn vẹn Harness (Harness Integrity)
+              </span>
+              <Badge
+                variant='outline'
+                className={`text-[10px] font-semibold ${getIntegrityBadgeClass(data?.integrity?.overall_status)}`}
+              >
+                {data?.integrity?.overall_status ?? 'UNKNOWN'}
+              </Badge>
+              {data?.integrity?.verified_at && (
+                <span className='text-[11px] text-slate-500'>
+                  Kiểm tra lúc: <code className='font-mono'>{data.integrity.verified_at}</code>
+                </span>
+              )}
+            </div>
+            {data?.integrity?.scope && (
+              <span className='font-mono text-[10px] text-slate-500'>
+                {data.integrity.scope}
+              </span>
+            )}
+          </div>
+
+          {!data?.integrity ? (
+            <div className='mt-2 text-xs text-amber-800'>
+              Chưa có dữ liệu <code className='font-mono'>integrity</code> từ Core{' '}
+              <code className='font-mono'>/api/admin/harness</code> (UNKNOWN).
+            </div>
+          ) : (
+            <div className='mt-2.5 grid grid-cols-1 gap-2 text-[11px] sm:grid-cols-2 lg:grid-cols-5'>
+              <div className='rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5'>
+                <div className='flex items-center justify-between gap-1'>
+                  <span className='font-medium text-slate-700'>Upstream Harness²</span>
+                  <Badge variant='outline' className={`text-[9px] ${getIntegrityBadgeClass(data.integrity.upstream_harness2?.status)}`}>
+                    {data.integrity.upstream_harness2?.status ?? 'UNKNOWN'}
+                  </Badge>
+                </div>
+                <div className='mt-0.5 text-slate-600'>
+                  {typeof data.integrity.upstream_harness2?.verified_count === 'number' &&
+                  typeof data.integrity.upstream_harness2?.expected_count === 'number'
+                    ? `${data.integrity.upstream_harness2.verified_count}/${data.integrity.upstream_harness2.expected_count} tệp xác minh`
+                    : 'Chưa đo'}
+                </div>
+              </div>
+
+              <div className='rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5'>
+                <div className='flex items-center justify-between gap-1'>
+                  <span className='font-medium text-slate-700'>Skills Đồng bộ</span>
+                  <Badge variant='outline' className={`text-[9px] ${getIntegrityBadgeClass(data.integrity.skills?.status)}`}>
+                    {data.integrity.skills?.status ?? 'UNKNOWN'}
+                  </Badge>
+                </div>
+                <div className='mt-0.5 text-slate-600'>
+                  {typeof data.integrity.skills?.verified_count === 'number' &&
+                  typeof data.integrity.skills?.expected_count === 'number'
+                    ? `${data.integrity.skills.verified_count}/${data.integrity.skills.expected_count} SKILL.md · Runtime: ${data.integrity.skills.runtime_discovered_count ?? '?'}`
+                    : 'Chưa đo'}
+                </div>
+              </div>
+
+              <div className='rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5'>
+                <div className='flex items-center justify-between gap-1'>
+                  <span className='font-medium text-slate-700'>Long-term Memory</span>
+                  <Badge variant='outline' className={`text-[9px] ${getIntegrityBadgeClass(data.integrity.memory?.status)}`}>
+                    {data.integrity.memory?.status ?? 'UNKNOWN'}
+                  </Badge>
+                </div>
+                <div className='mt-0.5 text-slate-600'>
+                  {data.integrity.memory?.on_demand_modules
+                    ? `Modules: ${data.integrity.memory.on_demand_modules.verified_count ?? '?'}/${data.integrity.memory.on_demand_modules.target_count ?? '?'}`
+                    : 'Chưa đo'}
+                  {data.integrity.memory?.runtime_accessible === true ? ' · Runtime OK' : ''}
+                </div>
+              </div>
+
+              <div className='rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5'>
+                <div className='flex items-center justify-between gap-1'>
+                  <span className='font-medium text-slate-700'>Experience Library</span>
+                  <Badge variant='outline' className={`text-[9px] ${getIntegrityBadgeClass(data.integrity.experience_library?.status)}`}>
+                    {data.integrity.experience_library?.status ?? 'UNKNOWN'}
+                  </Badge>
+                </div>
+                <div className='mt-0.5 text-slate-600'>
+                  {typeof data.integrity.experience_library?.verified_count === 'number' &&
+                  typeof data.integrity.experience_library?.artifact_count === 'number'
+                    ? `${data.integrity.experience_library.verified_count}/${data.integrity.experience_library.artifact_count} khớp INDEX (${data.integrity.experience_library.index_entry_count ?? '?'})`
+                    : 'Chưa đo'}
+                </div>
+              </div>
+
+              <div className='rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5'>
+                <div className='flex items-center justify-between gap-1'>
+                  <span className='font-medium text-slate-700'>Runtime Knowledge</span>
+                  <Badge
+                    variant='outline'
+                    className={`text-[9px] ${
+                      data.integrity.experience_library?.portal_live_accessible === true &&
+                      data.integrity.experience_library?.agents_pointer_present === true
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : 'border-amber-200 bg-amber-50 text-amber-800'
+                    }`}
+                  >
+                    {data.integrity.experience_library?.portal_live_accessible === true &&
+                    data.integrity.experience_library?.agents_pointer_present === true
+                      ? 'Sẵn sàng'
+                      : 'Chưa đầy đủ'}
+                  </Badge>
+                </div>
+                <div className='mt-0.5 text-slate-600'>
+                  portal_live: {String(data.integrity.experience_library?.portal_live_accessible ?? 'UNKNOWN')} · AGENTS:{' '}
+                  {String(data.integrity.experience_library?.agents_pointer_present ?? 'UNKNOWN')}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
         <Tabs defaultValue='library' className='w-full'>
           <TabsList className='h-auto w-fit max-w-full flex-wrap justify-start'>
             <TabsTrigger value='library' className='max-w-full whitespace-normal text-left'>
@@ -876,6 +1010,9 @@ export function AiopsPpcPage() {
                 ? ` · ${data.teacher_experiences.count} Teacher`
                 : ''}
               )
+            </TabsTrigger>
+            <TabsTrigger value='integrity'>
+              Đối soát Integrity ({data?.integrity?.overall_status ?? 'UNKNOWN'})
             </TabsTrigger>
             <TabsTrigger value='skills'>
               Skills (
@@ -1969,6 +2106,241 @@ export function AiopsPpcPage() {
             </div>
           </TabsContent>
 
+          <TabsContent value='integrity' className='mt-4 space-y-4'>
+            <div className='space-y-3 rounded-lg border border-slate-200 bg-white p-4'>
+              <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3'>
+                <div>
+                  <h2 className='text-sm font-semibold text-slate-900'>
+                    Chi tiết đối soát SHA-256 &amp; Tính nhất quán (harness_integrity_v1)
+                  </h2>
+                  <p className='text-xs text-slate-500'>
+                    Thời điểm kiểm tra:{' '}
+                    <code className='font-mono'>
+                      {data?.integrity?.verified_at ?? 'UNKNOWN'}
+                    </code>{' '}
+                    · Phạm vi:{' '}
+                    <code className='font-mono'>
+                      {data?.integrity?.scope ?? 'UNKNOWN'}
+                    </code>
+                  </p>
+                </div>
+                <div className='flex flex-wrap items-center gap-1'>
+                  {(
+                    [
+                      ['all', 'Tất cả'],
+                      ['issues', 'Chỉ lệch / thiếu'],
+                      ['match', 'Khớp (MATCH)'],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type='button'
+                      onClick={() => setIntegrityFilter(val)}
+                      className={`rounded-md border px-2.5 py-1 text-[11px] font-medium ${
+                        integrityFilter === val
+                          ? 'border-slate-900 bg-slate-900 text-white'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {!data?.integrity ? (
+                <div className='rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900'>
+                  Chưa có dữ liệu đối soát <code className='font-mono'>integrity</code> từ Core.
+                </div>
+              ) : (
+                <div className='space-y-4 text-xs'>
+                  {/* Inconsistencies / Missing / Mismatched summary */}
+                  {((data.integrity.experience_library?.index_inconsistencies?.length ?? 0) > 0 ||
+                    (data.integrity.upstream_harness2?.missing_files?.length ?? 0) > 0 ||
+                    (data.integrity.upstream_harness2?.mismatched_files?.length ?? 0) > 0 ||
+                    (data.integrity.skills?.missing_files?.length ?? 0) > 0 ||
+                    (data.integrity.skills?.mismatched_files?.length ?? 0) > 0 ||
+                    (data.integrity.memory?.missing_files?.length ?? 0) > 0 ||
+                    (data.integrity.memory?.mismatched_files?.length ?? 0) > 0) && (
+                    <div className='rounded-md border border-amber-200 bg-amber-50/70 p-3'>
+                      <div className='font-semibold text-amber-900'>
+                        Sai lệch / Thiếu được phát hiện:
+                      </div>
+                      <ul className='mt-1 ml-4 list-disc space-y-0.5 font-mono text-[11px] text-amber-900'>
+                        {(data.integrity.experience_library?.index_inconsistencies ?? []).map((inc) => (
+                          <li key={inc}>Experience Library: {inc}</li>
+                        ))}
+                        {(data.integrity.upstream_harness2?.missing_files ?? []).map((f) => (
+                          <li key={`u-miss-${f}`}>Upstream missing: {f}</li>
+                        ))}
+                        {(data.integrity.upstream_harness2?.mismatched_files ?? []).map((f) => (
+                          <li key={`u-mis-${f}`}>Upstream mismatch: {f}</li>
+                        ))}
+                        {(data.integrity.skills?.missing_files ?? []).map((f) => (
+                          <li key={`s-miss-${f}`}>Skills missing: {f}</li>
+                        ))}
+                        {(data.integrity.skills?.mismatched_files ?? []).map((f) => (
+                          <li key={`s-mis-${f}`}>Skills mismatch: {f}</li>
+                        ))}
+                        {(data.integrity.memory?.missing_files ?? []).map((f) => (
+                          <li key={`m-miss-${f}`}>Memory missing: {f}</li>
+                        ))}
+                        {(data.integrity.memory?.mismatched_files ?? []).map((f) => (
+                          <li key={`m-mis-${f}`}>Memory mismatch: {f}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {/* Long-term Memory SHA-256 comparison */}
+                  {data.integrity.memory && (
+                    <div className='rounded-md border border-slate-200 bg-slate-50 p-3'>
+                      <div className='flex flex-wrap items-center justify-between gap-2'>
+                        <span className='font-semibold text-slate-900'>
+                          LongTermMEMORY.md
+                        </span>
+                        <Badge
+                          variant='outline'
+                          className={`text-[10px] ${getIntegrityBadgeClass(data.integrity.memory.status)}`}
+                        >
+                          {data.integrity.memory.status}
+                        </Badge>
+                      </div>
+                      <div className='mt-1.5 grid grid-cols-1 gap-1 font-mono text-[10px] text-slate-600'>
+                        <div>Nguồn: {data.integrity.memory.source_path ?? '—'}</div>
+                        <div>Đích: {data.integrity.memory.target_path ?? '—'}</div>
+                        <div>SHA-256 nguồn: {data.integrity.memory.source_sha256 ?? 'UNKNOWN'}</div>
+                        <div>SHA-256 đích: {data.integrity.memory.target_sha256 ?? 'UNKNOWN'}</div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Skills & Experience Library file-level table */}
+                  {(() => {
+                    const skillRows = (data.integrity.skills?.files ?? []).map((f) => ({
+                      group: 'Skills',
+                      name: f.name || f.path,
+                      sourcePath: data.integrity?.skills?.source_dir
+                        ? `${data.integrity.skills.source_dir}/${f.path}`
+                        : f.path,
+                      targetPath: data.integrity?.skills?.target_dir
+                        ? `${data.integrity.skills.target_dir}/${f.path}`
+                        : f.path,
+                      sourceSha: f.source_sha256 ?? 'UNKNOWN',
+                      targetSha: f.target_sha256 ?? 'UNKNOWN',
+                      status: f.status,
+                      reason:
+                        f.reason ||
+                        (f.status !== 'MATCH'
+                          ? `Skills status: ${f.status}`
+                          : 'Khớp SHA-256 nguồn/đích'),
+                      relPath: undefined as string | undefined,
+                    }))
+                    const expRows = (data.integrity.experience_library?.entries ?? []).map((e) => ({
+                      group: 'Experience',
+                      name: e.id || e.path,
+                      sourcePath: e.path,
+                      targetPath: data.integrity?.experience_library?.index_path ?? 'INDEX.md',
+                      sourceSha: e.sha256 ?? 'UNKNOWN',
+                      targetSha: e.in_index === true ? 'In INDEX.md' : e.in_index === false ? 'MISSING_FROM_INDEX' : 'UNKNOWN',
+                      status: e.status,
+                      reason:
+                        e.reason ||
+                        (e.in_index === false
+                          ? 'Artifact tồn tại trên đĩa nhưng chưa có trong INDEX.md'
+                          : 'Khớp giữa đĩa và INDEX.md'),
+                      relPath: e.path,
+                    }))
+                    const allRows = [...expRows, ...skillRows].filter((r) => {
+                      if (integrityFilter === 'issues') return r.status !== 'MATCH'
+                      if (integrityFilter === 'match') return r.status === 'MATCH'
+                      return true
+                    })
+                    return (
+                      <div className='divide-y divide-slate-200 rounded-md border border-slate-200'>
+                        {allRows.length === 0 ? (
+                          <div className='px-3 py-4 text-center text-xs text-slate-500'>
+                            Không có tệp nào khớp bộ lọc hiện tại.
+                          </div>
+                        ) : (
+                          allRows.map((row, idx) => (
+                            <div
+                              key={`${row.group}-${row.name}-${idx}`}
+                              className='space-y-1 px-3 py-2.5'
+                            >
+                              <div className='flex flex-wrap items-center justify-between gap-2'>
+                                <div className='flex flex-wrap items-center gap-1.5'>
+                                  <Badge variant='outline' className='border-slate-200 bg-slate-50 text-[10px] text-slate-700'>
+                                    {row.group}
+                                  </Badge>
+                                  <span className='font-mono text-xs font-semibold text-slate-900'>
+                                    {row.name}
+                                  </span>
+                                  <Badge
+                                    variant='outline'
+                                    className={`text-[10px] ${getIntegrityBadgeClass(row.status)}`}
+                                  >
+                                    {row.status}
+                                  </Badge>
+                                </div>
+                                {row.relPath && (
+                                  <Button
+                                    type='button'
+                                    size='sm'
+                                    variant='outline'
+                                    className='h-6 px-2 text-[10px]'
+                                    onClick={() =>
+                                      setSelectedIntegrityFile((prev) =>
+                                        prev?.relPath === row.relPath
+                                          ? null
+                                          : { label: row.name, relPath: row.relPath! }
+                                      )
+                                    }
+                                  >
+                                    {selectedIntegrityFile?.relPath === row.relPath
+                                      ? 'Đóng file'
+                                      : 'Xem file'}
+                                  </Button>
+                                )}
+                              </div>
+                              <div className='grid grid-cols-1 gap-0.5 font-mono text-[10px] text-slate-600 lg:grid-cols-2'>
+                                <div className='truncate' title={row.sourcePath}>
+                                  Nguồn: {row.sourcePath}
+                                </div>
+                                <div className='truncate' title={row.targetPath}>
+                                  Đích: {row.targetPath}
+                                </div>
+                                <div className='truncate' title={row.sourceSha}>
+                                  SHA nguồn: {row.sourceSha}
+                                </div>
+                                <div className='truncate' title={row.targetSha}>
+                                  SHA đích: {row.targetSha}
+                                </div>
+                              </div>
+                              <div className='text-[11px] text-slate-600'>
+                                Nguyên nhân / Ghi chú: {row.reason}
+                                {data.integrity?.verified_at
+                                  ? ` · Kiểm tra: ${data.integrity.verified_at}`
+                                  : ''}
+                              </div>
+                              {row.relPath &&
+                                selectedIntegrityFile?.relPath === row.relPath && (
+                                  <HarnessFileMarkdownPanel
+                                    relPath={row.relPath}
+                                    label={row.name}
+                                  />
+                                )}
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )
+                  })()}
+                </div>
+              )}
+            </div>
+          </TabsContent>
+
           <TabsContent value='skills' className='mt-4 space-y-3'>
             <div className='rounded-lg border border-slate-200 bg-white p-4'>
               <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3'>
@@ -2297,7 +2669,21 @@ export function AiopsPpcPage() {
                   Đối soát đồng bộ harness_active/ ↔ portal_live/
                 </span>
               </div>
-              {data?.sync_items && data.sync_items.length > 0 ? (
+              {data?.integrity ? (
+                <div className='space-y-2 text-xs'>
+                  <div className='flex items-center justify-between rounded border border-slate-200 bg-slate-50 p-2.5'>
+                    <span className='font-medium text-slate-900'>
+                      Harness Integrity ({data.integrity.schema_version ?? 'v1'})
+                    </span>
+                    <Badge variant='outline' className={`text-[10px] ${getIntegrityBadgeClass(data.integrity.overall_status)}`}>
+                      {data.integrity.overall_status}
+                    </Badge>
+                  </div>
+                  <div className='rounded border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-slate-700'>
+                    Xem chi tiết từng file tại tab <strong>Đối soát Integrity</strong>.
+                  </div>
+                </div>
+              ) : data?.sync_items && data.sync_items.length > 0 ? (
                 <div className='space-y-2 text-xs'>
                   {data.sync_items.map((item) => (
                     <div

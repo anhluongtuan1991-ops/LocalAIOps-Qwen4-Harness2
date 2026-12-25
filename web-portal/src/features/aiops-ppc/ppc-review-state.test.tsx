@@ -314,4 +314,101 @@ describe('AiopsPpcPage K4-FINAL-CLOSURE component gates', () => {
       .element(screen.getByText(/HTTP 501 · upstream_task_scoped_only/i))
       .toBeVisible()
   })
+
+  it('T01-T09: renders Harness Integrity MATCH, MISMATCH, MISSING, and filters issues accurately', async () => {
+    const state = buildState(SHA_1)
+    state.integrity = {
+      schema_version: 'harness_integrity_v1',
+      verified_at: '2026-12-25T06:33:52Z',
+      scope: 'harness_active_vs_portal_live',
+      overall_status: 'MISMATCH',
+      upstream_harness2: {
+        status: 'MISSING',
+        expected_count: 39,
+        actual_count: 38,
+        verified_count: 38,
+        missing_files: ['core/missing_mod.py'],
+        mismatched_files: [],
+      },
+      skills: {
+        status: 'MISMATCH',
+        expected_count: 22,
+        actual_count: 22,
+        verified_count: 21,
+        runtime_discovered_count: 22,
+        runtime_accessible: true,
+        mismatched_files: ['ha-failover/SKILL.md'],
+        files: [
+          {
+            name: 'ha-failover',
+            path: 'ha-failover/SKILL.md',
+            source_sha256: SHA_1,
+            target_sha256: SHA_2,
+            status: 'MISMATCH',
+          },
+          {
+            name: 'nginx-diagnostics',
+            path: 'nginx-diagnostics/SKILL.md',
+            source_sha256: SHA_1,
+            target_sha256: SHA_1,
+            status: 'MATCH',
+          },
+        ],
+      },
+      memory: {
+        status: 'MISMATCH',
+        source_path: '/data/harness_active/LongTermMEMORY.md',
+        target_path: '/data/portal_live/LongTermMEMORY.md',
+        source_sha256: SHA_1,
+        target_sha256: SHA_2,
+        on_demand_modules: { status: 'MATCH', source_count: 5, target_count: 5, verified_count: 5 },
+      },
+      experience_library: {
+        status: 'MISMATCH',
+        index_entry_count: 19,
+        artifact_count: 20,
+        verified_count: 19,
+        index_inconsistencies: ['artifact_missing_from_index:auto_d2c44fbf2c'],
+        portal_live_accessible: true,
+        agents_pointer_present: true,
+        entries: [
+          {
+            id: 'auto_d2c44fbf2c',
+            path: 'harnesses/auto_d2c44fbf2c/EXPERIENCE.md',
+            sha256: SHA_1,
+            in_index: false,
+            status: 'MISMATCH',
+          },
+        ],
+      },
+    }
+    vi.spyOn(adminApi, 'getHarnessState').mockResolvedValue(state)
+    vi.spyOn(adminApi, 'getLearningStatus').mockResolvedValue({ ok: true })
+    vi.spyOn(adminApi, 'getLearningCandidates').mockResolvedValue({ ok: true, candidates: [] })
+    vi.spyOn(adminApi, 'getLearningRetrievalEvidence').mockResolvedValue({ ok: true, items: [] })
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <SidebarProvider>
+          <AiopsPpcPage />
+        </SidebarProvider>
+      </QueryClientProvider>
+    )
+
+    await expect.element(screen.getByText('38/39 tệp xác minh')).toBeVisible()
+    await expect.element(screen.getByText('21/22 SKILL.md · Runtime: 22')).toBeVisible()
+
+    const integrityTab = screen.getByRole('tab', { name: /Đối soát Integrity/i })
+    await integrityTab.click()
+
+    await expect
+      .element(screen.getByText('Experience Library: artifact_missing_from_index:auto_d2c44fbf2c'))
+      .toBeVisible()
+    await expect.element(screen.getByText('Upstream missing: core/missing_mod.py')).toBeVisible()
+
+    await screen.getByRole('button', { name: 'Chỉ lệch / thiếu' }).click()
+    await expect.element(screen.getByText('ha-failover', { exact: true })).toBeVisible()
+    await expect.element(screen.getByText('nginx-diagnostics', { exact: true })).not.toBeInTheDocument()
+  })
 })
