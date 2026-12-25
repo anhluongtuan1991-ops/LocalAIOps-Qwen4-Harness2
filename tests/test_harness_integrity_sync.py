@@ -278,3 +278,28 @@ def test_t12_superseded_stale_archived_experience_not_false_mismatch(tmp_path: P
         e["id"] == "auto_old_v1" and e["status"] == "STALE_ARCHIVED"
         for e in res["experience_library"]["entries"]
     )
+
+
+def test_t13_watcher_progress_shape():
+    from runtime.web_server import _set_watcher_progress, get_watcher_progress
+
+    _set_watcher_progress(
+        state="running_reflection",
+        total_sessions=100,
+        busy_skipped_sessions=3,
+        eligible_sessions=97,
+        processed_sessions=89,
+        remaining_sessions=8,
+        percent=91.8,
+        current_session_id="ses_demo",
+        current_session_title="Demo session",
+        current_stage="reflection",
+    )
+    snap = get_watcher_progress()
+    assert snap["state"] == "running_reflection"
+    assert snap["eligible_sessions"] == 97
+    assert snap["processed_sessions"] == 89
+    assert snap["remaining_sessions"] == 8
+    assert snap["percent"] == 91.8
+    assert snap["current_stage"] == "reflection"
+    _set_watcher_progress(state="idle", current_session_id=None, current_session_title=None, current_stage=None)
