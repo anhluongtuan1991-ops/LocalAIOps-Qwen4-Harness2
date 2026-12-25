@@ -81,6 +81,8 @@ def test_d02_catalog_and_retrieved_content_overflow_recovery() -> None:
         if len(u) > 3000:
             raise _http_400_overflow()
         sys_txt = messages[0]["content"]
+        if "chunk_findings" in sys_txt or "chunk_observations" in sys_txt or '"notes"' in sys_txt:
+            return {"request_id": "rc", "model": "qwen4", "content": json.dumps({"chunk_findings": ["f"], "cited_msg_ids": ["m2"], "chunk_observations": ["o"], "notes": ["n"]}), "prompt_tokens": 30, "completion_tokens": 10, "elapsed_s": 0.01}
         if "consolidate" in sys_txt.lower() or "summarize" in sys_txt.lower():
             return {"request_id": "rs", "model": "qwen4", "content": json.dumps({"summary_items": ["condensed"]}), "prompt_tokens": 30, "completion_tokens": 10, "elapsed_s": 0.01}
         if "Knowledge Application Auditor" in sys_txt:

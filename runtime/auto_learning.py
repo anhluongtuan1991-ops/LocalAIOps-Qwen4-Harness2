@@ -176,8 +176,9 @@ def _validate_model_invocation_output(
     obj = _extract_json_object(inv.get("content") or "")
     if not obj:
         raise ValueError("Invalid or empty chunk model output")
-    if required_list_key is not None and required_list_key in obj and not isinstance(obj[required_list_key], list):
-        raise ValueError(f"Invalid chunk model output: '{required_list_key}' must be list")
+    if required_list_key is not None:
+        if required_list_key not in obj or not isinstance(obj[required_list_key], list):
+            raise ValueError(f"Invalid chunk model output: '{required_list_key}' must be a present list")
     return obj
 
 

@@ -133,6 +133,8 @@ def test_fp_b_all_pipelines_manifest_coverage() -> None:
 
     def caller(messages, **kwargs):
         sys_txt = messages[0]["content"]
+        if "chunk" in sys_txt.lower() and ("chunk_observations" in sys_txt or '"notes"' in sys_txt):
+            return {"request_id": "rc", "model": "qwen4", "content": json.dumps({"chunk_observations": ["ok"], "notes": ["ok"]}), "prompt_tokens": 10, "completion_tokens": 5, "elapsed_s": 0.01}
         if "Knowledge Verification Auditor" in sys_txt:
             return {"request_id": "rv", "model": "qwen4", "content": json.dumps({"knowledge_verified": True, "verification_reason": "ok", "verified_claims": ["Fixed"], "unsupported_claims": [], "hypotheses_or_recommendations": []}), "prompt_tokens": 10, "completion_tokens": 5, "elapsed_s": 0.01}
         return {"request_id": "ra", "model": "qwen4", "content": json.dumps({"application_status": "APPLIED", "demonstrated_benefit": True, "assessment_reason": "ok", "cited_evidence": [{"msg_id": "m2", "part_id": "p2", "tool": "none", "explanation": "ok"}]}), "prompt_tokens": 10, "completion_tokens": 5, "elapsed_s": 0.01}

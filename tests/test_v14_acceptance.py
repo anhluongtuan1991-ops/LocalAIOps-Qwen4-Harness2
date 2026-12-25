@@ -39,7 +39,7 @@ def test_v14_overflow_recovery_all_three_pipelines_and_telemetry_resilience(monk
                 io.BytesIO(b'{"error":{"type":"invalid_request_error","message":"request exceeds the context window"}}'),
             )
         sys_txt = messages[0]["content"]
-        if "chunk" in sys_txt.lower() and "return only json" in sys_txt.lower() and "should_learn" not in sys_txt:
+        if "chunk" in sys_txt.lower() and ("return only json" in sys_txt.lower() or "return json:" in sys_txt.lower()) and "should_learn" not in sys_txt:
             return {"request_id": "r_c", "model": "qwen4", "content": json.dumps({"chunk_findings": ["checked 18404"], "cited_msg_ids": ["m2"], "chunk_observations": ["ok"], "notes": ["ok"]}), "prompt_tokens": 100, "completion_tokens": 20, "elapsed_s": 0.1}
         if "Knowledge Verification Auditor" in sys_txt:
             return {"request_id": "r_v", "model": "qwen4", "content": json.dumps({"knowledge_verified": True, "verification_reason": "verified", "verified_claims": ["404"], "hypotheses_or_recommendations": [], "unresolved_factual_claims": []}), "prompt_tokens": 100, "completion_tokens": 20, "elapsed_s": 0.1}
