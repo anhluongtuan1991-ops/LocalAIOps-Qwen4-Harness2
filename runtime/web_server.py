@@ -39,7 +39,7 @@ from .harness_adapter import (
     validate_candidate_experience,
 )
 from .inventory import InventoryStore
-from .knowledge_sync import list_skills_in_dir
+from .knowledge_sync import compute_harness_integrity, list_skills_in_dir
 from .strata_client import DEFAULT_STRATA_URL, get_active_model, stream_chat
 from .strata_substrate import STRATA_SURFACE
 
@@ -1062,6 +1062,30 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
 
+            auto_ref_enabled = os.environ.get("AIOPS_AUTO_LEARNING_REFLECTION", "1") != "0"
+            try:
+                auto_learn_summary = AUTO_LEARNING_STORE.status_summary(
+                    auto_reflection_enabled=auto_ref_enabled,
+                    last_watcher_error=LAST_LEARNING_WATCHER_ERROR,
+                    per_session_errors=LEARNING_PER_SESSION_ERRORS,
+                )
+            except Exception as exc:
+                auto_learn_summary = {
+                    "auto_reflection_enabled": auto_ref_enabled,
+                    "auto_admit_enabled": bool(getattr(AUTO_LEARNING_STORE, "auto_admit", False)),
+                    "teacher_mcp_enabled": False,
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+            integrity = compute_harness_integrity(
+                repo_root=Path(__file__).resolve().parent.parent,
+                data_dir=DEFAULT_DATA_DIR,
+                workspace_dir=portal_ws,
+                auto_learning_store=AUTO_LEARNING_STORE,
+                runtime_discovered_skills=rt_disc.get("count"),
+                runtime_skills_accessible=(rt_disc.get("status") == "measured"),
+                auto_reflection_enabled=auto_ref_enabled,
+            )
+
             self._send_json(
                 200,
                 {
@@ -1105,7 +1129,13 @@ class Handler(BaseHTTPRequestHandler):
                         "candidate_only_default": True,
                         "k": 1,
                         "ppc_endpoint": "/api/harness/improve",
+                        "automatic_reflection_enabled": auto_ref_enabled,
+                        "automatic_admission_enabled": bool(auto_learn_summary.get("auto_admit_enabled", False)),
+                        "teacher_mcp_enabled": False,
+                        "note": integrity["reflection_capability"]["note"],
                     },
+                    "automatic_learning": auto_learn_summary,
+                    "integrity": integrity,
                 },
             )
             return

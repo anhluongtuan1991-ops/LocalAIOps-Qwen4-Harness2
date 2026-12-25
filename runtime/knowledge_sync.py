@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
+import os
 import re
 import shutil
 from datetime import datetime, timezone
@@ -407,6 +409,576 @@ def materialize_knowledge(
     plan["skill_conflicts_preserved"] = skill_conflicts
     plan["applied"] = True
     return plan
+
+
+_STATUS_PRIORITY = {"ERROR": 4, "MISMATCH": 3, "MISSING": 2, "UNKNOWN": 1, "MATCH": 0}
+
+
+def _worst_status(statuses: list[str]) -> str:
+    if not statuses:
+        return "UNKNOWN"
+    return max(statuses, key=lambda s: _STATUS_PRIORITY.get(s, 1))
+
+
+def _verify_upstream_harness2(repo_root: Path) -> dict[str, Any]:
+    manifest_path = repo_root / "runtime" / "harness2_upstream_manifest.json"
+    harness2_dir = repo_root / "harness2"
+    if not harness2_dir.is_dir():
+        return {
+            "status": "MISSING",
+            "source_path": str(harness2_dir),
+            "manifest_source": str(manifest_path) if manifest_path.is_file() else None,
+            "expected_count": 0,
+            "actual_count": 0,
+            "verified_count": 0,
+            "missing_files": ["harness2/"],
+            "mismatched_files": [],
+            "error": None,
+            "unknown_reason": None,
+        }
+    if not manifest_path.is_file():
+        actual_files = sorted(str(p.relative_to(repo_root)).replace("\\", "/") for p in harness2_dir.rglob("*") if p.is_file())
+        return {
+            "status": "UNKNOWN",
+            "source_path": str(harness2_dir),
+            "manifest_source": None,
+            "expected_count": 0,
+            "actual_count": len(actual_files),
+            "verified_count": 0,
+            "missing_files": [],
+            "mismatched_files": [],
+            "error": None,
+            "unknown_reason": "missing_upstream_manifest",
+        }
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        expected_map: dict[str, str] = manifest.get("files") or {}
+    except Exception as exc:
+        return {
+            "status": "ERROR",
+            "source_path": str(harness2_dir),
+            "manifest_source": str(manifest_path),
+            "expected_count": 0,
+            "actual_count": 0,
+            "verified_count": 0,
+            "missing_files": [],
+            "mismatched_files": [],
+            "error": f"manifest_read_error: {type(exc).__name__}: {exc}",
+            "unknown_reason": None,
+        }
+
+    missing_files: list[str] = []
+    mismatched_files: list[dict[str, str]] = []
+    verified_count = 0
+    actual_count = 0
+    for rel_path in sorted(expected_map):
+        expected_sha = expected_map[rel_path]
+        fp = repo_root / rel_path
+        if not fp.is_file():
+            missing_files.append(rel_path)
+            continue
+        actual_count += 1
+        actual_sha = _sha256_file(fp)
+        if actual_sha != expected_sha:
+            mismatched_files.append(
+                {
+                    "path": rel_path,
+                    "expected_sha256": expected_sha,
+                    "actual_sha256": actual_sha,
+                }
+            )
+        else:
+            verified_count += 1
+
+    if mismatched_files:
+        status = "MISMATCH"
+    elif missing_files:
+        status = "MISSING"
+    elif expected_map and verified_count == len(expected_map):
+        status = "MATCH"
+    else:
+        status = "UNKNOWN"
+
+    return {
+        "status": status,
+        "source_path": str(harness2_dir),
+        "manifest_source": "harness2_upstream_manifest.json",
+        "expected_count": len(expected_map),
+        "actual_count": actual_count,
+        "verified_count": verified_count,
+        "missing_files": missing_files,
+        "mismatched_files": mismatched_files,
+        "error": None,
+        "unknown_reason": "empty_manifest" if not expected_map else None,
+    }
+
+
+def _verify_skills_sync(
+    data_dir: Path,
+    workspace_dir: Path | None,
+    *,
+    runtime_discovered_skills: int | None = None,
+    runtime_skills_accessible: bool | None = None,
+) -> dict[str, Any]:
+    src_dir = data_dir / "harness_active" / "skills"
+    ws = workspace_dir if workspace_dir is not None else (data_dir / "workspace" / "portal_live")
+    dst_dir = ws / ".opencode" / "skills"
+
+    if not src_dir.is_dir():
+        return {
+            "status": "MISSING",
+            "source_dir": str(src_dir),
+            "target_dir": str(dst_dir),
+            "expected_count": 0,
+            "actual_count": 0,
+            "verified_count": 0,
+            "runtime_discovered_count": runtime_discovered_skills,
+            "runtime_accessible": runtime_skills_accessible,
+            "missing_files": [str(src_dir)],
+            "mismatched_files": [],
+            "extra_target_files": [],
+            "files": [],
+            "error": None,
+            "unknown_reason": None,
+        }
+
+    src_map = {p.parent.name: p for p in sorted(src_dir.glob("*/SKILL.md"))}
+    dst_map = {p.parent.name: p for p in sorted(dst_dir.glob("*/SKILL.md"))} if dst_dir.is_dir() else {}
+
+    missing_files: list[str] = []
+    mismatched_files: list[dict[str, str]] = []
+    files: list[dict[str, Any]] = []
+    verified_count = 0
+
+    for name in sorted(src_map):
+        rel_path = f"{name}/SKILL.md"
+        src_sha = _sha256_file(src_map[name])
+        if name not in dst_map:
+            missing_files.append(rel_path)
+            files.append(
+                {
+                    "name": name,
+                    "path": rel_path,
+                    "source_sha256": src_sha,
+                    "target_sha256": None,
+                    "status": "MISSING",
+                }
+            )
+            continue
+        dst_sha = _sha256_file(dst_map[name])
+        if src_sha != dst_sha:
+            mismatched_files.append(
+                {
+                    "name": name,
+                    "path": rel_path,
+                    "source_sha256": src_sha,
+                    "target_sha256": dst_sha,
+                }
+            )
+            files.append(
+                {
+                    "name": name,
+                    "path": rel_path,
+                    "source_sha256": src_sha,
+                    "target_sha256": dst_sha,
+                    "status": "MISMATCH",
+                }
+            )
+        else:
+            verified_count += 1
+            files.append(
+                {
+                    "name": name,
+                    "path": rel_path,
+                    "source_sha256": src_sha,
+                    "target_sha256": dst_sha,
+                    "status": "MATCH",
+                }
+            )
+
+    extra_target_files = [f"{name}/SKILL.md" for name in sorted(dst_map) if name not in src_map]
+    if not dst_dir.is_dir() or missing_files:
+        status = "MISMATCH" if mismatched_files else "MISSING"
+    elif mismatched_files:
+        status = "MISMATCH"
+    elif src_map and verified_count == len(src_map):
+        status = "MATCH"
+    else:
+        status = "UNKNOWN"
+
+    return {
+        "status": status,
+        "source_dir": str(src_dir),
+        "target_dir": str(dst_dir),
+        "expected_count": len(src_map),
+        "actual_count": len(dst_map),
+        "verified_count": verified_count,
+        "runtime_discovered_count": runtime_discovered_skills,
+        "runtime_accessible": runtime_skills_accessible,
+        "missing_files": missing_files,
+        "mismatched_files": mismatched_files,
+        "extra_target_files": extra_target_files,
+        "files": files,
+        "error": None,
+        "unknown_reason": "empty_skills_source" if not src_map else None,
+    }
+
+
+def _verify_memory_sync(data_dir: Path, workspace_dir: Path | None) -> dict[str, Any]:
+    src_ltm = data_dir / "harness_active" / "LongTermMEMORY.md"
+    ws = workspace_dir if workspace_dir is not None else (data_dir / "workspace" / "portal_live")
+    dst_ltm = ws / "LongTermMEMORY.md"
+
+    missing_files: list[str] = []
+    mismatched_files: list[dict[str, str | None]] = []
+
+    src_sha = _sha256_file(src_ltm) if src_ltm.is_file() else None
+    dst_sha = _sha256_file(dst_ltm) if dst_ltm.is_file() else None
+    src_bytes = src_ltm.stat().st_size if src_ltm.is_file() else None
+    dst_bytes = dst_ltm.stat().st_size if dst_ltm.is_file() else None
+
+    if src_sha is None:
+        missing_files.append("harness_active/LongTermMEMORY.md")
+    if dst_sha is None:
+        missing_files.append("portal_live/LongTermMEMORY.md")
+    if src_sha and dst_sha and src_sha != dst_sha:
+        mismatched_files.append(
+            {
+                "path": "LongTermMEMORY.md",
+                "source_sha256": src_sha,
+                "target_sha256": dst_sha,
+            }
+        )
+
+    src_mod_dir = data_dir / "harness_active" / "memory"
+    dst_mod_dir = ws / "memory"
+    src_mods = {p.name: p for p in sorted(src_mod_dir.glob("*.md"))} if src_mod_dir.is_dir() else {}
+    dst_mods = {p.name: p for p in sorted(dst_mod_dir.glob("*.md"))} if dst_mod_dir.is_dir() else {}
+    mod_missing: list[str] = []
+    mod_mismatched: list[dict[str, str]] = []
+    mod_verified = 0
+    for name, sp in src_mods.items():
+        s_sha = _sha256_file(sp)
+        if name not in dst_mods:
+            mod_missing.append(f"memory/{name}")
+            continue
+        d_sha = _sha256_file(dst_mods[name])
+        if s_sha != d_sha:
+            mod_mismatched.append({"path": f"memory/{name}", "source_sha256": s_sha, "target_sha256": d_sha})
+        else:
+            mod_verified += 1
+
+    if mod_mismatched:
+        mod_status = "MISMATCH"
+    elif mod_missing:
+        mod_status = "MISSING"
+    elif src_mods and mod_verified == len(src_mods):
+        mod_status = "MATCH"
+    elif not src_mods and not dst_mods:
+        mod_status = "MATCH"
+    else:
+        mod_status = "UNKNOWN"
+
+    ltm_status = "MISMATCH" if mismatched_files else ("MISSING" if missing_files else "MATCH")
+    status = _worst_status([ltm_status, mod_status])
+
+    return {
+        "status": status,
+        "source_path": str(src_ltm),
+        "target_path": str(dst_ltm),
+        "source_sha256": src_sha,
+        "target_sha256": dst_sha,
+        "source_bytes": src_bytes,
+        "target_bytes": dst_bytes,
+        "runtime_accessible": bool(dst_ltm.is_file()),
+        "missing_files": missing_files,
+        "mismatched_files": mismatched_files,
+        "on_demand_modules": {
+            "status": mod_status,
+            "source_count": len(src_mods),
+            "target_count": len(dst_mods),
+            "verified_count": mod_verified,
+            "missing_files": mod_missing,
+            "mismatched_files": mod_mismatched,
+        },
+        "error": None,
+        "unknown_reason": None,
+    }
+
+
+def _verify_experience_library(
+    data_dir: Path,
+    workspace_dir: Path | None,
+    *,
+    auto_learning_store: Any | None = None,
+) -> dict[str, Any]:
+    ws = workspace_dir if workspace_dir is not None else (data_dir / "workspace" / "portal_live")
+    lock = getattr(auto_learning_store, "_lock", None) if auto_learning_store is not None else None
+    ctx = lock if lock is not None else contextlib.nullcontext()
+
+    with ctx:
+        lib_root = getattr(auto_learning_store, "library_root", None) if auto_learning_store is not None else None
+        lib_root = Path(lib_root) if lib_root is not None else (data_dir / "harness_library" / "aiops")
+        idx_path = lib_root / "INDEX.md"
+        harnesses_dir = lib_root / "harnesses"
+
+        if not lib_root.is_dir() or not idx_path.is_file():
+            return {
+                "status": "MISSING",
+                "library_root": str(lib_root),
+                "index_path": str(idx_path),
+                "index_sha256": None,
+                "index_entry_count": 0,
+                "artifact_count": 0,
+                "admitted_count": 0,
+                "verified_count": 0,
+                "missing_files": [str(idx_path)],
+                "mismatched_files": [],
+                "index_inconsistencies": [],
+                "portal_live_accessible": False,
+                "agents_pointer_present": None,
+                "entries": [],
+                "error": None,
+                "unknown_reason": None,
+            }
+
+        idx_txt = idx_path.read_text(encoding="utf-8", errors="replace")
+        idx_sha = _sha256_text(idx_txt)
+        index_ids = sorted(set(re.findall(r"-\s+`([^`]+)`\s*:", idx_txt)))
+
+        disk_artifacts: dict[str, Path] = {}
+        if harnesses_dir.is_dir():
+            for exp_file in sorted(harnesses_dir.glob("*/EXPERIENCE.md")):
+                disk_artifacts[exp_file.parent.name] = exp_file
+
+        missing_files: list[str] = []
+        mismatched_files: list[dict[str, Any]] = []
+        index_inconsistencies: list[str] = []
+        entries: list[dict[str, Any]] = []
+        verified_count = 0
+
+        all_ids = sorted(set(index_ids) | set(disk_artifacts))
+        for eid in all_ids:
+            in_index = eid in index_ids
+            art_p = disk_artifacts.get(eid)
+            if in_index and art_p is None:
+                missing_files.append(f"harnesses/{eid}/EXPERIENCE.md")
+                index_inconsistencies.append(f"index_missing_artifact:{eid}")
+                entries.append(
+                    {
+                        "id": eid,
+                        "path": f"harnesses/{eid}/EXPERIENCE.md",
+                        "sha256": None,
+                        "bytes": None,
+                        "in_index": True,
+                        "status": "MISSING",
+                    }
+                )
+                continue
+            assert art_p is not None
+            art_sha = _sha256_file(art_p)
+            art_bytes = art_p.stat().st_size
+            if not in_index:
+                index_inconsistencies.append(f"artifact_missing_from_index:{eid}")
+                entries.append(
+                    {
+                        "id": eid,
+                        "path": f"harnesses/{eid}/EXPERIENCE.md",
+                        "sha256": art_sha,
+                        "bytes": art_bytes,
+                        "in_index": False,
+                        "status": "MISMATCH",
+                    }
+                )
+                continue
+            verified_count += 1
+            entries.append(
+                {
+                    "id": eid,
+                    "path": f"harnesses/{eid}/EXPERIENCE.md",
+                    "sha256": art_sha,
+                    "bytes": art_bytes,
+                    "in_index": True,
+                    "status": "MATCH",
+                }
+            )
+
+        admitted_count = 0
+        if auto_learning_store is not None and hasattr(auto_learning_store, "_load"):
+            try:
+                state = auto_learning_store._load()
+                for c in (state.get("candidates") or {}).values():
+                    if str(c.get("status") or "").upper() == "ADMITTED":
+                        admitted_count += 1
+                        adm_id = c.get("admitted_exp_id") or c.get("id")
+                        if adm_id and adm_id not in disk_artifacts:
+                            index_inconsistencies.append(f"admitted_missing_artifact:{adm_id}")
+                        if adm_id and adm_id not in index_ids:
+                            index_inconsistencies.append(f"admitted_missing_from_index:{adm_id}")
+                        exp_sha = c.get("admitted_sha256")
+                        if adm_id and exp_sha and adm_id in disk_artifacts:
+                            actual_art_sha = _sha256_file(disk_artifacts[adm_id])
+                            if actual_art_sha != exp_sha:
+                                mismatched_files.append(
+                                    {
+                                        "path": f"harnesses/{adm_id}/EXPERIENCE.md",
+                                        "expected_sha256": exp_sha,
+                                        "actual_sha256": actual_art_sha,
+                                    }
+                                )
+            except Exception as exc:
+                index_inconsistencies.append(f"store_read_error:{type(exc).__name__}")
+
+        agents_p = ws / "AGENTS.md"
+        agents_pointer_present: bool | None = None
+        if agents_p.is_file():
+            agents_pointer_present = "harness_library/aiops/INDEX.md" in agents_p.read_text(encoding="utf-8", errors="replace")
+        else:
+            agents_pointer_present = False
+
+        portal_live_accessible = bool(idx_path.is_file() and agents_pointer_present)
+        if mismatched_files or index_inconsistencies:
+            status = "MISMATCH" if (mismatched_files or not missing_files) else "MISSING"
+        elif missing_files:
+            status = "MISSING"
+        else:
+            status = "MATCH"
+
+        return {
+            "status": status,
+            "library_root": str(lib_root),
+            "index_path": str(idx_path),
+            "index_sha256": idx_sha,
+            "index_entry_count": len(index_ids),
+            "artifact_count": len(disk_artifacts),
+            "admitted_count": admitted_count,
+            "verified_count": verified_count,
+            "missing_files": missing_files,
+            "mismatched_files": mismatched_files,
+            "index_inconsistencies": index_inconsistencies,
+            "portal_live_accessible": portal_live_accessible,
+            "agents_pointer_present": agents_pointer_present,
+            "entries": entries,
+            "error": None,
+            "unknown_reason": None,
+        }
+
+
+def _verify_teacher_library(data_dir: Path, workspace_dir: Path | None) -> dict[str, Any]:
+    ws = workspace_dir if workspace_dir is not None else (data_dir / "workspace" / "portal_live")
+    teacher_root = data_dir / "knowledge_teacher" / "candidate_experiences"
+    idx_path = teacher_root / "INDEX.md"
+    if not teacher_root.is_dir() or not idx_path.is_file():
+        return {
+            "status": "MISSING",
+            "root_dir": str(teacher_root),
+            "index_path": None,
+            "index_sha256": None,
+            "entry_count": 0,
+            "teacher_mcp_enabled": False,
+            "portal_live_accessible": False,
+            "error": None,
+            "unknown_reason": None,
+        }
+    exp_files = sorted(teacher_root.rglob("EXP-*.md"))
+    agents_p = ws / "AGENTS.md"
+    agents_ok = (
+        "knowledge_teacher/candidate_experiences/INDEX.md" in agents_p.read_text(encoding="utf-8", errors="replace")
+        if agents_p.is_file()
+        else False
+    )
+    return {
+        "status": "MATCH" if exp_files else "MISSING",
+        "root_dir": str(teacher_root),
+        "index_path": str(idx_path),
+        "index_sha256": _sha256_file(idx_path),
+        "entry_count": len(exp_files),
+        "teacher_mcp_enabled": False,
+        "portal_live_accessible": bool(idx_path.is_file() and agents_ok),
+        "error": None,
+        "unknown_reason": None,
+    }
+
+
+def compute_harness_integrity(
+    *,
+    repo_root: Path,
+    data_dir: Path,
+    workspace_dir: Path | None = None,
+    auto_learning_store: Any | None = None,
+    runtime_discovered_skills: int | None = None,
+    runtime_skills_accessible: bool | None = None,
+    auto_reflection_enabled: bool | None = None,
+) -> dict[str, Any]:
+    """Compute SHA-256-backed integrity & synchronization telemetry across harness2, harness_active, portal_live, and libraries."""
+    if auto_reflection_enabled is None:
+        auto_reflection_enabled = os.environ.get("AIOPS_AUTO_LEARNING_REFLECTION", "1") != "0"
+    auto_admit_enabled = bool(
+        getattr(auto_learning_store, "auto_admit", os.environ.get("AIOPS_AUTO_LEARNING_AUTO_ADMIT", "0") == "1")
+    )
+
+    def _safe_component(name: str, fn: Any) -> dict[str, Any]:
+        try:
+            return fn()
+        except Exception as exc:
+            return {
+                "status": "ERROR",
+                "component": name,
+                "error": f"{type(exc).__name__}: {exc}",
+                "unknown_reason": None,
+            }
+
+    upstream = _safe_component("upstream_harness2", lambda: _verify_upstream_harness2(repo_root))
+    skills = _safe_component(
+        "skills",
+        lambda: _verify_skills_sync(
+            data_dir,
+            workspace_dir,
+            runtime_discovered_skills=runtime_discovered_skills,
+            runtime_skills_accessible=runtime_skills_accessible,
+        ),
+    )
+    memory = _safe_component("memory", lambda: _verify_memory_sync(data_dir, workspace_dir))
+    exp_lib = _safe_component(
+        "experience_library",
+        lambda: _verify_experience_library(data_dir, workspace_dir, auto_learning_store=auto_learning_store),
+    )
+    teacher_lib = _safe_component("teacher_library", lambda: _verify_teacher_library(data_dir, workspace_dir))
+
+    overall_status = _worst_status(
+        [
+            upstream["status"],
+            skills["status"],
+            memory["status"],
+            exp_lib["status"],
+            teacher_lib["status"],
+        ]
+    )
+
+    return {
+        "schema_version": "harness_integrity_v1",
+        "verified_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "scope": "harness_active_vs_portal_live",
+        "overall_status": overall_status,
+        "upstream_harness2": upstream,
+        "skills": skills,
+        "memory": memory,
+        "experience_library": exp_lib,
+        "teacher_library": teacher_lib,
+        "reflection_capability": {
+            "live_session_reflect_mode": "native_task_scoped_only",
+            "live_session_reflect_http_status": 501,
+            "task_scoped_ppc_available": True,
+            "ppc_endpoint": "/api/harness/improve",
+            "automatic_reflection_enabled": bool(auto_reflection_enabled),
+            "automatic_admission_enabled": auto_admit_enabled,
+            "teacher_mcp_enabled": False,
+            "note": (
+                "HTTP 501 applies only to legacy POST /api/sessions/<id>/reflect (live_session_reflect); "
+                "Automatic Reflection & Automatic Admission run live via AutoLearningStore."
+            ),
+        },
+    }
 
 
 if __name__ == "__main__":
