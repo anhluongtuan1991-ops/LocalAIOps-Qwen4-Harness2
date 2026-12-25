@@ -761,6 +761,47 @@ def _verify_experience_library(
         entries: list[dict[str, Any]] = []
         verified_count = 0
 
+        admitted_ids: set[str] = set()
+        stale_or_rejected_ids: set[str] = set()
+        admitted_count = 0
+        candidates_map: dict[str, Any] = {}
+        if auto_learning_store is not None and hasattr(auto_learning_store, "_load"):
+            try:
+                state = auto_learning_store._load()
+                candidates_map = state.get("candidates") or {}
+            except Exception as exc:
+                index_inconsistencies.append(f"store_read_error:{type(exc).__name__}")
+
+        for cid_key, c in candidates_map.items():
+            adm_status = str(c.get("admission_status") or c.get("status") or "").upper()
+            lc_state = str(c.get("lifecycle_state") or "").upper()
+            is_stale = bool(c.get("stale_flag")) or lc_state == "STALE"
+            is_rejected = adm_status == "REJECTED" or lc_state == "REJECTED"
+            cand_eid = c.get("admitted_exp_id") or c.get("candidate_id") or c.get("id") or cid_key
+            if is_stale or is_rejected:
+                if cand_eid:
+                    stale_or_rejected_ids.add(cand_eid)
+                continue
+            if adm_status == "ADMITTED" or lc_state == "ADMITTED":
+                admitted_count += 1
+                if cand_eid:
+                    admitted_ids.add(cand_eid)
+                    if cand_eid not in disk_artifacts:
+                        index_inconsistencies.append(f"admitted_missing_artifact:{cand_eid}")
+                    if cand_eid not in index_ids:
+                        index_inconsistencies.append(f"admitted_missing_from_index:{cand_eid}")
+                    exp_sha = c.get("verified_artifact_sha256") or c.get("admitted_sha256")
+                    if exp_sha and cand_eid in disk_artifacts:
+                        actual_art_sha = _sha256_file(disk_artifacts[cand_eid])
+                        if actual_art_sha != exp_sha:
+                            mismatched_files.append(
+                                {
+                                    "path": f"harnesses/{cand_eid}/EXPERIENCE.md",
+                                    "expected_sha256": exp_sha,
+                                    "actual_sha256": actual_art_sha,
+                                }
+                            )
+
         all_ids = sorted(set(index_ids) | set(disk_artifacts))
         for eid in all_ids:
             in_index = eid in index_ids
@@ -783,6 +824,18 @@ def _verify_experience_library(
             art_sha = _sha256_file(art_p)
             art_bytes = art_p.stat().st_size
             if not in_index:
+                if eid in stale_or_rejected_ids:
+                    entries.append(
+                        {
+                            "id": eid,
+                            "path": f"harnesses/{eid}/EXPERIENCE.md",
+                            "sha256": art_sha,
+                            "bytes": art_bytes,
+                            "in_index": False,
+                            "status": "STALE_ARCHIVED",
+                        }
+                    )
+                    continue
                 index_inconsistencies.append(f"artifact_missing_from_index:{eid}")
                 entries.append(
                     {
@@ -806,33 +859,6 @@ def _verify_experience_library(
                     "status": "MATCH",
                 }
             )
-
-        admitted_count = 0
-        if auto_learning_store is not None and hasattr(auto_learning_store, "_load"):
-            try:
-                state = auto_learning_store._load()
-                for cid_key, c in (state.get("candidates") or {}).items():
-                    adm_status = str(c.get("admission_status") or c.get("lifecycle_state") or c.get("status") or "").upper()
-                    if adm_status == "ADMITTED":
-                        admitted_count += 1
-                        adm_id = c.get("admitted_exp_id") or c.get("candidate_id") or c.get("id") or cid_key
-                        if adm_id and adm_id not in disk_artifacts:
-                            index_inconsistencies.append(f"admitted_missing_artifact:{adm_id}")
-                        if adm_id and adm_id not in index_ids:
-                            index_inconsistencies.append(f"admitted_missing_from_index:{adm_id}")
-                        exp_sha = c.get("verified_artifact_sha256") or c.get("admitted_sha256")
-                        if adm_id and exp_sha and adm_id in disk_artifacts:
-                            actual_art_sha = _sha256_file(disk_artifacts[adm_id])
-                            if actual_art_sha != exp_sha:
-                                mismatched_files.append(
-                                    {
-                                        "path": f"harnesses/{adm_id}/EXPERIENCE.md",
-                                        "expected_sha256": exp_sha,
-                                        "actual_sha256": actual_art_sha,
-                                    }
-                                )
-            except Exception as exc:
-                index_inconsistencies.append(f"store_read_error:{type(exc).__name__}")
 
         agents_p = ws / "AGENTS.md"
         agents_pointer_present: bool | None = None

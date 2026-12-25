@@ -251,3 +251,30 @@ def test_t11_reflection_capability_and_501_clarity(tmp_path: Path):
     assert cap["automatic_reflection_enabled"] is True
     assert cap["automatic_admission_enabled"] is True
     assert cap["teacher_mcp_enabled"] is False
+
+
+def test_t12_superseded_stale_archived_experience_not_false_mismatch(tmp_path: Path):
+    repo_root, data_dir, ws = _setup_fixture_env(tmp_path)
+    store = AutoLearningStore(data_dir, auto_admit=True)
+    # Create an old superseded artifact on disk that was removed from INDEX.md
+    old_dir = data_dir / "harness_library" / "aiops" / "harnesses" / "auto_old_v1"
+    old_dir.mkdir(parents=True, exist_ok=True)
+    (old_dir / "EXPERIENCE.md").write_text("# Old v1\nSuperseded\n", encoding="utf-8")
+    state = store._load()
+    state.setdefault("candidates", {})["auto_old_v1"] = {
+        "candidate_id": "auto_old_v1",
+        "admission_status": "ADMITTED",
+        "lifecycle_state": "STALE",
+        "stale_flag": True,
+        "stale_reason": "Superseded by v2",
+    }
+    store._save(state)
+    res = compute_harness_integrity(
+        repo_root=repo_root, data_dir=data_dir, workspace_dir=ws, auto_learning_store=store
+    )
+    assert res["experience_library"]["status"] == "MATCH"
+    assert res["experience_library"]["index_inconsistencies"] == []
+    assert any(
+        e["id"] == "auto_old_v1" and e["status"] == "STALE_ARCHIVED"
+        for e in res["experience_library"]["entries"]
+    )
