@@ -116,6 +116,7 @@ def test_f02_full_revision_verified_requires_cas_byte_size_and_no_norm_conflatio
         "read_ranges": [{"start_line": 1, "end_line": 2, "total_lines": 2, "truncated": False}],
         "original_artifact_sha256": cm["sha256"],
         "read_time_artifact_sha256": cm["sha256"],
+        "consumed_bytes_sha256": cm["sha256"],
         "revision_verified": True,
         "cas_blob_path": cm["blob_path"],
         "tool_output_sha256": hashlib.sha256(out.encode("utf-8")).hexdigest(),

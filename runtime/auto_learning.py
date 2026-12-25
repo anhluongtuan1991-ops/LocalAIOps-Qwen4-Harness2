@@ -1521,6 +1521,7 @@ class AutoLearningStore:
         library_root: Path | None = None,
         max_chunk_chars: int = DEFAULT_TRACE_CHUNK_CHARS,
         model_caller: Callable[..., dict[str, Any]] = default_strata_model_caller,
+        auto_admit: bool | None = None,
     ) -> None:
         self.data_dir = Path(data_dir)
         self.root = self.data_dir / "auto_learning"
@@ -1532,6 +1533,7 @@ class AutoLearningStore:
         self.library_root = Path(library_root) if library_root else (self.data_dir / "harness_library" / "aiops")
         self.max_chunk_chars = max_chunk_chars
         self.model_caller = model_caller
+        self.auto_admit = (os.environ.get("AIOPS_AUTO_LEARNING_AUTO_ADMIT", "0") == "1") if auto_admit is None else bool(auto_admit)
         self.recovery_required: bool = False
         self.recovery_error: str | None = None
         self._lock = threading.RLock()
@@ -1848,7 +1850,23 @@ class AutoLearningStore:
                     "checked_at": _now_iso(),
                 }
                 self._save(state)
-                return {"ok": True, "eligible": True, "candidate": cand}
+                auto_admission: dict[str, Any] | None = None
+                if (
+                    self.auto_admit
+                    and not self.recovery_required
+                    and cand.get("schema_valid")
+                    and cand.get("knowledge_verified")
+                    and rel_type not in ("duplicate", "contradicts")
+                ):
+                    auto_admission = self.review_candidate(
+                        candidate_id,
+                        action="admit",
+                        expected_sha256=art_sha,
+                        review_note="Auto-admitted by verified knowledge policy (schema_valid + knowledge_verified + verified_artifact_sha256).",
+                    )
+                    if auto_admission.get("ok") and isinstance(auto_admission.get("candidate"), dict):
+                        cand = auto_admission["candidate"]
+                return {"ok": True, "eligible": True, "candidate": cand, "auto_admission": auto_admission}
 
     def _build_index_without_entry(self, idx_path: Path, entry_id: str) -> str | None:
         if not idx_path.is_file():
@@ -2144,8 +2162,9 @@ class AutoLearningStore:
                 "auto_reflection_enabled": auto_reflection_enabled,
                 "model_driven": True,
                 "lossless_chunked_trace": True,
-                "auto_promote": False,
-                "requires_owner_admission": True,
+                "auto_promote": bool(self.auto_admit),
+                "auto_admit_enabled": bool(self.auto_admit),
+                "requires_owner_admission": not bool(self.auto_admit),
                 "live_reflect_501_preserved": True,
                 "teacher_mcp_enabled": False,
                 "total_candidates": len(cands),

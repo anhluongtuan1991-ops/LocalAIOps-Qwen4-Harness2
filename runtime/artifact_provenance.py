@@ -570,12 +570,19 @@ def compare_artifact_read_to_disk(
 
     range_match: bool | str = "UNKNOWN"
     cas_verified = False
+    authoritative_consumed_bytes_bound = False
     if snap_valid and (cas_dir is not None or snapshot.get("cas_blob_path")):
         bp = resolve_cas_blob_path(cas_dir, str(snapshot["read_time_artifact_sha256"])) if cas_dir is not None else Path(str(snapshot["cas_blob_path"]))
         if bp is None or not bp.is_file() or _sha256_file_stream(bp) != snapshot["read_time_artifact_sha256"] or bp.stat().st_size != int(snapshot["artifact_size"]):
             snap_valid = False
         else:
             cas_verified = True
+            consumed_sha = snapshot.get("consumed_bytes_sha256")
+            if consumed_sha is not None:
+                if _is_sha256(consumed_sha) and consumed_sha == snapshot.get("read_time_artifact_sha256"):
+                    authoritative_consumed_bytes_bound = True
+                else:
+                    snap_valid = False
             range_match = all(
                 _verify_cas_lines_match_output(bp, inner_text, int(r_cur["start_line"]), int(r_cur["end_line"]))
                 for r_cur in read_ranges
@@ -583,8 +590,8 @@ def compare_artifact_read_to_disk(
             if not range_match:
                 snap_valid = False
 
-    # Exact byte revision requires authoritative CAS byte/size binding + full read; normalized range_match is kept separate.
-    full_revision_verified = bool(snap_valid and cas_verified and not is_partial)
+    # Exact byte revision requires authoritative native consumed-bytes binding + CAS byte/size binding + full read.
+    full_revision_verified = bool(snap_valid and cas_verified and authoritative_consumed_bytes_bound and not is_partial)
     snap_read_sha = str(snapshot.get("read_time_artifact_sha256")) if full_revision_verified else None
     snap_orig_sha = str(snapshot.get("original_artifact_sha256")) if full_revision_verified else None
     artifact_size = int(snapshot["artifact_size"]) if snap_valid else disk_size
@@ -598,6 +605,8 @@ def compare_artifact_read_to_disk(
         file_changed = "UNKNOWN"
         if is_partial and range_match is True:
             provenance_note = "partial_read_range_verified_full_revision_unknown"
+        elif cas_verified and not authoritative_consumed_bytes_bound and snap_valid:
+            provenance_note = "cas_and_normalized_range_verified_exact_consumed_bytes_unknown"
         elif full_revision_verified and disk_sha == "UNKNOWN":
             provenance_note = "read_time_snapshot_verified_disk_file_missing"
         elif isinstance(snapshot, dict) and not snap_valid:
@@ -615,6 +624,7 @@ def compare_artifact_read_to_disk(
         "current_disk_sha256": disk_sha,
         "normalized_text_sha256": norm_read_sha,
         "normalized_equivalence": norm_eq,
+        "cas_integrity_verified": cas_verified,
         "normalized_range_match": (range_match is True),
         "range_content_match": range_match,
         "full_revision_verified": full_revision_verified,

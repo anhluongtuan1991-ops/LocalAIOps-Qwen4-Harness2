@@ -130,6 +130,7 @@ def test_f02_partial_read_normalized_range_match_and_deleted_file_export(tmp_pat
     snap_full = {
         **snap_partial,
         "artifact_revision": f"1:3:{len(raw)}:{cm['sha256'][:16]}",
+        "consumed_bytes_sha256": cm["sha256"],
         "read_ranges": [{"start_line": 1, "end_line": 3, "total_lines": 3, "truncated": False}],
         "tool_output_sha256": hashlib.sha256(out_full.encode("utf-8")).hexdigest(),
     }

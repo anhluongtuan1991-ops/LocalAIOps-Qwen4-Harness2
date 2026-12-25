@@ -124,6 +124,7 @@ def test_c06_crlf_and_no_trailing_newline_not_flagged_changed(tmp_path: Path) ->
         "read_ranges": [{"start_line": 1, "end_line": 2, "total_lines": None, "truncated": False}],
         "original_artifact_sha256": sha_crlf,
         "read_time_artifact_sha256": sha_crlf,
+        "consumed_bytes_sha256": sha_crlf,
         "tool_output_sha256": hashlib.sha256(wrapped_crlf.encode("utf-8")).hexdigest(),
         "revision_verified": True,
         "artifact_size": len(raw_bytes),
