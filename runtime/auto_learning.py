@@ -194,7 +194,7 @@ def default_strata_model_caller(
         "model": model,
         "messages": messages,
         "temperature": 0.0,
-        "max_tokens": 8192,
+        "max_tokens": 16384,
     }
     req = urllib.request.Request(
         DEFAULT_STRATA_CHAT_URL,

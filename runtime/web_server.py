@@ -1955,6 +1955,7 @@ class Handler(BaseHTTPRequestHandler):
 
 LAST_LEARNING_WATCHER_ERROR: str | None = None
 LEARNING_PER_SESSION_ERRORS: dict[str, str] = {}
+LEARNING_FAILED_SESSION_REVS: dict[str, str] = {}
 
 
 def _auto_learning_watcher() -> None:
@@ -1991,12 +1992,18 @@ def _auto_learning_watcher() -> None:
                 try:
                     with _ur.urlopen(f"{oc_url}/session/{urllib.parse.quote(sid, safe='')}/message?directory={qdir}", timeout=6) as rm:
                         msgs = json.loads(rm.read().decode("utf-8", errors="replace")) or []
+                    trace_sha = hashlib.sha256(json.dumps(msgs, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+                    if LEARNING_FAILED_SESSION_REVS.get(sid) == trace_sha:
+                        continue
                     if AUTO_LEARNING_STORE.needs_reflection(sid, msgs):
                         AUTO_LEARNING_STORE.record_from_session(sid, msgs, session_title=str(s.get("title") or ""))
                     AUTO_LEARNING_STORE.assess_session_retrievals(sid, msgs, session_title=str(s.get("title") or ""))
                     LEARNING_PER_SESSION_ERRORS.pop(sid, None)
+                    LEARNING_FAILED_SESSION_REVS.pop(sid, None)
                 except Exception as sess_exc:
                     LEARNING_PER_SESSION_ERRORS[sid] = f"{type(sess_exc).__name__}: {sess_exc}"
+                    if "trace_sha" in locals():
+                        LEARNING_FAILED_SESSION_REVS[sid] = trace_sha
             LAST_LEARNING_WATCHER_ERROR = None
         except Exception as exc:
             LAST_LEARNING_WATCHER_ERROR = f"{type(exc).__name__}: {exc}"
