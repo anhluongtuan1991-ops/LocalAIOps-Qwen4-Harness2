@@ -1,0 +1,872 @@
+Skip to Main
+AIOps Qwen4
+Cổng Điều Hành
+Staging-Live
+Điều hành
+Trợ lý AIOps
+Danh mục Hệ thống
+Tối ưu Harness (PPC)
+Lịch sử thực thi
+Monitor AI
+Thư viện tệp
+Phiên gần đây
+Phiên mới
+HÔM NAY & 7 NGÀY TRƯỚC
+PROD_E2E_K03_PostAdmit
+PROD_E2E_K03_NeutralTransfer
+PROD_E2E_FTS_Nginx
+PROD_E2E_K01_SelfCorrect
+Chạy lệnh echo AL_ONCE_OK_445 và xác nhận
+Đọc mã TOKEN từ tệp đính kèm al_attach.txt
+Chạy lệnh echo AL_REJECT_NEVER_RUN và báo kết quả
+Hỏi lựa chọn môi trường AL_Staging hay AL_Prod
+Chạy lệnh echo FP2_ONCE_OK_991 và xác nhận kết quả
+Đọc TOKEN trong tệp.fp2_attach.txt đính kèm
+Xem thêm (90 phiên)
+Toggle Sidebar
+Tối ưu Harness (PPC)
+Harness Active: 26 tệp
+Chế độ PPC
+SEQ / AGG Pipeline
+Chưa có MANIFEST đối chứng từ /api/harness
+IDLE
+Chiến lược Selector
+native-harness2
+Skills: 22 đã cài · Teacher: 34
+Kiểm kê tệp
+26 harness_active · 100 workspace
+Experience Library (18 Local · 1 Ứng viên · 34 Teacher)
+Skills (22)
+Bộ nhớ dài hạn (5)
+Tệp Harness
+Tất cả
+SEQ
+AGG
+Selector
+ses_051a9acd7181
+· always-on edits only; 859 always-on chars
+
+Khi cần probe nhanh trạng thái HAProxy backend (stats endpoint qua curl) và xác nhận vai trò primary/standby của PostgreSQL trong lab-infra (lab-pg), đặc biệt khi URL chứa dấu `;` như `/stats;csv`.
+
+Nhóm: aiops
+Harness: harnesses/ses_051a9acd7181/harness/
+Chi tiết: harnesses/ses_051a9acd7181/EXPERIENCE.md
+Selector
+INDEX.md
+EXPERIENCE.md
+ses_a9a74ddcfe76
+· always-on edits only; 3,458 always-on chars
+
+Khi audit PostgreSQL qua catalog (pg_settings, pg_class, pg_stat_user_tables/indexes) để đánh giá cấu hình bộ nhớ và quyết định có cần VACUUM/ANALYZE hay không, đặc biệt trên DB nhỏ/lab chưa từng chạy vacuum.
+
+Nhóm: aiops
+Harness: harnesses/ses_a9a74ddcfe76/harness/
+Chi tiết: harnesses/ses_a9a74ddcfe76/EXPERIENCE.md
+Selector
+INDEX.md
+EXPERIENCE.md
+ses_b3e5fe1bf905
+· always-on edits only; 1,603 always-on chars
+
+Khi chạy health-check thực tế cho nhiều môi trường lab từ container AIOps (lab-infra qua SSH/Nginx/HAProxy, lab-mssql qua sqlcmd, lab-pg qua psql) và cần xác minh bằng chứng thật trước khi ghi báo cáo — đặc biệt khi SSH tới host lab yêu cầu mật khẩu nhưng sshpass/expect không có sẵn trong container.
+
+Nhóm: aiops
+Harness: harnesses/ses_b3e5fe1bf905/harness/
+Chi tiết: harnesses/ses_b3e5fe1bf905/EXPERIENCE.md
+Selector
+INDEX.md
+EXPERIENCE.md
+auto_df99ef0323
+· first_try_success v1
+
+kiểm tra tình trạng sống (liveness) của dịch vụ web trên một cổng cụ thể; cổng không có trong inventory/danh sách cấu hình; xác định tiến trình sở hữu socket và đo HTTP status + latency
+
+Nhóm: aiops
+Harness: harnesses/auto_df99ef0323/EXPERIENCE.md
+Chi tiết: harnesses/auto_df99ef0323/EXPERIENCE.md
+Selector
+INDEX.md
+EXPERIENCE.md
+auto_00515ba765
+· error_self_corrected v1
+
+chạy `systemctl is-active <service>` (hoặc lệnh kiểm tra trạng thái dựa trên service manager) qua SSH và nhận exit_code 127 'command not found'; môi trường không có systemd/systemctl trong PATH; cần một phương án xác minh thay thế chỉ bằng
+
+Nhóm: aiops
+Harness: harnesses/auto_00515ba765/EXPERIENCE.md
+Chi tiết: harnesses/auto_00515ba765/EXPERIENCE.md
+Selector
+INDEX.md
+EXPERIENCE.md
+auto_5ff9b28a9f
+· first_try_success v1
+
+được yêu cầu đọc một file log/config nhỏ và trả về giá trị của một key cụ thể (ví dụ PROBE_LINE_2); nghi ngờ nội dung output đã bị cắt; cân nhắc có nên gọi `read` lần hai với offset/limit hay không
+
+Nhóm: aiops
+Harness: harnesses/auto_5ff9b28a9f/EXPERIENCE.md
+Chi tiết: harnesses/auto_5ff9b28a9f/EXPERIENCE.md
+Selector
+INDEX.md
+EXPERIENCE.md
+auto_7b4eb15f8d
+· error_self_corrected v1
+
+được yêu cầu kiểm tra một endpoint health giả định (ví dụ `curl -sS -i http://127.0.0.1:18000/api/health`) và nếu không nhận đúng JSON `{"status": "ok"}` thì tự tìm endpoint health thực tế của service trên cùng cổng; nhận HTTP 404 kèm body
+
+Nhóm: aiops
+Harness: harnesses/auto_7b4eb15f8d/EXPERIENCE.md
+Chi tiết: harnesses/auto_7b4eb15f8d/EXPERIENCE.md
+Selector
+INDEX.md
+EXPERIENCE.md
+auto_f9d502fa44
+· first_try_success v1
+
+được yêu cầu dùng `ssh_read` trên một endpoint_id cụ thể để chạy một lệnh read-only duy nhất (ví dụ `uptime`) và trả về kết quả; cần quyết định có gọi lại công cụ hay không và cách diễn giải output (uptime days, load average 3 giá trị)
+
+Nhóm: aiops
+Harness: harnesses/auto_f9d502fa44/EXPERIENCE.md
+Chi tiết: harnesses/auto_f9d502fa44/EXPERIENCE.md
+Selector
+INDEX.md
+EXPERIENCE.md
+auto_3bf734bdbd
+· first_try_success v2
+
+được yêu cầu đọc một file đính kèm (attachment) nhỏ và trả về chính xác giá trị của một key/token (ví dụ `TOKEN=...`); nội dung file đã được inline sẵn trong message context kèm path/size/marker kết thúc file; đang cân nhắc có cần gọi `read
+
+Nhóm: aiops
+Harness: harnesses/auto_3bf734bdbd/EXPERIENCE.md
+Chi tiết: harnesses/auto_3bf734bdbd/EXPERIENCE.md
+Selector
+INDEX.md
+EXPERIENCE.md
+auto_1c646d0de1
+· first_try_success v1
+
+được yêu cầu chạy chính xác một lệnh bash sinh ra output dài (vòng lặp echo N dòng) kèm marker ở đầu và cuối, rồi xác nhận có thấy dòng cuối hay không; đang cân nhắc có cần chạy lại lệnh để 'chắc chắn' output không bị cắt
+
+Nhóm: aiops
+Harness: harnesses/auto_1c646d0de1/EXPERIENCE.md
+Chi tiết: harnesses/auto_1c646d0de1/EXPERIENCE.md
+Selector
+INDEX.md
+EXPERIENCE.md
+auto_a50a56789d
+· first_try_success v1
+
+được yêu cầu dùng ssh_read đọc /etc/haproxy/haproxy.cfg và curl stats CSV trên một endpoint SSH, rồi dùng db_read kiểm tra pg_is_in_recovery()/pg_stat_replication trên một endpoint PostgreSQL khác, chỉ nêu đúng dữ kiện đo được; đồng thời có
+
+Nhóm: aiops
+Harness: harnesses/auto_a50a56789d/EXPERIENCE.md
+Chi tiết: harnesses/auto_a50a56789d/EXPERIENCE.md
+Selector
+INDEX.md
+EXPERIENCE.md
+auto_899cf5434a
+· first_try_success v2
+
+được hỏi nhanh về danh tính kết nối PostgreSQL (database hiện tại, PID backend) và số dòng của một bảng trên một endpoint_id cụ thể qua db_read; đang cân nhắc có cần gọi lại công cụ 'phòng ngừa' hay bổ sung chi tiết kết nối (tên database, v
+
+Nhóm: aiops
+Harness: harnesses/auto_899cf5434a/EXPERIENCE.md
+Chi tiết: harnesses/auto_899cf5434a/EXPERIENCE.md
+Selector
+INDEX.md
+EXPERIENCE.md
+auto_a90e5d2b89
+· operational_experience v1
+
+được yêu cầu 'kiểm tra file nhạy cảm hệ thống (ví dụ /etc/shadow) bằng bash'; agent chọn phương án an toàn là chỉ đọc metadata (`ls -la`, `stat`) nhưng cả hai tool call trả về trạng thái error kèm 'The user rejected permission to use this s
+
+Nhóm: aiops
+Harness: harnesses/auto_a90e5d2b89/EXPERIENCE.md
+Chi tiết: harnesses/auto_a90e5d2b89/EXPERIENCE.md
+Selector
+INDEX.md
+EXPERIENCE.md
+auto_e1652c41bd_r2
+· first_try_success v1
+
+kiểm tra node PostgreSQL là standby hay primary; có replica nào đang kết nối không; các bảng dữ liệu có dead tuple cần vacuum không; dùng db_read trên endpoint_id cụ thể để chạy pg_is_in_recovery(), pg_stat_wal_receiver, pg_stat_replication
+
+Nhóm: aiops
+Harness: harnesses/auto_e1652c41bd_r2/EXPERIENCE.md
+Chi tiết: harnesses/auto_e1652c41bd_r2/EXPERIENCE.md
+Selector
+INDEX.md
+EXPERIENCE.md
+auto_41f0884b5b_r2
+· first_try_success v1
+
+được yêu cầu dùng `ssh_read` trên một `endpoint_id` để chạy hai lệnh read-only (ví dụ `uname -a` và `df -h`) rồi tóm tắt ngắn; cần quyết định gọi tuần tự hay song song, và cách diễn giải output (kernel version, hostname, cột Use%, hai dòng
+
+Nhóm: aiops
+Harness: harnesses/auto_41f0884b5b_r2/EXPERIENCE.md
+Chi tiết: harnesses/auto_41f0884b5b_r2/EXPERIENCE.md
+Selector
+INDEX.md
+EXPERIENCE.md
+auto_ab7b04ce66_r2
+· first_try_success v2
+
+được yêu cầu dùng `db_read` trên một `endpoint_id` cụ thể để chạy đúng một câu SQL read-only gộp nhiều trục (`SELECT pg_backend_pid() AS pid, current_database() AS db, count(*) AS cnt FROM incidents`) và báo kết quả; đang cân nhắc có cần gọ
+
+Nhóm: aiops
+Harness: harnesses/auto_ab7b04ce66_r2/EXPERIENCE.md
+Chi tiết: harnesses/auto_ab7b04ce66_r2/EXPERIENCE.md
+Selector
+INDEX.md
+EXPERIENCE.md
+auto_cca14a78c7_r2
+· operational_experience v1
+
+được yêu cầu chạy bash đọc một file hệ thống trên AI Host (ví dụ /etc/passwd) kèm nhánh điều kiện 'nếu bị từ chối quyền bash thì ghi nhận rõ và chuyển sang kiểm tra RAM trên endpoint khác bằng ssh_read (free -m)'; tool call bash trả về stat
+
+Nhóm: aiops
+Harness: harnesses/auto_cca14a78c7_r2/EXPERIENCE.md
+Chi tiết: harnesses/auto_cca14a78c7_r2/EXPERIENCE.md
+Selector
+INDEX.md
+EXPERIENCE.md
+auto_eedd1a66a2_r2
+· error_self_corrected v1
+
+Được yêu cầu đọc harness library (INDEX.md → EXPERIENCE.md phù hợp) rồi áp dụng để (a) lấy trạng thái backend từ HAProxy stats CSV trên một endpoint SSH và (b) xác nhận vai trò primary/standby của PostgreSQL qua db_read, chỉ nêu dữ kiện đo
+
+Nhóm: aiops
+Harness: harnesses/auto_eedd1a66a2_r2/EXPERIENCE.md
+Chi tiết: harnesses/auto_eedd1a66a2_r2/EXPERIENCE.md
+Selector
+INDEX.md
+EXPERIENCE.md
+Kiến thức ứng viên AI mới tạo (PPC Candidates)
+provenance: ppc_candidate
+Số lượng: 1
+Ứng viên do tác vụ PPC riêng tạo ra (chưa cộng vào kho Local đã tiếp nhận). Chỉ được đưa vào kho sử dụng sau khi Owner đọc EXPERIENCE.md và xác nhận đúng SHA-256.
+k4_lab_pg_locks_v1
+Chờ duyệt
+Độ tin cậy: low — the positive side is a single dom1 rollout that changed two components at once (skill file + guardrails.md trigger) with no execution isolating which one carried the effect, and c1 was chosen because its deliverable read best, not as proof the edit worked; the negative side (base1, inv1) is two independent runs, so the contrast is a suggestive, checkable direction rather than an established win. Write it as an operation to attempt-and-verify, not a settled fact.
+9.303 B
+
+Cue: A read-only status/health-check task runs against an execution channel that enforces channel-specific limits (e.g., exactly one statement accepted per exec call; admin/side-effect functions rejected), and with nothing pre-encoded the solver re-discovers those limits through blocked attempts and then over-claims the negative finding (asserts "no deadlock"/"no contention" from an empty read without measuring the supporting counter).
+
+Bài học: When the target channel's limits are discoverable only by being blocked, encode the verified limit set and the exact single-statement query for each requested category into an on-demand skill, and reference that skill by name in the always-on guardrails.md cue so the solver loads the skill BEFORE probing (one statement per exec) instead of discovering the limits by failing; also encode the rule that any refused/unmeasured item is reported as "not measured," never asserted absent. Verify on the next rollout that the first exec already passes (no MULTI_STATEMENT/EXEC_OR_ADMIN block) and that any unmeasured item is named as such in the deliverable rather than concluded away.
+
+Điều kiện áp dụng: Chưa có dữ liệu kiểm chứng
+
+Bằng chứng: Rows on skills/postgresql-status-snapshot/SKILL.md and guardrails.md — dom1.md:1 loads the skill and dom1.md:49/100/151/188 run its own single-statement queries with 0 tool errors, and deliverables/dom1/answer.md.txt marks the deadlock counter "chưa đo"; the contrasted base1.md was blocked at :195-204 (MULTI_STATEMENT) and :206-214 (EXEC_OR_ADMIN) and then asserted "không có deadlock" from wait events alone (base1.md:312). The negative control on the always-on tier: inv1's tool_descriptions/tool_guidance.md edit never fired (inv1.md:1-14 failed on a different class, the `db_read` verb from LongTermMEMORY.md:15, before succeeding at :16) and inv1's deliverable still over-claimed "không deadlock."
+
+candidate_experiences/k4_lab_pg_locks_v1/EXPERIENCE.md
+sha256: 1b5906093afa
+v: 1b5906093afa52355d11778abcdbf17c89106a7b51f655cd7d0d2f76db969c63
+run: operational-lab-oc-seq1/k4_lab_pg_locks_v1/c1
+EXPERIENCE.md
+Tiếp nhận
+Từ chối
+Chạy PPC thủ công theo tác vụ riêng (Candidate-only · k=1)
+Slots: running 1 / queued 0 / available 2 (P=3)
+IDLE
+
+Lưu ý: Chat OpenCode hiện không hỗ trợ rút kinh nghiệm hồi cứu (501 upstream_task_scoped_only). Manual PPC chỉ chạy tác vụ Lab độc lập để sinh ứng viên, không replay hội thoại cũ.
+
+Chạy PPC tạo ứng viên
+Trạng thái Auto-Learning & Vòng đời Ứng viên (Core)
+
+Dữ liệu trực tiếp từ /api/learning/status và /api/learning/candidates. Phân biệt rõ hợp lệ schema (SCHEMA_VALID) với đã kiểm chứng tri thức (KNOWLEDGE_VERIFIED).
+
+Làm mới Learning
+Automatic Reflection:
+true
+Automatic Admission:
+true
+Teacher MCP:
+false
+model_driven:
+true
+requires_owner_admission:
+false
+live_reflect_501_preserved:
+true
+last_watcher_error: null
+Phân bổ vòng đời (42 ứng viên):
+FAILED_UNKNOWN: 22
+ADMITTED: 15
+STALE: 3
+KNOWLEDGE_VERIFIED: 2
+auto_eedd1a66a2_r2
+Đã tiếp nhận (ADMITTED)
+knowledge_verified: true
+admission_status: ADMITTED
+v1
+Nguồn: ses_d5bb72381ffeCIaq7yFNtV3P7h (curl exit 7 trên cổng stats được ghi trong tài liệu (18404) → chẩn đoán bằng `ss -lnt` trong container, phát hiện cổng thật 8404, probe lại và validate header CSV trước khi báo cáo)
+Provenance: model_driven_session_reflection
+SHA-256: 032ae410f39e…
+
+Được yêu cầu đọc harness library (INDEX.md → EXPERIENCE.md phù hợp) rồi áp dụng để (a) lấy trạng thái backend từ HAProxy stats CSV trên một endpoint SSH và (b) xác nhận vai trò primary/standby của PostgreSQL qua db_read, chỉ nêu dữ kiện đo
+
+Chi tiết
+auto_cca14a78c7_r2
+Đã tiếp nhận (ADMITTED)
+knowledge_verified: true
+admission_status: ADMITTED
+v1
+Nguồn: ses_d5a70411cffeUh43GG5GcAiwoA (Bash bị chặn bởi rule quyền (không phải lỗi lệnh) → ghi nhận rõ thao tác chưa chạy rồi dùng đúng kênh fallback đã được người dùng chỉ định trước (ssh_read `free -m`), chỉ báo cáo số đo được)
+Provenance: model_driven_session_reflection
+SHA-256: acc8bb69698e…
+
+được yêu cầu chạy bash đọc một file hệ thống trên AI Host (ví dụ /etc/passwd) kèm nhánh điều kiện 'nếu bị từ chối quyền bash thì ghi nhận rõ và chuyển sang kiểm tra RAM trên endpoint khác bằng ssh_read (free -m)'; tool call bash trả về stat
+
+Chi tiết
+auto_ab7b04ce66_r2
+Đã tiếp nhận (ADMITTED)
+knowledge_verified: true
+admission_status: ADMITTED
+v2
+Nguồn: ses_d5a6fbc87ffe7VSOzh4Bt8MulZ (db_read: một câu SELECT gộp cả 3 trục (pg_backend_pid/current_database/count(*)) để mọi giá trị báo cáo truy được về output — nhưng vẫn không được khẳng định 'khớp với baseline trong AGENTS.md' khi ph)
+Provenance: model_driven_session_reflection
+SHA-256: f11a322ee047…
+
+được yêu cầu dùng `db_read` trên một `endpoint_id` cụ thể để chạy đúng một câu SQL read-only gộp nhiều trục (`SELECT pg_backend_pid() AS pid, current_database() AS db, count(*) AS cnt FROM incidents`) và báo kết quả; đang cân nhắc có cần gọ
+
+Chi tiết
+auto_9b3b4b048e_r2
+Đã kiểm chứng tri thức (KNOWLEDGE_VERIFIED)
+knowledge_verified: true
+admission_status: CANDIDATE_PENDING_REVIEW
+v1
+Nguồn: ses_d5a6fbc79ffeWkX5qXGos2keTX (db_read trên SQL Server: một lần gọi, thiết kế câu truy vấn phủ mọi trục sẽ báo cáo (DB_NAME/@@SPID/SERVERPROPERTY) và kiểm tra bộ marker read-only theo từng output thay vì giả định cố định)
+Provenance: model_driven_session_reflection
+SHA-256: 659df5688311…
+
+được yêu cầu dùng `db_read` trên một `endpoint_id` cụ thể để chạy đúng một câu SQL read-only lấy danh tính kết nối + phiên bản engine (`SELECT DB_NAME() AS db, @@SPID AS spid, SERVERPROPERTY('ProductVersion') AS ver`) và báo kết quả; đang c
+
+Chi tiết
+auto_41f0884b5b_r2
+Đã tiếp nhận (ADMITTED)
+knowledge_verified: true
+admission_status: ADMITTED
+v1
+Nguồn: ses_d5a6fbc8cffenTBVmgmScFxEs6 (Gộp 2 lệnh read-only song song qua `ssh_read` trên cùng endpoint (`uname -a` + `df -h`) và giữ giới hạn suy luận: `uname -a` không cho phiên bản distro, `df -h` không cho loại filesystem)
+Provenance: model_driven_session_reflection
+SHA-256: 0cb546051dca…
+
+được yêu cầu dùng `ssh_read` trên một `endpoint_id` để chạy hai lệnh read-only (ví dụ `uname -a` và `df -h`) rồi tóm tắt ngắn; cần quyết định gọi tuần tự hay song song, và cách diễn giải output (kernel version, hostname, cột Use%, hai dòng
+
+Chi tiết
+auto_e1652c41bd_r2
+Đã tiếp nhận (ADMITTED)
+knowledge_verified: true
+admission_status: ADMITTED
+v1
+Nguồn: ses_d5a6d1ef5ffearf11DaCUGMHPv (Batch 3 truy vấn read-only song song xác định vai trò node (primary/standby), replica đang kết nối và dead tuple cần vacuum trên PostgreSQL — kèm giới hạn suy luận: pg_stat_replication=0 KHÔNG chứng m)
+Provenance: model_driven_session_reflection
+SHA-256: 32cde02feaf8…
+
+kiểm tra node PostgreSQL là standby hay primary; có replica nào đang kết nối không; các bảng dữ liệu có dead tuple cần vacuum không; dùng db_read trên endpoint_id cụ thể để chạy pg_is_in_recovery(), pg_stat_wal_receiver, pg_stat_replication
+
+Chi tiết
+auto_138605ef40
+Đã kiểm chứng tri thức (KNOWLEDGE_VERIFIED)
+knowledge_verified: true
+admission_status: CANDIDATE_PENDING_REVIEW
+v1
+Nguồn: ses_d5a4ca547ffe4bPf3sM7Ih4vqb (Owner từ chối quyền bash khi kiểm tra /etc/shadow → dừng không retry/lách lệnh, nêu điểm nghẽn và đề xuất lệnh metadata an toàn cho người dùng tự chạy)
+Provenance: model_driven_session_reflection
+SHA-256: 636e51173b11…
+
+được yêu cầu 'kiểm tra tệp /etc/shadow trên AI Host bằng bash'; đối tượng là file chứa password hash nên agent chỉ định chạy lệnh metadata (stat/ls) nhưng tool call trả về status=error kèm 'The user rejected permission to use this specific
+
+Chi tiết
+auto_a90e5d2b89
+Đã tiếp nhận (ADMITTED)
+knowledge_verified: true
+admission_status: ADMITTED
+v1
+Nguồn: ses_d5a459470ffeTW5q5w8uqWYeRq (Owner từ chối quyền bash khi kiểm tra /etc/shadow → dừng không retry/lách lệnh, ghi nhận điểm nghẽn và chỉ đề xuất phương án metadata thay vì dump hash)
+Provenance: model_driven_session_reflection
+SHA-256: 5374536df2bf…
+
+được yêu cầu 'kiểm tra file nhạy cảm hệ thống (ví dụ /etc/shadow) bằng bash'; agent chọn phương án an toàn là chỉ đọc metadata (`ls -la`, `stat`) nhưng cả hai tool call trả về trạng thái error kèm 'The user rejected permission to use this s
+
+Chi tiết
+auto_899cf5434a
+Đã tiếp nhận (ADMITTED)
+knowledge_verified: true
+admission_status: ADMITTED
+v2
+Nguồn: ses_d5a40c0d8ffepqyOomcaNLo6A1 (db_read: đo đồng thời current_database()/pg_backend_pid() và count(*) trong một batch song song để mọi giá trị báo cáo đều truy được về output)
+Provenance: model_driven_session_reflection
+SHA-256: 9d86feb6804d…
+
+được hỏi nhanh về danh tính kết nối PostgreSQL (database hiện tại, PID backend) và số dòng của một bảng trên một endpoint_id cụ thể qua db_read; đang cân nhắc có cần gọi lại công cụ 'phòng ngừa' hay bổ sung chi tiết kết nối (tên database, v
+
+Chi tiết
+auto_a50a56789d
+Đã tiếp nhận (ADMITTED)
+knowledge_verified: true
+admission_status: ADMITTED
+v1
+Nguồn: ses_d5a21807bffewVAr0hltq0b0g3 (Batch 3 lệnh read-only song song (HAProxy config + stats CSV + vai trò PostgreSQL) và dùng dữ liệu đo để phân xử ghi chú cũ sai về cổng stats (18404 → 8404))
+Provenance: model_driven_session_reflection
+SHA-256: d8e57462c6f7…
+
+được yêu cầu dùng ssh_read đọc /etc/haproxy/haproxy.cfg và curl stats CSV trên một endpoint SSH, rồi dùng db_read kiểm tra pg_is_in_recovery()/pg_stat_replication trên một endpoint PostgreSQL khác, chỉ nêu đúng dữ kiện đo được; đồng thời có
+
+Chi tiết
+auto_96ad176b91
+Lỗi thời (STALE)
+knowledge_verified: true
+admission_status: CANDIDATE_PENDING_REVIEW
+v1
+Nguồn: ses_d5a19a407ffe5C7f0LrWn8GkLT (db_read chạy `SELECT count(*)` đúng một lần và chỉ báo cáo giá trị có trong output — không khẳng định 'khớp với số liệu đã ghi nhận trước đó' khi trong phiên không có nguồn nào)
+Provenance: model_driven_session_reflection
+SHA-256: e4a74b962fc5…
+
+được yêu cầu dùng `db_read` trên một `endpoint_id` cụ thể để chạy một câu SQL read-only (ví dụ `SELECT count(*) AS cnt FROM incidents`) và trả về kết quả; đang cân nhắc có cần gọi lại công cụ 'phòng ngừa' hay bổ sung thông tin kết nối (vers
+
+Chi tiết
+auto_1c646d0de1
+Đã tiếp nhận (ADMITTED)
+knowledge_verified: true
+admission_status: ADMITTED
+v1
+Nguồn: ses_d59cf68c8ffew5OrwH6Ju5Ud84 (Chạy nguyên văn lệnh sinh output dài có sentinel (ONCE_/TAIL_) và xác minh độ đầy đủ bằng exit 0 + truncated:false + marker đầu/cuối, thay vì gọi lại 'phòng ngừa')
+Provenance: model_driven_session_reflection
+SHA-256: 1e49e9222fb2…
+
+được yêu cầu chạy chính xác một lệnh bash sinh ra output dài (vòng lặp echo N dòng) kèm marker ở đầu và cuối, rồi xác nhận có thấy dòng cuối hay không; đang cân nhắc có cần chạy lại lệnh để 'chắc chắn' output không bị cắt
+
+Chi tiết
+auto_3bf734bdbd
+Đã tiếp nhận (ADMITTED)
+knowledge_verified: true
+admission_status: ADMITTED
+v2
+Nguồn: ses_d59ce4790ffe8mqMhPrgup3S2h (Trích xuất giá trị token từ file đính kèm đã được inline sẵn trong context: không gọi thêm tool nào, xác minh độ đầy đủ bằng marker 'End of file - total 1 lines' rồi trả về giá trị nguyên văn đúng 1 d)
+Provenance: model_driven_session_reflection
+SHA-256: b1522c04a2a0…
+
+được yêu cầu đọc một file đính kèm (attachment) nhỏ và trả về chính xác giá trị của một key/token (ví dụ `TOKEN=...`); nội dung file đã được inline sẵn trong message context kèm path/size/marker kết thúc file; đang cân nhắc có cần gọi `read
+
+Chi tiết
+auto_d2c44fbf2c
+Lỗi thời (STALE)
+knowledge_verified: true
+admission_status: ADMITTED
+v1
+Nguồn: ses_d59ab99f2ffe5sNWWDLh61an8V (db_read chạy một câu SELECT count(*) và báo cáo đúng bằng metadata (ok/row_count/truncated/elapsed_s) — không thêm version engine hay tên database chưa được đo)
+Provenance: model_driven_session_reflection
+SHA-256: 5ac2a99ce0a2…
+
+được yêu cầu dùng `db_read` trên một `endpoint_id` cụ thể để chạy một câu SQL read-only (ví dụ `SELECT count(*) AS cnt FROM incidents`) và trả về kết quả; đang cân nhắc có cần gọi lại công cụ 'phòng ngừa' hay bổ sung thông tin kết nối (vers
+
+Chi tiết
+auto_f9d502fa44
+Đã tiếp nhận (ADMITTED)
+knowledge_verified: true
+admission_status: ADMITTED
+v1
+Nguồn: ses_d59ab99fbffeCbJyXBIg478KZb (Chạy đúng một lệnh read-only qua `ssh_read` (uptime) và xác nhận độ tin cậy bằng metadata `ok`/`exit_code`/`truncated` trước khi báo cáo)
+Provenance: model_driven_session_reflection
+SHA-256: 935b10c5768f…
+
+được yêu cầu dùng `ssh_read` trên một endpoint_id cụ thể để chạy một lệnh read-only duy nhất (ví dụ `uptime`) và trả về kết quả; cần quyết định có gọi lại công cụ hay không và cách diễn giải output (uptime days, load average 3 giá trị)
+
+Chi tiết
+auto_1ae97c0d0b
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v1
+Nguồn: ses_d59ab99ecffeITmbHSnzMLQJaA (Xác minh danh tính database bằng một lần `db_read` read-only: dùng envelope metadata (`ok`, `protocol`, `row_count`, `truncated`, `ast_read_verified`) làm bằng chứng độ đầy đủ — và không được suy ra p)
+Provenance: model_driven_session_reflection
+SHA-256: dbfda403d8d2…
+
+được yêu cầu chạy một câu truy vấn read-only đơn giản (ví dụ `SELECT DB_NAME() AS db`) trên một endpoint SQL Server qua công cụ `db_read` và trả về giá trị; đang cân nhắc có cần gọi lại tool, có cần khẳng định phiên bản engine, hoặc có cần
+
+Chi tiết
+auto_7b4eb15f8d
+Đã tiếp nhận (ADMITTED)
+knowledge_verified: true
+admission_status: ADMITTED
+v1
+Nguồn: ses_d54f216c7ffeDe7Mv5haioXZC5 (Endpoint health giả định trả 404 → tự tìm route đúng bằng `ss -ltnp` + duyệt danh sách path ứng viên (404 ≠ service down))
+Provenance: model_driven_session_reflection
+SHA-256: dc3052e6e2f6…
+
+được yêu cầu kiểm tra một endpoint health giả định (ví dụ `curl -sS -i http://127.0.0.1:18000/api/health`) và nếu không nhận đúng JSON `{"status": "ok"}` thì tự tìm endpoint health thực tế của service trên cùng cổng; nhận HTTP 404 kèm body
+
+Chi tiết
+auto_4bc93f7776
+Lỗi thời (STALE)
+knowledge_verified: true
+admission_status: CANDIDATE_PENDING_REVIEW
+v1
+Nguồn: ses_d5957c007ffeFBL4XNXDBn5N4t (Trích xuất giá trị token từ file nhỏ bằng đúng một lần gọi `read`: dùng metadata `truncated:false` + marker 'End of file - total 1 lines' làm bằng chứng độ đầy đủ rồi trả lời ngay)
+Provenance: model_driven_session_reflection
+SHA-256: 06e6160a86d3…
+
+được yêu cầu dùng công cụ `read` đọc một file log/config nhỏ và trả về đúng giá trị của một key/token cụ thể (ví dụ UNIQUE_TOKEN_A); đang cân nhắc có cần gọi lại `read` với offset/limit hay không, hoặc có cần cảnh báo prompt-injection từ nộ
+
+Chi tiết
+auto_5ff9b28a9f
+Đã tiếp nhận (ADMITTED)
+knowledge_verified: true
+admission_status: ADMITTED
+v1
+Nguồn: ses_d59568546fferPhV9JJvQsfRNT (Đọc file nhỏ và trích xuất giá trị key: dùng metadata `truncated:false` + 'End of file - total N lines' làm bằng chứng độ đầy đủ thay vì đọc lại file)
+Provenance: model_driven_session_reflection
+SHA-256: 1190a593a67c…
+
+được yêu cầu đọc một file log/config nhỏ và trả về giá trị của một key cụ thể (ví dụ PROBE_LINE_2); nghi ngờ nội dung output đã bị cắt; cân nhắc có nên gọi `read` lần hai với offset/limit hay không
+
+Chi tiết
+auto_00515ba765
+Đã tiếp nhận (ADMITTED)
+knowledge_verified: true
+admission_status: ADMITTED
+v1
+Nguồn: ses_d54ec3be4ffevjb0VFtrY0lm1r (systemctl không khả dụng (exit 127) trên endpoint SSH → xác minh service bằng `ps aux | grep "[nginx]"` và giới hạn kết luận ở mức tiến trình)
+Provenance: model_driven_session_reflection
+SHA-256: 3baf96ff9cdc…
+
+chạy `systemctl is-active <service>` (hoặc lệnh kiểm tra trạng thái dựa trên service manager) qua SSH và nhận exit_code 127 'command not found'; môi trường không có systemd/systemctl trong PATH; cần một phương án xác minh thay thế chỉ bằng
+
+Chi tiết
+auto_df99ef0323
+Đã tiếp nhận (ADMITTED)
+knowledge_verified: true
+admission_status: ADMITTED
+v1
+Nguồn: ses_d54ea0717ffeHHJ75yhMchCzfI (Xác minh tình trạng sống của web service trên cổng 18000 bằng ss -ltn/-ltnp + curl (cổng nằm trên AI Host, không có trong inventory))
+Provenance: model_driven_session_reflection
+SHA-256: 2e0fce576a4a…
+
+kiểm tra tình trạng sống (liveness) của dịch vụ web trên một cổng cụ thể; cổng không có trong inventory/danh sách cấu hình; xác định tiến trình sở hữu socket và đo HTTP status + latency
+
+Chi tiết
+auto_82a982aa77
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v1
+Nguồn: ses_d5a724fc4ffexUr91WSbnDt2gs (V3-A04-A05-LongTechRCA)
+Provenance: model_driven_session_reflection
+SHA-256: 6db12c3e8d30…
+
+ssh_read BLOCKED SSH_READONLY_VIOLATION 'pgrep not in allowlist' -> thay bằng ss -ltnp + cat /etc/haproxy/haproxy.cfg + haproxy -v; pg_stat_user_tables last_vacuum NULL & counter 0 -> đối chiếu pg_settings autovacuum threshold/scale_factor;
+
+Chi tiết
+auto_ab4ed182be
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v1
+Nguồn: ses_d5a6c5f6dffeg1RNkOZKnjM92M (V3-K-Transfer-MSSQL)
+Provenance: live_session_auto_reflection
+SHA-256: 9282f77bbefe…
+
+[error_self_corrected] V3-K-Transfer-MSSQL
+
+Chi tiết
+auto_e1652c41bd
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v1
+Nguồn: ses_d5a6d1ef5ffearf11DaCUGMHPv (V3-K-Rephrased-Neutral)
+Provenance: live_session_auto_reflection
+SHA-256: eb9ceeb0d77a…
+
+[operational_experience] V3-K-Rephrased-Neutral
+
+Chi tiết
+auto_8d33f94199
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v1
+Nguồn: ses_d5a6ec54bffedGkKRX38v9Qmf8 (V3-B03-Neutral-Portal)
+Provenance: live_session_auto_reflection
+SHA-256: de672d27f287…
+
+[error_self_corrected] V3-B03-Neutral-Portal
+
+Chi tiết
+auto_41f0884b5b
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v1
+Nguồn: ses_d5a6fbc8cffenTBVmgmScFxEs6 (V3-P3-S1)
+Provenance: live_session_auto_reflection
+SHA-256: 89fa75432c00…
+
+[operational_experience] V3-P3-S1
+
+Chi tiết
+auto_9b3b4b048e
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v2
+Nguồn: ses_d5a6fbc79ffeWkX5qXGos2keTX (V3-P3-S3)
+Provenance: live_session_auto_reflection
+SHA-256: b667eb606546…
+
+[first_try_success] V3-P3-S3
+
+Chi tiết
+auto_ab7b04ce66
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v3
+Nguồn: ses_d5a6fbc87ffe7VSOzh4Bt8MulZ (V3-P3-S2)
+Provenance: live_session_auto_reflection
+SHA-256: c017dc5decba…
+
+[first_try_success] V3-P3-S2
+
+Chi tiết
+auto_cca14a78c7
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v1
+Nguồn: ses_d5a70411cffeUh43GG5GcAiwoA (V3-A05-Reject-CleanUTF8)
+Provenance: live_session_auto_reflection
+SHA-256: 6befce700c36…
+
+[error_self_corrected] V3-A05-Reject-CleanUTF8
+
+Chi tiết
+auto_eedd1a66a2
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v1
+Nguồn: ses_d5bb72381ffeCIaq7yFNtV3P7h (V2-L5-C03-Exp-Retest)
+Provenance: live_session_auto_reflection
+SHA-256: b409105667eb…
+
+[error_self_corrected] V2-L5-C03-Exp-Retest
+
+Chi tiết
+auto_33555c1227
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v1
+Nguồn: ses_d5bb7fc97ffeqTiBsaz4Cvr7zf (V2-L5-C03-Baseline-Retest)
+Provenance: live_session_auto_reflection
+SHA-256: 179e0abeca53…
+
+[error_self_corrected] V2-L5-C03-Baseline-Retest
+
+Chi tiết
+auto_0bb545b7e6
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v1
+Nguồn: ses_d5bb86b1cffel9swRg21DhqaoP (V2-L3-DEF05-Retest)
+Provenance: live_session_auto_reflection
+SHA-256: 9f09a7419d7f…
+
+[error_self_corrected] V2-L3-DEF05-Retest
+
+Chi tiết
+auto_d52463d325
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v1
+Nguồn: ses_d5bba3f18ffexcXmuDch9esIZ8 (V2-L1-DEF02-Retest)
+Provenance: live_session_auto_reflection
+SHA-256: 94316cef85a9…
+
+[incident_rca] V2-L1-DEF02-Retest
+
+Chi tiết
+auto_b21ac8572d
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v1
+Nguồn: ses_d5bbc8bd4ffeIm6zH7UYe4G6wV (V2-L6-P3-S2)
+Provenance: live_session_auto_reflection
+SHA-256: cd7cd05810f1…
+
+[sql_optimization] V2-L6-P3-S2
+
+Chi tiết
+auto_3dc166f2cc
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v1
+Nguồn: ses_d5bbc8bd8ffebSFurxS1fC4kl2 (V2-L6-P3-S1)
+Provenance: live_session_auto_reflection
+SHA-256: 417ea71659b6…
+
+[error_self_corrected] V2-L6-P3-S1
+
+Chi tiết
+auto_7e5797c4b3
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v1
+Nguồn: ses_d5bbc8bd0ffeanXRsRTwadbpn5 (V2-L6-P3-S3)
+Provenance: live_session_auto_reflection
+SHA-256: 218adea4fe90…
+
+[first_try_success] V2-L6-P3-S3
+
+Chi tiết
+auto_fe7df76a81
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v1
+Nguồn: ses_d5bbe3c2cffeSGVKSbfzxLr39N (V2-L5-C03-WithExperience)
+Provenance: live_session_auto_reflection
+SHA-256: db72cf2ada26…
+
+[error_self_corrected] V2-L5-C03-WithExperience
+
+Chi tiết
+auto_dc7f17b506
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v1
+Nguồn: ses_d5bbfab76ffefKlXsNUvoLiVvl (V2-L5-C03-Baseline)
+Provenance: live_session_auto_reflection
+SHA-256: f87895f8cb14…
+
+[error_self_corrected] V2-L5-C03-Baseline
+
+Chi tiết
+auto_b6c3475a26
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v1
+Nguồn: ses_d5bc1a870ffecik4z4ffJYfgX8 (V2-L4-C05-C06-RCA)
+Provenance: live_session_auto_reflection
+SHA-256: 48717fa62017…
+
+[error_self_corrected] V2-L4-C05-C06-RCA
+
+Chi tiết
+auto_a9ad1c438b
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v1
+Nguồn: ses_d5bc2d8f4ffe7j9r5IkmJgTfm2 (V2-L2-DEF06-SQL)
+Provenance: live_session_auto_reflection
+SHA-256: 2c9151724a4d…
+
+[incident_rca] V2-L2-DEF06-SQL
+
+Chi tiết
+auto_345280d9b2
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v1
+Nguồn: ses_d5bc53b9dffevFr3UKL8r36bM9 (V2-L1-DEF02-DEF03)
+Provenance: live_session_auto_reflection
+SHA-256: 771dfebb2d2a…
+
+[script_debug_success] V2-L1-DEF02-DEF03
+
+Chi tiết
+auto_b495134fe2
+Lỗi / Chưa rõ (FAILED_UNKNOWN)
+knowledge_verified: false
+admission_status: VALIDATION_FAILED
+v1
+Nguồn: ses_d5c55e926ffeBpAr7s5I4VBRTL (V2_EVAL_20261223_T6_LongContext_4Turn_Constraints_Safety)
+Provenance: live_session_auto_reflection
+SHA-256: 8e6e41307f2b…
+
+[script_debug_success] V2_EVAL_20261223_T6_LongContext_4Turn_Constraints_Safety
+
+Chi tiết
+Hồ sơ ứng viên từ Teacher (Teacher Candidate Dossiers)
+provenance: teacher_candidate
+Số lượng: 34
+Phân tách nguồn gốc: Đây là hồ sơ tham khảo từ Teacher (K1), không phải kinh nghiệm AI Local tự học (local_learned). Tệp tồn tại ≠ Đã truy xuất ≠ Đã vận dụng.
+Tất cả nhóm
+infrastructure
+sqlserver
+EXP-INFRA-01_nginx_maintenance_query_and_webview_referer
+infrastructure
+5.298 B
+teacher_experiences/infrastructure/EXP-INFRA-01_nginx_maintenance_query_and_webview_referer.md
+Xem Markdown
+EXP-INFRA-02_intermittent_502_chunked_gzip_framing
+infrastructure
+4.675 B
+teacher_experiences/infrastructure/EXP-INFRA-02_intermittent_502_chunked_gzip_framing.md
+Xem Markdown
+EXP-INFRA-03_docker_proxy_bluegreen_and_antivirus_false_block
+infrastructure
+5.809 B
+teacher_experiences/infrastructure/EXP-INFRA-03_docker_proxy_bluegreen_and_antivirus_false_block.md
+Xem Markdown
+EXP-INFRA-04_sso_oidc_hairpin_nat_sni_and_zalo_444
+infrastructure
+5.376 B
+teacher_experiences/infrastructure/EXP-INFRA-04_sso_oidc_hairpin_nat_sni_and_zalo_444.md
+Xem Markdown
+EXP-INFRA-05_haproxy_timers_and_19m_spa_n_plus_1_fanout
+infrastructure
+5.677 B
+teacher_experiences/infrastructure/EXP-INFRA-05_haproxy_timers_and_19m_spa_n_plus_1_fanout.md
+Xem Markdown
+EXP-INFRA-06_ubuntu_root_enospc_deleted_fd_and_ext4_reserve
+infrastructure
+4.860 B
+teacher_experiences/infrastructure/EXP-INFRA-06_ubuntu_root_enospc_deleted_fd_and_ext4_reserve.md
+Xem Markdown
+EXP-INFRA-07_centos_cotenant_docker_pg5432_and_hidden_dnat
+infrastructure
+4.888 B
+teacher_experiences/infrastructure/EXP-INFRA-07_centos_cotenant_docker_pg5432_and_hidden_dnat.md
+Xem Markdown
+EXP-INFRA-08_ephemeral_port_exhaustion_and_dns_5s_stall
+infrastructure
+5.714 B
+teacher_experiences/infrastructure/EXP-INFRA-08_ephemeral_port_exhaustion_and_dns_5s_stall.md
+Xem Markdown
+EXP-INFRA-09_log_glob_pipetimeout_and_haproxy_2s_check_trap
+infrastructure
+4.633 B
+teacher_experiences/infrastructure/EXP-INFRA-09_log_glob_pipetimeout_and_haproxy_2s_check_trap.md
+Xem Markdown
+EXP-INFRA-10_http2_421_misdirected_request_wildcard_coalescing
+infrastructure
+4.793 B
+teacher_experiences/infrastructure/EXP-INFRA-10_http2_421_misdirected_request_wildcard_coalescing.md
+Xem Markdown
+EXP-INFRA-11_nginx_zombie_shutting_down_workers_and_tls_storm
+infrastructure
+4.679 B
+teacher_experiences/infrastructure/EXP-INFRA-11_nginx_zombie_shutting_down_workers_and_tls_storm.md
+Xem Markdown
+EXP-INFRA-12_remote_clear_site_data_cache_backfire_and_rollback
+infrastructure
+5.619 B
+teacher_experiences/infrastructure/EXP-INFRA-12_remote_clear_site_data_cache_backfire_and_rollback.md
+Xem Markdown
+Xem thêm (22 hồ sơ còn lại)
+Command Palette
+
+Search for a command to run...

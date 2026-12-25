@@ -248,4 +248,70 @@ describe('AiopsPpcPage K4-FINAL-CLOSURE component gates', () => {
       .element(screen.getByText(/knowledge_verified: false/))
       .toBeVisible()
   })
+
+  it('separates Automatic Reflection/Admission/Teacher MCP from Native 501 and keeps MANIFEST in expandable technical diagnostics', async () => {
+    const stateWith501 = buildState(SHA_1)
+    stateWith501.reflection_status = {
+      live_session_reflect: 'unavailable',
+      http_status: 501,
+      reason: 'upstream_task_scoped_only',
+    }
+    vi.spyOn(adminApi, 'getHarnessState').mockResolvedValue(stateWith501)
+    vi.spyOn(adminApi, 'getLearningStatus').mockResolvedValue({
+      ok: true,
+      auto_reflection_enabled: true,
+      auto_admit_enabled: true,
+      teacher_mcp_enabled: false,
+      model_driven: true,
+      requires_owner_admission: false,
+      total_candidates: 21,
+      counts_by_lifecycle_state: { FAILED_UNKNOWN: 21 },
+      last_watcher_error: null,
+    })
+    vi.spyOn(adminApi, 'getLearningCandidates').mockResolvedValue({
+      ok: true,
+      candidates: [],
+    })
+    vi.spyOn(adminApi, 'getLearningRetrievalEvidence').mockResolvedValue({
+      ok: true,
+      items: [],
+    })
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <SidebarProvider>
+          <AiopsPpcPage />
+        </SidebarProvider>
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('Automatic Reflection:', { exact: false }))
+      .toBeVisible()
+    await expect
+      .element(screen.getByText('Automatic Admission:', { exact: false }))
+      .toBeVisible()
+    await expect
+      .element(screen.getByText('Teacher MCP: Tắt', { exact: false }))
+      .toBeVisible()
+    await expect
+      .element(screen.getByText('Teacher MCP: false', { exact: false }))
+      .toBeVisible()
+    // Technical diagnostics collapsed by default
+    const toggleBtn = screen.getByRole('button', {
+      name: /Chẩn đoán kỹ thuật, MANIFEST, INDEX\.md & Raw API/i,
+    })
+    await expect.element(toggleBtn).toBeVisible()
+    await toggleBtn.click()
+    await expect
+      .element(screen.getByText(/Native Harness² Session Reflect/i))
+      .toBeVisible()
+    await expect
+      .element(screen.getByText(/HTTP 501 · upstream_task_scoped_only/i))
+      .toBeVisible()
+  })
 })

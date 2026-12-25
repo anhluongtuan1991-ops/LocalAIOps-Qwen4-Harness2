@@ -453,8 +453,26 @@ export function AiopsPpcPage() {
     retry: false,
   })
 
+  const {
+    data: learningRetrievalResp,
+    refetch: refetchLearningRetrieval,
+  } = useQuery({
+    queryKey: ['learning-retrieval-evidence-ppc'],
+    queryFn: () => adminApi.getLearningRetrievalEvidence(),
+    retry: false,
+  })
+
+  const {
+    data: versionData,
+  } = useQuery({
+    queryKey: ['admin-version-ppc'],
+    queryFn: () => adminApi.getVersion(),
+    retry: false,
+  })
+
   const [expandedLearningCandidateId, setExpandedLearningCandidateId] =
     useState<string | null>(null)
+  const [techDiagnosticsOpen, setTechDiagnosticsOpen] = useState(false)
 
   const candidateList = data?.candidate_experiences ?? null
   const isPpcRunning = data?.ppc_state?.running === true || ppcSubmitting
@@ -661,91 +679,186 @@ export function AiopsPpcPage() {
       </Header>
 
       <Main fluid className='min-w-0 space-y-4 overflow-x-hidden bg-slate-50'>
-        {/* 3 thẻ chỉ số gọn nhẹ */}
-        <div className='grid grid-cols-1 gap-3 md:grid-cols-3'>
-          <div className='flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3'>
-            <div className='flex min-w-0 items-center gap-3'>
-              <div className='flex size-8 shrink-0 items-center justify-center rounded-md bg-sky-50 text-sky-600'>
-                <Cpu className='size-4' />
+        {/* 4 thẻ tổng quan dành cho người vận hành */}
+        <div className='grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4'>
+          <div className='flex flex-col justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3'>
+            <div className='flex items-center justify-between gap-2'>
+              <div className='flex items-center gap-2'>
+                <div className='flex size-7 shrink-0 items-center justify-center rounded-md bg-emerald-50 text-emerald-600'>
+                  <Brain className='size-4' />
+                </div>
+                <span className='text-xs font-medium text-slate-600'>
+                  Automatic Learning
+                </span>
               </div>
-              <div className='min-w-0'>
-                <div className='text-xs text-slate-500'>Chế độ PPC</div>
-                <div className='text-sm font-semibold text-slate-900'>
-                  SEQ / AGG Pipeline
-                </div>
-                <div className='truncate text-[11px] text-slate-500'>
-                  {data?.last_manifest?.summary ||
-                    data?.last_manifest?.timestamp ||
-                    data?.ppc_state.last_run_at ||
-                    'Chưa có MANIFEST đối chứng từ /api/harness'}
-                </div>
+              <Badge
+                variant='outline'
+                className={
+                  learningStatus?.ok
+                    ? learningStatus.auto_reflection_enabled
+                      ? 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                      : 'border-slate-200 bg-slate-50 text-[10px] text-slate-600'
+                    : 'border-amber-200 bg-amber-50 text-[10px] text-amber-800'
+                }
+              >
+                {learningStatus?.ok
+                  ? learningStatus.auto_reflection_enabled
+                    ? 'Đang bật'
+                    : 'Đang tắt'
+                  : 'Chưa rõ'}
+              </Badge>
+            </div>
+            <div className='space-y-0.5 text-[11px] text-slate-600'>
+              <div>
+                Reflection:{' '}
+                <strong>
+                  {learningStatus?.ok
+                    ? learningStatus.auto_reflection_enabled
+                      ? 'Bật'
+                      : 'Tắt'
+                    : 'Chưa rõ'}
+                </strong>
+                {' · '}Admission:{' '}
+                <strong>
+                  {learningStatus?.ok
+                    ? learningStatus.auto_admit_enabled
+                      ? 'Bật'
+                      : 'Tắt'
+                    : 'Chưa rõ'}
+                </strong>
+              </div>
+              <div>
+                Teacher MCP:{' '}
+                <strong>
+                  {learningStatus?.ok
+                    ? learningStatus.teacher_mcp_enabled
+                      ? 'Bật'
+                      : 'Tắt'
+                    : 'Chưa rõ'}
+                </strong>
+                {learningStatus?.ok &&
+                  typeof learningStatus.reflected_sessions_count === 'number' && (
+                    <> · Reflected: <strong>{learningStatus.reflected_sessions_count}</strong></>
+                  )}
               </div>
             </div>
-            <Badge
-              variant='outline'
-              className={
-                engineMode === 'IDLE'
-                  ? 'shrink-0 border-amber-200 bg-amber-50 font-mono text-[11px] text-amber-700'
-                  : 'shrink-0 border-emerald-200 bg-emerald-50 font-mono text-[11px] text-emerald-700'
-              }
-            >
-              {engineMode}
-            </Badge>
           </div>
 
-          <div className='flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3'>
-            <div className='flex size-8 shrink-0 items-center justify-center rounded-md bg-violet-50 text-violet-600'>
-              <Layers className='size-4' />
-            </div>
-            <div className='min-w-0'>
-              <div className='text-xs text-slate-500'>Chiến lược Selector</div>
-              <div className='truncate text-xs font-medium text-slate-800'>
-                {data?.ppc_state.selector_strategy ?? 'Chưa có dữ liệu kiểm chứng'}
+          <div className='flex flex-col justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3'>
+            <div className='flex items-center gap-2'>
+              <div className='flex size-7 shrink-0 items-center justify-center rounded-md bg-violet-50 text-violet-600'>
+                <BookOpen className='size-4' />
               </div>
-              <div className='text-[11px] text-slate-500'>
+              <span className='text-xs font-medium text-slate-600'>
+                Tri thức &amp; Ứng viên
+              </span>
+            </div>
+            <div className='space-y-0.5 text-[11px] text-slate-600'>
+              <div>
+                Local: <strong>{data ? data.experiences.length : '—'}</strong>
+                {' · '}Auto Ứng viên:{' '}
+                <strong>
+                  {learningStatus?.ok && typeof learningStatus.total_candidates === 'number'
+                    ? learningStatus.total_candidates
+                    : '—'}
+                </strong>
+                {' · '}PPC: <strong>{candidateList ? candidateList.length : '—'}</strong>
+              </div>
+              <div>
+                Teacher Library (Tĩnh):{' '}
+                <strong>
+                  {typeof data?.teacher_experiences?.count === 'number'
+                    ? `${data.teacher_experiences.count} mục`
+                    : 'Chưa rõ'}
+                </strong>
+              </div>
+            </div>
+          </div>
+
+          <div className='flex flex-col justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3'>
+            <div className='flex items-center justify-between gap-2'>
+              <div className='flex items-center gap-2'>
+                <div className='flex size-7 shrink-0 items-center justify-center rounded-md bg-teal-50 text-teal-600'>
+                  <Layers className='size-4' />
+                </div>
+                <span className='text-xs font-medium text-slate-600'>
+                  Skills &amp; Bộ nhớ
+                </span>
+              </div>
+              <Badge
+                variant='outline'
+                className={
+                  data?.memory?.in_sync_with_live === true
+                    ? 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                    : data?.memory?.in_sync_with_live === false
+                      ? 'border-amber-200 bg-amber-50 text-[10px] text-amber-800'
+                      : 'border-slate-200 bg-slate-50 text-[10px] text-slate-600'
+                }
+              >
+                {data?.memory?.in_sync_with_live === true
+                  ? 'Memory khớp Live'
+                  : data?.memory?.in_sync_with_live === false
+                    ? 'Memory lệch Live'
+                    : 'Đồng bộ: Chưa xác minh'}
+              </Badge>
+            </div>
+            <div className='space-y-0.5 text-[11px] text-slate-600'>
+              <div>
                 Skills:{' '}
                 <strong>
                   {typeof data?.skills?.installed_count === 'number'
                     ? `${data.skills.installed_count} đã cài`
-                    : typeof data?.skills_count === 'number'
-                      ? `${data.skills_count} tệp`
-                      : 'Chưa có dữ liệu kiểm chứng'}
+                    : 'Chưa rõ'}
                 </strong>
-                {typeof data?.teacher_experiences?.count === 'number' && (
-                  <>
-                    {' '}
-                    · Teacher: <strong>{data.teacher_experiences.count}</strong>
-                  </>
-                )}
+                {' · '}Discovery:{' '}
+                <strong>
+                  {Array.isArray(data?.skills?.discovered)
+                    ? data.skills.discovered.length
+                    : '—'}
+                </strong>
+              </div>
+              <div>
+                Bộ nhớ dài hạn:{' '}
+                <strong>
+                  {data?.memory ? `${data.memory.on_demand_modules.length} module` : '—'}
+                </strong>
               </div>
             </div>
           </div>
 
-          <div className='flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3'>
-            <div className='flex size-8 shrink-0 items-center justify-center rounded-md bg-teal-50 text-teal-600'>
-              <FileCode2 className='size-4' />
+          <div className='flex flex-col justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3'>
+            <div className='flex items-center justify-between gap-2'>
+              <div className='flex items-center gap-2'>
+                <div className='flex size-7 shrink-0 items-center justify-center rounded-md bg-sky-50 text-sky-600'>
+                  <Cpu className='size-4' />
+                </div>
+                <span className='text-xs font-medium text-slate-600'>
+                  Native Harness² PPC
+                </span>
+              </div>
+              <Badge
+                variant='outline'
+                className={
+                  engineMode === 'IDLE'
+                    ? 'shrink-0 border-amber-200 bg-amber-50 font-mono text-[10px] text-amber-700'
+                    : 'shrink-0 border-emerald-200 bg-emerald-50 font-mono text-[10px] text-emerald-700'
+                }
+              >
+                {engineMode}
+              </Badge>
             </div>
-            <div>
-              <div className='text-xs text-slate-500'>Kiểm kê tệp</div>
-              <div className='text-xs font-medium text-slate-800'>
-                {data ? (
-                  <>
-                    <strong>{data.files.length}</strong> harness_active ·{' '}
-                    <strong>{data.workspace_files.length}</strong> workspace
-                    {hasHarness2Count && (
-                      <>
-                        {' '}
-                        ·{' '}
-                        <strong>
-                          {data.harness2_count}/{data.harness2_total}
-                        </strong>{' '}
-                        Harness²
-                      </>
-                    )}
-                  </>
-                ) : (
-                  'Chưa có dữ liệu kiểm chứng'
-                )}
+            <div className='space-y-0.5 text-[11px] text-slate-600'>
+              <div>
+                Chế độ: <strong>Task-scoped (k=1)</strong>
+              </div>
+              <div>
+                Strata Slots:{' '}
+                <strong>
+                  {data?.strata_slots && data.strata_slots.status !== 'unknown'
+                    ? `${data.strata_slots.available ?? '?'}/${data.strata_slots.parallel ?? '?'} trống`
+                    : 'Chưa đo'}
+                </strong>
+                {' · '}Active: <strong>{data ? data.files.length : '—'}</strong> tệp
               </div>
             </div>
           </div>
@@ -1245,7 +1358,7 @@ export function AiopsPpcPage() {
 
                 <p className='text-[11px] text-slate-500'>
                   {data?.reflection_status?.live_session_reflect === 'unavailable'
-                    ? `Lưu ý: Chat OpenCode hiện không hỗ trợ rút kinh nghiệm hồi cứu (${data.reflection_status.http_status ?? 501} ${data.reflection_status.reason ?? 'NATIVE_INCOMPATIBLE'}). Manual PPC chỉ chạy tác vụ Lab độc lập để sinh ứng viên, không replay hội thoại cũ.`
+                    ? 'Lưu ý Native Harness²: PPC chạy tác vụ Lab độc lập (k=1) để sinh ứng viên, không replay hội thoại cũ. (Automatic Reflection từ phiên chat được quản lý riêng bên dưới).'
                     : 'Manual PPC chạy tác vụ Lab độc lập để sinh ứng viên, không tự động tiếp nhận vào kho Live.'}
                 </p>
 
@@ -1429,12 +1542,6 @@ export function AiopsPpcPage() {
                         {String(learningStatus.requires_owner_admission ?? 'unknown')}
                       </span>
                     </Badge>
-                    <Badge variant='outline' className='border-amber-200 bg-amber-50 text-amber-800'>
-                      live_reflect_501_preserved:{' '}
-                      <span className='ml-1 font-mono font-semibold'>
-                        {String(learningStatus.live_reflect_501_preserved ?? 'unknown')}
-                      </span>
-                    </Badge>
                     {learningStatus.last_watcher_error ? (
                       <Badge variant='outline' className='border-rose-200 bg-rose-50 text-rose-700'>
                         watcher_error: {learningStatus.last_watcher_error}
@@ -1467,6 +1574,64 @@ export function AiopsPpcPage() {
                       )}
                     </div>
                   )}
+
+                  {/* Tóm tắt Retrieval & Application (/api/learning/retrieval-evidence) */}
+                  <div className='space-y-1.5 rounded-md border border-slate-200 bg-slate-50/70 px-3 py-2 text-[11px]'>
+                    <div className='flex flex-wrap items-center justify-between gap-2'>
+                      <span className='font-medium text-slate-700'>
+                        Truy xuất &amp; Vận dụng gần đây (/api/learning/retrieval-evidence):
+                      </span>
+                      <div className='flex items-center gap-2'>
+                        <span className='text-[10px] text-slate-500'>
+                          Assessments: {learningStatus.application_assessments_count ?? 'UNKNOWN'}
+                        </span>
+                        <button
+                          type='button'
+                          onClick={() => void refetchLearningRetrieval()}
+                          className='rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] text-slate-600 hover:bg-slate-100'
+                        >
+                          Làm mới
+                        </button>
+                      </div>
+                    </div>
+                    {!learningRetrievalResp ? (
+                      <div className='text-[10px] text-slate-500'>
+                        Chưa có dữ liệu kiểm chứng từ /api/learning/retrieval-evidence.
+                      </div>
+                    ) : !learningRetrievalResp.ok ? (
+                      <div className='text-[10px] text-rose-700'>
+                        Lỗi đọc /api/learning/retrieval-evidence
+                        {learningRetrievalResp.http_status
+                          ? ` (HTTP ${learningRetrievalResp.http_status})`
+                          : ''}
+                      </div>
+                    ) : learningRetrievalResp.items.length === 0 ? (
+                      <div className='text-[10px] text-slate-500'>
+                        Chưa ghi nhận lượt truy xuất/vận dụng nào (0).
+                      </div>
+                    ) : (
+                      <div className='space-y-1'>
+                        {learningRetrievalResp.items.slice(0, 3).map((item, idx) => (
+                          <div
+                            key={`${item.session_id}-${item.msg_id ?? idx}-${item.filePath}`}
+                            className='flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 bg-white px-2 py-1 text-[10px]'
+                          >
+                            <span className='min-w-0 flex-1 truncate font-mono text-slate-700'>
+                              {item.session_title || item.session_id} · {item.filePath}
+                            </span>
+                            <div className='flex flex-wrap items-center gap-1'>
+                              <Badge variant='outline' className='border-sky-200 bg-sky-50 text-[9px] text-sky-700'>
+                                Truy xuất: {item.retrieval_status || 'UNKNOWN'}
+                              </Badge>
+                              <Badge variant='outline' className='border-slate-200 bg-slate-100 text-[9px] text-slate-600'>
+                                Vận dụng: {item.application_status || 'UNKNOWN'}
+                              </Badge>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -2272,6 +2437,95 @@ export function AiopsPpcPage() {
             </div>
           </TabsContent>
         </Tabs>
+
+        {/* Khu vực kỹ thuật có thể mở rộng (mặc định thu gọn) */}
+        <div className='rounded-lg border border-slate-200 bg-white'>
+          <button
+            type='button'
+            onClick={() => setTechDiagnosticsOpen((prev) => !prev)}
+            className='flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-xs font-semibold text-slate-800 hover:bg-slate-50'
+          >
+            <div className='flex items-center gap-2'>
+              {techDiagnosticsOpen ? (
+                <ChevronDown className='size-4 text-slate-500' />
+              ) : (
+                <ChevronRight className='size-4 text-slate-500' />
+              )}
+              <span>Chẩn đoán kỹ thuật, MANIFEST, INDEX.md &amp; Raw API</span>
+            </div>
+            <span className='font-normal text-slate-500'>
+              {techDiagnosticsOpen ? 'Thu gọn' : 'Mở rộng để xem chi tiết kỹ thuật'}
+            </span>
+          </button>
+
+          {techDiagnosticsOpen && (
+            <div className='space-y-4 border-t border-slate-200 p-4 text-xs'>
+              <div className='grid grid-cols-1 gap-3 md:grid-cols-2'>
+                <div className='space-y-1.5 rounded-md border border-slate-200 bg-slate-50 p-3'>
+                  <div className='font-semibold text-slate-900'>
+                    Đối soát MANIFEST &amp; Harness²
+                  </div>
+                  <div className='text-[11px] text-slate-600'>
+                    last_manifest:{' '}
+                    <code className='font-mono'>
+                      {data?.last_manifest?.summary ||
+                        data?.last_manifest?.timestamp ||
+                        'Không có dữ liệu từ /api/admin/harness (Chưa đo)'}
+                    </code>
+                  </div>
+                  <div className='text-[11px] text-slate-600'>
+                    harness2_count:{' '}
+                    <code className='font-mono'>
+                      {hasHarness2Count
+                        ? `${data.harness2_count}/${data.harness2_total}`
+                        : 'Chưa đo (Core chưa trả trường harness2_count)'}
+                    </code>
+                  </div>
+                  <div className='text-[11px] text-slate-600'>
+                    Core SHA:{' '}
+                    <code className='font-mono'>{versionData?.git_sha ?? 'Chưa rõ'}</code>
+                  </div>
+                </div>
+
+                <div className='space-y-1.5 rounded-md border border-slate-200 bg-slate-50 p-3'>
+                  <div className='font-semibold text-slate-900'>
+                    Native Harness² Session Reflect (Legacy Endpoint)
+                  </div>
+                  <div className='text-[11px] text-slate-600'>
+                    Trạng thái:{' '}
+                    <code className='font-mono'>
+                      {data?.reflection_status
+                        ? `${data.reflection_status.live_session_reflect} (HTTP ${data.reflection_status.http_status ?? 501} · ${data.reflection_status.reason ?? 'upstream_task_scoped_only'})`
+                        : 'Chưa rõ'}
+                    </code>
+                  </div>
+                  <div className='text-[11px] text-slate-500'>
+                    Đây là hành vi đúng thiết kế của Native Harness² (chỉ hỗ trợ task-scoped PPC), không phải lỗi của Automatic Learning.
+                  </div>
+                </div>
+              </div>
+
+              <div className='space-y-1.5'>
+                <div className='font-semibold text-slate-900'>
+                  Chỉ mục thô Experience Library (INDEX.md)
+                </div>
+                <pre className='max-h-64 overflow-auto rounded-md border border-slate-200 bg-slate-50 p-3 font-mono text-[11px] whitespace-pre-wrap text-slate-800'>
+                  {data?.library_index || 'Không có dữ liệu'}
+                </pre>
+              </div>
+
+              <div className='space-y-1.5'>
+                <div className='font-semibold text-slate-900'>
+                  Raw /api/learning/status
+                </div>
+                <pre className='max-h-56 overflow-auto rounded-md border border-slate-200 bg-slate-50 p-3 font-mono text-[11px] whitespace-pre-wrap text-slate-800'>
+                  {learningStatus ? JSON.stringify(learningStatus, null, 2) : 'Chưa có dữ liệu'}
+                </pre>
+              </div>
+            </div>
+          )}
+        </div>
+
       <Dialog
         open={Boolean(reviewTarget)}
         onOpenChange={(open) => {

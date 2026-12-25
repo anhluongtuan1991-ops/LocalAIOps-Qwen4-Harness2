@@ -1,5 +1,7 @@
 import { Link } from '@tanstack/react-router'
+import { useQuery } from '@tanstack/react-query'
 import { Badge } from '@/components/ui/badge'
+import { adminApi } from '@/lib/admin-api'
 import { IS_ROUND_A_MOCK } from '@/lib/opencode-client'
 import {
   SidebarMenu,
@@ -10,6 +12,18 @@ import {
 
 export function AppTitle() {
   const { setOpenMobile } = useSidebar()
+  const { data: statusData } = useQuery({
+    queryKey: ['admin-status'],
+    queryFn: () => adminApi.getStatus(),
+    enabled: !IS_ROUND_A_MOCK,
+    retry: false,
+    staleTime: 30_000,
+  })
+  const envBadgeLabel = IS_ROUND_A_MOCK
+    ? 'Mock Vòng A'
+    : statusData?.is_mock === false
+      ? 'Vận hành Live'
+      : 'Cổng AIOps'
   return (
     <SidebarMenu>
       <SidebarMenuItem>
@@ -35,7 +49,7 @@ export function AppTitle() {
               variant='outline'
               className='shrink-0 border-slate-200 bg-slate-100 px-1.5 py-0 text-[10px] font-medium text-slate-600 group-data-[collapsible=icon]:hidden'
             >
-              {IS_ROUND_A_MOCK ? 'Staging-Mock' : 'Staging-Live'}
+              {envBadgeLabel}
             </Badge>
           </Link>
         </SidebarMenuButton>

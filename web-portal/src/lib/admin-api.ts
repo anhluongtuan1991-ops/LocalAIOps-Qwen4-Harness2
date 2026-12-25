@@ -2508,6 +2508,19 @@ export const adminApi = {
     }
   },
 
+  async getVersion(): Promise<{ git_sha?: string; app_root?: string } | null> {
+    if (IS_ROUND_A_MOCK) return null
+    try {
+      const res = await fetch('/api/admin/version', {
+        headers: { Accept: 'application/json' },
+      })
+      if (!res.ok) return null
+      return (await res.json()) as { git_sha?: string; app_root?: string }
+    } catch {
+      return null
+    }
+  },
+
   async getLearningStatus(): Promise<LearningStatusResponse | null> {
     if (IS_ROUND_A_MOCK) return null
     try {
