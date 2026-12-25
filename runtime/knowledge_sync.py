@@ -478,8 +478,10 @@ def _verify_upstream_harness2(repo_root: Path) -> dict[str, Any]:
             missing_files.append(rel_path)
             continue
         actual_count += 1
-        actual_sha = _sha256_file(fp)
-        if actual_sha != expected_sha:
+        raw_bytes = fp.read_bytes()
+        actual_sha = hashlib.sha256(raw_bytes).hexdigest()
+        lf_match = (os.name == "nt") and (hashlib.sha256(raw_bytes.replace(b"\r\n", b"\n")).hexdigest() == expected_sha)
+        if actual_sha != expected_sha and not lf_match:
             mismatched_files.append(
                 {
                     "path": rel_path,
@@ -744,7 +746,9 @@ def _verify_experience_library(
 
         idx_txt = idx_path.read_text(encoding="utf-8", errors="replace")
         idx_sha = _sha256_text(idx_txt)
-        index_ids = sorted(set(re.findall(r"-\s+`([^`]+)`\s*:", idx_txt)))
+        heading_ids = re.findall(r"##\s+`harnesses/([^/`]+)/?`", idx_txt)
+        bullet_ids = re.findall(r"-\s+`([^`]+)`\s*:", idx_txt)
+        index_ids = sorted(set(heading_ids) | set(bullet_ids))
 
         disk_artifacts: dict[str, Path] = {}
         if harnesses_dir.is_dir():
@@ -807,15 +811,16 @@ def _verify_experience_library(
         if auto_learning_store is not None and hasattr(auto_learning_store, "_load"):
             try:
                 state = auto_learning_store._load()
-                for c in (state.get("candidates") or {}).values():
-                    if str(c.get("status") or "").upper() == "ADMITTED":
+                for cid_key, c in (state.get("candidates") or {}).items():
+                    adm_status = str(c.get("admission_status") or c.get("lifecycle_state") or c.get("status") or "").upper()
+                    if adm_status == "ADMITTED":
                         admitted_count += 1
-                        adm_id = c.get("admitted_exp_id") or c.get("id")
+                        adm_id = c.get("admitted_exp_id") or c.get("candidate_id") or c.get("id") or cid_key
                         if adm_id and adm_id not in disk_artifacts:
                             index_inconsistencies.append(f"admitted_missing_artifact:{adm_id}")
                         if adm_id and adm_id not in index_ids:
                             index_inconsistencies.append(f"admitted_missing_from_index:{adm_id}")
-                        exp_sha = c.get("admitted_sha256")
+                        exp_sha = c.get("verified_artifact_sha256") or c.get("admitted_sha256")
                         if adm_id and exp_sha and adm_id in disk_artifacts:
                             actual_art_sha = _sha256_file(disk_artifacts[adm_id])
                             if actual_art_sha != exp_sha:
