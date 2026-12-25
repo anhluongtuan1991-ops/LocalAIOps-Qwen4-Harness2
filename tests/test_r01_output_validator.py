@@ -118,3 +118,36 @@ def test_r01_production_caller_and_all_three_chains_reject_missing_chunk_field(m
     monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=300: _FakeHttpResp(resp_no_fr))
     with pytest.raises(ValueError, match="finish_reason"):
         model_reflect_session("ses_r01_nofr", msgs, max_chunk_chars=300)
+
+
+def test_r01_length_truncation_recovers_by_splitting_large_chunk() -> None:
+    """When finish_reason=length occurs on a large chunk, pipeline splits chunk smaller and completes."""
+    msgs = [
+        {"info": {"id": "m1", "role": "user"}, "parts": [{"id": "p1", "type": "text", "text": "Check " + ("A" * 1200)}]},
+        {"info": {"id": "m2", "role": "assistant", "finish": "stop"}, "parts": [{"id": "p2", "type": "text", "text": "Fixed " + ("B" * 1200)}]},
+    ]
+
+    def len_bounded_caller(messages, **kwargs):
+        u = messages[1]["content"]
+        if len(u) > 1200:
+            return {"request_id": "r_len", "model": "qwen4", "finish_reason": "length", "content": '{"partial":', "prompt_tokens": 100, "completion_tokens": 16384, "elapsed_s": 0.1}
+        sys_txt = messages[0]["content"]
+        if "chunk_findings" in sys_txt:
+            return {"request_id": "rc", "model": "qwen4", "finish_reason": "stop", "content": json.dumps({"chunk_findings": ["ok"], "cited_msg_ids": ["m2"]}), "prompt_tokens": 50, "completion_tokens": 10, "elapsed_s": 0.01}
+        return {
+            "request_id": "rf",
+            "model": "qwen4",
+            "finish_reason": "stop",
+            "content": json.dumps({
+                "should_learn": True, "category": "first_try_success", "title": "T", "cue": "C",
+                "applicability_conditions": ["a"], "generalized_lesson": "L", "ephemeral_observations": [],
+                "evidence_citations": [{"msg_id": "m2", "tool": "none", "claim": "ok", "verified_by_output": True}],
+                "semantic_relation": "unique", "target_id": None, "relation_reason": "r",
+            }),
+            "prompt_tokens": 50, "completion_tokens": 10, "elapsed_s": 0.01,
+        }
+
+    res = model_reflect_session("ses_len_recover", msgs, max_chunk_chars=64000, model_caller=len_bounded_caller)
+    assert res["eligible"] is True
+    assert res["evidence_coverage"]["overflow_recovered"] is True
+    assert res["evidence_coverage"]["full_coverage"] is True

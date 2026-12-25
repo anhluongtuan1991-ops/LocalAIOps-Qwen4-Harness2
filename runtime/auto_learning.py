@@ -159,6 +159,10 @@ def _extract_json_object(raw_text: str) -> dict[str, Any]:
     raise ValueError("Model output did not contain a valid JSON object")
 
 
+class OutputLengthExceededError(ValueError):
+    """Raised when model output is truncated at finish_reason=length; triggers chunk splitting when recoverable."""
+
+
 def _validate_model_invocation_output(
     inv: dict[str, Any],
     *,
@@ -169,7 +173,9 @@ def _validate_model_invocation_output(
     if ("finish_reason" in inv or "raw_response" in inv) and (raw_fr is None or not str(raw_fr).strip()):
         raise ValueError("Missing finish_reason in model response")
     finish = str(raw_fr or "").strip().lower()
-    if finish in ("length", "cancel", "cancelled", "aborted", "error"):
+    if finish == "length":
+        raise OutputLengthExceededError("Model output truncated or incomplete (finish_reason=length)")
+    if finish in ("cancel", "cancelled", "aborted", "error"):
         raise ValueError(f"Model output truncated or incomplete (finish_reason={finish})")
     if finish and finish not in ("stop", "tool_calls", "end_turn"):
         raise ValueError(f"Unexpected model finish_reason={finish}")
@@ -855,7 +861,7 @@ def model_reflect_session(
             viewed_chars += len(chunk_str)
             chunks_viewed += 1
             break
-        except ContextBudgetExceededError as exc:
+        except (ContextBudgetExceededError, OutputLengthExceededError) as exc:
             split_pair = _split_overflowing_chunk(chunk)
             if split_pair is not None:
                 left_c, right_c = split_pair
@@ -886,6 +892,8 @@ def model_reflect_session(
                     pending_chunks.appendleft(chunk)
                     overflow_splits += 1
                     continue
+            if isinstance(exc, OutputLengthExceededError):
+                raise exc
             return {
                 "eligible": False,
                 "retry_pending": False,
@@ -1128,7 +1136,7 @@ def model_verify_knowledge(
             parsed = _validate_model_invocation_output(inv)
             ver_succeeded.append(chunk)
             break
-        except ContextBudgetExceededError as exc:
+        except (ContextBudgetExceededError, OutputLengthExceededError) as exc:
             split_pair = _split_overflowing_chunk(chunk)
             if split_pair is not None:
                 left_c, right_c = split_pair
@@ -1147,6 +1155,8 @@ def model_verify_knowledge(
                 pending_ver.appendleft(chunk)
                 ver_overflow_splits += 1
                 continue
+            if isinstance(exc, OutputLengthExceededError):
+                raise exc
             return {
                 "knowledge_verified": False,
                 "context_budget_exceeded": True,
@@ -1376,7 +1386,7 @@ def assess_knowledge_application(
             parsed = _validate_model_invocation_output(inv)
             app_succeeded.append(chunk)
             break
-        except ContextBudgetExceededError as exc:
+        except (ContextBudgetExceededError, OutputLengthExceededError) as exc:
             split_pair = _split_overflowing_chunk(chunk)
             if split_pair is not None:
                 left_c, right_c = split_pair
@@ -1407,6 +1417,8 @@ def assess_knowledge_application(
                     pending_app.appendleft(chunk)
                     app_overflow_splits += 1
                     continue
+            if isinstance(exc, OutputLengthExceededError):
+                raise exc
             return {
                 "application_status": "UNKNOWN",
                 "demonstrated_benefit": False,
