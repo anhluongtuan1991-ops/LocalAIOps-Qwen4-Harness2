@@ -38,6 +38,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
 import { adminApi, type LearningCandidateEntry } from '@/lib/admin-api'
+import { WatcherProgressBar } from '@/components/watcher-progress-bar'
 import type {
   ExperienceEntry,
   PpcCandidateEntry,
@@ -450,6 +451,10 @@ export function AiopsPpcPage() {
     queryKey: ['learning-status'],
     queryFn: () => adminApi.getLearningStatus(),
     retry: false,
+    refetchInterval: (q) => {
+      const st = q.state.data?.watcher_progress?.state
+      return st && st !== 'idle' && st !== 'error' ? 5000 : false
+    },
   })
 
   const {
@@ -1690,6 +1695,13 @@ export function AiopsPpcPage() {
                     )}
                   </div>
 
+                  <WatcherProgressBar
+                    wp={
+                      learningStatus.watcher_progress ??
+                      data?.automatic_learning?.watcher_progress
+                    }
+                  />
+
                   {learningStatus.counts_by_lifecycle_state && (
                     <div className='flex flex-wrap items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50/70 px-3 py-2 text-[11px]'>
                       <span className='font-medium text-slate-700'>
@@ -2797,6 +2809,13 @@ export function AiopsPpcPage() {
                       )}
                     </div>
                   )}
+
+                  <WatcherProgressBar
+                    wp={
+                      learningStatus?.watcher_progress ??
+                      data?.automatic_learning?.watcher_progress
+                    }
+                  />
 
                   <div className='flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-1.5'>
                     <span className='font-mono text-[11px] text-slate-700'>

@@ -47,6 +47,8 @@ import {
   type LearningRetrievalEvidenceResponse,
   type LearningStatusResponse,
 } from '@/lib/admin-api'
+import { WatcherProgressBar } from '@/components/watcher-progress-bar'
+import type { WatcherProgressInfo } from '@/mocks/admin-fixtures'
 import {
   downloadAssetOriginalBytes,
   fetchFullPlanTextWithQuota,
@@ -1719,6 +1721,7 @@ function KnowledgeTraceTabView({
     reflected_sessions_count?: number
     total_candidates?: number
     counts_by_lifecycle_state?: Record<string, number>
+    watcher_progress?: WatcherProgressInfo | null
   } | null
   learningRetrieval: LearningRetrievalEvidenceResponse | null
   learningStatus: LearningStatusResponse | null
@@ -2448,6 +2451,11 @@ function KnowledgeTraceTabView({
               </span>
             )}
           </div>
+        )}
+        {(learningStatus?.watcher_progress || automaticLearning?.watcher_progress) && (
+          <WatcherProgressBar
+            wp={learningStatus?.watcher_progress ?? automaticLearning?.watcher_progress}
+          />
         )}
         <div className='text-[11px] text-slate-500'>
           {reflectionStatus?.note

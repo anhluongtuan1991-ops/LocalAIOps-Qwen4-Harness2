@@ -24,6 +24,7 @@ import {
   type TeacherExperienceMeta,
   type TelemetrySnapshot,
   type TrajectoryRecord,
+  type WatcherProgressInfo,
 } from '@/mocks/admin-fixtures'
 import { IS_ROUND_A_MOCK } from './opencode-client'
 
@@ -145,6 +146,7 @@ export interface LearningStatusResponse {
   recovery_required?: boolean
   recovery_error?: string | null
   last_watcher_error?: string | null
+  watcher_progress?: WatcherProgressInfo | null
   context_capability?: ContextCapabilityInfo | null
   admission_policy?: {
     candidate_storage?: string

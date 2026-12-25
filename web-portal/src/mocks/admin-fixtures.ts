@@ -166,6 +166,32 @@ export interface TeacherExperienceMeta {
   cue?: string
 }
 
+export interface WatcherProgressInfo {
+  state?:
+    | 'idle'
+    | 'scanning'
+    | 'yielding_to_chat'
+    | 'running_reflection'
+    | 'running_assessment'
+    | 'error'
+    | string
+  total_sessions?: number
+  busy_skipped_sessions?: number
+  eligible_sessions?: number
+  processed_sessions?: number
+  remaining_sessions?: number
+  percent?: number
+  current_session_id?: string | null
+  current_session_title?: string | null
+  current_stage?: string | null
+  current_started_at?: string | null
+  current_elapsed_seconds?: number
+  last_duration_seconds?: number
+  avg_duration_seconds?: number
+  eta_seconds?: number
+  updated_at?: string | null
+}
+
 export interface ReflectionStatusInfo {
   live_session_reflect: string
   http_status?: number
@@ -361,6 +387,7 @@ export interface HarnessState {
     reflected_sessions_count?: number
     total_candidates?: number
     counts_by_lifecycle_state?: Record<string, number>
+    watcher_progress?: WatcherProgressInfo | null
   } | null
   last_manifest?: {
     id?: string
