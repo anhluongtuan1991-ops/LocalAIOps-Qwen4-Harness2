@@ -2736,32 +2736,90 @@ export function AiopsPpcPage() {
                 Trạng thái Reflection (Rút kinh nghiệm)
               </div>
               {data?.reflection_status ? (
-                <div className='rounded-md border border-slate-200 bg-slate-50 p-2.5 text-xs'>
-                  <div className='flex flex-wrap items-center justify-between gap-2'>
-                    <span className='font-mono text-slate-800'>
-                      live_session_reflect:{' '}
-                      <strong>
-                        {data.reflection_status.live_session_reflect}
-                      </strong>
+                <div className='space-y-2 rounded-md border border-slate-200 bg-slate-50 p-2.5 text-xs'>
+                  <div className='flex flex-wrap items-center gap-1.5'>
+                    <Badge
+                      variant='outline'
+                      className={
+                        data.reflection_status.automatic_reflection_enabled
+                          ? 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                          : 'border-slate-200 bg-white text-[10px] text-slate-600'
+                      }
+                    >
+                      Automatic Reflection:{' '}
+                      {data.reflection_status.automatic_reflection_enabled === true
+                        ? 'ON'
+                        : data.reflection_status.automatic_reflection_enabled === false
+                          ? 'OFF'
+                          : 'UNKNOWN'}
+                    </Badge>
+                    <Badge
+                      variant='outline'
+                      className={
+                        data.reflection_status.automatic_admission_enabled
+                          ? 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                          : 'border-slate-200 bg-white text-[10px] text-slate-600'
+                      }
+                    >
+                      Automatic Admission:{' '}
+                      {data.reflection_status.automatic_admission_enabled === true
+                        ? 'ON'
+                        : data.reflection_status.automatic_admission_enabled === false
+                          ? 'OFF'
+                          : 'UNKNOWN'}
+                    </Badge>
+                    <Badge variant='outline' className='border-slate-200 bg-white text-[10px] text-slate-600'>
+                      Teacher MCP:{' '}
+                      {data.reflection_status.teacher_mcp_enabled === true
+                        ? 'ON'
+                        : data.reflection_status.teacher_mcp_enabled === false
+                          ? 'OFF'
+                          : 'UNKNOWN'}
+                    </Badge>
+                  </div>
+
+                  {data.automatic_learning && (
+                    <div className='flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-700'>
+                      <span>
+                        reflected_sessions:{' '}
+                        <strong>{data.automatic_learning.reflected_sessions_count ?? '—'}</strong>
+                      </span>
+                      <span>
+                        total_candidates:{' '}
+                        <strong>{data.automatic_learning.total_candidates ?? '—'}</strong>
+                      </span>
+                      {data.automatic_learning.counts_by_lifecycle_state && (
+                        <span className='font-mono text-[10px] text-slate-600'>
+                          {Object.entries(data.automatic_learning.counts_by_lifecycle_state)
+                            .map(([k, v]) => `${k}: ${v}`)
+                            .join(' · ')}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className='flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-1.5'>
+                    <span className='font-mono text-[11px] text-slate-700'>
+                      legacy live_session_reflect:{' '}
+                      <strong>{data.reflection_status.live_session_reflect}</strong>
                     </span>
                     <Badge
                       variant='outline'
-                      className='border-amber-200 bg-amber-50 text-[11px] text-amber-800'
+                      className='border-amber-200 bg-amber-50 text-[10px] text-amber-800'
                     >
                       {data.reflection_status.http_status
                         ? `HTTP ${data.reflection_status.http_status}`
                         : data.reflection_status.live_session_reflect}
                     </Badge>
                   </div>
-                  {(data.reflection_status.reason ||
-                    data.reflection_status.ppc_endpoint) && (
-                    <div className='mt-1 font-mono text-[11px] text-slate-500'>
-                      {data.reflection_status.reason ?? ''}{' '}
-                      {data.reflection_status.ppc_endpoint
-                        ? `· PPC: ${data.reflection_status.ppc_endpoint}`
-                        : ''}
-                    </div>
-                  )}
+                  <div className='text-[11px] text-slate-500'>
+                    {data.reflection_status.note ||
+                      `${data.reflection_status.reason ?? ''}${
+                        data.reflection_status.ppc_endpoint
+                          ? ` · PPC: ${data.reflection_status.ppc_endpoint}`
+                          : ''
+                      }`}
+                  </div>
                 </div>
               ) : (
                 <div className='rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500'>

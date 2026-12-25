@@ -1619,6 +1619,7 @@ function PanelInner({
             }
             onRetry={() => void refetchKnowledge()}
             reflectionStatus={harnessStateForReflect?.reflection_status ?? null}
+            automaticLearning={harnessStateForReflect?.automatic_learning ?? null}
             learningRetrieval={learningRetrievalResp ?? null}
             learningStatus={learningStatusResp ?? null}
             sessionId={sessionId}
@@ -1687,6 +1688,7 @@ function KnowledgeTraceTabView({
   errorMessage,
   onRetry,
   reflectionStatus,
+  automaticLearning,
   learningRetrieval,
   learningStatus,
   sessionId,
@@ -1708,6 +1710,15 @@ function KnowledgeTraceTabView({
     http_status?: number
     reason?: string
     ppc_endpoint?: string
+    automatic_reflection_enabled?: boolean
+    automatic_admission_enabled?: boolean
+    teacher_mcp_enabled?: boolean
+    note?: string
+  } | null
+  automaticLearning?: {
+    reflected_sessions_count?: number
+    total_candidates?: number
+    counts_by_lifecycle_state?: Record<string, number>
   } | null
   learningRetrieval: LearningRetrievalEvidenceResponse | null
   learningStatus: LearningStatusResponse | null
@@ -2367,8 +2378,8 @@ function KnowledgeTraceTabView({
         )}
       </div>
 
-      <div className='space-y-1 rounded-lg border border-slate-200 bg-white p-3'>
-        <div className='flex items-center justify-between gap-2'>
+      <div className='space-y-2 rounded-lg border border-slate-200 bg-white p-3'>
+        <div className='flex flex-wrap items-center justify-between gap-2'>
           <span className='font-medium text-slate-900'>
             Trạng thái Reflection (Rút kinh nghiệm)
           </span>
@@ -2378,15 +2389,72 @@ function KnowledgeTraceTabView({
           >
             {reflectionStatus
               ? reflectionStatus.http_status
-                ? `${reflectionStatus.live_session_reflect} (${reflectionStatus.http_status})`
+                ? `Legacy: ${reflectionStatus.live_session_reflect} (${reflectionStatus.http_status})`
                 : reflectionStatus.live_session_reflect
               : 'Chưa có dữ liệu kiểm chứng'}
           </Badge>
         </div>
+        {reflectionStatus && (
+          <div className='flex flex-wrap items-center gap-1.5'>
+            <Badge
+              variant='outline'
+              className={
+                reflectionStatus.automatic_reflection_enabled
+                  ? 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                  : 'border-slate-200 bg-slate-50 text-[10px] text-slate-600'
+              }
+            >
+              Automatic Reflection:{' '}
+              {reflectionStatus.automatic_reflection_enabled === true
+                ? 'ON'
+                : reflectionStatus.automatic_reflection_enabled === false
+                  ? 'OFF'
+                  : 'UNKNOWN'}
+            </Badge>
+            <Badge
+              variant='outline'
+              className={
+                reflectionStatus.automatic_admission_enabled
+                  ? 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                  : 'border-slate-200 bg-slate-50 text-[10px] text-slate-600'
+              }
+            >
+              Automatic Admission:{' '}
+              {reflectionStatus.automatic_admission_enabled === true
+                ? 'ON'
+                : reflectionStatus.automatic_admission_enabled === false
+                  ? 'OFF'
+                  : 'UNKNOWN'}
+            </Badge>
+            <Badge variant='outline' className='border-slate-200 bg-slate-50 text-[10px] text-slate-600'>
+              Teacher MCP:{' '}
+              {reflectionStatus.teacher_mcp_enabled === true
+                ? 'ON'
+                : reflectionStatus.teacher_mcp_enabled === false
+                  ? 'OFF'
+                  : 'UNKNOWN'}
+            </Badge>
+          </div>
+        )}
+        {automaticLearning && (
+          <div className='flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-slate-600'>
+            <span>reflected_sessions: {automaticLearning.reflected_sessions_count ?? '—'}</span>
+            <span>total_candidates: {automaticLearning.total_candidates ?? '—'}</span>
+            {automaticLearning.counts_by_lifecycle_state && (
+              <span className='font-mono'>
+                {Object.entries(automaticLearning.counts_by_lifecycle_state)
+                  .map(([k, v]) => `${k}: ${v}`)
+                  .join(' · ')}
+              </span>
+            )}
+          </div>
+        )}
         <div className='text-[11px] text-slate-500'>
-          {reflectionStatus?.reason
-            ? `Lý do: ${reflectionStatus.reason} — không hỗ trợ rút kinh nghiệm tự động từ phiên chat đã đóng; không replay hội thoại cũ.`
-            : 'Core chưa bật rút kinh nghiệm tự động theo phiên live.'}
+          {reflectionStatus?.note
+            ? reflectionStatus.note
+            : reflectionStatus?.reason
+              ? `Lý do: ${reflectionStatus.reason} — không hỗ trợ rút kinh nghiệm tự động từ phiên chat đã đóng; không replay hội thoại cũ.`
+              : 'Chưa có dữ liệu trạng thái Reflection.'}
         </div>
       </div>
     </div>

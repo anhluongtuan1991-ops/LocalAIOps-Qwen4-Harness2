@@ -171,6 +171,10 @@ export interface ReflectionStatusInfo {
   http_status?: number
   reason?: string
   ppc_endpoint?: string
+  automatic_reflection_enabled?: boolean
+  automatic_admission_enabled?: boolean
+  teacher_mcp_enabled?: boolean
+  note?: string
 }
 
 export type KnowledgeToolStatus =
@@ -350,7 +354,14 @@ export interface HarnessState {
   candidate_experiences?: PpcCandidateEntry[] | null
   reflection_status?: ReflectionStatusInfo | null
   integrity?: HarnessIntegrityPayload | null
-  automatic_learning?: Record<string, unknown> | null
+  automatic_learning?: {
+    auto_reflection_enabled?: boolean
+    auto_admit_enabled?: boolean
+    teacher_mcp_enabled?: boolean
+    reflected_sessions_count?: number
+    total_candidates?: number
+    counts_by_lifecycle_state?: Record<string, number>
+  } | null
   last_manifest?: {
     id?: string
     timestamp?: string
