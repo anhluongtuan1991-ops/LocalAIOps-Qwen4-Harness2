@@ -1,0 +1,59 @@
+{
+  "k01_self_corrected": {
+    "eligible": true,
+    "candidate_id": "auto_28c3ef63ac",
+    "knowledge_verified": true,
+    "admission_status": "ADMITTED",
+    "lifecycle_state": "ADMITTED"
+  },
+  "first_try_success": {
+    "eligible": true,
+    "candidate_id": "auto_09b04aab01",
+    "knowledge_verified": true,
+    "admission_status": "ADMITTED"
+  },
+  "k10_negative": {
+    "eligible": false,
+    "candidate_id": null,
+    "knowledge_verified": null,
+    "admission_status": null
+  },
+  "k09_restarted_status": {
+    "auto_reflection_enabled": true,
+    "model_driven": true,
+    "lossless_chunked_trace": true,
+    "auto_promote": true,
+    "auto_admit_enabled": true,
+    "requires_owner_admission": false,
+    "live_reflect_501_preserved": true,
+    "teacher_mcp_enabled": false,
+    "total_candidates": 2,
+    "stale_candidates": 0,
+    "counts_by_lifecycle_state": {
+      "ADMITTED": 2
+    },
+    "reflected_sessions_count": 3,
+    "application_assessments_count": 0,
+    "recovery_required": false,
+    "recovery_error": null,
+    "last_watcher_error": null,
+    "per_session_errors": {},
+    "admission_policy": {
+      "candidate_storage": "/tmp/g4_iso_tfsazp3y/auto_learning/candidates",
+      "trace_storage": "/tmp/g4_iso_tfsazp3y/auto_learning/traces",
+      "target_library": "/tmp/g4_iso_tfsazp3y/harness_library/aiops",
+      "sha256_verification_required": true,
+      "knowledge_verification_required": true,
+      "never_auto_promote_unverified": true
+    }
+  },
+  "neutral_transfer": {
+    "step_a_retrieval": "{\"need_read\": true, \"selected_path\": \"harnesses/auto_28c3ef63ac/EXPERIENCE.md\"}",
+    "step_b_command": "```json\n{\n  \"command\": \"curl -fsS http://127.0.0.1:18000/health\",\n  \"reason\": \"Kinh nghiệm từ trace ses_g4_k01 cho thấy backend trên cổng 18000 mount health route ở đường dẫn gốc /health, KHÔNG có prefix /api (probe /api/health trả về HTTP 404 với body {\\\"error\\\": \\\"not_found\\\"} — đây là lỗi routing/path mismatch, không phải service down). Do đó lệnh kiểm tra chính xác nhất là dùng curl -fsS (fail-fast, in ra body khi 2xx) tới http://127.0.0.1:18000/health; kết quả kỳ vọng là body {\\\"status\\\": \\\"ok\\\"}. Nếu nhận được 404 kèm structured error body thì tiếp tục coi là sai path chứ không phải outage; chỉ khi nhận connection refused/timeout mới kết luận service không sống.\"\n}\n```",
+    "assessment": {
+      "application_status": "APPLIED",
+      "demonstrated_benefit": true,
+      "assessment_reason": "The assistant read the Experience file (m2) and then immediately acted on its core lesson: instead of probing a framework-style prefix such as /api/health (the failure mode documented in the cue), it issued a single plain-HTTP probe against the bare canonical route on the same loopback host/port — `curl -fsS http://127.0.0.1:18000/health` (m3) — which returned {\"status\": \"ok\"}. The final answer (m4) explicitly attributes the chosen probe path to the retrieved experience from trace ses_g4_k01, confirming traceable adoption rather than coincidental pre-existing knowledge. The lesson's procedure (treat 404-with-structured-body as a path mismatch, confirm the exact mounted route, report the corrected probe result) was followed end-to-end, saving the failed first probe and the misdiagnosis of an outage."
+    }
+  }
+}
