@@ -110,6 +110,7 @@ export type LearningLifecycleState =
   | string
 
 export interface ContextCapabilityInfo {
+  model_id?: string | null
   context_limit?: number | null
   configured_context?: number | null
   runtime_verified_context?: number | null
@@ -131,6 +132,7 @@ export interface LearningStatusResponse {
   model_driven?: boolean
   lossless_chunked_trace?: boolean
   auto_promote?: boolean
+  auto_admit_enabled?: boolean
   requires_owner_admission?: boolean
   live_reflect_501_preserved?: boolean
   teacher_mcp_enabled?: boolean
@@ -182,6 +184,10 @@ export interface LearningRetrievalEvidenceItem {
   current_disk_sha256?: string
   normalized_text_sha256?: string
   normalized_equivalence?: boolean | null
+  cas_integrity_verified?: boolean | null
+  normalized_range_match?: boolean | null
+  range_content_match?: boolean | null
+  full_revision_verified?: boolean | null
   artifact_revision?: string
   revision_status?: 'SAME' | 'CHANGED' | 'UNKNOWN' | string
   file_changed_since_read?: boolean | 'UNKNOWN' | string

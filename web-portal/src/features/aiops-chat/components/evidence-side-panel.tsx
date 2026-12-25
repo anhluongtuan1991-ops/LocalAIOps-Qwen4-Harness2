@@ -2235,6 +2235,35 @@ function KnowledgeTraceTabView({
                       </code>
                       {item.provenance_note ? ` · ${item.provenance_note}` : ''}
                     </div>
+                    <div className='flex flex-wrap gap-x-3 gap-y-0.5'>
+                      <span>
+                        CAS Integrity:{' '}
+                        <code className='font-mono'>
+                          {item.cas_integrity_verified === undefined ||
+                          item.cas_integrity_verified === null
+                            ? 'UNKNOWN'
+                            : String(item.cas_integrity_verified)}
+                        </code>
+                      </span>
+                      <span>
+                        Normalized Range Match:{' '}
+                        <code className='font-mono'>
+                          {item.normalized_range_match === undefined ||
+                          item.normalized_range_match === null
+                            ? 'UNKNOWN'
+                            : String(item.normalized_range_match)}
+                        </code>
+                      </span>
+                      <span>
+                        Exact Revision Verified:{' '}
+                        <code className='font-mono'>
+                          {item.full_revision_verified === undefined ||
+                          item.full_revision_verified === null
+                            ? 'UNKNOWN'
+                            : String(item.full_revision_verified)}
+                        </code>
+                      </span>
+                    </div>
                   </div>
 
                   {/* Data Coverage (Stored / Accessible / Tool scanned / Read / Sent to Model / Analyzed / Incomplete / Unknown) */}

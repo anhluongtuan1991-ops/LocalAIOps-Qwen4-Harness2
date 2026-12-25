@@ -1379,16 +1379,48 @@ export function AiopsPpcPage() {
               ) : (
                 <div className='space-y-2.5'>
                   <div className='flex flex-wrap gap-1.5 text-[11px]'>
+                    <Badge
+                      variant='outline'
+                      className={
+                        learningStatus.auto_reflection_enabled === true
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                          : 'border-slate-200 bg-slate-50 text-slate-700'
+                      }
+                    >
+                      Automatic Reflection:{' '}
+                      <span className='ml-1 font-mono font-semibold'>
+                        {learningStatus.auto_reflection_enabled === undefined
+                          ? 'UNKNOWN'
+                          : String(learningStatus.auto_reflection_enabled)}
+                      </span>
+                    </Badge>
+                    <Badge
+                      variant='outline'
+                      className={
+                        learningStatus.auto_admit_enabled === true
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                          : 'border-slate-200 bg-slate-50 text-slate-700'
+                      }
+                    >
+                      Automatic Admission:{' '}
+                      <span className='ml-1 font-mono font-semibold'>
+                        {learningStatus.auto_admit_enabled === undefined
+                          ? 'UNKNOWN'
+                          : String(learningStatus.auto_admit_enabled)}
+                      </span>
+                    </Badge>
+                    <Badge variant='outline' className='border-slate-200 bg-slate-50 text-slate-700'>
+                      Teacher MCP:{' '}
+                      <span className='ml-1 font-mono font-semibold'>
+                        {learningStatus.teacher_mcp_enabled === undefined
+                          ? 'UNKNOWN'
+                          : String(learningStatus.teacher_mcp_enabled)}
+                      </span>
+                    </Badge>
                     <Badge variant='outline' className='border-slate-200 bg-slate-50 text-slate-700'>
                       model_driven:{' '}
                       <span className='ml-1 font-mono font-semibold'>
                         {String(learningStatus.model_driven ?? 'unknown')}
-                      </span>
-                    </Badge>
-                    <Badge variant='outline' className='border-slate-200 bg-slate-50 text-slate-700'>
-                      auto_reflection_enabled:{' '}
-                      <span className='ml-1 font-mono font-semibold'>
-                        {String(learningStatus.auto_reflection_enabled ?? 'unknown')}
                       </span>
                     </Badge>
                     <Badge variant='outline' className='border-slate-200 bg-slate-50 text-slate-700'>
@@ -1486,6 +1518,17 @@ export function AiopsPpcPage() {
                                     knowledge_verified: {String(cand.knowledge_verified ?? false)}
                                   </Badge>
                                 )}
+                                <Badge
+                                  variant='outline'
+                                  className={
+                                    cand.admission_status === 'ADMITTED' ||
+                                    cand.admission_status === 'AUTO_ADMITTED'
+                                      ? 'border-emerald-200 bg-emerald-50 text-[10px] text-emerald-700'
+                                      : 'border-slate-200 bg-slate-50 text-[10px] text-slate-600'
+                                  }
+                                >
+                                  admission_status: {cand.admission_status || 'UNKNOWN'}
+                                </Badge>
                                 {cand.version !== undefined && (
                                   <span className='font-mono text-[10px] text-slate-500'>
                                     v{cand.version}
