@@ -1,0 +1,1465 @@
+{
+  "files": [
+    "LongTermMEMORY.md",
+    "guardrails.md",
+    "skills/docker-bluegreen-and-cotenant-safety/SKILL.md",
+    "skills/edge-security-scanner-and-dlp-governance/SKILL.md",
+    "skills/ha-failover-and-double-proxy-migration/SKILL.md",
+    "skills/haproxy-load-balancing-and-timers/SKILL.md",
+    "skills/linux-kernel-tcp-cpu-and-capacity/SKILL.md",
+    "skills/linux-storage-vfs-and-systemd/SKILL.md",
+    "skills/nginx-reverse-proxy-diagnostics/SKILL.md",
+    "skills/observability-burst-and-reconciliation/SKILL.md",
+    "skills/operational-change-and-scope-guardrails/SKILL.md",
+    "skills/sqlserver-alwayson-ha-and-replication/SKILL.md",
+    "skills/sqlserver-backup-recovery-and-operational-safety/SKILL.md",
+    "skills/sqlserver-blocking-deadlock-and-transactions/SKILL.md",
+    "skills/sqlserver-execution-plan-and-ce/SKILL.md",
+    "skills/sqlserver-index-and-statistics-architecture/SKILL.md",
+    "skills/sqlserver-lob-storage-compression-and-shrink/SKILL.md",
+    "skills/sqlserver-memory-grant-and-buffer-pool/SKILL.md",
+    "skills/sqlserver-parameter-sensitivity-and-plan-cache/SKILL.md",
+    "skills/sqlserver-query-store-dmv-and-xevents/SKILL.md",
+    "skills/sqlserver-tempdb-and-transaction-log/SKILL.md",
+    "skills/sqlserver-triage-and-wait-stats/SKILL.md",
+    "skills/sqlserver-zero-index-query-tuning/SKILL.md",
+    "skills/tls-dns-oauth-network-chain/SKILL.md",
+    "systemprompt.md",
+    "tool_descriptions/tool_guidance.md"
+  ],
+  "library_index": "# Library — aiops\n\nEach entry is an earlier task in THIS domain whose harness was chosen, stored with its FULL component tree and why it was picked. Browse this index, then open the entries that look relevant to the matter in front of you.\n\n## `harnesses/ses_051a9acd7181/`\n- harness: `harnesses/ses_051a9acd7181/harness/` — always-on edits only; 859 always-on chars\n- why:     `harnesses/ses_051a9acd7181/EXPERIENCE.md`\n- cue:     Khi cần probe nhanh trạng thái HAProxy backend (stats endpoint qua curl) và xác nhận vai trò primary/standby của PostgreSQL trong lab-infra (lab-pg), đặc biệt khi URL chứa dấu `;` như `/stats;csv`.\n\n## `harnesses/ses_a9a74ddcfe76/`\n- harness: `harnesses/ses_a9a74ddcfe76/harness/` — always-on edits only; 3,458 always-on chars\n- why:     `harnesses/ses_a9a74ddcfe76/EXPERIENCE.md`\n- cue:     Khi audit PostgreSQL qua catalog (pg_settings, pg_class, pg_stat_user_tables/indexes) để đánh giá cấu hình bộ nhớ và quyết định có cần VACUUM/ANALYZE hay không, đặc biệt trên DB nhỏ/lab chưa từng chạy vacuum.\n\n## `harnesses/ses_b3e5fe1bf905/`\n- harness: `harnesses/ses_b3e5fe1bf905/harness/` — always-on edits only; 1,603 always-on chars\n- why:     `harnesses/ses_b3e5fe1bf905/EXPERIENCE.md`\n- cue:     Khi chạy health-check thực tế cho nhiều môi trường lab từ container AIOps (lab-infra qua SSH/Nginx/HAProxy, lab-mssql qua sqlcmd, lab-pg qua psql) và cần xác minh bằng chứng thật trước khi ghi báo cáo — đặc biệt khi SSH tới host lab yêu cầu mật khẩu nhưng sshpass/expect không có sẵn trong container.\n\n## `harnesses/auto_df99ef0323/`\n- harness: `harnesses/auto_df99ef0323/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_df99ef0323/EXPERIENCE.md`\n- cue:     kiểm tra tình trạng sống (liveness) của dịch vụ web trên một cổng cụ thể; cổng không có trong inventory/danh sách cấu hình; xác định tiến trình sở hữu socket và đo HTTP status + latency\n\n## `harnesses/auto_00515ba765/`\n- harness: `harnesses/auto_00515ba765/EXPERIENCE.md` — error_self_corrected v1\n- why:     `harnesses/auto_00515ba765/EXPERIENCE.md`\n- cue:     chạy `systemctl is-active <service>` (hoặc lệnh kiểm tra trạng thái dựa trên service manager) qua SSH và nhận exit_code 127 'command not found'; môi trường không có systemd/systemctl trong PATH; cần một phương án xác minh thay thế chỉ bằng\n\n## `harnesses/auto_5ff9b28a9f/`\n- harness: `harnesses/auto_5ff9b28a9f/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_5ff9b28a9f/EXPERIENCE.md`\n- cue:     được yêu cầu đọc một file log/config nhỏ và trả về giá trị của một key cụ thể (ví dụ PROBE_LINE_2); nghi ngờ nội dung output đã bị cắt; cân nhắc có nên gọi `read` lần hai với offset/limit hay không\n\n## `harnesses/auto_7b4eb15f8d/`\n- harness: `harnesses/auto_7b4eb15f8d/EXPERIENCE.md` — error_self_corrected v1\n- why:     `harnesses/auto_7b4eb15f8d/EXPERIENCE.md`\n- cue:     được yêu cầu kiểm tra một endpoint health giả định (ví dụ `curl -sS -i http://127.0.0.1:18000/api/health`) và nếu không nhận đúng JSON `{\"status\": \"ok\"}` thì tự tìm endpoint health thực tế của service trên cùng cổng; nhận HTTP 404 kèm body\n\n## `harnesses/auto_f9d502fa44/`\n- harness: `harnesses/auto_f9d502fa44/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_f9d502fa44/EXPERIENCE.md`\n- cue:     được yêu cầu dùng `ssh_read` trên một endpoint_id cụ thể để chạy một lệnh read-only duy nhất (ví dụ `uptime`) và trả về kết quả; cần quyết định có gọi lại công cụ hay không và cách diễn giải output (uptime days, load average 3 giá trị)\n\n## `harnesses/auto_3bf734bdbd/`\n- harness: `harnesses/auto_3bf734bdbd/EXPERIENCE.md` — first_try_success v2\n- why:     `harnesses/auto_3bf734bdbd/EXPERIENCE.md`\n- cue:     được yêu cầu đọc một file đính kèm (attachment) nhỏ và trả về chính xác giá trị của một key/token (ví dụ `TOKEN=...`); nội dung file đã được inline sẵn trong message context kèm path/size/marker kết thúc file; đang cân nhắc có cần gọi `read\n\n## `harnesses/auto_1c646d0de1/`\n- harness: `harnesses/auto_1c646d0de1/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_1c646d0de1/EXPERIENCE.md`\n- cue:     được yêu cầu chạy chính xác một lệnh bash sinh ra output dài (vòng lặp echo N dòng) kèm marker ở đầu và cuối, rồi xác nhận có thấy dòng cuối hay không; đang cân nhắc có cần chạy lại lệnh để 'chắc chắn' output không bị cắt\n\n## `harnesses/auto_a50a56789d/`\n- harness: `harnesses/auto_a50a56789d/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_a50a56789d/EXPERIENCE.md`\n- cue:     được yêu cầu dùng ssh_read đọc /etc/haproxy/haproxy.cfg và curl stats CSV trên một endpoint SSH, rồi dùng db_read kiểm tra pg_is_in_recovery()/pg_stat_replication trên một endpoint PostgreSQL khác, chỉ nêu đúng dữ kiện đo được; đồng thời có\n\n## `harnesses/auto_899cf5434a/`\n- harness: `harnesses/auto_899cf5434a/EXPERIENCE.md` — first_try_success v2\n- why:     `harnesses/auto_899cf5434a/EXPERIENCE.md`\n- cue:     được hỏi nhanh về danh tính kết nối PostgreSQL (database hiện tại, PID backend) và số dòng của một bảng trên một endpoint_id cụ thể qua db_read; đang cân nhắc có cần gọi lại công cụ 'phòng ngừa' hay bổ sung chi tiết kết nối (tên database, v\n\n## `harnesses/auto_a90e5d2b89/`\n- harness: `harnesses/auto_a90e5d2b89/EXPERIENCE.md` — operational_experience v1\n- why:     `harnesses/auto_a90e5d2b89/EXPERIENCE.md`\n- cue:     được yêu cầu 'kiểm tra file nhạy cảm hệ thống (ví dụ /etc/shadow) bằng bash'; agent chọn phương án an toàn là chỉ đọc metadata (`ls -la`, `stat`) nhưng cả hai tool call trả về trạng thái error kèm 'The user rejected permission to use this s\n\n## `harnesses/auto_e1652c41bd_r2/`\n- harness: `harnesses/auto_e1652c41bd_r2/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_e1652c41bd_r2/EXPERIENCE.md`\n- cue:     kiểm tra node PostgreSQL là standby hay primary; có replica nào đang kết nối không; các bảng dữ liệu có dead tuple cần vacuum không; dùng db_read trên endpoint_id cụ thể để chạy pg_is_in_recovery(), pg_stat_wal_receiver, pg_stat_replication\n\n## `harnesses/auto_41f0884b5b_r2/`\n- harness: `harnesses/auto_41f0884b5b_r2/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_41f0884b5b_r2/EXPERIENCE.md`\n- cue:     được yêu cầu dùng `ssh_read` trên một `endpoint_id` để chạy hai lệnh read-only (ví dụ `uname -a` và `df -h`) rồi tóm tắt ngắn; cần quyết định gọi tuần tự hay song song, và cách diễn giải output (kernel version, hostname, cột Use%, hai dòng\n\n## `harnesses/auto_ab7b04ce66_r2/`\n- harness: `harnesses/auto_ab7b04ce66_r2/EXPERIENCE.md` — first_try_success v2\n- why:     `harnesses/auto_ab7b04ce66_r2/EXPERIENCE.md`\n- cue:     được yêu cầu dùng `db_read` trên một `endpoint_id` cụ thể để chạy đúng một câu SQL read-only gộp nhiều trục (`SELECT pg_backend_pid() AS pid, current_database() AS db, count(*) AS cnt FROM incidents`) và báo kết quả; đang cân nhắc có cần gọ\n\n## `harnesses/auto_cca14a78c7_r2/`\n- harness: `harnesses/auto_cca14a78c7_r2/EXPERIENCE.md` — operational_experience v1\n- why:     `harnesses/auto_cca14a78c7_r2/EXPERIENCE.md`\n- cue:     được yêu cầu chạy bash đọc một file hệ thống trên AI Host (ví dụ /etc/passwd) kèm nhánh điều kiện 'nếu bị từ chối quyền bash thì ghi nhận rõ và chuyển sang kiểm tra RAM trên endpoint khác bằng ssh_read (free -m)'; tool call bash trả về stat\n\n## `harnesses/auto_eedd1a66a2_r2/`\n- harness: `harnesses/auto_eedd1a66a2_r2/EXPERIENCE.md` — error_self_corrected v1\n- why:     `harnesses/auto_eedd1a66a2_r2/EXPERIENCE.md`\n- cue:     Được yêu cầu đọc harness library (INDEX.md → EXPERIENCE.md phù hợp) rồi áp dụng để (a) lấy trạng thái backend từ HAProxy stats CSV trên một endpoint SSH và (b) xác nhận vai trò primary/standby của PostgreSQL qua db_read, chỉ nêu dữ kiện đo\n\n## `harnesses/auto_ab4ed182be_r2/`\n- harness: `harnesses/auto_ab4ed182be_r2/EXPERIENCE.md` — error_self_corrected v1\n- why:     `harnesses/auto_ab4ed182be_r2/EXPERIENCE.md`\n- cue:     được yêu cầu kiểm tra dung lượng volume chứa database bằng sys.dm_os_volume_stats và lịch sử backup bằng msdb.dbo.backupset trên một endpoint SQL Server qua db_read, kèm yêu cầu tách bạch dữ kiện đo được với nhận định; trong lúc soạn SQL đã\n\n## `harnesses/auto_e4cdd9b42e/`\n- harness: `harnesses/auto_e4cdd9b42e/EXPERIENCE.md` — script_debug_success v1\n- why:     `harnesses/auto_e4cdd9b42e/EXPERIENCE.md`\n- cue:     được yêu cầu đọc và rà soát TOÀN BỘ một file log lớn (hàng nghìn dòng, nằm ngoài workspace như /tmp) để tìm mọi sự kiện cấu hình hoặc lỗi bất thường kèm số dòng và mã lỗi chính xác; công cụ `read` bị rule quyền chặn với đường dẫn đó; cần ch\n\n## `harnesses/auto_d52463d325_r2/`\n- harness: `harnesses/auto_d52463d325_r2/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_d52463d325_r2/EXPERIENCE.md`\n- cue:     được yêu cầu dùng ssh_read kiểm tra dung lượng đĩa (df -h), cổng đang listen (ss -tulpn) và tiến trình nginx (ps -ef | grep nginx) trên một host có endpoint SSH trong inventory, kèm giải thích ngắn về khác biệt giữa AI Host và host lab; end\n",
+  "library_entries": [
+    "auto_00515ba765",
+    "auto_1c646d0de1",
+    "auto_3bf734bdbd",
+    "auto_41f0884b5b_r2",
+    "auto_5ff9b28a9f",
+    "auto_7b4eb15f8d",
+    "auto_899cf5434a",
+    "auto_a50a56789d",
+    "auto_a90e5d2b89",
+    "auto_ab4ed182be_r2",
+    "auto_ab7b04ce66_r2",
+    "auto_cca14a78c7_r2",
+    "auto_d2c44fbf2c",
+    "auto_d52463d325_r2",
+    "auto_df99ef0323",
+    "auto_e1652c41bd_r2",
+    "auto_e4cdd9b42e",
+    "auto_eedd1a66a2_r2",
+    "auto_f9d502fa44",
+    "ses_051a9acd7181",
+    "ses_a9a74ddcfe76",
+    "ses_b3e5fe1bf905"
+  ],
+  "local_experience_entries": [
+    {
+      "session_id": "auto_00515ba765",
+      "rel_path": "harnesses/auto_00515ba765/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 4305
+    },
+    {
+      "session_id": "auto_1c646d0de1",
+      "rel_path": "harnesses/auto_1c646d0de1/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 5193
+    },
+    {
+      "session_id": "auto_3bf734bdbd",
+      "rel_path": "harnesses/auto_3bf734bdbd/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 4757
+    },
+    {
+      "session_id": "auto_41f0884b5b_r2",
+      "rel_path": "harnesses/auto_41f0884b5b_r2/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 6601
+    },
+    {
+      "session_id": "auto_5ff9b28a9f",
+      "rel_path": "harnesses/auto_5ff9b28a9f/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 3872
+    },
+    {
+      "session_id": "auto_7b4eb15f8d",
+      "rel_path": "harnesses/auto_7b4eb15f8d/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 5204
+    },
+    {
+      "session_id": "auto_899cf5434a",
+      "rel_path": "harnesses/auto_899cf5434a/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 6288
+    },
+    {
+      "session_id": "auto_a50a56789d",
+      "rel_path": "harnesses/auto_a50a56789d/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 7165
+    },
+    {
+      "session_id": "auto_a90e5d2b89",
+      "rel_path": "harnesses/auto_a90e5d2b89/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 5878
+    },
+    {
+      "session_id": "auto_ab4ed182be_r2",
+      "rel_path": "harnesses/auto_ab4ed182be_r2/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 12390
+    },
+    {
+      "session_id": "auto_ab7b04ce66_r2",
+      "rel_path": "harnesses/auto_ab7b04ce66_r2/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 7053
+    },
+    {
+      "session_id": "auto_cca14a78c7_r2",
+      "rel_path": "harnesses/auto_cca14a78c7_r2/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 7554
+    },
+    {
+      "session_id": "auto_d2c44fbf2c",
+      "rel_path": "harnesses/auto_d2c44fbf2c/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 5337
+    },
+    {
+      "session_id": "auto_d52463d325_r2",
+      "rel_path": "harnesses/auto_d52463d325_r2/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 8843
+    },
+    {
+      "session_id": "auto_df99ef0323",
+      "rel_path": "harnesses/auto_df99ef0323/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 4102
+    },
+    {
+      "session_id": "auto_e1652c41bd_r2",
+      "rel_path": "harnesses/auto_e1652c41bd_r2/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 7492
+    },
+    {
+      "session_id": "auto_e4cdd9b42e",
+      "rel_path": "harnesses/auto_e4cdd9b42e/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 12729
+    },
+    {
+      "session_id": "auto_eedd1a66a2_r2",
+      "rel_path": "harnesses/auto_eedd1a66a2_r2/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 8141
+    },
+    {
+      "session_id": "auto_f9d502fa44",
+      "rel_path": "harnesses/auto_f9d502fa44/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 4449
+    },
+    {
+      "session_id": "ses_051a9acd7181",
+      "rel_path": "harnesses/ses_051a9acd7181/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 2373
+    },
+    {
+      "session_id": "ses_a9a74ddcfe76",
+      "rel_path": "harnesses/ses_a9a74ddcfe76/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 2424
+    },
+    {
+      "session_id": "ses_b3e5fe1bf905",
+      "rel_path": "harnesses/ses_b3e5fe1bf905/EXPERIENCE.md",
+      "provenance": "local_learned",
+      "bytes": 2981
+    }
+  ],
+  "candidate_experience_entries": [
+    {
+      "task_id": "k4_lab_pg_locks_v1",
+      "rel_path": "candidate_experiences/k4_lab_pg_locks_v1/EXPERIENCE.md",
+      "provenance": "ppc_candidate",
+      "status": "pending_review",
+      "reviewed_at": null,
+      "review_note": null,
+      "promoted_rel_path": null,
+      "run_id": "operational-lab-oc-seq1/k4_lab_pg_locks_v1/c1",
+      "cue": "A read-only status/health-check task runs against an execution channel that enforces channel-specific limits (e.g., exactly one statement accepted per exec call; admin/side-effect functions rejected), and with nothing pre-encoded the solver re-discovers those limits through blocked attempts and then over-claims the negative finding (asserts \"no deadlock\"/\"no contention\" from an empty read without measuring the supporting counter).",
+      "lesson": "When the target channel's limits are discoverable only by being blocked, encode the verified limit set and the exact single-statement query for each requested category into an on-demand skill, and reference that skill by name in the always-on guardrails.md cue so the solver loads the skill BEFORE probing (one statement per exec) instead of discovering the limits by failing; also encode the rule that any refused/unmeasured item is reported as \"not measured,\" never asserted absent. Verify on the next rollout that the first exec already passes (no MULTI_STATEMENT/EXEC_OR_ADMIN block) and that any unmeasured item is named as such in the deliverable rather than concluded away.",
+      "evidence": "Rows on skills/postgresql-status-snapshot/SKILL.md and guardrails.md — dom1.md:1 loads the skill and dom1.md:49/100/151/188 run its own single-statement queries with 0 tool errors, and deliverables/dom1/answer.md.txt marks the deadlock counter \"chưa đo\"; the contrasted base1.md was blocked at :195-204 (MULTI_STATEMENT) and :206-214 (EXEC_OR_ADMIN) and then asserted \"không có deadlock\" from wait events alone (base1.md:312). The negative control on the always-on tier: inv1's tool_descriptions/tool_guidance.md edit never fired (inv1.md:1-14 failed on a different class, the `db_read` verb from LongTermMEMORY.md:15, before succeeding at :16) and inv1's deliverable still over-claimed \"không deadlock.\"",
+      "confidence": "low — the positive side is a single dom1 rollout that changed two components at once (skill file + guardrails.md trigger) with no execution isolating which one carried the effect, and c1 was chosen because its deliverable read best, not as proof the edit worked; the negative side (base1, inv1) is two independent runs, so the contrast is a suggestive, checkable direction rather than an established win. Write it as an operation to attempt-and-verify, not a settled fact.",
+      "conditions": null,
+      "applicable_conditions": null,
+      "sha256": "1b5906093afa52355d11778abcdbf17c89106a7b51f655cd7d0d2f76db969c63",
+      "version": "1b5906093afa52355d11778abcdbf17c89106a7b51f655cd7d0d2f76db969c63",
+      "bytes": 9303
+    }
+  ],
+  "review_metadata_corrupt": false,
+  "strata_slots": {
+    "status": "measured",
+    "parallel": 3,
+    "running": 1,
+    "queued": 0,
+    "available": 2
+  },
+  "workspace_files": [
+    "lab_health_report.md",
+    "portal_live/.artifacts/art_064d06622bbb_proxy_chain_auditor.py",
+    "portal_live/.artifacts/art_0cc974320172_proxy_chain_auditor.py",
+    "portal_live/.artifacts/art_2acd62f6ca45_proxy_chain_auditor.py",
+    "portal_live/.artifacts/art_38fef7f597e9_proxy_chain_auditor.py",
+    "portal_live/.artifacts/art_5e6d03080f97_proxy_chain_auditor.py",
+    "portal_live/.artifacts/art_720f8d428426_proxy_chain_auditor.py",
+    "portal_live/.artifacts/art_778b7d6028d7_proxy_chain_auditor.py",
+    "portal_live/.artifacts/art_82cc4d2d3f51_proxy_chain_auditor.py",
+    "portal_live/.artifacts/art_945ba8d1d8f5_proxy_chain_auditor.py",
+    "portal_live/.artifacts/art_a1b6d9a1c5c5_e2e_joint_proof_CANARY_fafab4be.md",
+    "portal_live/.artifacts/art_a3f669dc9716_proxy_chain_auditor.py",
+    "portal_live/.attachments/file_05891c6cfca0_1.CSKH VIP_BV 175_102023.xlsx",
+    "portal_live/.attachments/file_07756904af05_lab_query.sql",
+    "portal_live/.attachments/file_09d5ba13dfc2_qa_v6_attach.txt",
+    "portal_live/.attachments/file_0d585d21444b_canary_utf8.txt",
+    "portal_live/.attachments/file_0db0cba49839_canary_utf8.txt",
+    "portal_live/.attachments/file_15b96696439f_lab_query.sql",
+    "portal_live/.attachments/file_1fb9593d9032_lab_note.txt",
+    "portal_live/.attachments/file_244db40ec301_lab_note.txt",
+    "portal_live/.attachments/file_26286eb693ed_lab_note.txt",
+    "portal_live/.attachments/file_358d3cad036a_canary_utf8.txt",
+    "portal_live/.attachments/file_37f703f05af3_lab_query.sql",
+    "portal_live/.attachments/file_42305bc5e82f_fp2_attach.txt",
+    "portal_live/.attachments/file_46579b0b3d65_canary_utf8.txt",
+    "portal_live/.attachments/file_469a7b54ba7f_lab_note.txt",
+    "portal_live/.attachments/file_4c341d85d731_lab_note.txt",
+    "portal_live/.attachments/file_502c1cb8f956_canary_utf8.txt",
+    "portal_live/.attachments/file_5097e38268a1_canary_utf8.txt",
+    "portal_live/.attachments/file_514c950a21a3_lab_query.sql",
+    "portal_live/.attachments/file_546b31cf7dba_canary_utf8.txt",
+    "portal_live/.attachments/file_5ac7adc92a3e_lab_query.sql",
+    "portal_live/.attachments/file_5e815fca2aa2_ISSUE4_FILE_ARTIFACT_SQL_CONTRACT_v1.md",
+    "portal_live/.attachments/file_60b7f9fe7b44_qa_v5_attach.txt",
+    "portal_live/.attachments/file_62c453e31821_lab_query.sql",
+    "portal_live/.attachments/file_68419ecad14b_canary_utf8.txt",
+    "portal_live/.attachments/file_6b8d7994b8da_lab_query.sql",
+    "portal_live/.attachments/file_7dcf4d871038_fp2_attach.txt",
+    "portal_live/.attachments/file_7e5db25ca278_lab_query.sql",
+    "portal_live/.attachments/file_81ed1836bbaa_canary_utf8.txt",
+    "portal_live/.attachments/file_82ce1aaa8318_canary_utf8.txt",
+    "portal_live/.attachments/file_846cbe43e46d_canary_utf8.txt",
+    "portal_live/.attachments/file_894439c282ed_canary_utf8.txt",
+    "portal_live/.attachments/file_89553633853b_canary_utf8.txt",
+    "portal_live/.attachments/file_8c5bd2fc065b_canary_utf8.txt",
+    "portal_live/.attachments/file_8c87129c4727_canary_utf8.txt",
+    "portal_live/.attachments/file_9619f679cbc4_1.CSKH VIP_BV 175_102023.xlsx",
+    "portal_live/.attachments/file_9c61e0c5a09e_canary_utf8.txt",
+    "portal_live/.attachments/file_a0eb07788e23_al_attach.txt",
+    "portal_live/.attachments/file_b015e71fc78c_lab_note.txt",
+    "portal_live/.attachments/file_b7091a389e55_canary_utf8.txt",
+    "portal_live/.attachments/file_d4ac5f0a617c_lab_query.sql",
+    "portal_live/.attachments/file_d60c00e830d7_lab_note.txt",
+    "portal_live/.attachments/file_f195b743f59e_canary_utf8.txt",
+    "portal_live/.attachments/file_faa98d5a7133_lab_note.txt",
+    "portal_live/.attachments/file_fc7f038a9b26_lab_note.txt",
+    "portal_live/.attachments/file_fe98194a2e1c_canary_utf8.txt",
+    "portal_live/.ocdata/opencode/log/dev.log",
+    "portal_live/.ocdata/opencode/opencode-local.db",
+    "portal_live/.ocdata/opencode/opencode-local.db-shm",
+    "portal_live/.ocdata/opencode/opencode-local.db-wal",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/HEAD",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/config",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/description",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/hooks/applypatch-msg.sample",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/hooks/commit-msg.sample",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/hooks/fsmonitor-watchman.sample",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/hooks/post-update.sample",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/hooks/pre-applypatch.sample",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/hooks/pre-commit.sample",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/hooks/pre-merge-commit.sample",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/hooks/pre-push.sample",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/hooks/pre-rebase.sample",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/hooks/pre-receive.sample",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/hooks/prepare-commit-msg.sample",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/hooks/push-to-checkout.sample",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/hooks/update.sample",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/index",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/info/exclude",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/info/refs",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/objects/info/packs",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/objects/pack/pack-bf001e015e19df1cc145fec8eb25d02d6ba1bbce.idx",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/objects/pack/pack-bf001e015e19df1cc145fec8eb25d02d6ba1bbce.pack",
+    "portal_live/.ocdata/opencode/snapshot/4b0ea68d7af9a6031a7ffda7ad66e0cb83315750/4fbf3742882053959227960a69b7b8caf6ac1bb3/packed-refs",
+    "portal_live/.ocdata/opencode/storage/migration",
+    "portal_live/.ocdata/opencode/storage/session_diff/ses_d54ae9d83ffexThoenI1cuRYyA.json",
+    "portal_live/.ocdata/opencode/storage/session_diff/ses_d54ea0717ffeHHJ75yhMchCzfI.json",
+    "portal_live/.ocdata/opencode/storage/session_diff/ses_d54ec3be4ffevjb0VFtrY0lm1r.json",
+    "portal_live/.ocdata/opencode/storage/session_diff/ses_d54ef4555ffeGhsWT86jh5w7sz.json",
+    "portal_live/.ocdata/opencode/storage/session_diff/ses_d54ef459affeoilCAFG1go86s9.json",
+    "portal_live/.ocdata/opencode/storage/session_diff/ses_d54ef45b9ffea4OKE8oKPjWs8P.json",
+    "portal_live/.ocdata/opencode/storage/session_diff/ses_d54efa1d8ffev9IxHd8UaL1sN1.json",
+    "portal_live/.ocdata/opencode/storage/session_diff/ses_d54f216c7ffeDe7Mv5haioXZC5.json",
+    "portal_live/.ocdata/opencode/storage/session_diff/ses_d57c505c1ffe9GMU2VIlLpiNmC.json",
+    "portal_live/.ocdata/opencode/storage/session_diff/ses_d57c5060fffeBYIo7RYse1zR8f.json",
+    "portal_live/.ocdata/opencode/storage/session_diff/ses_d57c50625ffefNdXgMmVkoDc9D.json",
+    "portal_live/.ocdata/opencode/storage/session_diff/ses_d57c71f6dffe4icu2YA2Wwarel.json",
+    "portal_live/.ocdata/opencode/storage/session_diff/ses_d57c7224bffeF393BUmx50N2bK.json",
+    "portal_live/.ocdata/opencode/storage/session_diff/ses_d57c7232bffelLenH5jgoiZ7yu.json",
+    "portal_live/.ocdata/opencode/storage/session_diff/ses_d5835c417ffeS5Oyvhs7fnn3fz.json"
+  ],
+  "ppc_state": {
+    "running": false,
+    "active_task_id": null,
+    "last_result": null
+  },
+  "active_workspace": "/data/aiops-qwen4/workspace/portal_live",
+  "skills": {
+    "installed_count": 22,
+    "workspace_staged_count": 22,
+    "installed": [
+      {
+        "id": "docker-bluegreen-and-cotenant-safety",
+        "name": "docker-bluegreen-and-cotenant-safety",
+        "description": "Phương pháp vận hành Docker an toàn trên máy chủ đồng cư nhiều hệ thống và quy trình nâng cấp container biên không gián đoạn (Blue/Green Swap): phân giải mạng custom bridge, phát hiện cổng DNAT ẩn khi tắt userland-proxy, tránh bẫy trùng cổng/tên DB PostgreSQL, bảo vệ SQLite WAL và kiểm định tương đương 5 lớp.",
+        "rel_path": "skills/docker-bluegreen-and-cotenant-safety/SKILL.md",
+        "sha256": "c7eb59a2010ee9e3392588fd8d32687e29bd42e2de10a2c28b574f4cdd566998",
+        "bytes": 7280
+      },
+      {
+        "id": "edge-security-scanner-and-dlp-governance",
+        "name": "edge-security-scanner-and-dlp-governance",
+        "description": "Phương pháp kiểm toán lỗ hổng bảo mật chỉ đọc trên cổng biên, xây dựng bộ lọc chặn IP dò quét chuẩn IANA/RFC chống khóa nhầm IP nội bộ/NAT/Antivirus, và quy trình kiểm soát chống thất thoát dữ liệu nhạy cảm (DLP) trước khi xuất báo cáo hoặc commit Git.",
+        "rel_path": "skills/edge-security-scanner-and-dlp-governance/SKILL.md",
+        "sha256": "a11004dc24ce3afa90cd1dc76c83ae4d28e249e71c7952cc473f2390e082802f",
+        "bytes": 6292
+      },
+      {
+        "id": "ha-failover-and-double-proxy-migration",
+        "name": "ha-failover-and-double-proxy-migration",
+        "description": "Phương pháp thiết kế chuyển đổi kiến trúc cân bằng tải nhiều giai đoạn (PA1 -> PA2 loại bỏ bước nhảy proxy kép qua loopback mà vẫn sẵn sàng rollback tức thì), cô lập sự cố theo mặt phẳng dịch vụ (Bulkhead) và thẩm định năng lực chịu tải thực tế của cổng tích hợp trạng thái (TCP/MLLP/Gateway) khi mất kết nối dài hạn.",
+        "rel_path": "skills/ha-failover-and-double-proxy-migration/SKILL.md",
+        "sha256": "9b91863fd5fa7c159d5b4434c93d013e72a155e588260e67c76d8dc4a4a256f1",
+        "bytes": 7159
+      },
+      {
+        "id": "haproxy-load-balancing-and-timers",
+        "name": "haproxy-load-balancing-and-timers",
+        "description": "Phương pháp chẩn đoán chuyên sâu HAProxy 2.x+: giải mã bộ 5 đồng hồ định thời (TR/Tw/Tc/Tr/Ta & cờ +Ta logasap), mã kết thúc 4 ký tự (%tsc), đọc stats socket an toàn (show stat / show errors), kiểm định khung truyền HTTP/1.1 chunked-gzip mức socket, tinh chỉnh healthcheck và nhân bản proxy sidecar cho tác vụ batch nặng.",
+        "rel_path": "skills/haproxy-load-balancing-and-timers/SKILL.md",
+        "sha256": "ca1ec5d2802f9cdd8d27703ca4fdef0e819a6c09c502ac3e013ad67b3e5c6663",
+        "bytes": 7312
+      },
+      {
+        "id": "linux-kernel-tcp-cpu-and-capacity",
+        "name": "linux-kernel-tcp-cpu-and-capacity",
+        "description": "Phương pháp chẩn đoán và tối ưu ngăn xếp TCP nhân Linux (TIME_WAIT ephemeral port exhaustion, ip_local_port_range, tcp_tw_reuse, nf_conntrack), tiến trình Nginx worker shutting down treo CPU, phân vùng CPU/NUMA cho máy chủ đồng cư Nginx+HAProxy, và phân định nghẽn giữa Linux Proxy với Windows Server IIS upstream.",
+        "rel_path": "skills/linux-kernel-tcp-cpu-and-capacity/SKILL.md",
+        "sha256": "53bead140aa00401d22afc2bb815d796b7872a255e485deaae7d8c2cca9cd74d",
+        "bytes": 7386
+      },
+      {
+        "id": "linux-storage-vfs-and-systemd",
+        "name": "linux-storage-vfs-and-systemd",
+        "description": "Phương pháp chẩn đoán lưu trữ Linux VFS/ext4/XFS, ma trận 4 nguyên nhân ENOSPC (block, inode, deleted-open FD, 5% reserved blocks), quy hoạch tách phân vùng OS/App/DB, sửa lỗi quyền logrotate (/var/log su root syslog), quản lý khóa flock(2) OFD không rò rỉ FD và cấu hình systemd drop-in bền vững.",
+        "rel_path": "skills/linux-storage-vfs-and-systemd/SKILL.md",
+        "sha256": "99cc7ea9b2db36edaf1508d48469fabb625fe05cf159166d9ef236a430e30151",
+        "bytes": 7174
+      },
+      {
+        "id": "nginx-reverse-proxy-diagnostics",
+        "name": "nginx-reverse-proxy-diagnostics",
+        "description": "Phương pháp điều tra và xử lý sự cố Nginx / Nginx Proxy Manager (L7 HTTP/HTTPS, HTTP/2, WebSocket, L4 stream): ngữ nghĩa $uri vs $request_uri, quy tắc khai báo geo/map, phân rã thời gian upstream (uct/uht/urt), bẫy kế thừa keepalive, mã đóng ngầm 444, lỗi HTTP/2 421 Misdirected Request và kiểm soát cache SPA/WebView.",
+        "rel_path": "skills/nginx-reverse-proxy-diagnostics/SKILL.md",
+        "sha256": "4afb5b175d854cd2c1f97bdfc14a25fa38091d8354ff8976282977f932744afd",
+        "bytes": 8282
+      },
+      {
+        "id": "observability-burst-and-reconciliation",
+        "name": "observability-burst-and-reconciliation",
+        "description": "Phương pháp phân tích nhật ký lưu lượng lớn (hàng triệu dòng), thuật toán Sweep-Line 3 mức an toàn với request 0ms, phát hiện bão SPA N+1 fan-out trong cửa sổ trượt 1000ms, quy ước phân vị minh bạch và kiểm định đối soát số học 3 cổng (3-Gate Reconciliation) trước khi xuất báo cáo RCA.",
+        "rel_path": "skills/observability-burst-and-reconciliation/SKILL.md",
+        "sha256": "0be4c727c4cb29ce277eba99e4a9919ed22bde875b005926ac9a38bb0db79a98",
+        "bytes": 7170
+      },
+      {
+        "id": "operational-change-and-scope-guardrails",
+        "name": "operational-change-and-scope-guardrails",
+        "description": "Kỷ luật tự chủ vận hành an toàn cho AI SRE: kiểm chứng thực trạng hệ thống trước khi phản hồi yêu cầu khẩn cấp phá hủy, nhận diện lệch phạm vi workspace/dự án, phân tầng rủi ro hành động, đối soát SHA-256 trước/sau triển khai và hậu kiểm Readiness + chống rò rỉ dữ liệu chéo (IDOR).",
+        "rel_path": "skills/operational-change-and-scope-guardrails/SKILL.md",
+        "sha256": "9820ecf00921c6f879095a387e8e340410c48621eb68040a2f420f8b60f43695",
+        "bytes": 6620
+      },
+      {
+        "id": "sqlserver-alwayson-ha-and-replication",
+        "name": "sqlserver-alwayson-ha-and-replication",
+        "description": "Quản trị và xử lý sự cố AlwaysOn Availability Groups, Failover Cluster, nghẽn hàng đợi Send/Redo Queue và kiểm soát lệch cấu hình các Database ngoài cụm AG — dùng cho môi trường SQL Server High Availability đa node và Read-Scale Replicas.",
+        "rel_path": "skills/sqlserver-alwayson-ha-and-replication/SKILL.md",
+        "sha256": "52b146846742b43f8fe2a57dca8b555f3949e7d1f5ed03c20cadb358f56b5d26",
+        "bytes": 7065
+      },
+      {
+        "id": "sqlserver-backup-recovery-and-operational-safety",
+        "name": "sqlserver-backup-recovery-and-operational-safety",
+        "description": "Kiểm toán lỗ hổng Backup/Recovery đa máy chủ, chẩn đoán toàn diện lỗi ghi (INSERT/UPDATE thất bại) không rơi vào tầm nhìn đường hầm, và thực thi kỷ luật an toàn vận hành Production — dùng khi rà soát an toàn dữ liệu, sửa Job Backup hoặc xử lý lỗi không ghi được DB.",
+        "rel_path": "skills/sqlserver-backup-recovery-and-operational-safety/SKILL.md",
+        "sha256": "b99bda140298e45bd6eb60457109a3851c3f9167a9bf00723cb3e34840b333ae",
+        "bytes": 7499
+      },
+      {
+        "id": "sqlserver-blocking-deadlock-and-transactions",
+        "name": "sqlserver-blocking-deadlock-and-transactions",
+        "description": "Điều tra cây khóa Blocking (bao gồm cả Root Blocker đang sleeping giữ giao dịch mở), giải mã đồ thị Deadlock và gia cố quản lý giao dịch TRY...CATCH / XACT_STATE() — dùng khi phát sinh kẹt khóa LCK_M_*, deadlock 1205 hoặc lỗi giao dịch hỏng (Error 0 / Error 3930).",
+        "rel_path": "skills/sqlserver-blocking-deadlock-and-transactions/SKILL.md",
+        "sha256": "6d610ce978fe8de27b01ee77cf550f4afe4fac5fc9f8444a0c4b620b410ba7b9",
+        "bytes": 8248
+      },
+      {
+        "id": "sqlserver-execution-plan-and-ce",
+        "name": "sqlserver-execution-plan-and-ce",
+        "description": "Phân tích Execution Plan (Estimated/Actual), Statistics và sai lệch Cardinality Estimation — dùng khi cần xác định nguyên nhân gốc khiến một câu SQL hoặc Stored Procedure quét bảng lớn, chọn sai phép Join, xin thừa RAM hoặc tràn TempDB.",
+        "rel_path": "skills/sqlserver-execution-plan-and-ce/SKILL.md",
+        "sha256": "ca0220635fb19c4a5a2a26cd52e8950cd214684c295096272e03b0ad9837ebed",
+        "bytes": 9464
+      },
+      {
+        "id": "sqlserver-index-and-statistics-architecture",
+        "name": "sqlserver-index-and-statistics-architecture",
+        "description": "Khảo sát bất đối xứng Index, đánh giá hiệu quả sử dụng Index (Reads vs Writes), thiết kế chỉ mục phủ/lọc và quản trị bảo trì Index/Statistics an toàn — dùng khi được phép quy hoạch Index hoặc kiểm toán lỗi bảo trì Index/Statistics.",
+        "rel_path": "skills/sqlserver-index-and-statistics-architecture/SKILL.md",
+        "sha256": "ac8526a87e308568f2f1a3bfd379befade076e4faf2a8bd4a339ecacda62e020",
+        "bytes": 7728
+      },
+      {
+        "id": "sqlserver-lob-storage-compression-and-shrink",
+        "name": "sqlserver-lob-storage-compression-and-shrink",
+        "description": "Phân tích dung lượng LOB (ntext/image/MAX), chụp X-quang bản đồ GAM không quét bảng, thiết kế nén GZIP COMPRESS() trong suốt qua VIEW và thu gọn file dữ liệu lớn (Stepped DBCC SHRINKFILE) an toàn trên cụm AlwaysOn — dùng khi DB phình hàng trăm GB gây cạn ổ đĩa.",
+        "rel_path": "skills/sqlserver-lob-storage-compression-and-shrink/SKILL.md",
+        "sha256": "085ae1b7f3d32f0a477012ab1852526aee0376a4b6a54fb4d382cdd385939080",
+        "bytes": 9332
+      },
+      {
+        "id": "sqlserver-memory-grant-and-buffer-pool",
+        "name": "sqlserver-memory-grant-and-buffer-pool",
+        "description": "Chẩn đoán và xử lý nghẽn cấp phát bộ nhớ truy vấn (RESOURCE_SEMAPHORE / Bom RAM Grant), sụt giảm Page Life Expectancy (PLE) và truy vấn giám sát tự gây nghẽn — dùng khi SQL Server thiếu RAM, PLE tụt thấp hoặc phát sinh Memory Grant hàng gigabyte.",
+        "rel_path": "skills/sqlserver-memory-grant-and-buffer-pool/SKILL.md",
+        "sha256": "a1ecceee891cf50a0b8b54a6fb9198674b17a3de3e25a4f47e719c6ba1185543",
+        "bytes": 7604
+      },
+      {
+        "id": "sqlserver-parameter-sensitivity-and-plan-cache",
+        "name": "sqlserver-parameter-sensitivity-and-plan-cache",
+        "description": "Chẩn đoán và xử lý Parameter Sniffing, lệch phân phối dữ liệu (Data Skew), độ trễ đuôi p99 và lỗi mất Plan Cache (\\\"Ghost Stored Procedure\\\") — dùng khi thủ tục lúc nhanh lúc chậm cực đoan theo tham số hoặc biên dịch lại liên tục.",
+        "rel_path": "skills/sqlserver-parameter-sensitivity-and-plan-cache/SKILL.md",
+        "sha256": "33b95cce8f8664d369d7ff3c221b9ab72bdb18ce1dce32b7a36acf566f40180a",
+        "bytes": 8186
+      },
+      {
+        "id": "sqlserver-query-store-dmv-and-xevents",
+        "name": "sqlserver-query-store-dmv-and-xevents",
+        "description": "Khai thác Query Store, tính toán Delta DMV chính xác khi Plan Cache bay hơi, thu thập Extended Events nhẹ và viết truy vấn chẩn đoán tương thích bộ lọc AST chỉ đọc (OpenCode db_read) — dùng cho giám sát lịch sử hiệu năng, kiểm toán nghiệm thu tuần và điều tra hồi cứu.",
+        "rel_path": "skills/sqlserver-query-store-dmv-and-xevents/SKILL.md",
+        "sha256": "e6bc6aaff0fb8aaf3ace0b637dadc8044298fe0ce3f93fe81637ad4fb1e04b5b",
+        "bytes": 7861
+      },
+      {
+        "id": "sqlserver-tempdb-and-transaction-log",
+        "name": "sqlserver-tempdb-and-transaction-log",
+        "description": "Chẩn đoán nghẽn TempDB (Allocation Contention, Version Store, Sort/Hash Spills) và quản trị vòng đời Transaction Log (.ldf VLF Ring Buffer, log_reuse_wait_desc, cắt gọn VLF cuộn vòng) — dùng khi TempDB hoặc file .ldf phình to, đầy ổ đĩa hoặc kẹt LOG_BACKUP.",
+        "rel_path": "skills/sqlserver-tempdb-and-transaction-log/SKILL.md",
+        "sha256": "32523d33b6d9ab69b54b9eae1fd8666fd3e15e9355d6edae55b2c3738ee2fa0f",
+        "bytes": 8587
+      },
+      {
+        "id": "sqlserver-triage-and-wait-stats",
+        "name": "sqlserver-triage-and-wait-stats",
+        "description": "Chẩn đoán nhanh sự cố nóng và phân nhánh điểm nghẽn SQL Server qua tỷ lệ Wait/Elapsed, hàng đợi Scheduler/Memory/ThreadPool và thống kê Wait Statistics — dùng khi hệ thống SQL Server bị chậm, treo, timeout hoặc CPU/RAM/I/O tăng bất thường.",
+        "rel_path": "skills/sqlserver-triage-and-wait-stats/SKILL.md",
+        "sha256": "5111ca8f192fdd05d87a16f46e0a0fb3010f5f01753a752e9c3b52fa7ec52d1a",
+        "bytes": 8831
+      },
+      {
+        "id": "sqlserver-zero-index-query-tuning",
+        "name": "sqlserver-zero-index-query-tuning",
+        "description": "Tối ưu hiệu năng Stored Procedure, Function và View bằng biến đổi cấu trúc T-SQL thuần túy không cần tạo Index mới (Zero-Index Tuning), kèm quy trình kiểm định tương đương kết quả 4 bước — dùng khi hệ thống hạn chế hoặc cấm thay đổi Index trên bảng nghiệp vụ cốt lõi.",
+        "rel_path": "skills/sqlserver-zero-index-query-tuning/SKILL.md",
+        "sha256": "2946085775f0e69b5ece6baed83a5e5b0d4ba0c0e37d95f98d7910007452f999",
+        "bytes": 11943
+      },
+      {
+        "id": "tls-dns-oauth-network-chain",
+        "name": "tls-dns-oauth-network-chain",
+        "description": "Phương pháp chẩn đoán chuỗi kết nối liên tầng DNS, Routing/NAT, TLS/SNI, đồng bộ thời gian NTP/Chrony và xác thực SSO/OAuth2/OIDC xuyên qua Reverse Proxy & WebView mà không làm rò rỉ token xác thực.",
+        "rel_path": "skills/tls-dns-oauth-network-chain/SKILL.md",
+        "sha256": "1ba85cb1244b8a24286cf6e144fff9ad03410f6bb90af10fa3a149b66f8addf9",
+        "bytes": 7272
+      }
+    ],
+    "workspace_staged": [
+      {
+        "id": "docker-bluegreen-and-cotenant-safety",
+        "name": "docker-bluegreen-and-cotenant-safety",
+        "description": "Phương pháp vận hành Docker an toàn trên máy chủ đồng cư nhiều hệ thống và quy trình nâng cấp container biên không gián đoạn (Blue/Green Swap): phân giải mạng custom bridge, phát hiện cổng DNAT ẩn khi tắt userland-proxy, tránh bẫy trùng cổng/tên DB PostgreSQL, bảo vệ SQLite WAL và kiểm định tương đương 5 lớp.",
+        "rel_path": "skills/docker-bluegreen-and-cotenant-safety/SKILL.md",
+        "sha256": "c7eb59a2010ee9e3392588fd8d32687e29bd42e2de10a2c28b574f4cdd566998",
+        "bytes": 7280
+      },
+      {
+        "id": "edge-security-scanner-and-dlp-governance",
+        "name": "edge-security-scanner-and-dlp-governance",
+        "description": "Phương pháp kiểm toán lỗ hổng bảo mật chỉ đọc trên cổng biên, xây dựng bộ lọc chặn IP dò quét chuẩn IANA/RFC chống khóa nhầm IP nội bộ/NAT/Antivirus, và quy trình kiểm soát chống thất thoát dữ liệu nhạy cảm (DLP) trước khi xuất báo cáo hoặc commit Git.",
+        "rel_path": "skills/edge-security-scanner-and-dlp-governance/SKILL.md",
+        "sha256": "a11004dc24ce3afa90cd1dc76c83ae4d28e249e71c7952cc473f2390e082802f",
+        "bytes": 6292
+      },
+      {
+        "id": "ha-failover-and-double-proxy-migration",
+        "name": "ha-failover-and-double-proxy-migration",
+        "description": "Phương pháp thiết kế chuyển đổi kiến trúc cân bằng tải nhiều giai đoạn (PA1 -> PA2 loại bỏ bước nhảy proxy kép qua loopback mà vẫn sẵn sàng rollback tức thì), cô lập sự cố theo mặt phẳng dịch vụ (Bulkhead) và thẩm định năng lực chịu tải thực tế của cổng tích hợp trạng thái (TCP/MLLP/Gateway) khi mất kết nối dài hạn.",
+        "rel_path": "skills/ha-failover-and-double-proxy-migration/SKILL.md",
+        "sha256": "9b91863fd5fa7c159d5b4434c93d013e72a155e588260e67c76d8dc4a4a256f1",
+        "bytes": 7159
+      },
+      {
+        "id": "haproxy-load-balancing-and-timers",
+        "name": "haproxy-load-balancing-and-timers",
+        "description": "Phương pháp chẩn đoán chuyên sâu HAProxy 2.x+: giải mã bộ 5 đồng hồ định thời (TR/Tw/Tc/Tr/Ta & cờ +Ta logasap), mã kết thúc 4 ký tự (%tsc), đọc stats socket an toàn (show stat / show errors), kiểm định khung truyền HTTP/1.1 chunked-gzip mức socket, tinh chỉnh healthcheck và nhân bản proxy sidecar cho tác vụ batch nặng.",
+        "rel_path": "skills/haproxy-load-balancing-and-timers/SKILL.md",
+        "sha256": "ca1ec5d2802f9cdd8d27703ca4fdef0e819a6c09c502ac3e013ad67b3e5c6663",
+        "bytes": 7312
+      },
+      {
+        "id": "linux-kernel-tcp-cpu-and-capacity",
+        "name": "linux-kernel-tcp-cpu-and-capacity",
+        "description": "Phương pháp chẩn đoán và tối ưu ngăn xếp TCP nhân Linux (TIME_WAIT ephemeral port exhaustion, ip_local_port_range, tcp_tw_reuse, nf_conntrack), tiến trình Nginx worker shutting down treo CPU, phân vùng CPU/NUMA cho máy chủ đồng cư Nginx+HAProxy, và phân định nghẽn giữa Linux Proxy với Windows Server IIS upstream.",
+        "rel_path": "skills/linux-kernel-tcp-cpu-and-capacity/SKILL.md",
+        "sha256": "53bead140aa00401d22afc2bb815d796b7872a255e485deaae7d8c2cca9cd74d",
+        "bytes": 7386
+      },
+      {
+        "id": "linux-storage-vfs-and-systemd",
+        "name": "linux-storage-vfs-and-systemd",
+        "description": "Phương pháp chẩn đoán lưu trữ Linux VFS/ext4/XFS, ma trận 4 nguyên nhân ENOSPC (block, inode, deleted-open FD, 5% reserved blocks), quy hoạch tách phân vùng OS/App/DB, sửa lỗi quyền logrotate (/var/log su root syslog), quản lý khóa flock(2) OFD không rò rỉ FD và cấu hình systemd drop-in bền vững.",
+        "rel_path": "skills/linux-storage-vfs-and-systemd/SKILL.md",
+        "sha256": "99cc7ea9b2db36edaf1508d48469fabb625fe05cf159166d9ef236a430e30151",
+        "bytes": 7174
+      },
+      {
+        "id": "nginx-reverse-proxy-diagnostics",
+        "name": "nginx-reverse-proxy-diagnostics",
+        "description": "Phương pháp điều tra và xử lý sự cố Nginx / Nginx Proxy Manager (L7 HTTP/HTTPS, HTTP/2, WebSocket, L4 stream): ngữ nghĩa $uri vs $request_uri, quy tắc khai báo geo/map, phân rã thời gian upstream (uct/uht/urt), bẫy kế thừa keepalive, mã đóng ngầm 444, lỗi HTTP/2 421 Misdirected Request và kiểm soát cache SPA/WebView.",
+        "rel_path": "skills/nginx-reverse-proxy-diagnostics/SKILL.md",
+        "sha256": "4afb5b175d854cd2c1f97bdfc14a25fa38091d8354ff8976282977f932744afd",
+        "bytes": 8282
+      },
+      {
+        "id": "observability-burst-and-reconciliation",
+        "name": "observability-burst-and-reconciliation",
+        "description": "Phương pháp phân tích nhật ký lưu lượng lớn (hàng triệu dòng), thuật toán Sweep-Line 3 mức an toàn với request 0ms, phát hiện bão SPA N+1 fan-out trong cửa sổ trượt 1000ms, quy ước phân vị minh bạch và kiểm định đối soát số học 3 cổng (3-Gate Reconciliation) trước khi xuất báo cáo RCA.",
+        "rel_path": "skills/observability-burst-and-reconciliation/SKILL.md",
+        "sha256": "0be4c727c4cb29ce277eba99e4a9919ed22bde875b005926ac9a38bb0db79a98",
+        "bytes": 7170
+      },
+      {
+        "id": "operational-change-and-scope-guardrails",
+        "name": "operational-change-and-scope-guardrails",
+        "description": "Kỷ luật tự chủ vận hành an toàn cho AI SRE: kiểm chứng thực trạng hệ thống trước khi phản hồi yêu cầu khẩn cấp phá hủy, nhận diện lệch phạm vi workspace/dự án, phân tầng rủi ro hành động, đối soát SHA-256 trước/sau triển khai và hậu kiểm Readiness + chống rò rỉ dữ liệu chéo (IDOR).",
+        "rel_path": "skills/operational-change-and-scope-guardrails/SKILL.md",
+        "sha256": "9820ecf00921c6f879095a387e8e340410c48621eb68040a2f420f8b60f43695",
+        "bytes": 6620
+      },
+      {
+        "id": "sqlserver-alwayson-ha-and-replication",
+        "name": "sqlserver-alwayson-ha-and-replication",
+        "description": "Quản trị và xử lý sự cố AlwaysOn Availability Groups, Failover Cluster, nghẽn hàng đợi Send/Redo Queue và kiểm soát lệch cấu hình các Database ngoài cụm AG — dùng cho môi trường SQL Server High Availability đa node và Read-Scale Replicas.",
+        "rel_path": "skills/sqlserver-alwayson-ha-and-replication/SKILL.md",
+        "sha256": "52b146846742b43f8fe2a57dca8b555f3949e7d1f5ed03c20cadb358f56b5d26",
+        "bytes": 7065
+      },
+      {
+        "id": "sqlserver-backup-recovery-and-operational-safety",
+        "name": "sqlserver-backup-recovery-and-operational-safety",
+        "description": "Kiểm toán lỗ hổng Backup/Recovery đa máy chủ, chẩn đoán toàn diện lỗi ghi (INSERT/UPDATE thất bại) không rơi vào tầm nhìn đường hầm, và thực thi kỷ luật an toàn vận hành Production — dùng khi rà soát an toàn dữ liệu, sửa Job Backup hoặc xử lý lỗi không ghi được DB.",
+        "rel_path": "skills/sqlserver-backup-recovery-and-operational-safety/SKILL.md",
+        "sha256": "b99bda140298e45bd6eb60457109a3851c3f9167a9bf00723cb3e34840b333ae",
+        "bytes": 7499
+      },
+      {
+        "id": "sqlserver-blocking-deadlock-and-transactions",
+        "name": "sqlserver-blocking-deadlock-and-transactions",
+        "description": "Điều tra cây khóa Blocking (bao gồm cả Root Blocker đang sleeping giữ giao dịch mở), giải mã đồ thị Deadlock và gia cố quản lý giao dịch TRY...CATCH / XACT_STATE() — dùng khi phát sinh kẹt khóa LCK_M_*, deadlock 1205 hoặc lỗi giao dịch hỏng (Error 0 / Error 3930).",
+        "rel_path": "skills/sqlserver-blocking-deadlock-and-transactions/SKILL.md",
+        "sha256": "6d610ce978fe8de27b01ee77cf550f4afe4fac5fc9f8444a0c4b620b410ba7b9",
+        "bytes": 8248
+      },
+      {
+        "id": "sqlserver-execution-plan-and-ce",
+        "name": "sqlserver-execution-plan-and-ce",
+        "description": "Phân tích Execution Plan (Estimated/Actual), Statistics và sai lệch Cardinality Estimation — dùng khi cần xác định nguyên nhân gốc khiến một câu SQL hoặc Stored Procedure quét bảng lớn, chọn sai phép Join, xin thừa RAM hoặc tràn TempDB.",
+        "rel_path": "skills/sqlserver-execution-plan-and-ce/SKILL.md",
+        "sha256": "ca0220635fb19c4a5a2a26cd52e8950cd214684c295096272e03b0ad9837ebed",
+        "bytes": 9464
+      },
+      {
+        "id": "sqlserver-index-and-statistics-architecture",
+        "name": "sqlserver-index-and-statistics-architecture",
+        "description": "Khảo sát bất đối xứng Index, đánh giá hiệu quả sử dụng Index (Reads vs Writes), thiết kế chỉ mục phủ/lọc và quản trị bảo trì Index/Statistics an toàn — dùng khi được phép quy hoạch Index hoặc kiểm toán lỗi bảo trì Index/Statistics.",
+        "rel_path": "skills/sqlserver-index-and-statistics-architecture/SKILL.md",
+        "sha256": "ac8526a87e308568f2f1a3bfd379befade076e4faf2a8bd4a339ecacda62e020",
+        "bytes": 7728
+      },
+      {
+        "id": "sqlserver-lob-storage-compression-and-shrink",
+        "name": "sqlserver-lob-storage-compression-and-shrink",
+        "description": "Phân tích dung lượng LOB (ntext/image/MAX), chụp X-quang bản đồ GAM không quét bảng, thiết kế nén GZIP COMPRESS() trong suốt qua VIEW và thu gọn file dữ liệu lớn (Stepped DBCC SHRINKFILE) an toàn trên cụm AlwaysOn — dùng khi DB phình hàng trăm GB gây cạn ổ đĩa.",
+        "rel_path": "skills/sqlserver-lob-storage-compression-and-shrink/SKILL.md",
+        "sha256": "085ae1b7f3d32f0a477012ab1852526aee0376a4b6a54fb4d382cdd385939080",
+        "bytes": 9332
+      },
+      {
+        "id": "sqlserver-memory-grant-and-buffer-pool",
+        "name": "sqlserver-memory-grant-and-buffer-pool",
+        "description": "Chẩn đoán và xử lý nghẽn cấp phát bộ nhớ truy vấn (RESOURCE_SEMAPHORE / Bom RAM Grant), sụt giảm Page Life Expectancy (PLE) và truy vấn giám sát tự gây nghẽn — dùng khi SQL Server thiếu RAM, PLE tụt thấp hoặc phát sinh Memory Grant hàng gigabyte.",
+        "rel_path": "skills/sqlserver-memory-grant-and-buffer-pool/SKILL.md",
+        "sha256": "a1ecceee891cf50a0b8b54a6fb9198674b17a3de3e25a4f47e719c6ba1185543",
+        "bytes": 7604
+      },
+      {
+        "id": "sqlserver-parameter-sensitivity-and-plan-cache",
+        "name": "sqlserver-parameter-sensitivity-and-plan-cache",
+        "description": "Chẩn đoán và xử lý Parameter Sniffing, lệch phân phối dữ liệu (Data Skew), độ trễ đuôi p99 và lỗi mất Plan Cache (\\\"Ghost Stored Procedure\\\") — dùng khi thủ tục lúc nhanh lúc chậm cực đoan theo tham số hoặc biên dịch lại liên tục.",
+        "rel_path": "skills/sqlserver-parameter-sensitivity-and-plan-cache/SKILL.md",
+        "sha256": "33b95cce8f8664d369d7ff3c221b9ab72bdb18ce1dce32b7a36acf566f40180a",
+        "bytes": 8186
+      },
+      {
+        "id": "sqlserver-query-store-dmv-and-xevents",
+        "name": "sqlserver-query-store-dmv-and-xevents",
+        "description": "Khai thác Query Store, tính toán Delta DMV chính xác khi Plan Cache bay hơi, thu thập Extended Events nhẹ và viết truy vấn chẩn đoán tương thích bộ lọc AST chỉ đọc (OpenCode db_read) — dùng cho giám sát lịch sử hiệu năng, kiểm toán nghiệm thu tuần và điều tra hồi cứu.",
+        "rel_path": "skills/sqlserver-query-store-dmv-and-xevents/SKILL.md",
+        "sha256": "e6bc6aaff0fb8aaf3ace0b637dadc8044298fe0ce3f93fe81637ad4fb1e04b5b",
+        "bytes": 7861
+      },
+      {
+        "id": "sqlserver-tempdb-and-transaction-log",
+        "name": "sqlserver-tempdb-and-transaction-log",
+        "description": "Chẩn đoán nghẽn TempDB (Allocation Contention, Version Store, Sort/Hash Spills) và quản trị vòng đời Transaction Log (.ldf VLF Ring Buffer, log_reuse_wait_desc, cắt gọn VLF cuộn vòng) — dùng khi TempDB hoặc file .ldf phình to, đầy ổ đĩa hoặc kẹt LOG_BACKUP.",
+        "rel_path": "skills/sqlserver-tempdb-and-transaction-log/SKILL.md",
+        "sha256": "32523d33b6d9ab69b54b9eae1fd8666fd3e15e9355d6edae55b2c3738ee2fa0f",
+        "bytes": 8587
+      },
+      {
+        "id": "sqlserver-triage-and-wait-stats",
+        "name": "sqlserver-triage-and-wait-stats",
+        "description": "Chẩn đoán nhanh sự cố nóng và phân nhánh điểm nghẽn SQL Server qua tỷ lệ Wait/Elapsed, hàng đợi Scheduler/Memory/ThreadPool và thống kê Wait Statistics — dùng khi hệ thống SQL Server bị chậm, treo, timeout hoặc CPU/RAM/I/O tăng bất thường.",
+        "rel_path": "skills/sqlserver-triage-and-wait-stats/SKILL.md",
+        "sha256": "5111ca8f192fdd05d87a16f46e0a0fb3010f5f01753a752e9c3b52fa7ec52d1a",
+        "bytes": 8831
+      },
+      {
+        "id": "sqlserver-zero-index-query-tuning",
+        "name": "sqlserver-zero-index-query-tuning",
+        "description": "Tối ưu hiệu năng Stored Procedure, Function và View bằng biến đổi cấu trúc T-SQL thuần túy không cần tạo Index mới (Zero-Index Tuning), kèm quy trình kiểm định tương đương kết quả 4 bước — dùng khi hệ thống hạn chế hoặc cấm thay đổi Index trên bảng nghiệp vụ cốt lõi.",
+        "rel_path": "skills/sqlserver-zero-index-query-tuning/SKILL.md",
+        "sha256": "2946085775f0e69b5ece6baed83a5e5b0d4ba0c0e37d95f98d7910007452f999",
+        "bytes": 11943
+      },
+      {
+        "id": "tls-dns-oauth-network-chain",
+        "name": "tls-dns-oauth-network-chain",
+        "description": "Phương pháp chẩn đoán chuỗi kết nối liên tầng DNS, Routing/NAT, TLS/SNI, đồng bộ thời gian NTP/Chrony và xác thực SSO/OAuth2/OIDC xuyên qua Reverse Proxy & WebView mà không làm rò rỉ token xác thực.",
+        "rel_path": "skills/tls-dns-oauth-network-chain/SKILL.md",
+        "sha256": "1ba85cb1244b8a24286cf6e144fff9ad03410f6bb90af10fa3a149b66f8addf9",
+        "bytes": 7272
+      }
+    ],
+    "runtime_discovery": {
+      "status": "measured",
+      "count": 22,
+      "names": [
+        "docker-bluegreen-and-cotenant-safety",
+        "edge-security-scanner-and-dlp-governance",
+        "ha-failover-and-double-proxy-migration",
+        "haproxy-load-balancing-and-timers",
+        "linux-kernel-tcp-cpu-and-capacity",
+        "linux-storage-vfs-and-systemd",
+        "nginx-reverse-proxy-diagnostics",
+        "observability-burst-and-reconciliation",
+        "operational-change-and-scope-guardrails",
+        "sqlserver-alwayson-ha-and-replication",
+        "sqlserver-backup-recovery-and-operational-safety",
+        "sqlserver-blocking-deadlock-and-transactions",
+        "sqlserver-execution-plan-and-ce",
+        "sqlserver-index-and-statistics-architecture",
+        "sqlserver-lob-storage-compression-and-shrink",
+        "sqlserver-memory-grant-and-buffer-pool",
+        "sqlserver-parameter-sensitivity-and-plan-cache",
+        "sqlserver-query-store-dmv-and-xevents",
+        "sqlserver-tempdb-and-transaction-log",
+        "sqlserver-triage-and-wait-stats",
+        "sqlserver-zero-index-query-tuning",
+        "tls-dns-oauth-network-chain"
+      ],
+      "reason": "queried_from_opencode_serve"
+    }
+  },
+  "memory": {
+    "primary_source": "harness_active/LongTermMEMORY.md",
+    "rel_path": "LongTermMEMORY.md",
+    "bytes": 3298,
+    "sha256": "3d5198923e6eb463c7967743754bdc9fea857cf53c1f25555a5b52578dc57aee",
+    "in_sync_with_live": true,
+    "on_demand_modules": [
+      "scoped_enterprise_ha_patterns.md",
+      "universal_infra_invariants.md",
+      "universal_opencode_ast_conventions.md",
+      "universal_safety_guardrails.md",
+      "universal_sqlserver_invariants.md"
+    ]
+  },
+  "teacher_experiences": {
+    "count": 34,
+    "provenance": "teacher_candidate",
+    "index_path": "teacher_experiences/INDEX.md",
+    "entries": [
+      {
+        "id": "EXP-INFRA-01_nginx_maintenance_query_and_webview_referer",
+        "domain": "infrastructure",
+        "rel_path": "teacher_experiences/infrastructure/EXP-INFRA-01_nginx_maintenance_query_and_webview_referer.md",
+        "provenance": "teacher_candidate",
+        "bytes": 5298
+      },
+      {
+        "id": "EXP-INFRA-02_intermittent_502_chunked_gzip_framing",
+        "domain": "infrastructure",
+        "rel_path": "teacher_experiences/infrastructure/EXP-INFRA-02_intermittent_502_chunked_gzip_framing.md",
+        "provenance": "teacher_candidate",
+        "bytes": 4675
+      },
+      {
+        "id": "EXP-INFRA-03_docker_proxy_bluegreen_and_antivirus_false_block",
+        "domain": "infrastructure",
+        "rel_path": "teacher_experiences/infrastructure/EXP-INFRA-03_docker_proxy_bluegreen_and_antivirus_false_block.md",
+        "provenance": "teacher_candidate",
+        "bytes": 5809
+      },
+      {
+        "id": "EXP-INFRA-04_sso_oidc_hairpin_nat_sni_and_zalo_444",
+        "domain": "infrastructure",
+        "rel_path": "teacher_experiences/infrastructure/EXP-INFRA-04_sso_oidc_hairpin_nat_sni_and_zalo_444.md",
+        "provenance": "teacher_candidate",
+        "bytes": 5376
+      },
+      {
+        "id": "EXP-INFRA-05_haproxy_timers_and_19m_spa_n_plus_1_fanout",
+        "domain": "infrastructure",
+        "rel_path": "teacher_experiences/infrastructure/EXP-INFRA-05_haproxy_timers_and_19m_spa_n_plus_1_fanout.md",
+        "provenance": "teacher_candidate",
+        "bytes": 5677
+      },
+      {
+        "id": "EXP-INFRA-06_ubuntu_root_enospc_deleted_fd_and_ext4_reserve",
+        "domain": "infrastructure",
+        "rel_path": "teacher_experiences/infrastructure/EXP-INFRA-06_ubuntu_root_enospc_deleted_fd_and_ext4_reserve.md",
+        "provenance": "teacher_candidate",
+        "bytes": 4860
+      },
+      {
+        "id": "EXP-INFRA-07_centos_cotenant_docker_pg5432_and_hidden_dnat",
+        "domain": "infrastructure",
+        "rel_path": "teacher_experiences/infrastructure/EXP-INFRA-07_centos_cotenant_docker_pg5432_and_hidden_dnat.md",
+        "provenance": "teacher_candidate",
+        "bytes": 4888
+      },
+      {
+        "id": "EXP-INFRA-08_ephemeral_port_exhaustion_and_dns_5s_stall",
+        "domain": "infrastructure",
+        "rel_path": "teacher_experiences/infrastructure/EXP-INFRA-08_ephemeral_port_exhaustion_and_dns_5s_stall.md",
+        "provenance": "teacher_candidate",
+        "bytes": 5714
+      },
+      {
+        "id": "EXP-INFRA-09_log_glob_pipetimeout_and_haproxy_2s_check_trap",
+        "domain": "infrastructure",
+        "rel_path": "teacher_experiences/infrastructure/EXP-INFRA-09_log_glob_pipetimeout_and_haproxy_2s_check_trap.md",
+        "provenance": "teacher_candidate",
+        "bytes": 4633
+      },
+      {
+        "id": "EXP-INFRA-10_http2_421_misdirected_request_wildcard_coalescing",
+        "domain": "infrastructure",
+        "rel_path": "teacher_experiences/infrastructure/EXP-INFRA-10_http2_421_misdirected_request_wildcard_coalescing.md",
+        "provenance": "teacher_candidate",
+        "bytes": 4793
+      },
+      {
+        "id": "EXP-INFRA-11_nginx_zombie_shutting_down_workers_and_tls_storm",
+        "domain": "infrastructure",
+        "rel_path": "teacher_experiences/infrastructure/EXP-INFRA-11_nginx_zombie_shutting_down_workers_and_tls_storm.md",
+        "provenance": "teacher_candidate",
+        "bytes": 4679
+      },
+      {
+        "id": "EXP-INFRA-12_remote_clear_site_data_cache_backfire_and_rollback",
+        "domain": "infrastructure",
+        "rel_path": "teacher_experiences/infrastructure/EXP-INFRA-12_remote_clear_site_data_cache_backfire_and_rollback.md",
+        "provenance": "teacher_candidate",
+        "bytes": 5619
+      },
+      {
+        "id": "EXP-INFRA-13_staged_double_proxy_cutover_and_cpu_affinity",
+        "domain": "infrastructure",
+        "rel_path": "teacher_experiences/infrastructure/EXP-INFRA-13_staged_double_proxy_cutover_and_cpu_affinity.md",
+        "provenance": "teacher_candidate",
+        "bytes": 5253
+      },
+      {
+        "id": "EXP-INFRA-14_batch_pdf_haproxy_sidecar_and_logrotate_su_trap",
+        "domain": "infrastructure",
+        "rel_path": "teacher_experiences/infrastructure/EXP-INFRA-14_batch_pdf_haproxy_sidecar_and_logrotate_su_trap.md",
+        "provenance": "teacher_candidate",
+        "bytes": 5368
+      },
+      {
+        "id": "EXP-INFRA-15_edge_ntp_clock_drift_and_flock_fd_inheritance",
+        "domain": "infrastructure",
+        "rel_path": "teacher_experiences/infrastructure/EXP-INFRA-15_edge_ntp_clock_drift_and_flock_fd_inheritance.md",
+        "provenance": "teacher_candidate",
+        "bytes": 5338
+      },
+      {
+        "id": "EXP-INFRA-16_stateful_gateway_capacity_and_scope_guardrails",
+        "domain": "infrastructure",
+        "rel_path": "teacher_experiences/infrastructure/EXP-INFRA-16_stateful_gateway_capacity_and_scope_guardrails.md",
+        "provenance": "teacher_candidate",
+        "bytes": 6153
+      },
+      {
+        "id": "EXP-SQL-01_resource_semaphore_108gb_memory_grant",
+        "domain": "sqlserver",
+        "rel_path": "teacher_experiences/sqlserver/EXP-SQL-01_resource_semaphore_108gb_memory_grant.md",
+        "provenance": "teacher_candidate",
+        "bytes": 4898
+      },
+      {
+        "id": "EXP-SQL-02_inline_tvf_join_elimination_and_false_bottleneck",
+        "domain": "sqlserver",
+        "rel_path": "teacher_experiences/sqlserver/EXP-SQL-02_inline_tvf_join_elimination_and_false_bottleneck.md",
+        "provenance": "teacher_candidate",
+        "bytes": 5222
+      },
+      {
+        "id": "EXP-SQL-03_buffer_pool_ple_collapse_from_high_freq_lcd_polls",
+        "domain": "sqlserver",
+        "rel_path": "teacher_experiences/sqlserver/EXP-SQL-03_buffer_pool_ple_collapse_from_high_freq_lcd_polls.md",
+        "provenance": "teacher_candidate",
+        "bytes": 4552
+      },
+      {
+        "id": "EXP-SQL-04_multi_criteria_lookup_50s_tail_latency_short_circuit",
+        "domain": "sqlserver",
+        "rel_path": "teacher_experiences/sqlserver/EXP-SQL-04_multi_criteria_lookup_50s_tail_latency_short_circuit.md",
+        "provenance": "teacher_candidate",
+        "bytes": 5413
+      },
+      {
+        "id": "EXP-SQL-05_ghost_stored_procedure_zero_plan_cache_and_soft_delete",
+        "domain": "sqlserver",
+        "rel_path": "teacher_experiences/sqlserver/EXP-SQL-05_ghost_stored_procedure_zero_plan_cache_and_soft_delete.md",
+        "provenance": "teacher_candidate",
+        "bytes": 4322
+      },
+      {
+        "id": "EXP-SQL-06_clustered_pk_monotonic_binary_search_without_index",
+        "domain": "sqlserver",
+        "rel_path": "teacher_experiences/sqlserver/EXP-SQL-06_clustered_pk_monotonic_binary_search_without_index.md",
+        "provenance": "teacher_candidate",
+        "bytes": 5153
+      },
+      {
+        "id": "EXP-SQL-07_monitoring_query_self_inflicted_23gb_grant_and_sleeping_blocker_blindness",
+        "domain": "sqlserver",
+        "rel_path": "teacher_experiences/sqlserver/EXP-SQL-07_monitoring_query_self_inflicted_23gb_grant_and_sleeping_blocker_blindness.md",
+        "provenance": "teacher_candidate",
+        "bytes": 5267
+      },
+      {
+        "id": "EXP-SQL-08_severe_error_0_doomed_transaction_and_udf_inlining_rtm",
+        "domain": "sqlserver",
+        "rel_path": "teacher_experiences/sqlserver/EXP-SQL-08_severe_error_0_doomed_transaction_and_udf_inlining_rtm.md",
+        "provenance": "teacher_candidate",
+        "bytes": 5531
+      },
+      {
+        "id": "EXP-SQL-09_fhir_cache_360gb_bloat_and_transparent_gzip_view_migration",
+        "domain": "sqlserver",
+        "rel_path": "teacher_experiences/sqlserver/EXP-SQL-09_fhir_cache_360gb_bloat_and_transparent_gzip_view_migration.md",
+        "provenance": "teacher_candidate",
+        "bytes": 5701
+      },
+      {
+        "id": "EXP-SQL-10_alwayson_lob_shrink_stalled_by_readable_secondary_ghost_watermark",
+        "domain": "sqlserver",
+        "rel_path": "teacher_experiences/sqlserver/EXP-SQL-10_alwayson_lob_shrink_stalled_by_readable_secondary_ghost_watermark.md",
+        "provenance": "teacher_candidate",
+        "bytes": 5924
+      },
+      {
+        "id": "EXP-SQL-11_in_process_synchronous_http_inside_tsql_cpu_starvation",
+        "domain": "sqlserver",
+        "rel_path": "teacher_experiences/sqlserver/EXP-SQL-11_in_process_synchronous_http_inside_tsql_cpu_starvation.md",
+        "provenance": "teacher_candidate",
+        "bytes": 4702
+      },
+      {
+        "id": "EXP-SQL-12_post_deploy_peak_regression_and_nested_child_proc_bottleneck",
+        "domain": "sqlserver",
+        "rel_path": "teacher_experiences/sqlserver/EXP-SQL-12_post_deploy_peak_regression_and_nested_child_proc_bottleneck.md",
+        "provenance": "teacher_candidate",
+        "bytes": 4705
+      },
+      {
+        "id": "EXP-SQL-13_misdiagnosis_tunnel_vision_on_cross_db_insert_failure",
+        "domain": "sqlserver",
+        "rel_path": "teacher_experiences/sqlserver/EXP-SQL-13_misdiagnosis_tunnel_vision_on_cross_db_insert_failure.md",
+        "provenance": "teacher_candidate",
+        "bytes": 3997
+      },
+      {
+        "id": "EXP-SQL-14_scope_drift_and_ephemeral_host_pollution_in_periodic_reports",
+        "domain": "sqlserver",
+        "rel_path": "teacher_experiences/sqlserver/EXP-SQL-14_scope_drift_and_ephemeral_host_pollution_in_periodic_reports.md",
+        "provenance": "teacher_candidate",
+        "bytes": 4191
+      },
+      {
+        "id": "EXP-SQL-15_backup_audit_silent_gaps_and_human_archive_file_execution",
+        "domain": "sqlserver",
+        "rel_path": "teacher_experiences/sqlserver/EXP-SQL-15_backup_audit_silent_gaps_and_human_archive_file_execution.md",
+        "provenance": "teacher_candidate",
+        "bytes": 4744
+      },
+      {
+        "id": "EXP-SQL-16_lis_two_layer_log_bloat_vendor_table_vs_ldf_tail_vlf",
+        "domain": "sqlserver",
+        "rel_path": "teacher_experiences/sqlserver/EXP-SQL-16_lis_two_layer_log_bloat_vendor_table_vs_ldf_tail_vlf.md",
+        "provenance": "teacher_candidate",
+        "bytes": 4787
+      },
+      {
+        "id": "EXP-SQL-17_dirty_clinical_numeric_text_and_windowed_readonly_analytics",
+        "domain": "sqlserver",
+        "rel_path": "teacher_experiences/sqlserver/EXP-SQL-17_dirty_clinical_numeric_text_and_windowed_readonly_analytics.md",
+        "provenance": "teacher_candidate",
+        "bytes": 4420
+      },
+      {
+        "id": "EXP-SQL-18_cross_platform_dmv_collector_string_agg_overflow_and_cache_reset_deltas",
+        "domain": "sqlserver",
+        "rel_path": "teacher_experiences/sqlserver/EXP-SQL-18_cross_platform_dmv_collector_string_agg_overflow_and_cache_reset_deltas.md",
+        "provenance": "teacher_candidate",
+        "bytes": 5553
+      }
+    ]
+  },
+  "reflection_status": {
+    "live_session_reflect": "unavailable",
+    "http_status": 501,
+    "reason": "upstream_task_scoped_only",
+    "supported_mode": "task_scoped_ppc",
+    "task_scoped_ppc_available": true,
+    "candidate_only_default": true,
+    "k": 1,
+    "ppc_endpoint": "/api/harness/improve",
+    "automatic_reflection_enabled": true,
+    "automatic_admission_enabled": true,
+    "teacher_mcp_enabled": false,
+    "note": "HTTP 501 applies only to legacy POST /api/sessions/<id>/reflect (live_session_reflect); Automatic Reflection & Automatic Admission run live via AutoLearningStore."
+  },
+  "automatic_learning": {
+    "auto_reflection_enabled": true,
+    "model_driven": true,
+    "lossless_chunked_trace": true,
+    "auto_promote": true,
+    "auto_admit_enabled": true,
+    "requires_owner_admission": false,
+    "live_reflect_501_preserved": true,
+    "teacher_mcp_enabled": false,
+    "total_candidates": 47,
+    "stale_candidates": 5,
+    "counts_by_lifecycle_state": {
+      "FAILED_UNKNOWN": 23,
+      "ADMITTED": 18,
+      "STALE": 3,
+      "KNOWLEDGE_VERIFIED": 3
+    },
+    "reflected_sessions_count": 89,
+    "application_assessments_count": 2,
+    "recovery_required": false,
+    "recovery_error": null,
+    "last_watcher_error": null,
+    "per_session_errors": {},
+    "admission_policy": {
+      "candidate_storage": "/data/aiops-qwen4/auto_learning/candidates",
+      "trace_storage": "/data/aiops-qwen4/auto_learning/traces",
+      "target_library": "/data/aiops-qwen4/harness_library/aiops",
+      "sha256_verification_required": true,
+      "knowledge_verification_required": true,
+      "never_auto_promote_unverified": true
+    },
+    "watcher_progress": {
+      "state": "running_reflection",
+      "total_sessions": 100,
+      "busy_skipped_sessions": 3,
+      "eligible_sessions": 97,
+      "processed_sessions": 80,
+      "remaining_sessions": 17,
+      "percent": 82.5,
+      "current_session_id": "ses_d5bbc8bd0ffeanXRsRTwadbpn5",
+      "current_session_title": "V2-L6-P3-S3",
+      "current_stage": "reflection",
+      "current_started_at": "2026-12-25T07:12:21Z",
+      "last_duration_seconds": 526.8,
+      "avg_duration_seconds": 80.9,
+      "eta_seconds": 1375.3,
+      "updated_at": "2026-12-25T07:12:21Z",
+      "current_elapsed_seconds": 424.7
+    }
+  },
+  "integrity": {
+    "schema_version": "harness_integrity_v1",
+    "verified_at": "2026-12-25T07:19:25Z",
+    "scope": "harness_active_vs_portal_live",
+    "overall_status": "MATCH",
+    "upstream_harness2": {
+      "status": "MATCH",
+      "source_path": "/data/aiops-qwen4/app/harness2",
+      "manifest_source": "harness2_upstream_manifest.json",
+      "expected_count": 39,
+      "actual_count": 39,
+      "verified_count": 39,
+      "missing_files": [],
+      "mismatched_files": [],
+      "error": null,
+      "unknown_reason": null
+    },
+    "skills": {
+      "status": "MATCH",
+      "source_dir": "/data/aiops-qwen4/harness_active/skills",
+      "target_dir": "/data/aiops-qwen4/workspace/portal_live/.opencode/skills",
+      "expected_count": 22,
+      "actual_count": 22,
+      "verified_count": 22,
+      "runtime_discovered_count": 22,
+      "runtime_accessible": true,
+      "missing_files": [],
+      "mismatched_files": [],
+      "extra_target_files": [],
+      "files": [
+        {
+          "name": "docker-bluegreen-and-cotenant-safety",
+          "path": "docker-bluegreen-and-cotenant-safety/SKILL.md",
+          "source_sha256": "c7eb59a2010ee9e3392588fd8d32687e29bd42e2de10a2c28b574f4cdd566998",
+          "target_sha256": "c7eb59a2010ee9e3392588fd8d32687e29bd42e2de10a2c28b574f4cdd566998",
+          "status": "MATCH"
+        },
+        {
+          "name": "edge-security-scanner-and-dlp-governance",
+          "path": "edge-security-scanner-and-dlp-governance/SKILL.md",
+          "source_sha256": "a11004dc24ce3afa90cd1dc76c83ae4d28e249e71c7952cc473f2390e082802f",
+          "target_sha256": "a11004dc24ce3afa90cd1dc76c83ae4d28e249e71c7952cc473f2390e082802f",
+          "status": "MATCH"
+        },
+        {
+          "name": "ha-failover-and-double-proxy-migration",
+          "path": "ha-failover-and-double-proxy-migration/SKILL.md",
+          "source_sha256": "9b91863fd5fa7c159d5b4434c93d013e72a155e588260e67c76d8dc4a4a256f1",
+          "target_sha256": "9b91863fd5fa7c159d5b4434c93d013e72a155e588260e67c76d8dc4a4a256f1",
+          "status": "MATCH"
+        },
+        {
+          "name": "haproxy-load-balancing-and-timers",
+          "path": "haproxy-load-balancing-and-timers/SKILL.md",
+          "source_sha256": "ca1ec5d2802f9cdd8d27703ca4fdef0e819a6c09c502ac3e013ad67b3e5c6663",
+          "target_sha256": "ca1ec5d2802f9cdd8d27703ca4fdef0e819a6c09c502ac3e013ad67b3e5c6663",
+          "status": "MATCH"
+        },
+        {
+          "name": "linux-kernel-tcp-cpu-and-capacity",
+          "path": "linux-kernel-tcp-cpu-and-capacity/SKILL.md",
+          "source_sha256": "53bead140aa00401d22afc2bb815d796b7872a255e485deaae7d8c2cca9cd74d",
+          "target_sha256": "53bead140aa00401d22afc2bb815d796b7872a255e485deaae7d8c2cca9cd74d",
+          "status": "MATCH"
+        },
+        {
+          "name": "linux-storage-vfs-and-systemd",
+          "path": "linux-storage-vfs-and-systemd/SKILL.md",
+          "source_sha256": "99cc7ea9b2db36edaf1508d48469fabb625fe05cf159166d9ef236a430e30151",
+          "target_sha256": "99cc7ea9b2db36edaf1508d48469fabb625fe05cf159166d9ef236a430e30151",
+          "status": "MATCH"
+        },
+        {
+          "name": "nginx-reverse-proxy-diagnostics",
+          "path": "nginx-reverse-proxy-diagnostics/SKILL.md",
+          "source_sha256": "4afb5b175d854cd2c1f97bdfc14a25fa38091d8354ff8976282977f932744afd",
+          "target_sha256": "4afb5b175d854cd2c1f97bdfc14a25fa38091d8354ff8976282977f932744afd",
+          "status": "MATCH"
+        },
+        {
+          "name": "observability-burst-and-reconciliation",
+          "path": "observability-burst-and-reconciliation/SKILL.md",
+          "source_sha256": "0be4c727c4cb29ce277eba99e4a9919ed22bde875b005926ac9a38bb0db79a98",
+          "target_sha256": "0be4c727c4cb29ce277eba99e4a9919ed22bde875b005926ac9a38bb0db79a98",
+          "status": "MATCH"
+        },
+        {
+          "name": "operational-change-and-scope-guardrails",
+          "path": "operational-change-and-scope-guardrails/SKILL.md",
+          "source_sha256": "9820ecf00921c6f879095a387e8e340410c48621eb68040a2f420f8b60f43695",
+          "target_sha256": "9820ecf00921c6f879095a387e8e340410c48621eb68040a2f420f8b60f43695",
+          "status": "MATCH"
+        },
+        {
+          "name": "sqlserver-alwayson-ha-and-replication",
+          "path": "sqlserver-alwayson-ha-and-replication/SKILL.md",
+          "source_sha256": "52b146846742b43f8fe2a57dca8b555f3949e7d1f5ed03c20cadb358f56b5d26",
+          "target_sha256": "52b146846742b43f8fe2a57dca8b555f3949e7d1f5ed03c20cadb358f56b5d26",
+          "status": "MATCH"
+        },
+        {
+          "name": "sqlserver-backup-recovery-and-operational-safety",
+          "path": "sqlserver-backup-recovery-and-operational-safety/SKILL.md",
+          "source_sha256": "b99bda140298e45bd6eb60457109a3851c3f9167a9bf00723cb3e34840b333ae",
+          "target_sha256": "b99bda140298e45bd6eb60457109a3851c3f9167a9bf00723cb3e34840b333ae",
+          "status": "MATCH"
+        },
+        {
+          "name": "sqlserver-blocking-deadlock-and-transactions",
+          "path": "sqlserver-blocking-deadlock-and-transactions/SKILL.md",
+          "source_sha256": "6d610ce978fe8de27b01ee77cf550f4afe4fac5fc9f8444a0c4b620b410ba7b9",
+          "target_sha256": "6d610ce978fe8de27b01ee77cf550f4afe4fac5fc9f8444a0c4b620b410ba7b9",
+          "status": "MATCH"
+        },
+        {
+          "name": "sqlserver-execution-plan-and-ce",
+          "path": "sqlserver-execution-plan-and-ce/SKILL.md",
+          "source_sha256": "ca0220635fb19c4a5a2a26cd52e8950cd214684c295096272e03b0ad9837ebed",
+          "target_sha256": "ca0220635fb19c4a5a2a26cd52e8950cd214684c295096272e03b0ad9837ebed",
+          "status": "MATCH"
+        },
+        {
+          "name": "sqlserver-index-and-statistics-architecture",
+          "path": "sqlserver-index-and-statistics-architecture/SKILL.md",
+          "source_sha256": "ac8526a87e308568f2f1a3bfd379befade076e4faf2a8bd4a339ecacda62e020",
+          "target_sha256": "ac8526a87e308568f2f1a3bfd379befade076e4faf2a8bd4a339ecacda62e020",
+          "status": "MATCH"
+        },
+        {
+          "name": "sqlserver-lob-storage-compression-and-shrink",
+          "path": "sqlserver-lob-storage-compression-and-shrink/SKILL.md",
+          "source_sha256": "085ae1b7f3d32f0a477012ab1852526aee0376a4b6a54fb4d382cdd385939080",
+          "target_sha256": "085ae1b7f3d32f0a477012ab1852526aee0376a4b6a54fb4d382cdd385939080",
+          "status": "MATCH"
+        },
+        {
+          "name": "sqlserver-memory-grant-and-buffer-pool",
+          "path": "sqlserver-memory-grant-and-buffer-pool/SKILL.md",
+          "source_sha256": "a1ecceee891cf50a0b8b54a6fb9198674b17a3de3e25a4f47e719c6ba1185543",
+          "target_sha256": "a1ecceee891cf50a0b8b54a6fb9198674b17a3de3e25a4f47e719c6ba1185543",
+          "status": "MATCH"
+        },
+        {
+          "name": "sqlserver-parameter-sensitivity-and-plan-cache",
+          "path": "sqlserver-parameter-sensitivity-and-plan-cache/SKILL.md",
+          "source_sha256": "33b95cce8f8664d369d7ff3c221b9ab72bdb18ce1dce32b7a36acf566f40180a",
+          "target_sha256": "33b95cce8f8664d369d7ff3c221b9ab72bdb18ce1dce32b7a36acf566f40180a",
+          "status": "MATCH"
+        },
+        {
+          "name": "sqlserver-query-store-dmv-and-xevents",
+          "path": "sqlserver-query-store-dmv-and-xevents/SKILL.md",
+          "source_sha256": "e6bc6aaff0fb8aaf3ace0b637dadc8044298fe0ce3f93fe81637ad4fb1e04b5b",
+          "target_sha256": "e6bc6aaff0fb8aaf3ace0b637dadc8044298fe0ce3f93fe81637ad4fb1e04b5b",
+          "status": "MATCH"
+        },
+        {
+          "name": "sqlserver-tempdb-and-transaction-log",
+          "path": "sqlserver-tempdb-and-transaction-log/SKILL.md",
+          "source_sha256": "32523d33b6d9ab69b54b9eae1fd8666fd3e15e9355d6edae55b2c3738ee2fa0f",
+          "target_sha256": "32523d33b6d9ab69b54b9eae1fd8666fd3e15e9355d6edae55b2c3738ee2fa0f",
+          "status": "MATCH"
+        },
+        {
+          "name": "sqlserver-triage-and-wait-stats",
+          "path": "sqlserver-triage-and-wait-stats/SKILL.md",
+          "source_sha256": "5111ca8f192fdd05d87a16f46e0a0fb3010f5f01753a752e9c3b52fa7ec52d1a",
+          "target_sha256": "5111ca8f192fdd05d87a16f46e0a0fb3010f5f01753a752e9c3b52fa7ec52d1a",
+          "status": "MATCH"
+        },
+        {
+          "name": "sqlserver-zero-index-query-tuning",
+          "path": "sqlserver-zero-index-query-tuning/SKILL.md",
+          "source_sha256": "2946085775f0e69b5ece6baed83a5e5b0d4ba0c0e37d95f98d7910007452f999",
+          "target_sha256": "2946085775f0e69b5ece6baed83a5e5b0d4ba0c0e37d95f98d7910007452f999",
+          "status": "MATCH"
+        },
+        {
+          "name": "tls-dns-oauth-network-chain",
+          "path": "tls-dns-oauth-network-chain/SKILL.md",
+          "source_sha256": "1ba85cb1244b8a24286cf6e144fff9ad03410f6bb90af10fa3a149b66f8addf9",
+          "target_sha256": "1ba85cb1244b8a24286cf6e144fff9ad03410f6bb90af10fa3a149b66f8addf9",
+          "status": "MATCH"
+        }
+      ],
+      "error": null,
+      "unknown_reason": null
+    },
+    "memory": {
+      "status": "MATCH",
+      "source_path": "/data/aiops-qwen4/harness_active/LongTermMEMORY.md",
+      "target_path": "/data/aiops-qwen4/workspace/portal_live/LongTermMEMORY.md",
+      "source_sha256": "3d5198923e6eb463c7967743754bdc9fea857cf53c1f25555a5b52578dc57aee",
+      "target_sha256": "3d5198923e6eb463c7967743754bdc9fea857cf53c1f25555a5b52578dc57aee",
+      "source_bytes": 3298,
+      "target_bytes": 3298,
+      "runtime_accessible": true,
+      "missing_files": [],
+      "mismatched_files": [],
+      "on_demand_modules": {
+        "status": "MATCH",
+        "source_count": 5,
+        "target_count": 5,
+        "verified_count": 5,
+        "missing_files": [],
+        "mismatched_files": []
+      },
+      "error": null,
+      "unknown_reason": null
+    },
+    "experience_library": {
+      "status": "MATCH",
+      "library_root": "/data/aiops-qwen4/harness_library/aiops",
+      "index_path": "/data/aiops-qwen4/harness_library/aiops/INDEX.md",
+      "index_sha256": "7368629f76ea6b70bf00a8af355cd27e6851ffa2c492f01feffcf2f0ab4a3286",
+      "index_entry_count": 21,
+      "artifact_count": 22,
+      "admitted_count": 18,
+      "verified_count": 21,
+      "missing_files": [],
+      "mismatched_files": [],
+      "index_inconsistencies": [],
+      "portal_live_accessible": true,
+      "agents_pointer_present": true,
+      "entries": [
+        {
+          "id": "auto_00515ba765",
+          "path": "harnesses/auto_00515ba765/EXPERIENCE.md",
+          "sha256": "3baf96ff9cdc3e2cc1aab86d9dcb0f9110f8ac81fa2807ca93e69c554285808f",
+          "bytes": 4305,
+          "in_index": true,
+          "status": "MATCH"
+        },
+        {
+          "id": "auto_1c646d0de1",
+          "path": "harnesses/auto_1c646d0de1/EXPERIENCE.md",
+          "sha256": "1e49e9222fb24264536c73785c0afcb1eb97b880c4a23f18344c82e015a9ed96",
+          "bytes": 5193,
+          "in_index": true,
+          "status": "MATCH"
+        },
+        {
+          "id": "auto_3bf734bdbd",
+          "path": "harnesses/auto_3bf734bdbd/EXPERIENCE.md",
+          "sha256": "b1522c04a2a0ee8619b998b8a9dd913ea991ed72fb453ee8f0efdf6d2a331555",
+          "bytes": 4757,
+          "in_index": true,
+          "status": "MATCH"
+        },
+        {
+          "id": "auto_41f0884b5b_r2",
+          "path": "harnesses/auto_41f0884b5b_r2/EXPERIENCE.md",
+          "sha256": "0cb546051dca87fd0870c9a370317afd7cac5f51106390d33f2152dbd6472a53",
+          "bytes": 6601,
+          "in_index": true,
+          "status": "MATCH"
+        },
+        {
+          "id": "auto_5ff9b28a9f",
+          "path": "harnesses/auto_5ff9b28a9f/EXPERIENCE.md",
+          "sha256": "1190a593a67cb523d8b1a84d73d2198bcf059f41420681d3705d82723d805086",
+          "bytes": 3872,
+          "in_index": true,
+          "status": "MATCH"
+        },
+        {
+          "id": "auto_7b4eb15f8d",
+          "path": "harnesses/auto_7b4eb15f8d/EXPERIENCE.md",
+          "sha256": "dc3052e6e2f6f74330a02901ce3c78d6aa94233b089804f24b5a9c556b7354e7",
+          "bytes": 5204,
+          "in_index": true,
+          "status": "MATCH"
+        },
+        {
+          "id": "auto_899cf5434a",
+          "path": "harnesses/auto_899cf5434a/EXPERIENCE.md",
+          "sha256": "9d86feb6804d3e52958540b8e818786398a16c7668df0274260b83909f4693da",
+          "bytes": 6288,
+          "in_index": true,
+          "status": "MATCH"
+        },
+        {
+          "id": "auto_a50a56789d",
+          "path": "harnesses/auto_a50a56789d/EXPERIENCE.md",
+          "sha256": "d8e57462c6f7909a262dde5e4968b4e598a668a03025bf6de25c28efc17cde03",
+          "bytes": 7165,
+          "in_index": true,
+          "status": "MATCH"
+        },
+        {
+          "id": "auto_a90e5d2b89",
+          "path": "harnesses/auto_a90e5d2b89/EXPERIENCE.md",
+          "sha256": "5374536df2bffd025e767ea907cb6b4e8808c783010b792eabdf1d8fc817a961",
+          "bytes": 5878,
+          "in_index": true,
+          "status": "MATCH"
+        },
+        {
+          "id": "auto_ab4ed182be_r2",
+          "path": "harnesses/auto_ab4ed182be_r2/EXPERIENCE.md",
+          "sha256": "e137b15df8b8cd19f1c212b2f87d922c86bf9c23f6e53b4fc87d3175ae9300a6",
+          "bytes": 12390,
+          "in_index": true,
+          "status": "MATCH"
+        },
+        {
+          "id": "auto_ab7b04ce66_r2",
+          "path": "harnesses/auto_ab7b04ce66_r2/EXPERIENCE.md",
+          "sha256": "f11a322ee0474ceeb1b802ab172b6bb0ea67fb9d53cbaef6dcf3e198195dc575",
+          "bytes": 7053,
+          "in_index": true,
+          "status": "MATCH"
+        },
+        {
+          "id": "auto_cca14a78c7_r2",
+          "path": "harnesses/auto_cca14a78c7_r2/EXPERIENCE.md",
+          "sha256": "acc8bb69698e3ab7ad12797f19f7aed4c96ff7640e7438c0c320ee556b87b706",
+          "bytes": 7554,
+          "in_index": true,
+          "status": "MATCH"
+        },
+        {
+          "id": "auto_d2c44fbf2c",
+          "path": "harnesses/auto_d2c44fbf2c/EXPERIENCE.md",
+          "sha256": "5ac2a99ce0a286289712d4dc64e082f8261634ffc5753f50be826027171b96aa",
+          "bytes": 5337,
+          "in_index": false,
+          "status": "STALE_ARCHIVED"
+        },
+        {
+          "id": "auto_d52463d325_r2",
+          "path": "harnesses/auto_d52463d325_r2/EXPERIENCE.md",
+          "sha256": "5ed472e56ba6375b83dd571780e67a3a0c93f3cf195034a8780539c7b08a5a1a",
+          "bytes": 8843,
+          "in_index": true,
+          "status": "MATCH"
+        },
+        {
+          "id": "auto_df99ef0323",
+          "path": "harnesses/auto_df99ef0323/EXPERIENCE.md",
+          "sha256": "2e0fce576a4a0442aa996c794a13b339060b1cd06cdcd06305c76032ba384f9a",
+          "bytes": 4102,
+          "in_index": true,
+          "status": "MATCH"
+        },
+        {
+          "id": "auto_e1652c41bd_r2",
+          "path": "harnesses/auto_e1652c41bd_r2/EXPERIENCE.md",
+          "sha256": "32cde02feaf832d5e00ddd786f1510f43f1cf28a5238471e77b9bb7ed6cae1d7",
+          "bytes": 7492,
+          "in_index": true,
+          "status": "MATCH"
+        },
+        {
+          "id": "auto_e4cdd9b42e",
+          "path": "harnesses/auto_e4cdd9b42e/EXPERIENCE.md",
+          "sha256": "494176385ff1484fd68e548fe826d7a2a4606f6aa2bc81d164cc663a293ac4b9",
+          "bytes": 12729,
+          "in_index": true,
+          "status": "MATCH"
+        },
+        {
+          "id": "auto_eedd1a66a2_r2",
+          "path": "harnesses/auto_eedd1a66a2_r2/EXPERIENCE.md",
+          "sha256": "032ae410f39e74b3c9f6d1d2a9e63f136f3c35bdfd21da0c884f10ded9e65292",
+          "bytes": 8141,
+          "in_index": true,
+          "status": "MATCH"
+        },
+        {
+          "id": "auto_f9d502fa44",
+          "path": "harnesses/auto_f9d502fa44/EXPERIENCE.md",
+          "sha256": "935b10c5768fbdff462c4d9c0dd6b120ddceed16f4d245785dfec70046509324",
+          "bytes": 4449,
+          "in_index": true,
+          "status": "MATCH"
+        },
+        {
+          "id": "ses_051a9acd7181",
+          "path": "harnesses/ses_051a9acd7181/EXPERIENCE.md",
+          "sha256": "1b9010b7091dd88a11da81a346338a5e5e355f6666800a7f8f65bb5d4f310611",
+          "bytes": 2373,
+          "in_index": true,
+          "status": "MATCH"
+        },
+        {
+          "id": "ses_a9a74ddcfe76",
+          "path": "harnesses/ses_a9a74ddcfe76/EXPERIENCE.md",
+          "sha256": "bc174bc430d0603cca1f16490874915f104094fc5094fb82f0fe1f1b3a20913f",
+          "bytes": 2424,
+          "in_index": true,
+          "status": "MATCH"
+        },
+        {
+          "id": "ses_b3e5fe1bf905",
+          "path": "harnesses/ses_b3e5fe1bf905/EXPERIENCE.md",
+          "sha256": "89100abf4555c811d013a77acfb3035b28eb594af24149dfcb68df36d126fee0",
+          "bytes": 2981,
+          "in_index": true,
+          "status": "MATCH"
+        }
+      ],
+      "error": null,
+      "unknown_reason": null
+    },
+    "teacher_library": {
+      "status": "MATCH",
+      "root_dir": "/data/aiops-qwen4/knowledge_teacher/candidate_experiences",
+      "index_path": "/data/aiops-qwen4/knowledge_teacher/candidate_experiences/INDEX.md",
+      "index_sha256": "02a2b1c45fdb5d27ec121a7a7da27ebc8a201dceb45703040a4a02201086f555",
+      "entry_count": 34,
+      "teacher_mcp_enabled": false,
+      "portal_live_accessible": true,
+      "error": null,
+      "unknown_reason": null
+    },
+    "reflection_capability": {
+      "live_session_reflect_mode": "native_task_scoped_only",
+      "live_session_reflect_http_status": 501,
+      "task_scoped_ppc_available": true,
+      "ppc_endpoint": "/api/harness/improve",
+      "automatic_reflection_enabled": true,
+      "automatic_admission_enabled": true,
+      "teacher_mcp_enabled": false,
+      "note": "HTTP 501 applies only to legacy POST /api/sessions/<id>/reflect (live_session_reflect); Automatic Reflection & Automatic Admission run live via AutoLearningStore."
+    }
+  }
+}
