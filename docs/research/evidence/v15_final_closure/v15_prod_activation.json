@@ -1,0 +1,403 @@
+{
+  "deployed_sha": "ebf31d898cc90de6e1d38dce9246b0e40ef8896d",
+  "process": "1122597 python3 -m runtime.web_server --host 0.0.0.0 --port 18000",
+  "env": [
+    "AIOPS_AUTO_LEARNING_AUTO_ADMIT=1",
+    "AIOPS_AUTO_LEARNING_REFLECTION=1"
+  ],
+  "learning_status": {
+    "ok": true,
+    "auto_reflection_enabled": true,
+    "model_driven": true,
+    "lossless_chunked_trace": true,
+    "auto_promote": true,
+    "auto_admit_enabled": true,
+    "requires_owner_admission": false,
+    "live_reflect_501_preserved": true,
+    "teacher_mcp_enabled": false,
+    "total_candidates": 30,
+    "stale_candidates": 3,
+    "counts_by_lifecycle_state": {
+      "FAILED_UNKNOWN": 22,
+      "ADMITTED": 7,
+      "STALE": 1
+    },
+    "reflected_sessions_count": 67,
+    "application_assessments_count": 1,
+    "recovery_required": false,
+    "recovery_error": null,
+    "last_watcher_error": null,
+    "per_session_errors": {
+      "ses_d595b5043ffenB1a2IZY62MCWb": "ValueError: Model output truncated or incomplete (finish_reason=length)"
+    },
+    "admission_policy": {
+      "candidate_storage": "/data/aiops-qwen4/auto_learning/candidates",
+      "trace_storage": "/data/aiops-qwen4/auto_learning/traces",
+      "target_library": "/data/aiops-qwen4/harness_library/aiops",
+      "sha256_verification_required": true,
+      "knowledge_verification_required": true,
+      "never_auto_promote_unverified": true
+    },
+    "context_capability": {
+      "model_id": "qwen4-35b-a3b-compact",
+      "context_limit": 262144,
+      "output_reserve": 16384,
+      "source": "strata_v1_models",
+      "context_verified": true
+    },
+    "contract_version": "v2.1"
+  },
+  "admitted_candidates": [
+    {
+      "candidate_id": "auto_3bf734bdbd",
+      "session_id": "ses_d59ce4790ffe8mqMhPrgup3S2h",
+      "category": "first_try_success",
+      "title": null,
+      "lifecycle_state": "ADMITTED",
+      "sha256": "b1522c04a2a0ee8619b998b8a9dd913ea991ed72fb453ee8f0efdf6d2a331555"
+    },
+    {
+      "candidate_id": "auto_d2c44fbf2c",
+      "session_id": "ses_d59ab99f2ffe5sNWWDLh61an8V",
+      "category": "first_try_success",
+      "title": null,
+      "lifecycle_state": "ADMITTED",
+      "sha256": "5ac2a99ce0a286289712d4dc64e082f8261634ffc5753f50be826027171b96aa"
+    },
+    {
+      "candidate_id": "auto_f9d502fa44",
+      "session_id": "ses_d59ab99fbffeCbJyXBIg478KZb",
+      "category": "first_try_success",
+      "title": null,
+      "lifecycle_state": "ADMITTED",
+      "sha256": "935b10c5768fbdff462c4d9c0dd6b120ddceed16f4d245785dfec70046509324"
+    },
+    {
+      "candidate_id": "auto_7b4eb15f8d",
+      "session_id": "ses_d54f216c7ffeDe7Mv5haioXZC5",
+      "category": "error_self_corrected",
+      "title": null,
+      "lifecycle_state": "ADMITTED",
+      "sha256": "dc3052e6e2f6f74330a02901ce3c78d6aa94233b089804f24b5a9c556b7354e7"
+    },
+    {
+      "candidate_id": "auto_5ff9b28a9f",
+      "session_id": "ses_d59568546fferPhV9JJvQsfRNT",
+      "category": "first_try_success",
+      "title": null,
+      "lifecycle_state": "ADMITTED",
+      "sha256": "1190a593a67cb523d8b1a84d73d2198bcf059f41420681d3705d82723d805086"
+    },
+    {
+      "candidate_id": "auto_00515ba765",
+      "session_id": "ses_d54ec3be4ffevjb0VFtrY0lm1r",
+      "category": "error_self_corrected",
+      "title": null,
+      "lifecycle_state": "ADMITTED",
+      "sha256": "3baf96ff9cdc3e2cc1aab86d9dcb0f9110f8ac81fa2807ca93e69c554285808f"
+    },
+    {
+      "candidate_id": "auto_df99ef0323",
+      "session_id": "ses_d54ea0717ffeHHJ75yhMchCzfI",
+      "category": "first_try_success",
+      "title": null,
+      "lifecycle_state": "ADMITTED",
+      "sha256": "2e0fce576a4a0442aa996c794a13b339060b1cd06cdcd06305c76032ba384f9a"
+    }
+  ],
+  "neutral_post_admit_session": {
+    "session_id": "ses_d54ae9d83ffexThoenI1cuRYyA",
+    "tools": [
+      {
+        "tool": "bash",
+        "input": {
+          "command": "ss -tln",
+          "description": "Listens TCP ports trên AI Host"
+        },
+        "status": "completed"
+      },
+      {
+        "tool": "bash",
+        "input": {
+          "command": "python3 -m runtime.inventory list",
+          "description": "Kiểm tra inventory endpoints"
+        },
+        "status": "completed"
+      },
+      {
+        "tool": "bash",
+        "input": {
+          "command": "curl -sS -m 5 -i http://127.0.0.1:18000/ ; echo \"EXIT=$?\"",
+          "description": "Probe HTTP trên cổng 18000"
+        },
+        "status": "completed"
+      },
+      {
+        "tool": "bash",
+        "input": {
+          "command": "ss -tlnp 'sport = :18000' ; docker ps --format '{{.Names}}\\t{{.Ports}}\\t{{.Status}}'",
+          "description": "Xác định process owning cổng 18000 và container"
+        },
+        "status": "completed"
+      }
+    ],
+    "final_text": "Cổng 18000 đang **sống và phản hồi tốt**:\n\n- Listener: `python3` (PID 1122597), listen trên `0.0.0.0:18000` — đây là web portal \"AIOps Local\" (BaseHTTP/0.6 Python 3.10.12), không nằm trong Inventory.\n- Probe HTTP: `GET /` trả về **HTTP 200 OK**, HTML đầy đủ, thời gian response nhanh.\n\nKết luận: dịch vụ Web Server trên cổng 18000 hoạt động bình thường."
+  },
+  "retrieval_evidence_items": [
+    {
+      "session_id": "ses_d5bb72381ffeCIaq7yFNtV3P7h",
+      "msg_id": "msg_2a448dca10010DCvyZYwsfgvTe",
+      "part_id": "prt_2a4491136001RZtCsWXWGLxocN",
+      "assessment_key": "ses_d5bb72381ffeCIaq7yFNtV3P7h:msg_2a448dca10010DCvyZYwsfgvTe:prt_2a4491136001RZtCsWXWGLxocN:8390e554",
+      "session_title": "V2-L5-C03-Exp-Retest",
+      "filePath": "/data/aiops-qwen4/harness_library/aiops/INDEX.md",
+      "discovery_status": "DISCOVERED",
+      "retrieval_status": "RETRIEVED",
+      "analysis_status": "UNKNOWN",
+      "evidence_references": [],
+      "contract_version": "v2.1",
+      "original_artifact_sha256": "UNKNOWN",
+      "read_time_artifact_sha256": "UNKNOWN",
+      "artifact_content_sha256": "UNKNOWN",
+      "tool_output_sha256": "304778cc23328efb34f497ca580ea4d10f89499c8443a7c2a020b051546407b7",
+      "current_disk_sha256": "fd6961f97929d188de18ffd37f32aeb86f48ae8a733424f29c1803152474bff9",
+      "normalized_text_sha256": "f8fef3c2bc315f9ea6f49a22f100a8a0177fe15560e6f3e39d29bb41e6c0401a",
+      "normalized_equivalence": false,
+      "cas_integrity_verified": false,
+      "normalized_range_match": false,
+      "range_content_match": "UNKNOWN",
+      "full_revision_verified": false,
+      "revision_status": "UNKNOWN",
+      "file_changed_since_read": "UNKNOWN",
+      "read_ranges": [
+        {
+          "start_line": 1,
+          "end_line": 18,
+          "total_lines": 18,
+          "truncated": false
+        }
+      ],
+      "artifact_size": 4815,
+      "read_coverage": {
+        "status": "READ",
+        "ranges": [
+          {
+            "start_line": 1,
+            "end_line": 18,
+            "total_lines": 18,
+            "truncated": false
+          }
+        ]
+      },
+      "provenance_note": "no_read_time_snapshot",
+      "output_bytes": 1839,
+      "application_status": "UNKNOWN",
+      "demonstrated_benefit": null,
+      "assessment_reason": "Awaiting background/explicit Model assessment for current session revision."
+    },
+    {
+      "session_id": "ses_d5bb72381ffeCIaq7yFNtV3P7h",
+      "msg_id": "msg_2a4491367001ZFatSpB08ZngXk",
+      "part_id": "prt_2a44923f8001Elf5Pgg9mCh1X0",
+      "assessment_key": "ses_d5bb72381ffeCIaq7yFNtV3P7h:msg_2a4491367001ZFatSpB08ZngXk:prt_2a44923f8001Elf5Pgg9mCh1X0:69dcb187",
+      "session_title": "V2-L5-C03-Exp-Retest",
+      "filePath": "/data/aiops-qwen4/harness_library/aiops/harnesses/ses_051a9acd7181/EXPERIENCE.md",
+      "discovery_status": "RETRIEVED",
+      "retrieval_status": "RETRIEVED",
+      "analysis_status": "UNKNOWN",
+      "evidence_references": [],
+      "contract_version": "v2.1",
+      "original_artifact_sha256": "UNKNOWN",
+      "read_time_artifact_sha256": "UNKNOWN",
+      "artifact_content_sha256": "UNKNOWN",
+      "tool_output_sha256": "cff9e9185c5fe577e7f0f1cd6cc61a80a5b79b3e6469ef0eb128f0eab0bf16b4",
+      "current_disk_sha256": "1b9010b7091dd88a11da81a346338a5e5e355f6666800a7f8f65bb5d4f310611",
+      "normalized_text_sha256": "36eba57ac8fab7e3e3c57961f9a5848533220cf5328ef570c24da9725a3d665c",
+      "normalized_equivalence": true,
+      "cas_integrity_verified": false,
+      "normalized_range_match": false,
+      "range_content_match": "UNKNOWN",
+      "full_revision_verified": false,
+      "revision_status": "UNKNOWN",
+      "file_changed_since_read": "UNKNOWN",
+      "read_ranges": [
+        {
+          "start_line": 1,
+          "end_line": 9,
+          "total_lines": 9,
+          "truncated": false
+        }
+      ],
+      "artifact_size": 2373,
+      "read_coverage": {
+        "status": "READ",
+        "ranges": [
+          {
+            "start_line": 1,
+            "end_line": 9,
+            "total_lines": 9,
+            "truncated": false
+          }
+        ]
+      },
+      "provenance_note": "no_read_time_snapshot",
+      "output_bytes": 2563,
+      "application_status": "UNKNOWN",
+      "demonstrated_benefit": null,
+      "assessment_reason": "Awaiting background/explicit Model assessment for current session revision."
+    },
+    {
+      "session_id": "ses_d5bbe3c2cffeSGVKSbfzxLr39N",
+      "msg_id": "msg_2a441c3f5001n6ILJ6fn3bL5bG",
+      "part_id": "prt_2a441fa2f0016K1mkk4wDltv27",
+      "assessment_key": "ses_d5bbe3c2cffeSGVKSbfzxLr39N:msg_2a441c3f5001n6ILJ6fn3bL5bG:prt_2a441fa2f0016K1mkk4wDltv27:8390e554",
+      "session_title": "V2-L5-C03-WithExperience",
+      "filePath": "/data/aiops-qwen4/harness_library/aiops/INDEX.md",
+      "discovery_status": "DISCOVERED",
+      "retrieval_status": "RETRIEVED",
+      "analysis_status": "UNKNOWN",
+      "evidence_references": [],
+      "contract_version": "v2.1",
+      "original_artifact_sha256": "UNKNOWN",
+      "read_time_artifact_sha256": "UNKNOWN",
+      "artifact_content_sha256": "UNKNOWN",
+      "tool_output_sha256": "304778cc23328efb34f497ca580ea4d10f89499c8443a7c2a020b051546407b7",
+      "current_disk_sha256": "fd6961f97929d188de18ffd37f32aeb86f48ae8a733424f29c1803152474bff9",
+      "normalized_text_sha256": "f8fef3c2bc315f9ea6f49a22f100a8a0177fe15560e6f3e39d29bb41e6c0401a",
+      "normalized_equivalence": false,
+      "cas_integrity_verified": false,
+      "normalized_range_match": false,
+      "range_content_match": "UNKNOWN",
+      "full_revision_verified": false,
+      "revision_status": "UNKNOWN",
+      "file_changed_since_read": "UNKNOWN",
+      "read_ranges": [
+        {
+          "start_line": 1,
+          "end_line": 18,
+          "total_lines": 18,
+          "truncated": false
+        }
+      ],
+      "artifact_size": 4815,
+      "read_coverage": {
+        "status": "READ",
+        "ranges": [
+          {
+            "start_line": 1,
+            "end_line": 18,
+            "total_lines": 18,
+            "truncated": false
+          }
+        ]
+      },
+      "provenance_note": "no_read_time_snapshot",
+      "output_bytes": 1839,
+      "application_status": "UNKNOWN",
+      "demonstrated_benefit": null,
+      "assessment_reason": "Awaiting background/explicit Model assessment for current session revision."
+    },
+    {
+      "session_id": "ses_d5bbe3c2cffeSGVKSbfzxLr39N",
+      "msg_id": "msg_2a441fc0b001U7UgWoocZMfMa4",
+      "part_id": "prt_2a4420fd1001zvNa5e3ym27EEz",
+      "assessment_key": "ses_d5bbe3c2cffeSGVKSbfzxLr39N:msg_2a441fc0b001U7UgWoocZMfMa4:prt_2a4420fd1001zvNa5e3ym27EEz:69dcb187",
+      "session_title": "V2-L5-C03-WithExperience",
+      "filePath": "/data/aiops-qwen4/harness_library/aiops/harnesses/ses_051a9acd7181/EXPERIENCE.md",
+      "discovery_status": "RETRIEVED",
+      "retrieval_status": "RETRIEVED",
+      "analysis_status": "UNKNOWN",
+      "evidence_references": [],
+      "contract_version": "v2.1",
+      "original_artifact_sha256": "UNKNOWN",
+      "read_time_artifact_sha256": "UNKNOWN",
+      "artifact_content_sha256": "UNKNOWN",
+      "tool_output_sha256": "cff9e9185c5fe577e7f0f1cd6cc61a80a5b79b3e6469ef0eb128f0eab0bf16b4",
+      "current_disk_sha256": "1b9010b7091dd88a11da81a346338a5e5e355f6666800a7f8f65bb5d4f310611",
+      "normalized_text_sha256": "36eba57ac8fab7e3e3c57961f9a5848533220cf5328ef570c24da9725a3d665c",
+      "normalized_equivalence": true,
+      "cas_integrity_verified": false,
+      "normalized_range_match": false,
+      "range_content_match": "UNKNOWN",
+      "full_revision_verified": false,
+      "revision_status": "UNKNOWN",
+      "file_changed_since_read": "UNKNOWN",
+      "read_ranges": [
+        {
+          "start_line": 1,
+          "end_line": 9,
+          "total_lines": 9,
+          "truncated": false
+        }
+      ],
+      "artifact_size": 2373,
+      "read_coverage": {
+        "status": "READ",
+        "ranges": [
+          {
+            "start_line": 1,
+            "end_line": 9,
+            "total_lines": 9,
+            "truncated": false
+          }
+        ]
+      },
+      "provenance_note": "no_read_time_snapshot",
+      "output_bytes": 2563,
+      "application_status": "UNKNOWN",
+      "demonstrated_benefit": null,
+      "assessment_reason": "Awaiting background/explicit Model assessment for current session revision."
+    },
+    {
+      "session_id": "ses_d5cc90cfcffezmADjP4Oo2duA2",
+      "msg_id": "msg_2a336f323001LjAnU3RcStV6EW",
+      "part_id": "prt_2a33777c8001p63lmx16KCaQbz",
+      "assessment_key": "ses_d5cc90cfcffezmADjP4Oo2duA2:msg_2a336f323001LjAnU3RcStV6EW:prt_2a33777c8001p63lmx16KCaQbz:8390e554",
+      "session_title": "BB-Closure-Portal-Live-Investigate",
+      "filePath": "/data/aiops-qwen4/harness_library/aiops/INDEX.md",
+      "discovery_status": "DISCOVERED",
+      "retrieval_status": "RETRIEVED",
+      "analysis_status": "UNKNOWN",
+      "evidence_references": [],
+      "contract_version": "v2.1",
+      "original_artifact_sha256": "UNKNOWN",
+      "read_time_artifact_sha256": "UNKNOWN",
+      "artifact_content_sha256": "UNKNOWN",
+      "tool_output_sha256": "304778cc23328efb34f497ca580ea4d10f89499c8443a7c2a020b051546407b7",
+      "current_disk_sha256": "fd6961f97929d188de18ffd37f32aeb86f48ae8a733424f29c1803152474bff9",
+      "normalized_text_sha256": "f8fef3c2bc315f9ea6f49a22f100a8a0177fe15560e6f3e39d29bb41e6c0401a",
+      "normalized_equivalence": false,
+      "cas_integrity_verified": false,
+      "normalized_range_match": false,
+      "range_content_match": "UNKNOWN",
+      "full_revision_verified": false,
+      "revision_status": "UNKNOWN",
+      "file_changed_since_read": "UNKNOWN",
+      "read_ranges": [
+        {
+          "start_line": 1,
+          "end_line": 18,
+          "total_lines": 18,
+          "truncated": false
+        }
+      ],
+      "artifact_size": 4815,
+      "read_coverage": {
+        "status": "READ",
+        "ranges": [
+          {
+            "start_line": 1,
+            "end_line": 18,
+            "total_lines": 18,
+            "truncated": false
+          }
+        ]
+      },
+      "provenance_note": "no_read_time_snapshot",
+      "output_bytes": 1839,
+      "application_status": "UNKNOWN",
+      "demonstrated_benefit": null,
+      "assessment_reason": "Awaiting background/explicit Model assessment for current session revision."
+    }
+  ]
+}
