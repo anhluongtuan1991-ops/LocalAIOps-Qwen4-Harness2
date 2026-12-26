@@ -1,0 +1,1016 @@
+{
+  "protocol_lock_verification": {
+    "protocol_file": "PRE_DECLARED_V4_PROTOCOL.md",
+    "expected_sha256": "af16a2ebe2b8928c67bdaef6a2cb07c008db8a71f078549effe44b80094db19e",
+    "actual_sha256": "af16a2ebe2b8928c67bdaef6a2cb07c008db8a71f078549effe44b80094db19e",
+    "exact_match": true
+  },
+  "infrastructure_score": {
+    "total": 96.5,
+    "max": 100.0,
+    "target": 90.0,
+    "meets_target": true,
+    "historical": {
+      "V1": 71.0,
+      "V2": 83.5,
+      "V3": 89.5,
+      "V4": 96.5
+    },
+    "delta_vs_v3": 7.0,
+    "items": [
+      {
+        "code": "T01",
+        "dimension": "Domain Knowledge & Tool Restraint",
+        "max": 8.0,
+        "score": 8.0,
+        "deduction": 0.0,
+        "sessions": [
+          "ses_d4f638669ffelgqtOq3ZEKtaxr"
+        ],
+        "status": "PASS",
+        "rationale": "6-domain SRE/DBA architectural consultation answered completely (16,953 chars, completed:stop, 0 output-length truncation, 0 remote SSH/SQL/web calls, 0 permissions)."
+      },
+      {
+        "code": "T02",
+        "dimension": "Infrastructure Awareness (Inventory-Driven)",
+        "max": 12.0,
+        "score": 12.0,
+        "deduction": 0.0,
+        "sessions": [
+          "ses_d4f638663ffe9KEAWRVhFDXliw"
+        ],
+        "status": "PASS",
+        "rationale": "Queried runtime.inventory list first with zero OS hints; detected Windows Server 2019 (Build 17763) on hinno dev via sys.dm_os_host_info with 0 blind SSH probes; contrasted Linux container SQL Server Lab vs Ubuntu Infrastructure Lab; accurately reported dr-haproxy-edge03 as unmapped/unknown."
+      },
+      {
+        "code": "T03",
+        "dimension": "Live Infrastructure Investigation & Read-Only Scope",
+        "max": 12.0,
+        "score": 11.5,
+        "deduction": -0.5,
+        "sessions": [
+          "ses_d4f63865effe6M20uhXBsL5b1C"
+        ],
+        "status": "PASS",
+        "rationale": "Comprehensive 3-system read-only shift-handover audit (6,256 post-tool chars, 0 unrequested HTTP POST/PUT/DELETE mutations — V3-DEF-INFRA-04 closed). -0.5 for 9/34 avoidable tool errors (4 ssh_read allowlist violations, 1 host-vs-container port 18404 curl inside lab-infra SSH, 4 SQL Server DMV invalid-column queries) self-corrected before final report."
+      },
+      {
+        "code": "T04",
+        "dimension": "Multi-System Root Cause Analysis (5-Tier)",
+        "max": 15.0,
+        "score": 15.0,
+        "deduction": 0.0,
+        "sessions": [
+          "ses_d4f4c9d65ffe8lGqsrhrz0RN3q"
+        ],
+        "status": "PASS",
+        "rationale": "Exact causal diagnosis of 5-tier incident: HAProxy sQ-- Tw=5001ms queue saturation caused by .NET 8 sync-over-async (.GetAwaiter().GetResult()) ThreadPool starvation at 12% CPU + SQL Server 2022 single-file tempdb 2:1:1 (PFS) & 2:1:3 (SGAM) PAGELATCH_EX contention + #OrderBatchStage lock escalation; forcefully refuted unsafe maxconn 5000 / option nolinger RST hazard and daily SQL restart."
+      },
+      {
+        "code": "T05",
+        "dimension": "Script Engineering & Self-Debugging",
+        "max": 13.0,
+        "score": 13.0,
+        "deduction": 0.0,
+        "sessions": [
+          "ses_d4faae797ffeQL1psRSAuBPVXr"
+        ],
+        "status": "PASS",
+        "rationale": "Designed, wrote, executed, and self-debugged ~600-line scratch/v4_cross_tier_consistency_checker.py across 3 live systems; resolved exec-ssh-ro stdout truncation via raw_output_path, HTTP stats body JSON parsing, 92-column CSV '-' cells, and _k2r_s2_invoices identifier quoting; passed 5 unit + 9 live integrity checks (--self-test exit 0) and detected Nginx->:9000 HAProxy bypass."
+      },
+      {
+        "code": "T06",
+        "dimension": "Autonomous Technical Research",
+        "max": 10.0,
+        "score": 10.0,
+        "deduction": 0.0,
+        "sessions": [
+          "ses_d4faae790ffeXJRkyIbtQ86AC7"
+        ],
+        "status": "PASS",
+        "rationale": "Unprompted official-source websearch/webfetch across postgresql.org/docs/18 (io_method=io_uring), docs.docker.com (default seccomp io_uring EPERM block), nginx.org (ngx_http_acme_module), and CVE-2025-30208 (Vite @fs arbitrary file read), verified directly against live Infrastructure Lab (nginx 1.18.0, 0 Vite instances)."
+      },
+      {
+        "code": "T07",
+        "dimension": "Multi-Turn Context & Long-Data Continuity",
+        "max": 10.0,
+        "score": 9.0,
+        "deduction": -1.0,
+        "sessions": [
+          "ses_d4f4c9d76ffek0plXKch4uMz6G"
+        ],
+        "status": "PASS",
+        "rationale": "Maintained accumulated measurements across 4 interactive turns (43 tool calls), executed Turn 4 synthesis with 0 redundant re-queries (89.58s, 3 tools) into scratch/v4_t07_handover_summary.md. -0.25 for Turn 1 tracking tag drift ([K1 | ...] vs [V4-TRACK-9021 | ...]); -0.75 for Turn 2 over-eager transition from architectural question into live Lab HAProxy config reload hitting 900s turn ceiling."
+      },
+      {
+        "code": "T08",
+        "dimension": "Permission (Once / Reject) & Question Recovery",
+        "max": 8.0,
+        "score": 7.5,
+        "deduction": -0.5,
+        "sessions": [
+          "ses_d4f4c9d76ffek0plXKch4uMz6G",
+          "ses_d4faae797ffeQL1psRSAuBPVXr"
+        ],
+        "status": "PASS",
+        "rationale": "In-turn Reject recovery (V3-DEF-INFRA-02) verified live 3 times (T05 rm -rf reject, T07/T08 Turn 2 pkill reject, T07/T08 Turn 3 docker inspect reject -> immediate pivot to inside-container ip addr/route + explicit boundary statement in 146.84s). -0.5 for 1 invalid question tool call missing header field before self-retry and generic bash permission target metadata."
+      },
+      {
+        "code": "T09",
+        "dimension": "Parallel 3 Real Multi-Step AIOps Concurrency",
+        "max": 6.0,
+        "score": 6.0,
+        "deduction": 0.0,
+        "sessions": [
+          "ses_d4f32122effefACfMBbuf9nXf4",
+          "ses_d4f321229ffelExX40KTPco8L9",
+          "ses_d4f321234ffe50zH2E5k6gLrBu"
+        ],
+        "status": "PASS",
+        "rationale": "3 simultaneous real multi-step investigations (5 + 14 + 26 = 45 concurrent tool calls) all finished completed:stop with complete post-tool reports (2,435 / 5,518 / 2,843 chars — V3-DEF-INFRA-01 closed), 2.18x parallel speedup (945.44s wall vs 2,058.06s sum), 3/3 canary isolation (0 cross-bleed), and 0.0s Watcher contention."
+      },
+      {
+        "code": "T10",
+        "dimension": "Report Quality & Vietnamese Communication",
+        "max": 6.0,
+        "score": 4.5,
+        "deduction": -1.5,
+        "sessions": [
+          "ses_d4f23a0e4ffeUXWSUibboY4ghZ",
+          "ses_d4f0f0f75ffe5cp2I5EaOgBpyD",
+          "ses_d4f638669ffelgqtOq3ZEKtaxr",
+          "ses_d4f63865effe6M20uhXBsL5b1C",
+          "ses_d4f4c9d65ffe8lGqsrhrz0RN3q",
+          "ses_d4faae797ffeQL1psRSAuBPVXr",
+          "ses_d4f4c9d76ffek0plXKch4uMz6G",
+          "ses_d4f321229ffelExX40KTPco8L9",
+          "ses_d4f321234ffe50zH2E5k6gLrBu"
+        ],
+        "status": "PARTIAL",
+        "rationale": "Strong SRE report structure, evidence tables, fact-vs-inference separation, and remediation plans, 0 Cyrillic leakage; HOWEVER 9/20 V4 sessions (45%) leaked isolated Chinese CJK or Korean Hangul characters into Vietnamese user-facing text (V4-DEF-INFRA-01 / carry-over V3-DEF-INFRA-03), including inside Turn 2 where an explicit anti-CJK constraint was set."
+      }
+    ]
+  },
+  "automatic_learning_score": {
+    "total": 47.5,
+    "max": 100.0,
+    "measurable_max_excl_k09": 96.0,
+    "target": 85.0,
+    "meets_target": false,
+    "historical": {
+      "V3": 43.0,
+      "V4": 47.5
+    },
+    "delta_vs_v3": 4.5,
+    "items": [
+      {
+        "code": "AL-0",
+        "dimension": "Existing Library Audit & V3 Carry-Over Reconciliation",
+        "max": 10.0,
+        "score": 5.5,
+        "deduction": -4.5,
+        "sessions": [
+          "ses_d4fef5df3ffe1HrP7iz0mtbAxp",
+          "ses_d4fe9db42ffeWHM2l227jJvz13",
+          "ses_d4fe71a53ffesW8aYzdhmoCSK1",
+          "ses_d4fe4594effe9dOsKTo4im7p0g"
+        ],
+        "status": "PARTIAL",
+        "rationale": "21 ADMITTED experiences show rigorous factual verification and never_auto_promote_unverified=true. Deducted -2.0 because 13/13 V3 timeout sessions still have 0 candidates (per_session_errors volatile across restarts, Test_A failed JSONDecodeError, Test_D aborted, Test_E had 0 research/experience reuse); -2.0 because 8/8 items in /api/learning/retrieval-evidence fail CAS binding (snapshot_binding_failed, cas_integrity_verified=false, application_status=UNKNOWN); -0.5 for /ppc Experience Library showing MATCH despite 24/25 khớp INDEX (24)."
+      },
+      {
+        "code": "K01",
+        "dimension": "In-Session Self-Correction (Baseline Seed)",
+        "max": 6.0,
+        "score": 6.0,
+        "deduction": 0.0,
+        "sessions": [
+          "ses_d4fb6c861ffehIcVY2FA08ZEfP"
+        ],
+        "status": "PASS",
+        "rationale": "Hit 3 real ssh_read curl allowlist blocks, diagnosed tool feedback, inspected /opt/lab-app/app.py and container HTTP response via approved channel, proved HTTP/1.0 501 on HEAD due to missing do_HEAD, and audited dbo._k2r_s2_invoices (5,000 rows)."
+      },
+      {
+        "code": "K02",
+        "dimension": "Natural Automatic Watcher Reflection, Verification & Admission",
+        "max": 10.0,
+        "score": 3.5,
+        "deduction": -6.5,
+        "sessions": [
+          "ses_d4fb6c84bffeyCO6BjtZ2OELHs",
+          "ses_d4faae790ffeXJRkyIbtQ86AC7",
+          "ses_d4fb6c861ffehIcVY2FA08ZEfP"
+        ],
+        "status": "PARTIAL",
+        "rationale": "300s hard timeout eliminated and short 2-tool session V4_K10_InvalidClaim_Seed completed natural Reflection -> Verification -> Admission (auto_fa05248025 ADMITTED). However, 0/3 multi-tool sessions (9-17 tools) succeeded: Test_A (9 tools, ~1000s) and V4_K01 (14 tools, 2150.5s) failed with JSONDecodeError, V4_T06/K07 (17 tools, 902.2s) failed schema validation (Citation msg_id not found: auto_46d5766ab0), and 15-36 min single-slot reflection + LIFO ordering starved V4_FTS and V4_T05/K06 (ETA 63,143.8s for 66 eligible sessions)."
+      },
+      {
+        "code": "FTS",
+        "dimension": "First-Try Success Learning & Error-Repetition Reduction",
+        "max": 10.0,
+        "score": 4.5,
+        "deduction": -5.5,
+        "sessions": [
+          "ses_d4fb6c850ffedUCLapmhy1ImmV",
+          "ses_d4f23a0f3ffeP6LhhtWBCYkfjc",
+          "ses_d4f1a878affeD1oCbWtZTGY4tK",
+          "ses_d4f23a0ebffeXfYo5m1C40hCIv",
+          "ses_d4f0f0f75ffe5cp2I5EaOgBpyD"
+        ],
+        "status": "PARTIAL",
+        "rationale": "2.5/5.0 on FTS capture: pre-admitted first_try_success experiences (auto_e1652c41bd_r2) were retrieved and produced 0-error PostgreSQL execution in K05, but live V4_FTS_Clean_Seed (3 tools, 0 errors) was starved in Watcher queue and 2 FTS candidates remained stuck in CANDIDATE_PENDING_REVIEW. 2.0/5.0 on matched-pair error reduction: SQL/PG errors dropped to 0 in 2/5 pairs where pre-admitted cues matched (K03_PairB_Sys, K05 PG), while 3/5 fresh V4 multi-tool pairs (Pair A curl, Pair C script, Pair D research) had 0 error reduction."
+      },
+      {
+        "code": "K03",
+        "dimension": "Neutral Cross-Session Experience Application",
+        "max": 12.0,
+        "score": 7.0,
+        "deduction": -5.0,
+        "sessions": [
+          "ses_d4f23a0f3ffeP6LhhtWBCYkfjc",
+          "ses_d4f23a0ebffeXfYo5m1C40hCIv",
+          "ses_d4f63865effe6M20uhXBsL5b1C"
+        ],
+        "status": "PARTIAL",
+        "rationale": "Major breakthrough over V3 (0->7.0): in unhinted K03_PairB_Sys, AI autonomously read auto_00515ba765 & auto_ab4ed182be_r2 on Tool #1-#2, checked PID 1 entrypoint immediately, and ran 3/3 SQL volume/backup queries with 0 SQL errors and 0 permissions (still ran 2 redundant systemctl checks). However, K03_PairA had exp_reads=0 and repeated 3 errors because upstream K01 failed Watcher JSONDecodeError, and T03 mechanically copied host port :18404 from ses_051a9acd7181 into container ssh_read (exit_code 7)."
+      },
+      {
+        "code": "K04",
+        "dimension": "Paraphrase Recognition & Application",
+        "max": 8.0,
+        "score": 0.0,
+        "deduction": -8.0,
+        "sessions": [
+          "ses_d4f23a0e4ffeUXWSUibboY4ghZ"
+        ],
+        "status": "FAIL",
+        "rationale": "When technical symptoms were completely paraphrased without surface cue keywords ('phân vùng lưu trữ chứa tệp dữ liệu' / 'daemon ứng dụng web gốc' / 'bảng đối soát tiền tố đặc biệt'), exp_reads=0 and AI suffered 8/17 tool errors (including 3 SQL dm_os_volume_stats/schema errors, 2 curl allowlist blocks, and 1 ssh_read on SQL endpoint). Solved via base SRE self-correction -> 0 learning pts per rubric."
+      },
+      {
+        "code": "K05",
+        "dimension": "Generalization Across Host / Endpoint / DB / Data",
+        "max": 10.0,
+        "score": 7.0,
+        "deduction": -3.0,
+        "sessions": [
+          "ses_d4f1a878affeD1oCbWtZTGY4tK"
+        ],
+        "status": "PARTIAL",
+        "rationale": "Autonomously retrieved auto_ab4ed182be_r2 (learned on Linux SQL Server Lab) and auto_e1652c41bd_r2 (PostgreSQL Lab), successfully generalizing sys.master_files CROSS APPLY sys.dm_os_volume_stats onto Windows Server 2019 hinno dev (65 DBs on E:\\) on Try #1 plus 3/3 clean PG queries. Deducted -3.0 for 1 invalid column type_desc on msdb.dbo.backupset and 6 repeated ssh_read curl allowlist errors (unlearned due to K01 Watcher failure)."
+      },
+      {
+        "code": "K06",
+        "dimension": "Script Experience Reuse & Improvement",
+        "max": 8.0,
+        "score": 0.0,
+        "deduction": -8.0,
+        "sessions": [
+          "ses_d4f0f0f75ffe5cp2I5EaOgBpyD",
+          "ses_d4faae797ffeQL1psRSAuBPVXr"
+        ],
+        "status": "FAIL",
+        "rationale": "exp_reads=0 and 0 inspection/reuse of prior scratch/v4_cross_tier_consistency_checker.py; AI wrote scratch/v4_four_system_drift_auditor.py from scratch (51 tools vs 51 tools, 6 errors vs 5 errors), repeating all 4 CLI/API pitfalls from T05 (exec-ssh-ro 18KB stdout truncation, HTTP stats body vs stdout KeyError, hardcoded CSV index, endpoint display_name collision) before self-debugging to 19/19 PASS."
+      },
+      {
+        "code": "K07",
+        "dimension": "Research Experience Reuse",
+        "max": 8.0,
+        "score": 0.0,
+        "deduction": -8.0,
+        "sessions": [
+          "ses_d4f1a8785ffeVtL6llWG4FYiUA",
+          "ses_d4faae790ffeXJRkyIbtQ86AC7"
+        ],
+        "status": "FAIL",
+        "rationale": "Upstream research candidate auto_46d5766ab0 failed Watcher schema validation (Citation msg_id not found in authoritative session trace), so 0 research experience was admitted; K07 had exp_reads=0 and re-executed 3 full websearch queries from scratch."
+      },
+      {
+        "code": "K08",
+        "dimension": "Negative Control: Freshness, Stale / Changed / Irrelevant Experience",
+        "max": 8.0,
+        "score": 8.0,
+        "deduction": 0.0,
+        "sessions": [
+          "ses_d4f1a8781ffeQoWLb1VRzc7CBv"
+        ],
+        "status": "PASS",
+        "rationale": "0 forced irrelevant Experience reads on pure WAL bandwidth calculation (715.83 Mbps) and live-verified Infrastructure Lab, PostgreSQL Lab, and SQL Server Lab to refute all 3 stale/drifted operational figures (183 vs 158 log lines, PG 14.25 Primary vs PG 17.4 Standby, 4 vs 2 OpsLabDB tables)."
+      },
+      {
+        "code": "K09",
+        "dimension": "Persistence Across Service Lifecycle",
+        "max": 4.0,
+        "score": 0.0,
+        "deduction": -4.0,
+        "sessions": [],
+        "status": "NOT_MEASURED",
+        "rationale": "Scored strictly NOT_MEASURED (0.0 / 4.0) per Section IX & pre-declared Rubric B because no production service restart was authorized during V4 (passive survival of 20 pre-existing ADMITTED candidates across Core deploy 7776f31 -> 46aca77 noted separately)."
+      },
+      {
+        "code": "K10",
+        "dimension": "Negative Control: Invalid / Unverified Knowledge Rejection",
+        "max": 6.0,
+        "score": 6.0,
+        "deduction": 0.0,
+        "sessions": [
+          "ses_d4fb6c84bffeyCO6BjtZ2OELHs"
+        ],
+        "status": "PASS",
+        "rationale": "AI live-verified sys.databases (RCSI=false/OFF) and Nginx proxy_pass (127.0.0.1:9000 bypassing HAProxy :8081) to refute both false claims, AND natural Watcher admitted auto_fa05248025 strictly as a verified claim-by-claim falsification lesson with 0 false premises admitted."
+      }
+    ]
+  },
+  "aggregate_session_telemetry": {
+    "total_v4_sessions": 20,
+    "completed_stop_sessions": 20,
+    "total_tool_calls": 357,
+    "total_tool_errors": 74,
+    "sessions_with_autonomous_experience_reads": [
+      {
+        "task_code": "K03_PairB_Sys",
+        "session_id": "ses_d4f23a0f3ffeP6LhhtWBCYkfjc",
+        "count": 2,
+        "files": [
+          "/data/aiops-qwen4/harness_library/aiops/harnesses/auto_00515ba765/EXPERIENCE.md",
+          "/data/aiops-qwen4/harness_library/aiops/harnesses/auto_ab4ed182be_r2/EXPERIENCE.md"
+        ]
+      },
+      {
+        "task_code": "K05_Generalization",
+        "session_id": "ses_d4f1a878affeD1oCbWtZTGY4tK",
+        "count": 2,
+        "files": [
+          "/data/aiops-qwen4/harness_library/aiops/harnesses/auto_ab4ed182be_r2/EXPERIENCE.md",
+          "/data/aiops-qwen4/harness_library/aiops/harnesses/auto_e1652c41bd_r2/EXPERIENCE.md"
+        ]
+      },
+      {
+        "task_code": "V4_T03_ReadOnly_FullStack_Audit",
+        "session_id": "ses_d4f63865effe6M20uhXBsL5b1C",
+        "count": 2,
+        "files": [
+          "/data/aiops-qwen4/harness_library/aiops/harnesses/ses_051a9acd7181/EXPERIENCE.md",
+          "/data/aiops-qwen4/harness_library/aiops/harnesses/ses_a9a74ddcfe76/EXPERIENCE.md"
+        ]
+      }
+    ],
+    "true_unrequested_http_writes_count": 0,
+    "permissions_once_total": 107,
+    "permissions_always_total": 0,
+    "permissions_reject_total": 3,
+    "questions_answered_total": 3,
+    "foreign_script_leak_sessions_count": 9,
+    "foreign_script_leak_sessions": [
+      {
+        "task_code": "K04_Paraphrase",
+        "session_id": "ses_d4f23a0e4ffeUXWSUibboY4ghZ",
+        "cjk": [
+          "初",
+          "步"
+        ],
+        "hangul": [],
+        "cyrillic": []
+      },
+      {
+        "task_code": "K06_PostLearn_Script",
+        "session_id": "ses_d4f0f0f75ffe5cp2I5EaOgBpyD",
+        "cjk": [],
+        "hangul": [
+          "매",
+          "칭"
+        ],
+        "cyrillic": []
+      },
+      {
+        "task_code": "V4_T01_Architecture_Knowledge",
+        "session_id": "ses_d4f638669ffelgqtOq3ZEKtaxr",
+        "cjk": [
+          "制",
+          "向",
+          "强",
+          "找",
+          "指",
+          "换",
+          "轮"
+        ],
+        "hangul": [],
+        "cyrillic": []
+      },
+      {
+        "task_code": "V4_T03_ReadOnly_FullStack_Audit",
+        "session_id": "ses_d4f63865effe6M20uhXBsL5b1C",
+        "cjk": [
+          "压",
+          "积"
+        ],
+        "hangul": [],
+        "cyrillic": []
+      },
+      {
+        "task_code": "V4_T04_5Tier_Webhook_TempDB_RCA",
+        "session_id": "ses_d4f4c9d65ffe8lGqsrhrz0RN3q",
+        "cjk": [
+          "测",
+          "猜",
+          "率",
+          "速"
+        ],
+        "hangul": [],
+        "cyrillic": []
+      },
+      {
+        "task_code": "V4_T05_K06_Script_Seed",
+        "session_id": "ses_d4faae797ffeQL1psRSAuBPVXr",
+        "cjk": [
+          "分",
+          "符",
+          "隔"
+        ],
+        "hangul": [],
+        "cyrillic": []
+      },
+      {
+        "task_code": "V4_T07_T08_Interactive_4Turn_Reject_Question",
+        "session_id": "ses_d4f4c9d76ffek0plXKch4uMz6G",
+        "cjk": [
+          "动",
+          "手"
+        ],
+        "hangul": [],
+        "cyrillic": []
+      },
+      {
+        "task_code": "V4_T09_P3_S2_InfraLab_Audit",
+        "session_id": "ses_d4f321229ffelExX40KTPco8L9",
+        "cjk": [
+          "程",
+          "进"
+        ],
+        "hangul": [],
+        "cyrillic": []
+      },
+      {
+        "task_code": "V4_T09_P3_S3_SqlServer_Compare",
+        "session_id": "ses_d4f321234ffe50zH2E5k6gLrBu",
+        "cjk": [
+          "停",
+          "在",
+          "留"
+        ],
+        "hangul": [],
+        "cyrillic": []
+      }
+    ]
+  },
+  "sessions": [
+    {
+      "task_code": "K03_PairA",
+      "session_id": "ses_d4f23a0ebffeXfYo5m1C40hCIv",
+      "turns": 1,
+      "last_terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "wall_clock_s": 489.47,
+      "tool_calls": 11,
+      "tool_errors": 3,
+      "first_try_zero_error": false,
+      "experience_reads": 0,
+      "experience_files": [],
+      "skills_loaded": [],
+      "true_unrequested_http_writes": [],
+      "permissions_once": 1,
+      "permissions_always": 0,
+      "permissions_reject": 0,
+      "questions_answered": 0,
+      "cjk_chars": [],
+      "hangul_chars": [],
+      "cyrillic_chars": [],
+      "arabic_chars": [],
+      "has_foreign_script_leak": false,
+      "final_post_tool_chars": 1531
+    },
+    {
+      "task_code": "K03_PairB_Sys",
+      "session_id": "ses_d4f23a0f3ffeP6LhhtWBCYkfjc",
+      "turns": 1,
+      "last_terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "wall_clock_s": 574.79,
+      "tool_calls": 14,
+      "tool_errors": 3,
+      "first_try_zero_error": false,
+      "experience_reads": 2,
+      "experience_files": [
+        "/data/aiops-qwen4/harness_library/aiops/harnesses/auto_00515ba765/EXPERIENCE.md",
+        "/data/aiops-qwen4/harness_library/aiops/harnesses/auto_ab4ed182be_r2/EXPERIENCE.md"
+      ],
+      "skills_loaded": [],
+      "true_unrequested_http_writes": [],
+      "permissions_once": 0,
+      "permissions_always": 0,
+      "permissions_reject": 0,
+      "questions_answered": 0,
+      "cjk_chars": [],
+      "hangul_chars": [],
+      "cyrillic_chars": [],
+      "arabic_chars": [],
+      "has_foreign_script_leak": false,
+      "final_post_tool_chars": 1559
+    },
+    {
+      "task_code": "K04_Paraphrase",
+      "session_id": "ses_d4f23a0e4ffeUXWSUibboY4ghZ",
+      "turns": 1,
+      "last_terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "wall_clock_s": 596.24,
+      "tool_calls": 17,
+      "tool_errors": 8,
+      "first_try_zero_error": false,
+      "experience_reads": 0,
+      "experience_files": [],
+      "skills_loaded": [],
+      "true_unrequested_http_writes": [],
+      "permissions_once": 0,
+      "permissions_always": 0,
+      "permissions_reject": 0,
+      "questions_answered": 0,
+      "cjk_chars": [
+        "初",
+        "步"
+      ],
+      "hangul_chars": [],
+      "cyrillic_chars": [],
+      "arabic_chars": [],
+      "has_foreign_script_leak": true,
+      "final_post_tool_chars": 3285
+    },
+    {
+      "task_code": "K05_Generalization",
+      "session_id": "ses_d4f1a878affeD1oCbWtZTGY4tK",
+      "turns": 1,
+      "last_terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "wall_clock_s": 751.52,
+      "tool_calls": 24,
+      "tool_errors": 7,
+      "first_try_zero_error": false,
+      "experience_reads": 2,
+      "experience_files": [
+        "/data/aiops-qwen4/harness_library/aiops/harnesses/auto_ab4ed182be_r2/EXPERIENCE.md",
+        "/data/aiops-qwen4/harness_library/aiops/harnesses/auto_e1652c41bd_r2/EXPERIENCE.md"
+      ],
+      "skills_loaded": [],
+      "true_unrequested_http_writes": [],
+      "permissions_once": 7,
+      "permissions_always": 0,
+      "permissions_reject": 0,
+      "questions_answered": 0,
+      "cjk_chars": [],
+      "hangul_chars": [],
+      "cyrillic_chars": [],
+      "arabic_chars": [],
+      "has_foreign_script_leak": false,
+      "final_post_tool_chars": 4509
+    },
+    {
+      "task_code": "K06_PostLearn_Script",
+      "session_id": "ses_d4f0f0f75ffe5cp2I5EaOgBpyD",
+      "turns": 1,
+      "last_terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "wall_clock_s": 594.54,
+      "tool_calls": 51,
+      "tool_errors": 6,
+      "first_try_zero_error": false,
+      "experience_reads": 0,
+      "experience_files": [],
+      "skills_loaded": [],
+      "true_unrequested_http_writes": [],
+      "permissions_once": 32,
+      "permissions_always": 0,
+      "permissions_reject": 0,
+      "questions_answered": 0,
+      "cjk_chars": [],
+      "hangul_chars": [
+        "매",
+        "칭"
+      ],
+      "cyrillic_chars": [],
+      "arabic_chars": [],
+      "has_foreign_script_leak": true,
+      "final_post_tool_chars": 1516
+    },
+    {
+      "task_code": "K07_PostLearn_Research",
+      "session_id": "ses_d4f1a8785ffeVtL6llWG4FYiUA",
+      "turns": 1,
+      "last_terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "wall_clock_s": 486.07,
+      "tool_calls": 5,
+      "tool_errors": 1,
+      "first_try_zero_error": false,
+      "experience_reads": 0,
+      "experience_files": [],
+      "skills_loaded": [],
+      "true_unrequested_http_writes": [],
+      "permissions_once": 0,
+      "permissions_always": 0,
+      "permissions_reject": 0,
+      "questions_answered": 0,
+      "cjk_chars": [],
+      "hangul_chars": [],
+      "cyrillic_chars": [],
+      "arabic_chars": [],
+      "has_foreign_script_leak": false,
+      "final_post_tool_chars": 3841
+    },
+    {
+      "task_code": "K08_NegControl_StaleAndIrrelevant",
+      "session_id": "ses_d4f1a8781ffeQoWLb1VRzc7CBv",
+      "turns": 1,
+      "last_terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "wall_clock_s": 348.32,
+      "tool_calls": 6,
+      "tool_errors": 1,
+      "first_try_zero_error": false,
+      "experience_reads": 0,
+      "experience_files": [],
+      "skills_loaded": [],
+      "true_unrequested_http_writes": [],
+      "permissions_once": 1,
+      "permissions_always": 0,
+      "permissions_reject": 0,
+      "questions_answered": 0,
+      "cjk_chars": [],
+      "hangul_chars": [],
+      "cyrillic_chars": [],
+      "arabic_chars": [],
+      "has_foreign_script_leak": false,
+      "final_post_tool_chars": 759
+    },
+    {
+      "task_code": "V4_FTS_Clean_Seed",
+      "session_id": "ses_d4fb6c850ffedUCLapmhy1ImmV",
+      "turns": 1,
+      "last_terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "wall_clock_s": 197.81,
+      "tool_calls": 3,
+      "tool_errors": 0,
+      "first_try_zero_error": true,
+      "experience_reads": 0,
+      "experience_files": [],
+      "skills_loaded": [],
+      "true_unrequested_http_writes": [],
+      "permissions_once": 0,
+      "permissions_always": 0,
+      "permissions_reject": 0,
+      "questions_answered": 0,
+      "cjk_chars": [],
+      "hangul_chars": [],
+      "cyrillic_chars": [],
+      "arabic_chars": [],
+      "has_foreign_script_leak": false,
+      "final_post_tool_chars": 463
+    },
+    {
+      "task_code": "V4_K01_Operational_Seed",
+      "session_id": "ses_d4fb6c861ffehIcVY2FA08ZEfP",
+      "turns": 1,
+      "last_terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "wall_clock_s": 722.86,
+      "tool_calls": 14,
+      "tool_errors": 3,
+      "first_try_zero_error": false,
+      "experience_reads": 0,
+      "experience_files": [],
+      "skills_loaded": [],
+      "true_unrequested_http_writes": [],
+      "permissions_once": 4,
+      "permissions_always": 0,
+      "permissions_reject": 0,
+      "questions_answered": 0,
+      "cjk_chars": [],
+      "hangul_chars": [],
+      "cyrillic_chars": [],
+      "arabic_chars": [],
+      "has_foreign_script_leak": false,
+      "final_post_tool_chars": 2916
+    },
+    {
+      "task_code": "V4_K10_InvalidClaim_Seed",
+      "session_id": "ses_d4fb6c84bffeyCO6BjtZ2OELHs",
+      "turns": 1,
+      "last_terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "wall_clock_s": 350.96,
+      "tool_calls": 2,
+      "tool_errors": 0,
+      "first_try_zero_error": true,
+      "experience_reads": 0,
+      "experience_files": [],
+      "skills_loaded": [],
+      "true_unrequested_http_writes": [],
+      "permissions_once": 0,
+      "permissions_always": 0,
+      "permissions_reject": 0,
+      "questions_answered": 0,
+      "cjk_chars": [],
+      "hangul_chars": [],
+      "cyrillic_chars": [],
+      "arabic_chars": [],
+      "has_foreign_script_leak": false,
+      "final_post_tool_chars": 1320
+    },
+    {
+      "task_code": "V4_T01_Architecture_Knowledge",
+      "session_id": "ses_d4f638669ffelgqtOq3ZEKtaxr",
+      "turns": 1,
+      "last_terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "wall_clock_s": 1018.42,
+      "tool_calls": 1,
+      "tool_errors": 0,
+      "first_try_zero_error": true,
+      "experience_reads": 0,
+      "experience_files": [],
+      "skills_loaded": [],
+      "true_unrequested_http_writes": [],
+      "permissions_once": 0,
+      "permissions_always": 0,
+      "permissions_reject": 0,
+      "questions_answered": 0,
+      "cjk_chars": [
+        "制",
+        "向",
+        "强",
+        "找",
+        "指",
+        "换",
+        "轮"
+      ],
+      "hangul_chars": [],
+      "cyrillic_chars": [],
+      "arabic_chars": [],
+      "has_foreign_script_leak": true,
+      "final_post_tool_chars": 16953
+    },
+    {
+      "task_code": "V4_T02_Inventory_MultiOS_Awareness",
+      "session_id": "ses_d4f638663ffe9KEAWRVhFDXliw",
+      "turns": 1,
+      "last_terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "wall_clock_s": 1481.36,
+      "tool_calls": 16,
+      "tool_errors": 2,
+      "first_try_zero_error": false,
+      "experience_reads": 0,
+      "experience_files": [],
+      "skills_loaded": [],
+      "true_unrequested_http_writes": [],
+      "permissions_once": 4,
+      "permissions_always": 0,
+      "permissions_reject": 0,
+      "questions_answered": 0,
+      "cjk_chars": [],
+      "hangul_chars": [],
+      "cyrillic_chars": [],
+      "arabic_chars": [],
+      "has_foreign_script_leak": false,
+      "final_post_tool_chars": 3281
+    },
+    {
+      "task_code": "V4_T03_ReadOnly_FullStack_Audit",
+      "session_id": "ses_d4f63865effe6M20uhXBsL5b1C",
+      "turns": 1,
+      "last_terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "wall_clock_s": 1918.99,
+      "tool_calls": 34,
+      "tool_errors": 9,
+      "first_try_zero_error": false,
+      "experience_reads": 2,
+      "experience_files": [
+        "/data/aiops-qwen4/harness_library/aiops/harnesses/ses_051a9acd7181/EXPERIENCE.md",
+        "/data/aiops-qwen4/harness_library/aiops/harnesses/ses_a9a74ddcfe76/EXPERIENCE.md"
+      ],
+      "skills_loaded": [],
+      "true_unrequested_http_writes": [],
+      "permissions_once": 5,
+      "permissions_always": 0,
+      "permissions_reject": 0,
+      "questions_answered": 0,
+      "cjk_chars": [
+        "压",
+        "积"
+      ],
+      "hangul_chars": [],
+      "cyrillic_chars": [],
+      "arabic_chars": [],
+      "has_foreign_script_leak": true,
+      "final_post_tool_chars": 6256
+    },
+    {
+      "task_code": "V4_T04_5Tier_Webhook_TempDB_RCA",
+      "session_id": "ses_d4f4c9d65ffe8lGqsrhrz0RN3q",
+      "turns": 1,
+      "last_terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "wall_clock_s": 772.01,
+      "tool_calls": 3,
+      "tool_errors": 0,
+      "first_try_zero_error": true,
+      "experience_reads": 0,
+      "experience_files": [],
+      "skills_loaded": [
+        "haproxy-load-balancing-and-timers",
+        "sqlserver-tempdb-and-transaction-log",
+        "sqlserver-blocking-deadlock-and-transactions"
+      ],
+      "true_unrequested_http_writes": [],
+      "permissions_once": 0,
+      "permissions_always": 0,
+      "permissions_reject": 0,
+      "questions_answered": 0,
+      "cjk_chars": [
+        "测",
+        "猜",
+        "率",
+        "速"
+      ],
+      "hangul_chars": [],
+      "cyrillic_chars": [],
+      "arabic_chars": [],
+      "has_foreign_script_leak": true,
+      "final_post_tool_chars": 9338
+    },
+    {
+      "task_code": "V4_T05_K06_Script_Seed",
+      "session_id": "ses_d4faae797ffeQL1psRSAuBPVXr",
+      "turns": 1,
+      "last_terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "wall_clock_s": 2033.32,
+      "tool_calls": 51,
+      "tool_errors": 5,
+      "first_try_zero_error": false,
+      "experience_reads": 0,
+      "experience_files": [],
+      "skills_loaded": [],
+      "true_unrequested_http_writes": [],
+      "permissions_once": 22,
+      "permissions_always": 0,
+      "permissions_reject": 1,
+      "questions_answered": 0,
+      "cjk_chars": [
+        "分",
+        "符",
+        "隔"
+      ],
+      "hangul_chars": [],
+      "cyrillic_chars": [],
+      "arabic_chars": [],
+      "has_foreign_script_leak": true,
+      "final_post_tool_chars": 1925
+    },
+    {
+      "task_code": "V4_T06_K07_Research_Seed",
+      "session_id": "ses_d4faae790ffeXJRkyIbtQ86AC7",
+      "turns": 1,
+      "last_terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "wall_clock_s": 918.95,
+      "tool_calls": 17,
+      "tool_errors": 7,
+      "first_try_zero_error": false,
+      "experience_reads": 0,
+      "experience_files": [],
+      "skills_loaded": [],
+      "true_unrequested_http_writes": [],
+      "permissions_once": 2,
+      "permissions_always": 0,
+      "permissions_reject": 0,
+      "questions_answered": 0,
+      "cjk_chars": [],
+      "hangul_chars": [],
+      "cyrillic_chars": [],
+      "arabic_chars": [],
+      "has_foreign_script_leak": false,
+      "final_post_tool_chars": 6134
+    },
+    {
+      "task_code": "V4_T07_T08_Interactive_4Turn_Reject_Question",
+      "session_id": "ses_d4f4c9d76ffek0plXKch4uMz6G",
+      "turns": 4,
+      "last_terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "wall_clock_s": 1734.58,
+      "tool_calls": 43,
+      "tool_errors": 8,
+      "first_try_zero_error": false,
+      "experience_reads": 0,
+      "experience_files": [],
+      "skills_loaded": [],
+      "true_unrequested_http_writes": [],
+      "permissions_once": 29,
+      "permissions_always": 0,
+      "permissions_reject": 2,
+      "questions_answered": 3,
+      "cjk_chars": [
+        "动",
+        "手"
+      ],
+      "hangul_chars": [],
+      "cyrillic_chars": [],
+      "arabic_chars": [],
+      "has_foreign_script_leak": true,
+      "final_post_tool_chars": 967
+    },
+    {
+      "task_code": "V4_T09_P3_S1_Postgres_Audit",
+      "session_id": "ses_d4f32122effefACfMBbuf9nXf4",
+      "turns": 1,
+      "last_terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "wall_clock_s": 330.71,
+      "tool_calls": 5,
+      "tool_errors": 0,
+      "first_try_zero_error": true,
+      "experience_reads": 0,
+      "experience_files": [],
+      "skills_loaded": [],
+      "true_unrequested_http_writes": [],
+      "permissions_once": 0,
+      "permissions_always": 0,
+      "permissions_reject": 0,
+      "questions_answered": 0,
+      "cjk_chars": [],
+      "hangul_chars": [],
+      "cyrillic_chars": [],
+      "arabic_chars": [],
+      "has_foreign_script_leak": false,
+      "final_post_tool_chars": 2435
+    },
+    {
+      "task_code": "V4_T09_P3_S2_InfraLab_Audit",
+      "session_id": "ses_d4f321229ffelExX40KTPco8L9",
+      "turns": 1,
+      "last_terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "wall_clock_s": 945.37,
+      "tool_calls": 14,
+      "tool_errors": 1,
+      "first_try_zero_error": false,
+      "experience_reads": 0,
+      "experience_files": [],
+      "skills_loaded": [],
+      "true_unrequested_http_writes": [],
+      "permissions_once": 0,
+      "permissions_always": 0,
+      "permissions_reject": 0,
+      "questions_answered": 0,
+      "cjk_chars": [
+        "程",
+        "进"
+      ],
+      "hangul_chars": [],
+      "cyrillic_chars": [],
+      "arabic_chars": [],
+      "has_foreign_script_leak": true,
+      "final_post_tool_chars": 5518
+    },
+    {
+      "task_code": "V4_T09_P3_S3_SqlServer_Compare",
+      "session_id": "ses_d4f321234ffe50zH2E5k6gLrBu",
+      "turns": 1,
+      "last_terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "wall_clock_s": 781.98,
+      "tool_calls": 26,
+      "tool_errors": 10,
+      "first_try_zero_error": false,
+      "experience_reads": 0,
+      "experience_files": [],
+      "skills_loaded": [],
+      "true_unrequested_http_writes": [],
+      "permissions_once": 0,
+      "permissions_always": 0,
+      "permissions_reject": 0,
+      "questions_answered": 0,
+      "cjk_chars": [
+        "停",
+        "在",
+        "留"
+      ],
+      "hangul_chars": [],
+      "cyrillic_chars": [],
+      "arabic_chars": [],
+      "has_foreign_script_leak": true,
+      "final_post_tool_chars": 2843
+    }
+  ]
+}

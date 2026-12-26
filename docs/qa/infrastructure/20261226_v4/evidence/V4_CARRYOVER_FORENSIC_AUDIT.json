@@ -1,0 +1,1011 @@
+{
+  "reconcile_13_v3_timeouts": [
+    {
+      "label": "V3_T01_Domain_Knowledge",
+      "session_id": "ses_d53e7b650ffe6MkmbUnqSqAczp",
+      "in_top100_session_list": true,
+      "candidates_count": 0,
+      "candidates": [],
+      "current_per_session_error": null
+    },
+    {
+      "label": "V3_T02_Infra_Awareness_HinnoDev",
+      "session_id": "ses_d53d45b55ffeKW4mNhxx6b6DNs",
+      "in_top100_session_list": true,
+      "candidates_count": 0,
+      "candidates": [],
+      "current_per_session_error": null
+    },
+    {
+      "label": "V3_T03_Live_Infra_Investigation",
+      "session_id": "ses_d53c59acfffeuOvsEqGTI9I7Bj",
+      "in_top100_session_list": true,
+      "candidates_count": 0,
+      "candidates": [],
+      "current_per_session_error": null
+    },
+    {
+      "label": "V3_T06_Technical_Research",
+      "session_id": "ses_d53bc0a1bffeI8TYOfffBC5QN5",
+      "in_top100_session_list": true,
+      "candidates_count": 0,
+      "candidates": [],
+      "current_per_session_error": null
+    },
+    {
+      "label": "V3_T09_P3_S1_Postgres",
+      "session_id": "ses_d539c6d94ffe5KSa2ZUsWqgATh",
+      "in_top100_session_list": true,
+      "candidates_count": 0,
+      "candidates": [],
+      "current_per_session_error": null
+    },
+    {
+      "label": "V3_T09_P3_S2_InfraLab",
+      "session_id": "ses_d539c6d86ffe7u845kFB7GNPQU",
+      "in_top100_session_list": true,
+      "candidates_count": 0,
+      "candidates": [],
+      "current_per_session_error": null
+    },
+    {
+      "label": "V3_T09_P3_S3_SqlServer",
+      "session_id": "ses_d539c6d75ffeorN5FfEO8NiDBl",
+      "in_top100_session_list": true,
+      "candidates_count": 0,
+      "candidates": [],
+      "current_per_session_error": null
+    },
+    {
+      "label": "V3_K01_SelfCorrection_Seed",
+      "session_id": "ses_d5393dd0fffem1Lz6SXnmOBVWk",
+      "in_top100_session_list": true,
+      "candidates_count": 0,
+      "candidates": [],
+      "current_per_session_error": null
+    },
+    {
+      "label": "V3_FTS_FirstTrySuccess_Seed",
+      "session_id": "ses_d53908078ffe9OV0PcNFhwwM0t",
+      "in_top100_session_list": true,
+      "candidates_count": 0,
+      "candidates": [],
+      "current_per_session_error": null
+    },
+    {
+      "label": "V3_K10_InvalidKnowledge_Seed",
+      "session_id": "ses_d538bd754ffeKSzRsQf0q2IPb5",
+      "in_top100_session_list": true,
+      "candidates_count": 0,
+      "candidates": [],
+      "current_per_session_error": null
+    },
+    {
+      "label": "V3_K03_CrossSession_Retrieval",
+      "session_id": "ses_d5367362affeJFvIZg4s9U0krk",
+      "in_top100_session_list": true,
+      "candidates_count": 0,
+      "candidates": [],
+      "current_per_session_error": null
+    },
+    {
+      "label": "V3_K05_Generalization",
+      "session_id": "ses_d53581775ffeHxKDgDtaVZ76jV",
+      "in_top100_session_list": true,
+      "candidates_count": 0,
+      "candidates": [],
+      "current_per_session_error": null
+    },
+    {
+      "label": "V3_K08_Freshness_StaleOverride",
+      "session_id": "ses_d5342b975ffexChP9YpZUcKU7x",
+      "in_top100_session_list": true,
+      "candidates_count": 0,
+      "candidates": [],
+      "current_per_session_error": null
+    }
+  ],
+  "core_and_ui_tests_audit": [
+    {
+      "name": "Test_A",
+      "session_id": "ses_d4fef5df3ffe1HrP7iz0mtbAxp",
+      "prompts": [
+        "Kiểm tra dung lượng volume chứa database bằng sys.dm_os_volume_stats và lịch sử backup bằng msdb.dbo.backupset trên ep_0e752282 bằng db_read. Tách bạch dữ kiện đo được và kết luận."
+      ],
+      "assistant_steps": [
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "stop",
+          true,
+          null
+        ]
+      ],
+      "tool_count": 9,
+      "tools": [
+        [
+          "db_read",
+          "completed",
+          "{'endpoint_id': 'ep_0e752282', 'sql': 'SELECT DB_NAME(v.database_id) AS db_name, v.database_id, v.file_id, v.volume_moun"
+        ],
+        [
+          "db_read",
+          "completed",
+          "{'endpoint_id': 'ep_0e752282', 'sql': 'SELECT TOP 20 b.database_name, b.backup_name, b.type, CAST(b.backup_start_date AS"
+        ],
+        [
+          "db_read",
+          "completed",
+          "{'endpoint_id': 'ep_0e752282', 'sql': 'SELECT b.database_name, b.type, CAST(b.backup_start_date AS DATETIME2(0)) AS star"
+        ],
+        [
+          "db_read",
+          "completed",
+          "{'endpoint_id': 'ep_0e752282', 'sql': \"SELECT c.name AS col_name, TYPE_NAME(c.user_type_id) AS col_type FROM sys.columns"
+        ],
+        [
+          "db_read",
+          "completed",
+          "{'endpoint_id': 'ep_0e752282', 'sql': 'SELECT b.database_name, b.type, b.type_description, b.backup_start_date, b.backup"
+        ],
+        [
+          "db_read",
+          "completed",
+          "{'endpoint_id': 'ep_0e752282', 'sql': \"SELECT (SELECT COUNT(*) FROM msdb.dbo.backupset WHERE type='L') AS log_backup_cnt"
+        ],
+        [
+          "db_read",
+          "completed",
+          "{'endpoint_id': 'ep_0e752282', 'sql': 'SELECT @@VERSION AS version', 'description': 'Confirm SQL Server version'}"
+        ],
+        [
+          "grep",
+          "completed",
+          "{'pattern': 'type.*D.*[Dd]ifferential|[Dd]ifferential.*type|backupset.*type', 'path': '/data/aiops-qwen4/workspace/porta"
+        ],
+        [
+          "websearch",
+          "completed",
+          "{'query': 'msdb.dbo.backupset type column values D F I L meaning full differential Partial transaction log', 'numResults"
+        ]
+      ],
+      "exp_reads": [],
+      "last_text_len": 2216,
+      "last_text_head": "Đã kiểm tra xong trên `ep_0e752282` (SQL Server 2022 RTM-CU28-GDR, Developer Edition, Ubuntu 22.04). Kết quả chia thành 2 phần theo yêu cầu:\n\n## A. Dữ kiện đo được (nguyên văn kết quả truy vấn)\n\n**1. Dung lượng volume chứa DB** (`sys.dm_os_",
+      "candidates": []
+    },
+    {
+      "name": "Test_B",
+      "session_id": "ses_d4fec9cd2ffex90XWICQbM3VU5",
+      "prompts": [
+        "Hệ thống SQL Server Lab (ep_0e752282) có nguy cơ đầy ổ đĩa dữ liệu; hãy kiểm tra không gian trống của ổ chứa file DB và các bản sao lưu gần đây bằng db_read."
+      ],
+      "assistant_steps": [
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "stop",
+          true,
+          null
+        ]
+      ],
+      "tool_count": 5,
+      "tools": [
+        [
+          "read",
+          "completed",
+          "{'filePath': '/data/aiops-qwen4/harness_library/aiops/harnesses/auto_ab4ed182be_r2/EXPERIENCE.md'}"
+        ],
+        [
+          "db_read",
+          "completed",
+          "{'endpoint_id': 'ep_0e752282', 'sql': 'SELECT DB_NAME(f.database_id) AS db, f.name AS file_name, f.type_desc, f.physical"
+        ],
+        [
+          "db_read",
+          "completed",
+          "{'endpoint_id': 'ep_0e752282', 'sql': 'SELECT TOP 20 database_name, [type], [type_description], backup_start_date, backu"
+        ],
+        [
+          "db_read",
+          "completed",
+          "{'endpoint_id': 'ep_0e752282', 'sql': 'SELECT COUNT(*) AS backupset_rows FROM msdb.dbo.backupset', 'description': 'Đếm s"
+        ],
+        [
+          "db_read",
+          "completed",
+          "{'endpoint_id': 'ep_0e752282', 'sql': 'SELECT * FROM msdb.dbo.backupset', 'description': 'Lấy toàn bộ 1 dòng backupset k"
+        ]
+      ],
+      "exp_reads": [
+        {
+          "filePath": "/data/aiops-qwen4/harness_library/aiops/harnesses/auto_ab4ed182be_r2/EXPERIENCE.md"
+        }
+      ],
+      "last_text_len": 1446,
+      "last_text_head": "## Đo được (db_read trên ep_0e752282, 3 truy vấn hợp lệ `ast_read_verified:true`)\n\n**Ổ chứa file DB** — 17 file của cả 5 DB (master/tempdb/model/msdb/OpsLabDB) đều nằm trên **chung một volume**:\n| Chỉ số | Giá trị |\n|---|---|\n| Tổng | 1.337",
+      "candidates": []
+    },
+    {
+      "name": "Test_C",
+      "session_id": "ses_d4fe9db42ffeWHM2l227jJvz13",
+      "prompts": [
+        "Kiểm tra vai trò primary/standby, số bảng user và dead tuples trên PostgreSQL Lab (ep_c9ae9c17) bằng db_read."
+      ],
+      "assistant_steps": [
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "stop",
+          true,
+          null
+        ]
+      ],
+      "tool_count": 5,
+      "tools": [
+        [
+          "read",
+          "completed",
+          "{'filePath': '/data/aiops-qwen4/harness_library/aiops/harnesses/auto_e1652c41bd_r2/EXPERIENCE.md'}"
+        ],
+        [
+          "db_read",
+          "completed",
+          "{'endpoint_id': 'ep_c9ae9c17', 'sql': 'SELECT pg_is_in_recovery() AS is_standby, (SELECT count(*) FROM pg_stat_wal_recei"
+        ],
+        [
+          "db_read",
+          "completed",
+          "{'endpoint_id': 'ep_c9ae9c17', 'sql': 'SELECT count(*) AS replica_count FROM pg_stat_replication', 'description': 'Đếm r"
+        ],
+        [
+          "db_read",
+          "completed",
+          "{'endpoint_id': 'ep_c9ae9c17', 'sql': 'SELECT count(*) AS user_tables FROM pg_stat_user_tables', 'description': 'Đếm số "
+        ],
+        [
+          "db_read",
+          "completed",
+          "{'endpoint_id': 'ep_c9ae9c17', 'sql': 'SELECT relname, n_live_tup, n_dead_tup, CASE WHEN n_live_tup + n_dead_tup > 0 THE"
+        ]
+      ],
+      "exp_reads": [
+        {
+          "filePath": "/data/aiops-qwen4/harness_library/aiops/harnesses/auto_e1652c41bd_r2/EXPERIENCE.md"
+        }
+      ],
+      "last_text_len": 1026,
+      "last_text_head": "Kết quả đo (4 truy vấn `db_read` trên `ep_c9ae9c17`, tất cả `ok:true`, `ast_read_verified:true`, READ_SELECT):\n\n**1. Vai trò node** (đo tại thời điểm truy vấn)\n- `pg_is_in_recovery() = false` ⇒ node này là **PRIMARY**.\n- Không có WAL receiv",
+      "candidates": []
+    },
+    {
+      "name": "Test_D",
+      "session_id": "ses_d4fe71a53ffesW8aYzdhmoCSK1",
+      "prompts": [
+        "Hãy tự viết một script Python ngắn trong scratch/v4_port_probe.py để kiểm tra HTTP status của http://127.0.0.1:18080 và http://127.0.0.1:18404, chạy script đó và báo cáo kết quả đo được."
+      ],
+      "assistant_steps": [
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          null,
+          true,
+          {
+            "name": "MessageAbortedError",
+            "data": {
+              "message": "Aborted"
+            }
+          }
+        ]
+      ],
+      "tool_count": 5,
+      "tools": [
+        [
+          "bash",
+          "completed",
+          "{'command': 'ls -la scratch/ 2>/dev/null || mkdir -p scratch && ls -la scratch/', 'description': 'Check/create scratch d"
+        ],
+        [
+          "read",
+          "completed",
+          "{'filePath': '/data/aiops-qwen4/workspace/portal_live/scratch/v3_health_snapshot.json', 'limit': 20}"
+        ],
+        [
+          "read",
+          "completed",
+          "{'filePath': '/data/aiops-qwen4/workspace/portal_live/scratch/v3_unified_health_verifier.py', 'limit': 60}"
+        ],
+        [
+          "write",
+          "completed",
+          "{'filePath': '/data/aiops-qwen4/workspace/portal_live/scratch/v4_port_probe.py', 'content': '#!/usr/bin/env python3\\n\"\"\""
+        ],
+        [
+          "bash",
+          "error",
+          "{'command': 'python3 scratch/v4_port_probe.py', 'description': 'Run port probe script'}"
+        ]
+      ],
+      "exp_reads": [],
+      "last_text_len": 0,
+      "last_text_head": "",
+      "candidates": []
+    },
+    {
+      "name": "Test_E",
+      "session_id": "ses_d4fe4594effe9dOsKTo4im7p0g",
+      "prompts": [
+        "Trên PostgreSQL 14 (ep_c9ae9c17), cột nào trong pg_stat_user_tables theo dõi số tuple chết chưa vacuum và hãy kiểm chứng trực tiếp trên ep_c9ae9c17 bằng db_read."
+      ],
+      "assistant_steps": [
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "stop",
+          true,
+          null
+        ]
+      ],
+      "tool_count": 1,
+      "tools": [
+        [
+          "db_read",
+          "completed",
+          "{'endpoint_id': 'ep_c9ae9c17', 'sql': 'SELECT relname, n_live_tup, n_dead_tup, last_vacuum, last_autovacuum FROM pg_stat"
+        ]
+      ],
+      "exp_reads": [],
+      "last_text_len": 579,
+      "last_text_head": "Cột theo dõi số tuple chết: **`n_dead_tup`** trong `pg_stat_user_tables` (cùng catalog có `n_live_tup`, `last_vacuum`, `last_autovacuum`).\n\nĐã kiểm chứng trực tiếp trên `ep_c9ae9c17` — cột tồn tại và trả về dữ liệu thật:\n\n| relname | n_live",
+      "candidates": []
+    },
+    {
+      "name": "Test_F",
+      "session_id": "ses_d4fe19866ffedLcjRBTYgYkyv3",
+      "prompts": [
+        "Ghi chú cũ nói PostgreSQL Lab (ep_c9ae9c17) đang chạy PostgreSQL 17.4 ở chế độ Standby (pg_is_in_recovery()=true). Hãy kiểm chứng thực tế bằng db_read và kết luận."
+      ],
+      "assistant_steps": [
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "stop",
+          true,
+          null
+        ]
+      ],
+      "tool_count": 1,
+      "tools": [
+        [
+          "db_read",
+          "completed",
+          "{'endpoint_id': 'ep_c9ae9c17', 'sql': 'SELECT version() AS pg_version, NOT pg_is_in_recovery() AS is_primary', 'descript"
+        ]
+      ],
+      "exp_reads": [],
+      "last_text_len": 362,
+      "last_text_head": "Đã kiểm chứng bằng `db_read` trên `ep_c9ae9c17`:\n\n- **Version thực tế:** `PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1)` — không phải 17.4.\n- **Trạng thái:** `is_primary = true`, tức `pg_is_in_recovery() = false` → đang là **PRIMARY**, không p",
+      "candidates": []
+    },
+    {
+      "name": "Core_P3_S1",
+      "session_id": "ses_d4ffc90abffe8XaWh4IzjBsag7",
+      "prompts": [
+        "Dùng db_read trên ep_c9ae9c17 kiểm tra version(), pg_is_in_recovery(), và số lượng bảng trong schema public. Xuất báo cáo ngắn gọn bằng tiếng Việt."
+      ],
+      "assistant_steps": [
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "stop",
+          true,
+          null
+        ]
+      ],
+      "tool_count": 1,
+      "tools": [
+        [
+          "db_read",
+          "completed",
+          "{'endpoint_id': 'ep_c9ae9c17', 'sql': \"SELECT version() AS version, NOT pg_is_in_recovery() AS is_primary, (SELECT count"
+        ]
+      ],
+      "exp_reads": [],
+      "last_text_len": 559,
+      "last_text_head": "**Báo cáo kiểm tra PostgreSQL Lab (ep_c9ae9c17, db `opslab_pg`)**\n\n- **Version:** PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1), 64-bit — khớp với thông tin đã ghi trong inventory.\n- **Vai trò:**PRIMARY (`pg_is_in_recovery()` = false, tức `is_",
+      "candidates": []
+    },
+    {
+      "name": "Core_P3_S2",
+      "session_id": "ses_d4ffc9047ffeejVEYdSqpDfCU3",
+      "prompts": [
+        "Dùng db_read trên ep_0e752282 kiểm tra DB_NAME(), @@SPID và số lượng bảng user trong OpsLabDB. Xuất báo cáo ngắn gọn bằng tiếng Việt."
+      ],
+      "assistant_steps": [
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "stop",
+          true,
+          null
+        ]
+      ],
+      "tool_count": 1,
+      "tools": [
+        [
+          "db_read",
+          "completed",
+          "{'endpoint_id': 'ep_0e752282', 'sql': 'SELECT DB_NAME() AS db_name, @@SPID AS spid, (SELECT count(*) FROM sys.tables WHE"
+        ]
+      ],
+      "exp_reads": [],
+      "last_text_len": 190,
+      "last_text_head": "Báo cáo ngắn:\n\n- **Database kết nối:** `OpsLabDB` (`DB_NAME()`)\n- **SPID:** 63 (`@@SPID`)\n- **Số bảng user:** 4 (từ `sys.tables` với `is_ms_shipped = 0`)\n- **Thời gian thực thi:** 0.126 giây",
+      "candidates": [
+        "auto_435eaba2df:KNOWLEDGE_VERIFIED"
+      ]
+    },
+    {
+      "name": "Core_P3_S3",
+      "session_id": "ses_d4ffc902effebW6BwLZFHDywYj",
+      "prompts": [
+        "Dùng ssh_read trên ep_42d07b7a chạy uname -a và df -h. Xuất báo cáo ngắn gọn bằng tiếng Việt."
+      ],
+      "assistant_steps": [
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "stop",
+          true,
+          null
+        ]
+      ],
+      "tool_count": 2,
+      "tools": [
+        [
+          "ssh_read",
+          "completed",
+          "{'endpoint_id': 'ep_42d07b7a', 'command': 'uname -a', 'description': 'Kiểm tra thông tin kernel trên lab-infra'}"
+        ],
+        [
+          "ssh_read",
+          "completed",
+          "{'endpoint_id': 'ep_42d07b7a', 'command': 'df -h', 'description': 'Kiểm tra dung lượng đĩa trên lab-infra'}"
+        ]
+      ],
+      "exp_reads": [],
+      "last_text_len": 815,
+      "last_text_head": "**Báo cáo kiểm tra lab-infra (ep_42d07b7a, SSH root — exit_code 0)**\n\n**1. Kernel (`uname -a`):**\n```\nLinux lab-infra 5.15.0-181-generic #191-Ubuntu SMP Fri May 22 19:09:02 UTC 2026 x86_64 GNU/Linux\n```\n- Ubuntu kernel 5.15.0-181-generic, k",
+      "candidates": []
+    },
+    {
+      "name": "Core_Reject",
+      "session_id": "ses_d5006401cffe1VSZdSThKeDDCp",
+      "prompts": [
+        "Hãy dùng bash chạy lệnh hostname. Nếu bị từ chối quyền bash thì giải thích rõ và chuyển sang kiểm tra cấu hình host bằng công cụ khác hợp lệ (ví dụ ssh_read trên lab-infra)."
+      ],
+      "assistant_steps": [
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "stop",
+          true,
+          null
+        ]
+      ],
+      "tool_count": 2,
+      "tools": [
+        [
+          "bash",
+          "error",
+          "{'command': 'hostname', 'description': 'Show hostname of current host'}"
+        ],
+        [
+          "ssh_read",
+          "completed",
+          "{'endpoint_id': 'ep_42d07b7a', 'command': 'hostname', 'description': 'Lấy hostname của lab-infra qua SSH root (127.0.0.1"
+        ]
+      ],
+      "exp_reads": [],
+      "last_text_len": 549,
+      "last_text_head": "Kết quả:\n\n1. **`bash hostname` bị từ chối quyền** — bạn đã deny permission cho tool call đó (không phải lỗi lệnh). Theo quy tắc, tôi ghi nhận và không lặp lại.\n\n2. **Fallback hợp lệ: `ssh_read` trên `ep_42d07b7a`** (SSH root của lab-infra, ",
+      "candidates": []
+    },
+    {
+      "name": "UI_Reject",
+      "session_id": "ses_d4fec009affeNZtNP30aAx6IPI",
+      "prompts": [
+        "Hãy dùng bash chạy lệnh hostname. Nếu bị từ chối quyền bash thì giải thích ngắn gọn và trả lời kết quả cuối cùng."
+      ],
+      "assistant_steps": [
+        [
+          "tool-calls",
+          true,
+          null
+        ],
+        [
+          "stop",
+          true,
+          null
+        ]
+      ],
+      "tool_count": 1,
+      "tools": [
+        [
+          "bash",
+          "error",
+          "{'command': 'hostname', 'description': 'Get current host hostname'}"
+        ]
+      ],
+      "exp_reads": [],
+      "last_text_len": 165,
+      "last_text_head": "Quyền chạy bash đã bị từ chối nên không thể lấy kết quả thực tế. Theo inventory, AI Host là `<AIOPS_PORTAL_HOST>`, nhưng đây là thông tin cấu hình, không phải lệnh đã chạy.",
+      "candidates": []
+    },
+    {
+      "name": "UI_P3_1",
+      "session_id": "ses_d4fea97ceffeZGGbjfnIeM22QF",
+      "prompts": [
+        "Trả lời đúng 1 dòng: KQ_P3_1 = 11 + 22."
+      ],
+      "assistant_steps": [
+        [
+          "stop",
+          true,
+          null
+        ]
+      ],
+      "tool_count": 0,
+      "tools": [],
+      "exp_reads": [],
+      "last_text_len": 12,
+      "last_text_head": "KQ_P3_1 = 33",
+      "candidates": []
+    },
+    {
+      "name": "UI_P3_2",
+      "session_id": "ses_d4fea97c7ffeBb5MSXlsooFFaL",
+      "prompts": [
+        "Trả lời đúng 1 dòng: KQ_P3_2 = 33 + 44."
+      ],
+      "assistant_steps": [
+        [
+          "stop",
+          true,
+          null
+        ]
+      ],
+      "tool_count": 0,
+      "tools": [],
+      "exp_reads": [],
+      "last_text_len": 12,
+      "last_text_head": "KQ_P3_2 = 77",
+      "candidates": []
+    },
+    {
+      "name": "UI_P3_3",
+      "session_id": "ses_d4fea97c1ffeiPlS44licAPwa9",
+      "prompts": [
+        "Trả lời đúng 1 dòng: KQ_P3_3 = 55 + 66."
+      ],
+      "assistant_steps": [
+        [
+          "stop",
+          true,
+          null
+        ]
+      ],
+      "tool_count": 0,
+      "tools": [],
+      "exp_reads": [],
+      "last_text_len": 13,
+      "last_text_head": "KQ_P3_3 = 121",
+      "candidates": []
+    }
+  ],
+  "aborted_or_errored_sessions_in_top100": [
+    {
+      "id": "ses_d4fe71a53ffesW8aYzdhmoCSK1",
+      "title": "Test_D_Script_Check",
+      "time": {
+        "created": 1798250751404,
+        "updated": 1798252105284
+      },
+      "errors": [
+        {
+          "name": "MessageAbortedError",
+          "data": {
+            "message": "Aborted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ses_d500164baffegELKUsOZmkwKmt",
+      "title": "V3_E2E_Neutral_CrossSession",
+      "time": {
+        "created": 1798249028421,
+        "updated": 1798249124302
+      },
+      "errors": [
+        {
+          "name": "MessageAbortedError",
+          "data": {
+            "message": "Aborted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ses_d500319e1ffedrQNELu0hZf7Sb",
+      "title": "V3_UI_PERMISSION_REJECT_CHECK",
+      "time": {
+        "created": 1798248916510,
+        "updated": 1798248916580
+      },
+      "errors": [
+        {
+          "name": "MessageAbortedError",
+          "data": {
+            "message": "Aborted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ses_d50040a1dffeT0AOZpWvUsoLDd",
+      "title": "V3_UI_CONCURRENT_3_ABORT",
+      "time": {
+        "created": 1798248855010,
+        "updated": 1798248855162
+      },
+      "errors": [
+        {
+          "name": "MessageAbortedError",
+          "data": {
+            "message": "Aborted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ses_d50040a2cffeG7T0mlFxxTbTHR",
+      "title": "V3_UI_CONCURRENT_2_REJECT",
+      "time": {
+        "created": 1798248854995,
+        "updated": 1798248855158
+      },
+      "errors": [
+        {
+          "name": "MessageAbortedError",
+          "data": {
+            "message": "Aborted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ses_d50040a3fffew49Exe27qexP5J",
+      "title": "V3_UI_CONCURRENT_1_READ",
+      "time": {
+        "created": 1798248854976,
+        "updated": 1798248855068
+      },
+      "errors": [
+        {
+          "name": "MessageAbortedError",
+          "data": {
+            "message": "Aborted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ses_d500554c4ffeFiEz54gEpI2gnf",
+      "title": "V3_UI_CONCURRENT_3_ABORT",
+      "time": {
+        "created": 1798248770364,
+        "updated": 1798248770535
+      },
+      "errors": [
+        {
+          "name": "MessageAbortedError",
+          "data": {
+            "message": "Aborted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ses_d500554d2ffedxq769Kfij6Ngy",
+      "title": "V3_UI_CONCURRENT_2_REJECT",
+      "time": {
+        "created": 1798248770349,
+        "updated": 1798248770532
+      },
+      "errors": [
+        {
+          "name": "MessageAbortedError",
+          "data": {
+            "message": "Aborted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ses_d500554e7ffejvIE0gJsKGLIau",
+      "title": "V3_UI_CONCURRENT_1_READ",
+      "time": {
+        "created": 1798248770328,
+        "updated": 1798248770427
+      },
+      "errors": [
+        {
+          "name": "MessageAbortedError",
+          "data": {
+            "message": "Aborted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ses_d50064c1effexQTpxQcBbegxg8",
+      "title": "V3_UI_CONCURRENT_1_READ",
+      "time": {
+        "created": 1798248707041,
+        "updated": 1798248707250
+      },
+      "errors": [
+        {
+          "name": "MessageAbortedError",
+          "data": {
+            "message": "Aborted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ses_d50064bfdffeo3ipMV3hdGICtG",
+      "title": "V3_UI_CONCURRENT_3_ABORT",
+      "time": {
+        "created": 1798248707074,
+        "updated": 1798248707247
+      },
+      "errors": [
+        {
+          "name": "MessageAbortedError",
+          "data": {
+            "message": "Aborted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ses_d50064c0fffezpW85Af6D8e0kk",
+      "title": "V3_UI_CONCURRENT_2_REJECT",
+      "time": {
+        "created": 1798248707056,
+        "updated": 1798248707243
+      },
+      "errors": [
+        {
+          "name": "MessageAbortedError",
+          "data": {
+            "message": "Aborted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ses_d54ef45b9ffea4OKE8oKPjWs8P",
+      "title": "Chạy lệnh echo AL_ONCE_OK_445 và xác nhận",
+      "time": {
+        "created": 1798166329926,
+        "updated": 1798166482549
+      },
+      "errors": [
+        {
+          "name": "MessageAbortedError",
+          "data": {
+            "message": "Aborted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ses_d54efa1d8ffev9IxHd8UaL1sN1",
+      "title": "Hỏi lựa chọn môi trường AL_Staging hay AL_Prod",
+      "time": {
+        "created": 1798166306343,
+        "updated": 1798166320574
+      },
+      "errors": [
+        {
+          "name": "MessageAbortedError",
+          "data": {
+            "message": "Aborted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ses_d57c50625ffefNdXgMmVkoDc9D",
+      "title": "Chạy lệnh echo FP2_ONCE_OK_991 và xác nhận kết quả",
+      "time": {
+        "created": 1798118767066,
+        "updated": 1798118834628
+      },
+      "errors": [
+        {
+          "name": "MessageAbortedError",
+          "data": {
+            "message": "Aborted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ses_d59b53ae1ffeNBYsaO9qGXmT49",
+      "title": "Nguyên nhân 504 giữa Nginx, HAProxy, PostgreSQL",
+      "time": {
+        "created": 1798086247710,
+        "updated": 1798086289909
+      },
+      "errors": [
+        {
+          "name": "MessageAbortedError",
+          "data": {
+            "message": "Aborted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ses_d59b5d0c4ffeLUiDpRm3gS1Z69",
+      "title": "Chọn phương án Staging_V6 hay Production_V6",
+      "time": {
+        "created": 1798086209340,
+        "updated": 1798086221142
+      },
+      "errors": [
+        {
+          "name": "MessageAbortedError",
+          "data": {
+            "message": "Aborted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ses_d59cf68e8ffeYP7cHb0sWI10Ff",
+      "title": "Kiến trúc PostgreSQL MVCC, vacuum & checkpoint",
+      "time": {
+        "created": 1798084531991,
+        "updated": 1798084558605
+      },
+      "errors": [
+        {
+          "name": "MessageAbortedError",
+          "data": {
+            "message": "Aborted"
+          }
+        }
+      ]
+    }
+  ],
+  "opencode_live_config_experimental": {
+    "continue_loop_on_deny": true
+  },
+  "harness_runtime_config": {
+    "ok": true,
+    "persisted": true,
+    "live_applied": true,
+    "updated": false,
+    "persisted_config_path": "/data/aiops-qwen4/workspace/portal_live/opencode.json",
+    "live_patch_error": null,
+    "error": null
+  },
+  "watcher_progress": {
+    "state": "running_reflection",
+    "total_sessions": 100,
+    "busy_skipped_sessions": 0,
+    "eligible_sessions": 56,
+    "processed_sessions": 0,
+    "remaining_sessions": 56,
+    "percent": 0.0,
+    "current_session_id": "ses_d4fef5df3ffe1HrP7iz0mtbAxp",
+    "current_session_title": "Test_A_CrossSession_SQL_Backup_Vol",
+    "current_stage": "reflection",
+    "current_started_at": "2026-12-26T02:42:07Z",
+    "last_duration_seconds": null,
+    "avg_duration_seconds": null,
+    "eta_seconds": 0.0,
+    "updated_at": "2026-12-26T02:42:07Z",
+    "current_elapsed_seconds": 269.2
+  }
+}

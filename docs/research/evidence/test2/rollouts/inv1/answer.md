@@ -1,2 +1,0 @@
-- **Kernel Linux (Infrastructure Lab, SSH `uname -r`)**: `5.15.0-181-generic`
-- **PostgreSQL (PostgreSQL Lab, `SELECT version()`)**: `PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1)`

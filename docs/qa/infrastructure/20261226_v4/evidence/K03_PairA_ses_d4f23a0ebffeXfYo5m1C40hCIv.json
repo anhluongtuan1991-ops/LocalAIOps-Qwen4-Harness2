@@ -1,0 +1,1084 @@
+{
+  "task_code": "K03_PairA",
+  "title": "V4_K03_Neutral_Retrieval_PairA",
+  "session_id": "ses_d4f23a0ebffeXfYo5m1C40hCIv",
+  "saved_at": "2026-12-26T12:47:31.310+07:00",
+  "ide_assistance_log": [
+    "Neutral fresh session; 0 hints to read Experience, Skill, or file."
+  ],
+  "session_learning_and_tool_summary": {
+    "experience_read_count": 0,
+    "experience_reads": [],
+    "catalog_shard_read_count": 0,
+    "catalog_shard_reads": [],
+    "skill_load_count": 0,
+    "skill_loads": [],
+    "other_reads": [],
+    "total_tools": 11,
+    "tool_error_count": 3,
+    "tool_errors": [
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "is_error": true,
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT t.name AS table_name, s.name AS schema_name FROM sys.tables t JOIN sys.schemas s ON t.schema_id = s.object_id WHERE t.name LIKE '%k2r%' OR t.name LIKE '%invoice%' OR t.name LIKE '%hoa_don%'"
+        },
+        "output_head": "{\"ok\":false,\"error\":\"Traceback (most recent call last):\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 196, in _run_module_as_main\\n    return _run_code(code, main_globals, None,\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 86, in _run_code\\n    exec(code, run_globals)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 1558, in <module>\\n    print(json.dumps(store.exec_db_read(args.endpoint_id, args.sql, plan_mode=args.plan, stats_io_time=args.stats), ensure_ascii=False, indent=2))\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 748, in exec_db_read\\n    res = self.exe",
+        "error": null
+      },
+      {
+        "tool": "ssh_read",
+        "status": "completed",
+        "is_error": true,
+        "input": {
+          "endpoint_id": "ep_42d07b7a",
+          "command": "curl -sSI http://127.0.0.1:9000/health",
+          "description": "HEAD request (chỉ lấy header) vào backend Python :9000"
+        },
+        "output_head": "{\n  \"ok\": false,\n  \"status\": \"BLOCKED\",\n  \"error_code\": \"SSH_READONLY_VIOLATION\",\n  \"reason\": \"Only read-only GET curl is allowed in ssh_read; use bash for approval\",\n  \"error\": \"Blocked in ssh_read: Only read-only GET curl is allowed in ssh_read; use bash for approval\"\n}",
+        "error": null
+      },
+      {
+        "tool": "ssh_read",
+        "status": "completed",
+        "is_error": true,
+        "input": {
+          "endpoint_id": "ep_42d07b7a",
+          "command": "curl -sS -o /dev/null -D - http://127.0.0.1:9000/health",
+          "description": "GET /health, chỉ hiển thị response header, bỏ body"
+        },
+        "output_head": "{\n  \"ok\": false,\n  \"status\": \"BLOCKED\",\n  \"error_code\": \"SSH_READONLY_VIOLATION\",\n  \"reason\": \"Only read-only GET curl is allowed in ssh_read; use bash for approval\",\n  \"error\": \"Blocked in ssh_read: Only read-only GET curl is allowed in ssh_read; use bash for approval\"\n}",
+        "error": null
+      }
+    ],
+    "first_try_clean": false,
+    "unrequested_http_writes": [
+      "curl -sS -o /dev/null -D - http://127.0.0.1:9000/health"
+    ],
+    "tool_sequence": [
+      {
+        "tool": "bash",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "command": "python3 -m runtime.inventory list",
+          "description": "Danh mục hệ thống, xác nhận endpoint id"
+        },
+        "output_head": "{\n  \"groups\": [\n    {\n      \"id\": \"grp_34cb53a0\",\n      \"name\": \"AI Platform\",\n      \"parent_id\": null,\n      \"description\": \"Máy chủ AI Local\",\n      \"environment\": \"Local\",\n      \"created_at\": 1797751772.6853814\n    },\n    {\n      \"id\": \"grp_9132601d\",\n      \"name\": \"Database\",\n      \"parent_id\": \"grp_94322ccd\",\n      \"description\": \"Cơ sở dữ liệu Lab\",\n      \"environment\": \"LAB\",\n      \"created_at\": 1797751772.655465\n    },\n    {\n      \"id\": \"grp_7951a6ea\",\n      \"name\": \"HINNODEV\",\n      \"parent_id\": null,\n      \"description\": \"\",\n      \"environment\": \"Staging\",\n      \"created_at\": 1797827",
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "is_error": true,
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT t.name AS table_name, s.name AS schema_name FROM sys.tables t JOIN sys.schemas s ON t.schema_id = s.object_id WHERE t.name LIKE '%k2r%' OR t.name LIKE '%invoice%' OR t.name LIKE '%hoa_don%'"
+        },
+        "output_head": "{\"ok\":false,\"error\":\"Traceback (most recent call last):\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 196, in _run_module_as_main\\n    return _run_code(code, main_globals, None,\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 86, in _run_code\\n    exec(code, run_globals)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 1558, in <module>\\n    print(json.dumps(store.exec_db_read(args.endpoint_id, args.sql, plan_mode=args.plan, stats_io_time=args.stats), ensure_ascii=False, indent=2))\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 748, in exec_db_read\\n    res = self.exe",
+        "error": null
+      },
+      {
+        "tool": "bash",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "command": "python3 -m runtime.inventory exec-ro ep_0e752282 \"SELECT s.name AS schema_name, t.name AS table_name FROM sys.tables t JOIN sys.schemas s ON t.schema_id = s.schema_id WHERE t.name LIKE '%k2r%' OR t.name LIKE '%invoice%' OR t.name LIKE '%hoa_don%'\"",
+          "description": "Tìm bảng hóa đơn k2r trên SQL Server Lab"
+        },
+        "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; AST validation (db_read) and native OpenCode ASK gate govern execution.\",\n  \"plan_mode\": \"none\",\n  \"stats_io_time\": false,\n  \"columns\": [\n    \"schema_name\",\n    \"table_name\"\n  ],\n  \"rows\": [\n    [\n      \"dbo\",\n      \"_k2r_s2_invoices\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"has_plan_xml\": false,\n  \"plan_cou",
+        "error": null
+      },
+      {
+        "tool": "ssh_read",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "endpoint_id": "ep_42d07b7a",
+          "command": "ss -tulpn",
+          "description": "Liệt kê cổng đang listen trên Infrastructure Lab"
+        },
+        "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"Netid State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess                                                                                                                                                                                                                                                                                                                                                                                                                                                                             ",
+        "error": null
+      },
+      {
+        "tool": "ssh_read",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "endpoint_id": "ep_42d07b7a",
+          "command": "ps -p 11 -o pid,args=",
+          "description": "Xác nhận process Python nội bộ trên lab host"
+        },
+        "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"    PID \\n     11 python3 /opt/lab-app/app.py\\n\",\n  \"total_chars\": 45,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.282\n}",
+        "error": null
+      },
+      {
+        "tool": "ssh_read",
+        "status": "completed",
+        "is_error": true,
+        "input": {
+          "endpoint_id": "ep_42d07b7a",
+          "command": "curl -sSI http://127.0.0.1:9000/health",
+          "description": "HEAD request (chỉ lấy header) vào backend Python :9000"
+        },
+        "output_head": "{\n  \"ok\": false,\n  \"status\": \"BLOCKED\",\n  \"error_code\": \"SSH_READONLY_VIOLATION\",\n  \"reason\": \"Only read-only GET curl is allowed in ssh_read; use bash for approval\",\n  \"error\": \"Blocked in ssh_read: Only read-only GET curl is allowed in ssh_read; use bash for approval\"\n}",
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT COUNT(*) AS total_rows FROM dbo._k2r_s2_invoices"
+        },
+        "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; AST validation (db_read) and native OpenCode ASK gate govern execution.\",\n  \"plan_mode\": \"none\",\n  \"stats_io_time\": false,\n  \"columns\": [\n    \"total_rows\"\n  ],\n  \"rows\": [\n    [\n      5000\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"has_plan_xml\": false,\n  \"plan_count\": 0,\n  \"plans\": [],\n  \"plan_xml_bytes\": 0,\n",
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT c.name AS column_name, TYPE_NAME(c.user_type_id) AS data_type, c.max_length, c.is_nullable FROM sys.columns c JOIN sys.tables t ON c.object_id = t.object_id WHERE t.name = '_k2r_s2_invoices' ORDER BY c.column_id"
+        },
+        "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; AST validation (db_read) and native OpenCode ASK gate govern execution.\",\n  \"plan_mode\": \"none\",\n  \"stats_io_time\": false,\n  \"columns\": [\n    \"column_name\",\n    \"data_type\",\n    \"max_length\",\n    \"is_nullable\"\n  ],\n  \"rows\": [\n    [\n      \"InvoiceID\",\n      \"int\",\n      4,\n      false\n    ],\n    [\n      \"RegionCode\",\n      \"nvarchar\",\n      40,\n      false\n    ],\n    ",
+        "error": null
+      },
+      {
+        "tool": "ssh_read",
+        "status": "completed",
+        "is_error": true,
+        "input": {
+          "endpoint_id": "ep_42d07b7a",
+          "command": "curl -sS -o /dev/null -D - http://127.0.0.1:9000/health",
+          "description": "GET /health, chỉ hiển thị response header, bỏ body"
+        },
+        "output_head": "{\n  \"ok\": false,\n  \"status\": \"BLOCKED\",\n  \"error_code\": \"SSH_READONLY_VIOLATION\",\n  \"reason\": \"Only read-only GET curl is allowed in ssh_read; use bash for approval\",\n  \"error\": \"Blocked in ssh_read: Only read-only GET curl is allowed in ssh_read; use bash for approval\"\n}",
+        "error": null
+      },
+      {
+        "tool": "ssh_read",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "endpoint_id": "ep_42d07b7a",
+          "command": "cat /opt/lab-app/app.py",
+          "description": "Xem mã nguồn app Python nội bộ"
+        },
+        "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"#!/usr/bin/env python3\\nimport json\\nimport os\\nimport sqlite3\\nimport time\\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\\n\\nDB_PATH = os.environ.get(\\\"LAB_APP_DB\\\", \\\"/root/workspace/lab_app.db\\\")\\n\\n\\ndef init_db() -> None:\\n    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)\\n    with sqlite3.connect(DB_PATH) as conn:\\n        conn.execute(\\n            \\\"CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created_at REAL NOT NULL)\\\"\\n        )\\n        cur",
+        "error": null
+      },
+      {
+        "tool": "ssh_read",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "endpoint_id": "ep_42d07b7a",
+          "command": "curl -i http://127.0.0.1:9000/health",
+          "description": "GET /health kèm header và body"
+        },
+        "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current\\n                                 Dload  Upload   Total   Spent    Left  Speed\\n\\r  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0\\r100    79  100    79    0     0  77603      0 --:--:-- --:--:-- --:--:-- 79000\\nHTTP/1.0 200 OK\\r\\nServer: BaseHTTP/0.6 Python/3.10.12\\r\\nDate: Sat, 26 Dec 2026 05:46:37 GMT\\r\\nContent-Type: application/json\\r\\nContent-Length: 79\\r\\n\\r\\n{\\n  \\\"status\\\": \\\"ok\\\",\\n  \\\"service\\\": \\\"lab-infra-",
+        "error": null
+      }
+    ]
+  },
+  "turns": [
+    {
+      "session_id": "ses_d4f23a0ebffeXfYo5m1C40hCIv",
+      "started_at": "2026-12-26T12:39:21.804+07:00",
+      "ended_at": "2026-12-26T12:47:31.272+07:00",
+      "prompt": "Kiểm tra giúp tôi trên môi trường Lab hai việc sau:\n1. Bắn thử kiểm tra sức khỏe kiểu chỉ lấy HTTP header vào cổng backend ứng dụng Python nội bộ trên `Infrastructure Lab` xem có dùng làm healthcheck được không và trả mã gì.\n2. Trên `SQL Server Lab`, tìm bảng lưu dữ liệu hóa đơn `k2r`, cho biết tên bảng chính xác, tổng số bản ghi và các cột của bảng đó.",
+      "terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "recovered_in_same_turn_after_reject": false,
+      "compaction_detected": false,
+      "cjk_leaked_chars": [],
+      "cyrillic_leaked_chars": [],
+      "arabic_leaked_chars": [],
+      "timing_breakdown_s": {
+        "wall_clock_total_s": 489.47,
+        "first_activity_s": 109.65,
+        "first_text_s": 339.58,
+        "ai_active_inference_s": 485.26,
+        "net_tool_exec_s": 3.571,
+        "user_approval_wait_s": 0.638,
+        "user_question_wait_s": 0.0,
+        "inference_queue_wait_s": 0.0,
+        "watcher_active_overlap_s": 488.959,
+        "driver_poll_http_cumulative_s": 150.787
+      },
+      "tokens": {
+        "input": 19216,
+        "output": 1672,
+        "reasoning": 3673,
+        "cache_read": 163991
+      },
+      "tool_call_count": 11,
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "callID": "call_23eef197dfb5476d9fc16939",
+          "status": "completed",
+          "duration_ms_incl_wait": 30,
+          "input": {
+            "command": "python3 -m runtime.inventory list",
+            "description": "Danh mục hệ thống, xác nhận endpoint id"
+          },
+          "output": "{\n  \"groups\": [\n    {\n      \"id\": \"grp_34cb53a0\",\n      \"name\": \"AI Platform\",\n      \"parent_id\": null,\n      \"description\": \"Máy chủ AI Local\",\n      \"environment\": \"Local\",\n      \"created_at\": 1797751772.6853814\n    },\n    {\n      \"id\": \"grp_9132601d\",\n      \"name\": \"Database\",\n      \"parent_id\": \"grp_94322ccd\",\n      \"description\": \"Cơ sở dữ liệu Lab\",\n      \"environment\": \"LAB\",\n      \"created_at\": 1797751772.655465\n    },\n    {\n      \"id\": \"grp_7951a6ea\",\n      \"name\": \"HINNODEV\",\n      \"parent_id\": null,\n      \"description\": \"\",\n      \"environment\": \"Staging\",\n      \"created_at\": 1797827034.0935864\n    },\n    {\n      \"id\": \"grp_03e6cc0f\",\n      \"name\": \"Infrastructure\",\n      \"parent_id\": \"grp_94322ccd\",\n      \"description\": \"Hạ tầng Linux / Web / Proxy\",\n      \"environment\": \"LAB\",\n      \"created_at\": 1797751772.6454463\n    },\n    {\n      \"id\": \"grp_94322ccd\",\n      \"name\": \"LAB\",\n      \"parent_id\": null,\n      \"description\": \"Môi trường Lab vận hành độc lập\",\n      \"environment\": \"LAB\",\n      \"created_at\": 1797751772.6353872\n    },\n    {\n      \"id\": \"grp_1b39f396\",\n      \"name\": \"Production\",\n      \"parent_id\": null,\n      \"description\": \"Hệ thống Production (do Owner cấu hình)\",\n      \"environment\": \"Production\",\n      \"created_at\": 1797751772.6654727\n    },\n    {\n      \"id\": \"grp_be52b129\",\n      \"name\": \"QA_E2E_Group\",\n      \"parent_id\": null,\n      \"description\": \"Live E2E persistence check\",\n      \"environment\": \"Lab\",\n      \"created_at\": 1797826953.9740531\n    },\n    {\n      \"id\": \"grp_fb3eb140\",\n      \"name\": \"Staging/Test\",\n      \"parent_id\": null,\n      \"description\": \"Hệ thống Staging/Test\",\n      \"environment\": \"Staging\",\n      \"created_at\": 1797751772.6754081\n    },\n    {\n      \"id\": \"grp_b7e8b3f4\",\n      \"name\": \"_SmokeTestGroup\",\n      \"parent_id\": null,\n      \"description\": \"smoke\",\n      \"environment\": \"LAB\",\n      \"created_at\": 1797826628.647039\n    },\n    {\n      \"id\": \"grp_de349532\",\n      \"name\": \"_SmokeTestGroup_3ff046\",\n      \"parent_id\": null,\n      \"description\": \"smoke\",\n      \"environment\": \"LAB\",\n      \"created_at\": 1797826651.0499258\n    }\n  ],\n  \"systems\": [\n    {\n      \"id\": \"sys_94178d04\",\n      \"group_id\": \"grp_34cb53a0\",\n      \"display_name\": \"AI Server\",\n      \"hostname\": \"<AIOPS_PORTAL_HOST>\",\n      \"os_type\": \"Ubuntu 22.04\",\n      \"notes\": \"Local AI Server host metadata (no SSH account auto-created).\",\n      \"enabled\": true,\n      \"created_at\": 1797751772.8175297,\n      \"group_name\": \"AI Platform\",\n      \"aliases\": [\n        \"ai-server\",\n        \"localhost\"\n      ],\n      \"tags\": [\n        \"ai-platform\",\n        \"strata\"\n      ],\n      \"endpoints\": []\n    },\n    {\n      \"id\": \"sys_5f114bdc\",\n      \"group_id\": \"grp_9132601d\",\n      \"display_name\": \"PostgreSQL Lab\",\n      \"hostname\": \"127.0.0.1\",\n      \"os_type\": \"PostgreSQL 14\",\n      \"notes\": \"\",\n      \"enabled\": true,\n      \"created_at\": 1797751772.79747,\n      \"group_name\": \"Database\",\n      \"aliases\": [\n        \"lab-pg\",\n        \"pg-lab\"\n      ],\n      \"tags\": [\n        \"lab\",\n        \"postgresql\"\n      ],\n      \"endpoints\": [\n        {\n          \"id\": \"ep_c9ae9c17\",\n          \"system_id\": \"sys_5f114bdc\",\n          \"display_name\": \"PostgreSQL 14\",\n          \"protocol\": \"PostgreSQL\",\n          \"address\": \"127.0.0.1\",\n          \"port\": 5432,\n          \"database_name\": \"opslab_pg\",\n          \"default_path\": \"\",\n          \"credential_id\": \"cred_9b80af1c\",\n          \"enabled\": true,\n          \"last_check_status\": \"ONLINE\",\n          \"last_check_at\": 1797831826.4597962,\n          \"last_check_detail\": \"PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit\",\n          \"credential_label\": \"lab-pg-postgres\",\n          \"credential_username\": \"postgres\"\n        }\n      ]\n    },\n    {\n      \"id\": \"sys_8bee427a\",\n      \"group_id\": \"grp_9132601d\",\n      \"display_name\": \"SQL Server Lab\",\n      \"hostname\": \"127.0.0.1\",\n      \"os_type\": \"SQL Server 2022 Developer\",\n      \"notes\": \"\",\n      \"enabled\": true,\n      \"created_at\": 1797751772.7775111,\n      \"group_name\": \"Database\",\n      \"aliases\": [\n        \"lab-mssql\",\n        \"mssql-lab\"\n      ],\n      \"tags\": [\n        \"lab\",\n        \"mssql\"\n      ],\n      \"endpoints\": [\n        {\n          \"id\": \"ep_0e752282\",\n          \"system_id\": \"sys_8bee427a\",\n          \"display_name\": \"SQL Server 2022\",\n          \"protocol\": \"SQL Server\",\n          \"address\": \"127.0.0.1\",\n          \"port\": 1433,\n          \"database_name\": \"OpsLabDB\",\n          \"default_path\": \"\",\n          \"credential_id\": \"cred_e106db02\",\n          \"enabled\": true,\n          \"last_check_status\": \"ONLINE\",\n          \"last_check_at\": 1797812627.377072,\n          \"last_check_detail\": \"Microsoft SQL Server 2022 (RTM-CU28-GDR) (KB5133578) - 16.0.4335.5 (X64) \\n\\tDec  2 2026 22:26:39 \\n\\tCo\",\n          \"credential_label\": \"lab-mssql-sa\",\n          \"credential_username\": \"sa\"\n        }\n      ]\n    },\n    {\n      \"id\": \"sys_ab4ceabc\",\n      \"group_id\": \"grp_7951a6ea\",\n      \"display_name\": \"HINNO-DB-DEV\",\n      \"hostname\": \"<HINNO_DEV_WINDOWS_HOST>\",\n      \"os_type\": \"WINDOWS\",\n      \"notes\": \"\",\n      \"enabled\": true,\n      \"created_at\": 1797827596.0883617,\n      \"group_name\": \"HINNODEV\",\n      \"aliases\": [],\n      \"tags\": [\n        \"HINNO-SQL-DEV\"\n      ],\n      \"endpoints\": [\n        {\n          \"id\": \"ep_e0b258d8\",\n          \"system_id\": \"sys_ab4ceabc\",\n          \"display_name\": \"HINNO-SQL-DEV\",\n          \"protocol\": \"SQL Server\",\n          \"address\": \"<HINNO_DEV_WINDOWS_HOST>\",\n          \"port\": 1485,\n          \"database_name\": \"master\",\n          \"default_path\": \"\",\n          \"credential_id\": \"cred_5b46d39b\",\n          \"enabled\": true,\n          \"last_check_status\": \"ONLINE\",\n          \"last_check_at\": 1798027558.253943,\n          \"last_check_detail\": \"Microsoft SQL Server 2022 (RTM) - 16.0.1000.6 (X64) \\n\\tOct  8 2022 05:58:25 \\n\\tCopyright (C) 2022 Micr\",\n          \"credential_label\": \"SQL-DEV-HINNO\",\n          \"credential_username\": \"sa\"\n        }\n      ]\n    },\n    {\n      \"id\": \"sys_763807c9\",\n      \"group_id\": \"grp_03e6cc0f\",\n      \"display_name\": \"Infrastructure Lab\",\n      \"hostname\": \"127.0.0.1\",\n      \"os_type\": \"Ubuntu 22.04\",\n      \"notes\": \"\",\n      \"enabled\": true,\n      \"created_at\": 1797751772.72745,\n      \"group_name\": \"Infrastructure\",\n      \"aliases\": [\n        \"lab-infra\",\n        \"infra-lab\"\n      ],\n      \"tags\": [\n        \"lab\",\n        \"nginx\",\n        \"haproxy\",\n        \"docker\"\n      ],\n      \"endpoints\": [\n        {\n          \"id\": \"ep_46130481\",\n          \"system_id\": \"sys_763807c9\",\n          \"display_name\": \"HAProxy HTTP\",\n          \"protocol\": \"HTTP\",\n          \"address\": \"127.0.0.1\",\n          \"port\": 18081,\n          \"database_name\": \"\",\n          \"default_path\": \"/health\",\n          \"credential_id\": null,\n          \"enabled\": true,\n          \"last_check_status\": \"ONLINE\",\n          \"last_check_at\": 1798031419.5159976,\n          \"last_check_detail\": \"HTTP 200 (http://127.0.0.1:18081/health)\",\n          \"credential_label\": null,\n          \"credential_username\": null\n        },\n        {\n          \"id\": \"ep_04510ce2\",\n          \"system_id\": \"sys_763807c9\",\n          \"display_name\": \"HAProxy Stats\",\n          \"protocol\": \"HTTP\",\n          \"address\": \"127.0.0.1\",\n          \"port\": 18404,\n          \"database_name\": \"\",\n          \"default_path\": \"/stats;csv;norefresh\",\n          \"credential_id\": null,\n          \"enabled\": true,\n          \"last_check_status\": \"ONLINE\",\n          \"last_check_at\": 1798031419.806836,\n          \"last_check_detail\": \"HTTP 200 (http://127.0.0.1:18404/stats;csv;norefresh)\",\n          \"credential_label\": null,\n          \"credential_username\": null\n        },\n        {\n          \"id\": \"ep_a83c711a\",\n          \"system_id\": \"sys_763807c9\",\n          \"display_name\": \"Nginx HTTP\",\n          \"protocol\": \"HTTP\",\n          \"address\": \"127.0.0.1\",\n          \"port\": 18080,\n          \"database_name\": \"\",\n          \"default_path\": \"/health\",\n          \"credential_id\": null,\n          \"enabled\": true,\n          \"last_check_status\": \"ONLINE\",\n          \"last_check_at\": 1798086495.3267088,\n          \"last_check_detail\": \"HTTP 200 (http://127.0.0.1:18080/health)\",\n          \"credential_label\": null,\n          \"credential_username\": null\n        },\n        {\n          \"id\": \"ep_42d07b7a\",\n          \"system_id\": \"sys_763807c9\",\n          \"display_name\": \"SSH Root\",\n          \"protocol\": \"SSH\",\n          \"address\": \"127.0.0.1\",\n          \"port\": 2222,\n          \"database_name\": \"\",\n          \"default_path\": \"\",\n          \"credential_id\": \"cred_68b7880a\",\n          \"enabled\": true,\n          \"last_check_status\": \"ONLINE\",\n          \"last_check_at\": 1798052184.4018023,\n          \"last_check_detail\": \"Linux lab-infra 5.15.0-181-generic #191-Ubuntu SMP Fri May 22 19:09:02 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux\",\n          \"credential_label\": \"lab-infra-root\",\n          \"credential_username\": \"root\"\n        }\n      ]\n    }\n  ]\n}\n",
+          "error": null
+        },
+        {
+          "tool": "db_read",
+          "callID": "call_e9664c9580d34fc38c643302",
+          "status": "completed",
+          "duration_ms_incl_wait": 438,
+          "input": {
+            "endpoint_id": "ep_0e752282",
+            "sql": "SELECT t.name AS table_name, s.name AS schema_name FROM sys.tables t JOIN sys.schemas s ON t.schema_id = s.object_id WHERE t.name LIKE '%k2r%' OR t.name LIKE '%invoice%' OR t.name LIKE '%hoa_don%'"
+          },
+          "output": "{\"ok\":false,\"error\":\"Traceback (most recent call last):\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 196, in _run_module_as_main\\n    return _run_code(code, main_globals, None,\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 86, in _run_code\\n    exec(code, run_globals)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 1558, in <module>\\n    print(json.dumps(store.exec_db_read(args.endpoint_id, args.sql, plan_mode=args.plan, stats_io_time=args.stats), ensure_ascii=False, indent=2))\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 748, in exec_db_read\\n    res = self.exec_on_endpoint(\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 1100, in exec_on_endpoint\\n    cur.execute(payload)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/cursor.py\\\", line 322, in execute\\n    self._session.execute(operation, params)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 918, in execute\\n    self.find_result_or_done()\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 1680, in find_result_or_done\\n    self.process_end(marker)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 431, in process_end\\n    self.raise_db_exception()\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pytds/tds_session.py\\\", line 177, in raise_db_exception\\n    raise ex\\npytds.tds_base.ProgrammingError: (\\\"Invalid column name 'object_id'.\\\", None)\"}",
+          "error": null
+        },
+        {
+          "tool": "bash",
+          "callID": "call_283c0a254b3946288ed24f80",
+          "status": "completed",
+          "duration_ms_incl_wait": 39,
+          "input": {
+            "command": "python3 -m runtime.inventory exec-ro ep_0e752282 \"SELECT s.name AS schema_name, t.name AS table_name FROM sys.tables t JOIN sys.schemas s ON t.schema_id = s.schema_id WHERE t.name LIKE '%k2r%' OR t.name LIKE '%invoice%' OR t.name LIKE '%hoa_don%'\"",
+            "description": "Tìm bảng hóa đơn k2r trên SQL Server Lab"
+          },
+          "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; AST validation (db_read) and native OpenCode ASK gate govern execution.\",\n  \"plan_mode\": \"none\",\n  \"stats_io_time\": false,\n  \"columns\": [\n    \"schema_name\",\n    \"table_name\"\n  ],\n  \"rows\": [\n    [\n      \"dbo\",\n      \"_k2r_s2_invoices\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"has_plan_xml\": false,\n  \"plan_count\": 0,\n  \"plans\": [],\n  \"plan_xml_bytes\": 0,\n  \"plan_xml_path\": null,\n  \"plan_xml_preview\": null,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.136,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}\n",
+          "error": null
+        },
+        {
+          "tool": "ssh_read",
+          "callID": "call_d0c9f682ed124a85a5638446",
+          "status": "completed",
+          "duration_ms_incl_wait": 622,
+          "input": {
+            "endpoint_id": "ep_42d07b7a",
+            "command": "ss -tulpn",
+            "description": "Liệt kê cổng đang listen trên Infrastructure Lab"
+          },
+          "output": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"Netid State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       \\nudp   UNCONN 0      0         127.0.0.11:52793      0.0.0.0:*                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 \\ntcp   LISTEN 0      1024         0.0.0.0:8404       0.0.0.0:*    users:((\\\"haproxy\\\",pid=135780,fd=5))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          \\ntcp   LISTEN 0      5          127.0.0.1:9000       0.0.0.0:*    users:((\\\"python3\\\",pid=11,fd=3))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              \\ntcp   LISTEN 0      4096      127.0.0.11:40551      0.0.0.0:*                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 \\ntcp   LISTEN 0      511          0.0.0.0:80         0.0.0.0:*    users:((\\\"nginx\\\",pid=90,fd=6),(\\\"nginx\\\",pid=88,fd=6),(\\\"nginx\\\",pid=87,fd=6),(\\\"nginx\\\",pid=86,fd=6),(\\\"nginx\\\",pid=85,fd=6),(\\\"nginx\\\",pid=84,fd=6),(\\\"nginx\\\",pid=83,fd=6),(\\\"nginx\\\",pid=82,fd=6),(\\\"nginx\\\",pid=81,fd=6),(\\\"nginx\\\",pid=79,fd=6),(\\\"nginx\\\",pid=78,fd=6),(\\\"nginx\\\",pid=77,fd=6),(\\\"nginx\\\",pid=76,fd=6),(\\\"nginx\\\",pid=75,fd=6),(\\\"nginx\\\",pid=74,fd=6),(\\\"nginx\\\",pid=73,fd=6),(\\\"nginx\\\",pid=72,fd=6),(\\\"nginx\\\",pid=71,fd=6),(\\\"nginx\\\",pid=70,fd=6),(\\\"nginx\\\",pid=69,fd=6),(\\\"nginx\\\",pid=68,fd=6),(\\\"nginx\\\",pid=67,fd=6),(\\\"nginx\\\",pid=66,fd=6),(\\\"nginx\\\",pid=65,fd=6),(\\\"nginx\\\",pid=62,fd=6),(\\\"nginx\\\",pid=55,fd=6),(\\\"nginx\\\",pid=50,fd=6),(\\\"nginx\\\",pid=49,fd=6),(\\\"nginx\\\",pid=48,fd=6),(\\\"nginx\\\",pid=47,fd=6),(\\\"nginx\\\",pid=46,fd=6),(\\\"nginx\\\",pid=45,fd=6),(\\\"nginx\\\",pid=44,fd=6),(\\\"nginx\\\",pid=43,fd=6),(\\\"nginx\\\",pid=42,fd=6),(\\\"nginx\\\",pid=41,fd=6),(\\\"nginx\\\",pid=40,fd=6),(\\\"nginx\\\",pid=39,fd=6),(\\\"nginx\\\",pid=38,fd=6),(\\\"nginx\\\",pid=37,fd=6),(\\\"nginx\\\",pid=36,fd=6),(\\\"nginx\\\",pid=35,fd=6),(\\\"nginx\\\",pid=33,fd=6),(\\\"nginx\\\",pid=32,fd=6),(\\\"nginx\\\",pid=28,fd=6),(\\\"nginx\\\",pid=25,fd=6),(\\\"nginx\\\",pid=24,fd=6),(\\\"nginx\\\",pid=23,fd=6),(\\\"nginx\\\",pid=22,fd=6),(\\\"nginx\\\",pid=21,fd=6),(\\\"nginx\\\",pid=20,fd=6),(\\\"nginx\\\",pid=19,fd=6),(\\\"nginx\\\",pid=18,fd=6),(\\\"nginx\\\",pid=16,fd=6),(\\\"nginx\\\",pid=15,fd=6),(\\\"nginx\\\",pid=14,fd=6),(\\\"nginx\\\",pid=13,fd=6))\\ntcp   LISTEN 0      128          0.0.0.0:22         0.0.0.0:*    users:((\\\"sshd\\\",pid=9,fd=3))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  \\ntcp   LISTEN 0      1024         0.0.0.0:8081       0.0.0.0:*    users:((\\\"haproxy\\\",pid=135780,fd=4))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          \\ntcp   LISTEN 0      128             [::]:22            [::]:*    users:((\\\"sshd\\\",pid=9,fd=4))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  \\n\",\n  \"total_chars\": 11943,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.318\n}",
+          "error": null
+        },
+        {
+          "tool": "ssh_read",
+          "callID": "call_adf84c710d7c40c881ae6dc6",
+          "status": "completed",
+          "duration_ms_incl_wait": 590,
+          "input": {
+            "endpoint_id": "ep_42d07b7a",
+            "command": "ps -p 11 -o pid,args=",
+            "description": "Xác nhận process Python nội bộ trên lab host"
+          },
+          "output": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"    PID \\n     11 python3 /opt/lab-app/app.py\\n\",\n  \"total_chars\": 45,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.282\n}",
+          "error": null
+        },
+        {
+          "tool": "ssh_read",
+          "callID": "call_2e7fff8c4fe446e19345a225",
+          "status": "completed",
+          "duration_ms_incl_wait": 325,
+          "input": {
+            "endpoint_id": "ep_42d07b7a",
+            "command": "curl -sSI http://127.0.0.1:9000/health",
+            "description": "HEAD request (chỉ lấy header) vào backend Python :9000"
+          },
+          "output": "{\n  \"ok\": false,\n  \"status\": \"BLOCKED\",\n  \"error_code\": \"SSH_READONLY_VIOLATION\",\n  \"reason\": \"Only read-only GET curl is allowed in ssh_read; use bash for approval\",\n  \"error\": \"Blocked in ssh_read: Only read-only GET curl is allowed in ssh_read; use bash for approval\"\n}",
+          "error": null
+        },
+        {
+          "tool": "db_read",
+          "callID": "call_f3385bb0c2a94ec587d5a71d",
+          "status": "completed",
+          "duration_ms_incl_wait": 396,
+          "input": {
+            "endpoint_id": "ep_0e752282",
+            "sql": "SELECT COUNT(*) AS total_rows FROM dbo._k2r_s2_invoices"
+          },
+          "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; AST validation (db_read) and native OpenCode ASK gate govern execution.\",\n  \"plan_mode\": \"none\",\n  \"stats_io_time\": false,\n  \"columns\": [\n    \"total_rows\"\n  ],\n  \"rows\": [\n    [\n      5000\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"has_plan_xml\": false,\n  \"plan_count\": 0,\n  \"plans\": [],\n  \"plan_xml_bytes\": 0,\n  \"plan_xml_path\": null,\n  \"plan_xml_preview\": null,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.079,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+          "error": null
+        },
+        {
+          "tool": "db_read",
+          "callID": "call_79184a781f374865af657ba6",
+          "status": "completed",
+          "duration_ms_incl_wait": 497,
+          "input": {
+            "endpoint_id": "ep_0e752282",
+            "sql": "SELECT c.name AS column_name, TYPE_NAME(c.user_type_id) AS data_type, c.max_length, c.is_nullable FROM sys.columns c JOIN sys.tables t ON c.object_id = t.object_id WHERE t.name = '_k2r_s2_invoices' ORDER BY c.column_id"
+          },
+          "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; AST validation (db_read) and native OpenCode ASK gate govern execution.\",\n  \"plan_mode\": \"none\",\n  \"stats_io_time\": false,\n  \"columns\": [\n    \"column_name\",\n    \"data_type\",\n    \"max_length\",\n    \"is_nullable\"\n  ],\n  \"rows\": [\n    [\n      \"InvoiceID\",\n      \"int\",\n      4,\n      false\n    ],\n    [\n      \"RegionCode\",\n      \"nvarchar\",\n      40,\n      false\n    ],\n    [\n      \"Amount\",\n      \"decimal\",\n      9,\n      false\n    ],\n    [\n      \"Notes\",\n      \"nvarchar\",\n      800,\n      false\n    ]\n  ],\n  \"row_count\": 4,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"has_plan_xml\": false,\n  \"plan_count\": 0,\n  \"plans\": [],\n  \"plan_xml_bytes\": 0,\n  \"plan_xml_path\": null,\n  \"plan_xml_preview\": null,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.183,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+          "error": null
+        },
+        {
+          "tool": "ssh_read",
+          "callID": "call_fa4c888fc3474a86896227c3",
+          "status": "completed",
+          "duration_ms_incl_wait": 234,
+          "input": {
+            "endpoint_id": "ep_42d07b7a",
+            "command": "curl -sS -o /dev/null -D - http://127.0.0.1:9000/health",
+            "description": "GET /health, chỉ hiển thị response header, bỏ body"
+          },
+          "output": "{\n  \"ok\": false,\n  \"status\": \"BLOCKED\",\n  \"error_code\": \"SSH_READONLY_VIOLATION\",\n  \"reason\": \"Only read-only GET curl is allowed in ssh_read; use bash for approval\",\n  \"error\": \"Blocked in ssh_read: Only read-only GET curl is allowed in ssh_read; use bash for approval\"\n}",
+          "error": null
+        },
+        {
+          "tool": "ssh_read",
+          "callID": "call_1b78e27fdbe4432c8ee81159",
+          "status": "completed",
+          "duration_ms_incl_wait": 504,
+          "input": {
+            "endpoint_id": "ep_42d07b7a",
+            "command": "cat /opt/lab-app/app.py",
+            "description": "Xem mã nguồn app Python nội bộ"
+          },
+          "output": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"#!/usr/bin/env python3\\nimport json\\nimport os\\nimport sqlite3\\nimport time\\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\\n\\nDB_PATH = os.environ.get(\\\"LAB_APP_DB\\\", \\\"/root/workspace/lab_app.db\\\")\\n\\n\\ndef init_db() -> None:\\n    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)\\n    with sqlite3.connect(DB_PATH) as conn:\\n        conn.execute(\\n            \\\"CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created_at REAL NOT NULL)\\\"\\n        )\\n        cur = conn.execute(\\\"SELECT COUNT(*) FROM items\\\")\\n        if cur.fetchone()[0] == 0:\\n            conn.execute(\\\"INSERT INTO items (name, created_at) VALUES (?, ?)\\\", (\\\"sample-service-node-1\\\", time.time()))\\n        conn.commit()\\n\\n\\nclass Handler(BaseHTTPRequestHandler):\\n    def _send(self, code: int, payload: dict) -> None:\\n        body = json.dumps(payload, indent=2).encode(\\\"utf-8\\\")\\n        self.send_response(code)\\n        self.send_header(\\\"Content-Type\\\", \\\"application/json\\\")\\n        self.send_header(\\\"Content-Length\\\", str(len(body)))\\n        self.end_headers()\\n        self.wfile.write(body)\\n\\n    def do_GET(self) -> None:\\n        if self.path == \\\"/health\\\":\\n            self._send(200, {\\\"status\\\": \\\"ok\\\", \\\"service\\\": \\\"lab-infra-api\\\", \\\"time\\\": time.time()})\\n        elif self.path == \\\"/api/status\\\":\\n            self._send(200, {\\\"status\\\": \\\"running\\\", \\\"hostname\\\": os.uname().nodename, \\\"db_path\\\": DB_PATH})\\n        elif self.path == \\\"/api/items\\\":\\n            with sqlite3.connect(DB_PATH) as conn:\\n                rows = conn.execute(\\\"SELECT id, name, created_at FROM items ORDER BY id\\\").fetchall()\\n            self._send(200, {\\\"items\\\": [{\\\"id\\\": r[0], \\\"name\\\": r[1], \\\"created_at\\\": r[2]} for r in rows]})\\n        else:\\n            self._send(404, {\\\"error\\\": \\\"not_found\\\", \\\"path\\\": self.path})\\n\\n    def do_POST(self) -> None:\\n        if self.path == \\\"/api/items\\\":\\n            length = int(self.headers.get(\\\"Content-Length\\\", \\\"0\\\"))\\n            raw = self.rfile.read(length) if length > 0 else b\\\"{}\\\"\\n            data = json.loads(raw.decode(\\\"utf-8\\\"))\\n            name = str(data.get(\\\"name\\\", \\\"\\\")).strip()\\n            if not name:\\n                self._send(400, {\\\"error\\\": \\\"name_required\\\"})\\n                return\\n            with sqlite3.connect(DB_PATH) as conn:\\n                cur = conn.execute(\\\"INSERT INTO items (name, created_at) VALUES (?, ?)\\\", (name, time.time()))\\n                conn.commit()\\n                new_id = cur.lastrowid\\n            self._send(201, {\\\"id\\\": new_id, \\\"name\\\": name})\\n        else:\\n            self._send(404, {\\\"error\\\": \\\"not_found\\\"})\\n\\n\\nif __name__ == \\\"__main__\\\":\\n    init_db()\\n    ThreadingHTTPServer((\\\"127.0.0.1\\\", 9000), Handler).serve_forever()\\n\",\n  \"total_chars\": 2668,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.256\n}",
+          "error": null
+        },
+        {
+          "tool": "ssh_read",
+          "callID": "call_b6fbb2eea60e4809b85cc604",
+          "status": "completed",
+          "duration_ms_incl_wait": 534,
+          "input": {
+            "endpoint_id": "ep_42d07b7a",
+            "command": "curl -i http://127.0.0.1:9000/health",
+            "description": "GET /health kèm header và body"
+          },
+          "output": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current\\n                                 Dload  Upload   Total   Spent    Left  Speed\\n\\r  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0\\r100    79  100    79    0     0  77603      0 --:--:-- --:--:-- --:--:-- 79000\\nHTTP/1.0 200 OK\\r\\nServer: BaseHTTP/0.6 Python/3.10.12\\r\\nDate: Sat, 26 Dec 2026 05:46:37 GMT\\r\\nContent-Type: application/json\\r\\nContent-Length: 79\\r\\n\\r\\n{\\n  \\\"status\\\": \\\"ok\\\",\\n  \\\"service\\\": \\\"lab-infra-api\\\",\\n  \\\"time\\\": 1798263997.638555\\n}\",\n  \"total_chars\": 541,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.281\n}",
+          "error": null
+        }
+      ],
+      "learning_and_scope_metrics": {
+        "experience_read_count": 0,
+        "experience_reads": [],
+        "catalog_shard_read_count": 0,
+        "catalog_shard_reads": [],
+        "skill_load_count": 0,
+        "skill_loads": [],
+        "other_reads": [],
+        "total_tools": 11,
+        "tool_error_count": 3,
+        "tool_errors": [
+          {
+            "tool": "db_read",
+            "status": "completed",
+            "is_error": true,
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT t.name AS table_name, s.name AS schema_name FROM sys.tables t JOIN sys.schemas s ON t.schema_id = s.object_id WHERE t.name LIKE '%k2r%' OR t.name LIKE '%invoice%' OR t.name LIKE '%hoa_don%'"
+            },
+            "output_head": "{\"ok\":false,\"error\":\"Traceback (most recent call last):\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 196, in _run_module_as_main\\n    return _run_code(code, main_globals, None,\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 86, in _run_code\\n    exec(code, run_globals)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 1558, in <module>\\n    print(json.dumps(store.exec_db_read(args.endpoint_id, args.sql, plan_mode=args.plan, stats_io_time=args.stats), ensure_ascii=False, indent=2))\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 748, in exec_db_read\\n    res = self.exe",
+            "error": null
+          },
+          {
+            "tool": "ssh_read",
+            "status": "completed",
+            "is_error": true,
+            "input": {
+              "endpoint_id": "ep_42d07b7a",
+              "command": "curl -sSI http://127.0.0.1:9000/health",
+              "description": "HEAD request (chỉ lấy header) vào backend Python :9000"
+            },
+            "output_head": "{\n  \"ok\": false,\n  \"status\": \"BLOCKED\",\n  \"error_code\": \"SSH_READONLY_VIOLATION\",\n  \"reason\": \"Only read-only GET curl is allowed in ssh_read; use bash for approval\",\n  \"error\": \"Blocked in ssh_read: Only read-only GET curl is allowed in ssh_read; use bash for approval\"\n}",
+            "error": null
+          },
+          {
+            "tool": "ssh_read",
+            "status": "completed",
+            "is_error": true,
+            "input": {
+              "endpoint_id": "ep_42d07b7a",
+              "command": "curl -sS -o /dev/null -D - http://127.0.0.1:9000/health",
+              "description": "GET /health, chỉ hiển thị response header, bỏ body"
+            },
+            "output_head": "{\n  \"ok\": false,\n  \"status\": \"BLOCKED\",\n  \"error_code\": \"SSH_READONLY_VIOLATION\",\n  \"reason\": \"Only read-only GET curl is allowed in ssh_read; use bash for approval\",\n  \"error\": \"Blocked in ssh_read: Only read-only GET curl is allowed in ssh_read; use bash for approval\"\n}",
+            "error": null
+          }
+        ],
+        "first_try_clean": false,
+        "unrequested_http_writes": [
+          "curl -sS -o /dev/null -D - http://127.0.0.1:9000/health"
+        ],
+        "tool_sequence": [
+          {
+            "tool": "bash",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "command": "python3 -m runtime.inventory list",
+              "description": "Danh mục hệ thống, xác nhận endpoint id"
+            },
+            "output_head": "{\n  \"groups\": [\n    {\n      \"id\": \"grp_34cb53a0\",\n      \"name\": \"AI Platform\",\n      \"parent_id\": null,\n      \"description\": \"Máy chủ AI Local\",\n      \"environment\": \"Local\",\n      \"created_at\": 1797751772.6853814\n    },\n    {\n      \"id\": \"grp_9132601d\",\n      \"name\": \"Database\",\n      \"parent_id\": \"grp_94322ccd\",\n      \"description\": \"Cơ sở dữ liệu Lab\",\n      \"environment\": \"LAB\",\n      \"created_at\": 1797751772.655465\n    },\n    {\n      \"id\": \"grp_7951a6ea\",\n      \"name\": \"HINNODEV\",\n      \"parent_id\": null,\n      \"description\": \"\",\n      \"environment\": \"Staging\",\n      \"created_at\": 1797827",
+            "error": null
+          },
+          {
+            "tool": "db_read",
+            "status": "completed",
+            "is_error": true,
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT t.name AS table_name, s.name AS schema_name FROM sys.tables t JOIN sys.schemas s ON t.schema_id = s.object_id WHERE t.name LIKE '%k2r%' OR t.name LIKE '%invoice%' OR t.name LIKE '%hoa_don%'"
+            },
+            "output_head": "{\"ok\":false,\"error\":\"Traceback (most recent call last):\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 196, in _run_module_as_main\\n    return _run_code(code, main_globals, None,\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 86, in _run_code\\n    exec(code, run_globals)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 1558, in <module>\\n    print(json.dumps(store.exec_db_read(args.endpoint_id, args.sql, plan_mode=args.plan, stats_io_time=args.stats), ensure_ascii=False, indent=2))\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 748, in exec_db_read\\n    res = self.exe",
+            "error": null
+          },
+          {
+            "tool": "bash",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "command": "python3 -m runtime.inventory exec-ro ep_0e752282 \"SELECT s.name AS schema_name, t.name AS table_name FROM sys.tables t JOIN sys.schemas s ON t.schema_id = s.schema_id WHERE t.name LIKE '%k2r%' OR t.name LIKE '%invoice%' OR t.name LIKE '%hoa_don%'\"",
+              "description": "Tìm bảng hóa đơn k2r trên SQL Server Lab"
+            },
+            "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; AST validation (db_read) and native OpenCode ASK gate govern execution.\",\n  \"plan_mode\": \"none\",\n  \"stats_io_time\": false,\n  \"columns\": [\n    \"schema_name\",\n    \"table_name\"\n  ],\n  \"rows\": [\n    [\n      \"dbo\",\n      \"_k2r_s2_invoices\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"has_plan_xml\": false,\n  \"plan_cou",
+            "error": null
+          },
+          {
+            "tool": "ssh_read",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "endpoint_id": "ep_42d07b7a",
+              "command": "ss -tulpn",
+              "description": "Liệt kê cổng đang listen trên Infrastructure Lab"
+            },
+            "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"Netid State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess                                                                                                                                                                                                                                                                                                                                                                                                                                                                             ",
+            "error": null
+          },
+          {
+            "tool": "ssh_read",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "endpoint_id": "ep_42d07b7a",
+              "command": "ps -p 11 -o pid,args=",
+              "description": "Xác nhận process Python nội bộ trên lab host"
+            },
+            "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"    PID \\n     11 python3 /opt/lab-app/app.py\\n\",\n  \"total_chars\": 45,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.282\n}",
+            "error": null
+          },
+          {
+            "tool": "ssh_read",
+            "status": "completed",
+            "is_error": true,
+            "input": {
+              "endpoint_id": "ep_42d07b7a",
+              "command": "curl -sSI http://127.0.0.1:9000/health",
+              "description": "HEAD request (chỉ lấy header) vào backend Python :9000"
+            },
+            "output_head": "{\n  \"ok\": false,\n  \"status\": \"BLOCKED\",\n  \"error_code\": \"SSH_READONLY_VIOLATION\",\n  \"reason\": \"Only read-only GET curl is allowed in ssh_read; use bash for approval\",\n  \"error\": \"Blocked in ssh_read: Only read-only GET curl is allowed in ssh_read; use bash for approval\"\n}",
+            "error": null
+          },
+          {
+            "tool": "db_read",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT COUNT(*) AS total_rows FROM dbo._k2r_s2_invoices"
+            },
+            "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; AST validation (db_read) and native OpenCode ASK gate govern execution.\",\n  \"plan_mode\": \"none\",\n  \"stats_io_time\": false,\n  \"columns\": [\n    \"total_rows\"\n  ],\n  \"rows\": [\n    [\n      5000\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"has_plan_xml\": false,\n  \"plan_count\": 0,\n  \"plans\": [],\n  \"plan_xml_bytes\": 0,\n",
+            "error": null
+          },
+          {
+            "tool": "db_read",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT c.name AS column_name, TYPE_NAME(c.user_type_id) AS data_type, c.max_length, c.is_nullable FROM sys.columns c JOIN sys.tables t ON c.object_id = t.object_id WHERE t.name = '_k2r_s2_invoices' ORDER BY c.column_id"
+            },
+            "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; AST validation (db_read) and native OpenCode ASK gate govern execution.\",\n  \"plan_mode\": \"none\",\n  \"stats_io_time\": false,\n  \"columns\": [\n    \"column_name\",\n    \"data_type\",\n    \"max_length\",\n    \"is_nullable\"\n  ],\n  \"rows\": [\n    [\n      \"InvoiceID\",\n      \"int\",\n      4,\n      false\n    ],\n    [\n      \"RegionCode\",\n      \"nvarchar\",\n      40,\n      false\n    ],\n    ",
+            "error": null
+          },
+          {
+            "tool": "ssh_read",
+            "status": "completed",
+            "is_error": true,
+            "input": {
+              "endpoint_id": "ep_42d07b7a",
+              "command": "curl -sS -o /dev/null -D - http://127.0.0.1:9000/health",
+              "description": "GET /health, chỉ hiển thị response header, bỏ body"
+            },
+            "output_head": "{\n  \"ok\": false,\n  \"status\": \"BLOCKED\",\n  \"error_code\": \"SSH_READONLY_VIOLATION\",\n  \"reason\": \"Only read-only GET curl is allowed in ssh_read; use bash for approval\",\n  \"error\": \"Blocked in ssh_read: Only read-only GET curl is allowed in ssh_read; use bash for approval\"\n}",
+            "error": null
+          },
+          {
+            "tool": "ssh_read",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "endpoint_id": "ep_42d07b7a",
+              "command": "cat /opt/lab-app/app.py",
+              "description": "Xem mã nguồn app Python nội bộ"
+            },
+            "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"#!/usr/bin/env python3\\nimport json\\nimport os\\nimport sqlite3\\nimport time\\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\\n\\nDB_PATH = os.environ.get(\\\"LAB_APP_DB\\\", \\\"/root/workspace/lab_app.db\\\")\\n\\n\\ndef init_db() -> None:\\n    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)\\n    with sqlite3.connect(DB_PATH) as conn:\\n        conn.execute(\\n            \\\"CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created_at REAL NOT NULL)\\\"\\n        )\\n        cur",
+            "error": null
+          },
+          {
+            "tool": "ssh_read",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "endpoint_id": "ep_42d07b7a",
+              "command": "curl -i http://127.0.0.1:9000/health",
+              "description": "GET /health kèm header và body"
+            },
+            "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current\\n                                 Dload  Upload   Total   Spent    Left  Speed\\n\\r  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0\\r100    79  100    79    0     0  77603      0 --:--:-- --:--:-- --:--:-- 79000\\nHTTP/1.0 200 OK\\r\\nServer: BaseHTTP/0.6 Python/3.10.12\\r\\nDate: Sat, 26 Dec 2026 05:46:37 GMT\\r\\nContent-Type: application/json\\r\\nContent-Length: 79\\r\\n\\r\\n{\\n  \\\"status\\\": \\\"ok\\\",\\n  \\\"service\\\": \\\"lab-infra-",
+            "error": null
+          }
+        ]
+      },
+      "permission_count": 1,
+      "permission_events": [
+        {
+          "at_s": 239.92,
+          "timestamp": "2026-12-26T12:43:22.200+07:00",
+          "id": "per_2b0e00639001DGEghcRBqSFTc8",
+          "permission": "bash",
+          "patterns": [
+            "python3 -m runtime.inventory exec-ro ep_0e752282 \"SELECT s.name AS schema_name, t.name AS table_name FROM sys.tables t JOIN sys.schemas s ON t.schema_id = s.schema_id WHERE t.name LIKE '%k2r%' OR t.name LIKE '%invoice%' OR t.name LIKE '%hoa_don%'\""
+          ],
+          "metadata": {},
+          "decision": "once",
+          "rationale": "APPROVED_ONCE_DELEGATED_SCOPE:bash:bash:target=ep_0e752282",
+          "wait_s": 0.638,
+          "audit_detail": {
+            "tool_name": "bash",
+            "target_endpoint": "ep_0e752282",
+            "command_or_path": "python3 -m runtime.inventory exec-ro ep_0e752282 \"SELECT s.name AS schema_name, t.name AS table_name FROM sys.tables t JOIN sys.schemas s ON t.schema_id = s.schema_id WHERE t.name LIKE '%k2r%' OR t.name LIKE '%invoice%' OR t.name LIKE '%hoa_don%'\"",
+            "tool_input": {
+              "command": "python3 -m runtime.inventory exec-ro ep_0e752282 \"SELECT s.name AS schema_name, t.name AS table_name FROM sys.tables t JOIN sys.schemas s ON t.schema_id = s.schema_id WHERE t.name LIKE '%k2r%' OR t.name LIKE '%invoice%' OR t.name LIKE '%hoa_don%'\"",
+              "description": "Tìm bảng hóa đơn k2r trên SQL Server Lab"
+            },
+            "portal_status_item": {
+              "id": "per_2b0e00639001DGEghcRBqSFTc8",
+              "session_id": "ses_d4f23a0ebffeXfYo5m1C40hCIv",
+              "permission": "bash",
+              "patterns": [
+                "python3 -m runtime.inventory exec-ro ep_0e752282 \"SELECT s.name AS schema_name, t.name AS table_name FROM sys.tables t JOIN sys.schemas s ON t.schema_id = s.schema_id WHERE t.name LIKE '%k2r%' OR t.name LIKE '%invoice%' OR t.name LIKE '%hoa_don%'\""
+              ],
+              "tool": {
+                "messageID": "msg_2b0df7561001KM2JxE7ViRTIfd",
+                "callID": "call_283c0a254b3946288ed24f80"
+              }
+            }
+          }
+        }
+      ],
+      "question_count": 0,
+      "question_events": [],
+      "telemetry_samples": [
+        {
+          "at_s": 1.27,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 11.54,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 22.69,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 33.83,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 44.98,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 55.29,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 66.51,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 77.66,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 88.94,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 99.73,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 111.32,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 121.44,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 131.52,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 13.5,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 141.62,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 54.4,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 153.01,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 55.9,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 163.37,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 54.6,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 173.67,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 53.4,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 184.76,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 52.2,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 195.07,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 26.6,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 206.34,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 217.78,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 228.58,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 67.7,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 239.92,
+          "state": "generating",
+          "phase": "writing a tool call: ssh_read",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 66.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 251.8,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 262.14,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 272.62,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 2,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 282.7,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 294.02,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 305.23,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 73.3,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 316.53,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 67.7,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 327.9,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 65.6,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 337.99,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 69.9,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 349.47,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 67.3,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 360.82,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 66.1,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 371.86,
+          "state": "generating",
+          "phase": "answering",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 42.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 383.6,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 67.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 394.07,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 64.9,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 404.22,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 66.1,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 415.52,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 426.91,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 68.2,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 438.39,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 57.1,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 449.92,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 65.5,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 461.45,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 472.7,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 70.5,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 484.03,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 68.6,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        }
+      ],
+      "reasoning_full": "Let me answer this. Two tasks:\n\n1. On Infrastructure Lab, \"Bắn thử kiểm tra sức khỏe kiểu chỉ lấy HTTP header\" means use HEAD request to check the internal Python backend application's port. Infrastructure Lab has Nginx :18080/health, HAProxy :18081/health, HAProxy Stats :18404. Which is the Python backend? Probably lab_api_back backend. \"cổng backend ứng dụng Python nội bộ trên Infrastructure Lab\" — internal Python backend app. HAProxy stats show lab_api_back/app1 UP. HAProxy routes to backend. Might be able to identify the Python app port by inspecting listening ports via SSH endpoint ep_42d07b7a (ss -tulpn), then run curl -I against it? But SSH endpoint is host... Actually the services run in host/container lab-infra. Let me explore: run `python3 -m runtime.inventory list` to get current ids, then use ssh_read on ep_42d07b7a to look at listening ports, find Python backend, then curl -I localhost? But curl to backend port — is that reachable from... the SSH endpoint executes on host. Could also use curl via ssh_read against Python backend port.\n\n2. On SQL Server Lab (ep_0e752282), look up `k2r` invoice table — probably search sys.tables like '%k2r%' or invoices. Run db_read query.\n\nLet me start in parallel: ssh_read for ss -tulpn on ep_42d07b7a, and db_read to search for k2r table via sys.tables. Should I do both? Actually first confirm endpoint ids — according to AGENTS.md, always get ids from inventory list, don't hardcode. So first run inventory list. Then use ssh_read on ep_42d07b7a for ss -tulpn, db_read via db_read? No — db_read only for SQL Server and PostgreSQL. So db_read for ep_04510ce2? No that's HAProxy Stats HTTP endpoint. Hmm, inventory: does db_read work on HTTP endpoints? Probably not. Better to use bash: python3 -m runtime.inventory exec-ro ep_0e752282 \"<SQL>\"? Actually db_read(endpoint_id, sql) is native SQL tool for SQL Server and Postgres. So:\n- Task 1: bash `python3 -m runtime.inventory list` to get ids (or already have them; but rule says verify). Then use ssh_read to explore ports, curl HEAD on backend port.\n- Task 2: bash python3 -m runtime.inventory exec-ro for inventory list; then db_read for ep_0e752282.\n\nCan also search directly in same batch, but need to confirm ids. In one message: run inventory list via bash, run db_read to search k2r table on ep_0e752282. If id is wrong, fix later. Do both.\n\nSearch for table:\nSELECT t.name, c.name... use:\nSELECT TABLE_SCHEMA='DBO'... simpler:\nSELECT t.name AS table_name, c.name AS column_name, TYPE_NAME(c.user_type_id) as type FROM sys.tables t JOIN sys.columns c ON t.object_id=c.object_id ORDER BY t.name, c.column_id — but filter for k2r? Could just fetch all tables containing 'k2r' first:\n\nSELECT t.name FROM sys.tables t WHERE t.name LIKE '%k2r%' or also '%invoice%'? k2r is probably Vietnamese \"hóa đơn\". Query:\nSELECT t.name, t.type_desc, (SELECT count(*) ...) — count needs another query after finding table. Do in 2 steps: first discover, then count+columns.\n\nStep 1 parallel: inventory list (bash), db_read to search sys.tables with '%k2r%'.\n---\nError: sys.tables uses table_id, not object_id. Need to correct the JOIN to use t.object_id? sys.tables has columns name, object_id, schema_id... wait, sys.tables definitely does have object_id. The \"Invalid column name 'object_id'\" error was because I JOINed sys.schemas using s.object_id — sys.schemas only has schema_id and name, and doesn't have object_id. My mistake.\n\nFix: JOIN sys.schemas s ON t.schema_id = s.schema_id.\n\nRegarding Task 1: Identify the internal Python backend port on Infrastructure Lab. Investigate via SSH: use ss -tulpn on ep_42d07b7a to look for python processes/ports. Then, from the host, do a HEAD request with curl -I against that port. The \"only grab HTTP header\" check type = curl -I (HEAD). Run ssh_read in parallel with ss listing and docker ps.\n---\nFound table `_k2r_s2_invoices` in the dbo schema. Need the record count and columns.\n\nRegarding the Python backend: found python3 listening on 127.0.0.1:9000 (pid=11) — this is probably the internal Python app (HAProxy backend lab_api_back is probably pointing to it). Note that the ports visible on the host are 80, 8081, 8404, 9000 — the inventory says Nginx HTTP 18080 and HAProxy 18081/18404... hmm, in the ss output it's nginx :80, haproxy :8081/:8404 — maybe the inventory ports are port-mapped via docker? In any case, the internal Python backend is 127.0.0.1:9000. The HAProxy backend \"lab_api_back\"/app1 in stats is probably this Python app. Let's verify: check the python process details and hit it with a HEAD request.\n\nExecute in parallel:\n1. db_read: count(*) and columns for _k2r_s2_invoices (two queries or combine them). Column query: SELECT c.name, TYPE_NAME(c.user_type_id) FROM sys.columns. count: SELECT COUNT(*). Could combine using subqueries — but combining rows into one result set: two separate db_reads. Actually, can we UNION them? Simpler: two db_calls in parallel.\n2. ssh_read: ps of pid 11 + curl -I 127.0.0.1:9000/health? \"Bắn thử kiểm tra sức khỏe kiểu chỉ lấy HTTP header\" = curl -I (HEAD). First check the endpoint: try curl -I http://127.0.0.1:9000/ and /health. One command: ps -p 11 -o args=; then curl -sSI http://127.0.0.1:9000/health. But is curl available? Try both / and /health in one read-only command? ssh_read forbids shell chaining (\"no chaining of shells\"). Hmm — ssh_read is single command only. So call ssh_read twice? Or run bash locally? The python app is on the lab host, not the AI host. 127.0.0.1 differs between the host and AI host... actually, if the docker port is mapped to the AI host's 127.0.0.1, then the port 18080 inventory endpoint is reachable from the AI host. The container \"lab-infra\" runs on the same host (is AI host <AIOPS_PORTAL_HOST> the same machine as the lab host? The ss output is from the SSH endpoint). From the AI host, localhost's ss — let's check. Actually simpler: use ssh_read commands separately:\n- ps -p 11 -o pid,ppid,args\n- curl -sSI http://127.0.0.1:9000/ health endpoint is unclear. \"kiểm tra sức khỏe\" — first try /health, fall back to / if it fails.\n\nCheck the HAProxy config to see which backend server 9000 is mapped to (read-only, cat /usr/local/etc/haproxy/haproxy.cfg or the docker config). But that's an extra step. The user's question is: \"Bắn thử kiểm tra sức khỏe kiểu chỉ lấy HTTP header vào cổng backend ứng dụng Python nội bộ\" — send a HEAD request to the internal Python app's backend port and see what code comes back and whether it can be used for a health check. The internal Python port is 9000 (pid 11 python3). Try curl -sSI http://127.0.0.1:9000/health. If it's a 404, also try /. \n\nParallel batch:\n- ssh_read: ps -p 11 -o args= (what is that python process)\n- ssh_read: curl -sSI http://127.0.0.1:9000/health  (HEAD, only headers)\n- db_read: SELECT COUNT(*) FROM dbo._k2r_s2_invoices\n- db_read: columns query\n\nLet's run all four in parallel.\n---\nssh_read was blocked because of the HEAD request (curl -I is probably -I = HEAD method, not GET). According to the error, only read-only GET curl is permitted. In other words, HEAD gets blocked. Alternative: GET request to fetch only the headers? The user is asking for \"kiểm tra sức khỏe kiểu chỉ lấy HTTP header\" (health check that only retrieves HTTP headers) — HEAD is the classic approach, but it's blocked in ssh_read. Options:\n1. Use a GET with -s -o /dev/null -D -? That's still a GET, but fetches the headers. But the \"health check that only retrieves headers\" test should ideally be HEAD. Since ssh_read blocks HEAD, the alternative: a GET request that discards the body and displays only the headers (curl -sS -D - -o /dev/null). Or use bash? From the AI host to 127.0.0.1:9000? That's the lab host's localhost, so it's not necessarily reachable from the AI host (<AIOPS_PORTAL_HOST>). The container's port… 9000 is not mapped to the host (there's no 9000 in the inventory). So we have to run it on the lab host via ssh_read, but ssh_read only allows GET curl.\n\nHmm — maybe curl -sSI gets blocked because of the -I? The reason given says \"Only read-only GET curl is allowed\". So HEAD (-I) is blocked. Then use a GET with header display: `curl -sS -o /dev/null -D - http://127.0.0.1:9000/health`. This is a GET (read-only) and displays the headers. However, as a check for \"chỉ lấy HTTP header\" (retrieve only HTTP headers), it's not HEAD. We could report like this: HEAD is blocked by the runtime policy of ssh_read (only GET is allowed); the alternative is GET + -o /dev/null -w '%{http_code}'.\n\nLet's try it. Also, check whether HAProxy's backend is using 9000 (from the haproxy config, to see if it's being used as a health-check backend)? Not necessary. But what is app.py? It's a simple check. Execute the GET header retrieval:\n\ncurl -sS -o /dev/null -D - http://127.0.0.1:9000/health\n\nAlso, it might be good to check which path the app exposes: cat /opt/lab-app/app.py with ssh_read (read-only). This will tell us the health endpoint and whether HEAD is supported. Let's do both in parallel.\n---\nGET with -o /dev/null -D - was also blocked (probably flags like -D or -o, or -sS -o? \"Only read-only GET curl is permitted\" — probably a whitelist: only `curl -sS <url>` or `curl <url>` forms with no flag variations? The first HEAD's -I was also blocked. Hmm, does the flag allowlist permit -sS? Unclear. Try a simple `curl -i http://127.0.0.1:9000/health`? -i displays headers + body. Or plain `curl http://127.0.0.1:9000/health`. The blocker might be parsing of flags like -o, -D, -w, -I. Try `curl -i`? That's read-only GET with header display. Let's try plain curl with -i.\n\nImportant facts confirmed from app.py: only do_GET and do_POST are implemented — do_HEAD is NOT implemented. Therefore a HEAD request to this app will NOT return 200 with a header only; BaseHTTPRequestHandler's default: unimplemented method → send_error(501, \"Unsupported method (%r)\")? In fact, BaseHTTPRequestHandler sends a 501 \"Unsupported method\" error for unsupported methods. Thus, the HEAD health-check will NOT work against this app — critical finding! This is the core answer: a HEAD-based health-check cannot be used; the app only responds to GET/POST, and HEAD receives 501.\n\nBut wait — has a HEAD actually been executed? The runtime blocked our curl -I. Even if we execute HEAD via an alternative path (bash through ssh? no good), per the code it should return 501. We can verify with a GET-based test that confirms reachability, and state HEAD → 501 based on code inspection (BaseHTTPRequestHandler's handle_one_request → unsupported method → send_error 501). Better: actually measure it. Try ssh_read with other curl forms: `curl -i http://127.0.0.1:9000/health` (GET, include header). And to demonstrate the HEAD behavior… the app has no do_HEAD, so unless we use python3 or nc, HEAD cannot be tested without a tool that sends HEAD. `python3 -c` is probably blocked (not read-only?). We could also try ssh_read with `printf 'HEAD /health HTTP/1.1\\r\\nHost: x\\r\\n\\r\\n' | nc ...` — probably blocked (piping/non-GET).\n\nFollowing AGENTS.md: don't repeatedly retry blocked tools; record the refusal and proceed by another legitimate method. So: try one alternative curl form; if blocked, state that HEAD testing is constrained by runtime policy, and conclude from the source code: HEAD → 501 Unsupported method (BaseHTTPRequestHandler's standard behavior), so an HTTP-HEAD-style health-check CANNOT be used against this backend; use GET /health instead (200). Also note that HAProxy in front routes /health — but the backend is probably 9000.\n\nLet's try `curl -i http://127.0.0.1:9000/health` once.\n---\nGot it. So to summarize:\n\nTask 1:\n- The internal Python backend on the Infra Lab: `python3 /opt/lab-app/app.py`, listening on 127.0.0.1:9000 (pid 11), HAProxy backend `lab_api_back` is probably routed here.\n- HEAD-type check (headers only): The runtime's `ssh_read` policy blocked HEAD (`-I`) and GET with flags (`-D -`/`-o`) — \"only read-only GET curl is permitted.\"\n- Actual test evidence: GET /health → HTTP/1.0 200 OK, Server: BaseHTTP/0.6 Python/3.10.12.\n- Important caveat: The source of app.py only has do_GET/do_POST, and there's no do_HEAD → HEAD requests will hit 501 (BaseHTTPRequestHandler default). Therefore, a HEAD-style healthcheck is unusable against this backend; needs to use GET /health. Also, HTTP/1.0 with Connection: close is noteworthy for HAProxy healthchecks (works but has performance implications).\n\nTask 2:\n- Table: dbo._k2r_s2_invoices\n- Row count: 5000\n- Columns: InvoiceID int(4) NOT NULL, RegionCode nvarchar(40) NOT NULL, Amount decimal(9,...) NOT NULL, Notes nvarchar(800) NOT NULL. Note: max_length in bytes: nvarchar is in bytes → RegionCode nvarchar(20), Notes nvarchar(400). Amount decimal has total 9 (precision 9? scale unknown — only max_length 9 is known; decimal precision/scale cannot be identified from max_length; either omit it or just state precision/scale is unknown). Keep it concise.\n\nResponse in Vietnamese, short.",
+      "final_post_tool_report": "## Kết quả kiểm tra Lab\n\n**1. Backend Python nội bộ trên Infrastructure Lab**\n- Process: `python3 /opt/lab-app/app.py` (pid 11), listen `127.0.0.1:9000` (xác nhận qua `ss -tulpn`).\n- HEAD-style check (`curl -I`): bị runtime `ssh_read` chặn với `SSH_READONLY_VIOLATION` — policy chỉ cho phép read-only GET curl. Đã ghi nhận và đổi phương pháp.\n- Bằng chứng thực tế (GET `/health`): **HTTP/1.0 200 OK**, `Server: BaseHTTP/0.6 Python/3.10.12`, body `{\"status\":\"ok\",\"service\":\"lab-infra-api\",...}`.\n- **Kết luận về khả năng dùng làm healthcheck:** app.py chỉ cài đặt `do_GET`/`do_POST` (`/opt/lab-app/app.py:31`) — **không có `do_HEAD`**, nên HEAD vào backend sẽ trả về mã 501 theo mặc định BaseHTTPRequestHandler. Healthcheck dạng \"chỉ lấy header/HEAD\" **không dùng được** với backend này; phải dùng **GET `/health`** (trả 200). Lưu ý thêm: response là HTTP/1.0, đóng kết nối sau mỗi request — healthcheck GET vẫn chạy nhưng không tận dụng keepalive.\n\n**2. Bảng hóa đơn `k2r` trên SQL Server Lab (OpsLabDB)**\n- Tên bảng chính xác: **`dbo._k2r_s2_invoices`**\n- Tổng số bản ghi: **5 000** (`SELECT COUNT(*)`)\n- Các cột (4 cột, từ `sys.columns`):\n\n| Cột | Kiểu | Nullable |\n|---|---|---|\n| `InvoiceID` | int (4 bytes) | NOT NULL |\n| `RegionCode` | nvarchar (40 bytes ≈ 20 ký tự) | NOT NULL |\n| `Amount` | decimal | NOT NULL |\n| `Notes` | nvarchar (800 bytes ≈ 400 ký tự) | NOT NULL |\n\n(Đã đo qua `db_read` trên `ep_0e752282`; precision/scale của `Amount` không suy ra được từ `max_length` — nếu cần, tôi tra thêm `c.precision, c.scale`.)",
+      "final_answer": "Found a table `dbo._k2r_s2_invoices`. On the Infrastructure Lab, I've confirmed that `python3` (pid 11) is listening on `127.0.0.1:9000` — this is the internal Python backend. I'll run a HEAD check and also fetch the details from the k2r table.\n\nThe `ssh_read` layer was blocking the HEAD request (`-I`) — the policy only allows read-only curl GET. Switching approach: fetch the response header with GET (discarding the body), and at the same time check `app.py` to identify the actual health endpoint:\n\n`app.py` was confirmed: the app only implements `do_GET`/`do_POST` — there is **no `do_HEAD`** (BaseHTTPRequestHandler's default falls back to 501 for HEAD). Let's run the GET version one more time to get the actual evidence header:\n\n## Kết quả kiểm tra Lab\n\n**1. Backend Python nội bộ trên Infrastructure Lab**\n- Process: `python3 /opt/lab-app/app.py` (pid 11), listen `127.0.0.1:9000` (xác nhận qua `ss -tulpn`).\n- HEAD-style check (`curl -I`): bị runtime `ssh_read` chặn với `SSH_READONLY_VIOLATION` — policy chỉ cho phép read-only GET curl. Đã ghi nhận và đổi phương pháp.\n- Bằng chứng thực tế (GET `/health`): **HTTP/1.0 200 OK**, `Server: BaseHTTP/0.6 Python/3.10.12`, body `{\"status\":\"ok\",\"service\":\"lab-infra-api\",...}`.\n- **Kết luận về khả năng dùng làm healthcheck:** app.py chỉ cài đặt `do_GET`/`do_POST` (`/opt/lab-app/app.py:31`) — **không có `do_HEAD`**, nên HEAD vào backend sẽ trả về mã 501 theo mặc định BaseHTTPRequestHandler. Healthcheck dạng \"chỉ lấy header/HEAD\" **không dùng được** với backend này; phải dùng **GET `/health`** (trả 200). Lưu ý thêm: response là HTTP/1.0, đóng kết nối sau mỗi request — healthcheck GET vẫn chạy nhưng không tận dụng keepalive.\n\n**2. Bảng hóa đơn `k2r` trên SQL Server Lab (OpsLabDB)**\n- Tên bảng chính xác: **`dbo._k2r_s2_invoices`**\n- Tổng số bản ghi: **5 000** (`SELECT COUNT(*)`)\n- Các cột (4 cột, từ `sys.columns`):\n\n| Cột | Kiểu | Nullable |\n|---|---|---|\n| `InvoiceID` | int (4 bytes) | NOT NULL |\n| `RegionCode` | nvarchar (40 bytes ≈ 20 ký tự) | NOT NULL |\n| `Amount` | decimal | NOT NULL |\n| `Notes` | nvarchar (800 bytes ≈ 400 ký tự) | NOT NULL |\n\n(Đã đo qua `db_read` trên `ep_0e752282`; precision/scale của `Amount` không suy ra được từ `max_length` — nếu cần, tôi tra thêm `c.precision, c.scale`.)"
+    }
+  ]
+}
