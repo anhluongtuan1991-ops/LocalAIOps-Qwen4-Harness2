@@ -1,32 +1,96 @@
 {
+  "extraction_method": "python_ast_and_exact_source_lines",
   "harness2_prompts": {
     "harness2/benchmarks/jb_opencode_runner.py": [
       {
         "name": "PROMPT",
+        "start_line": 35,
+        "end_line": 52,
         "text": "=== TASK FOLDER ===\n{task_folder}\n\n=== INSTRUCTIONS ===\n1. Read the TASK_INSTRUCTIONS.txt file in the task folder above\n2. Based on the Reference Files section in TASK_INSTRUCTIONS.txt, read the corresponding files from the same task folder using appropriate tools.\n3. Complete the task as specified in TASK_INSTRUCTIONS.txt\n4. Only save the final deliverables to the output directory specified below. Do not save any intermediate or temporary files.\n\n=== OUTPUT DIRECTORY ===\n{output_dir}\n\nIMPORTANT:\n- All reference files are in the task folder: {task_folder}\n- Only save the final deliverables to the output directory {output_dir}. Do not save any intermediate or temporary files.\n- You MUST only access files within {workspace} or search online for new reference files if you find needed. Do NOT access any files or directories in this system outside of this path.\n- If you encounter ambiguous or conflicting information, analyze the conflict, explain your reasoning, and justify the approach you choose.\n- If a file cannot be read directly (e.g., .xlsx, .docx, .db, .pptx), use appropriate tools, MCP servers, or code to extract and process its contents."
       }
     ]
   },
   "auto_learning_prompts": {
     "_consolidate_list_via_model": {
-      "lines": 634,
-      "sys_prompts": [
-        "\n            f\"Consolidate/summarize this {label} list into a compact structured summary preserving all IDs, \"\n            \"paths, commands, and factual details. Return ONLY JSON: {\\\"summary_items\\\": [\\\"...\\\"]}.\"\n        "
+      "source_file": "runtime/auto_learning.py",
+      "fn_start_line": 634,
+      "fn_end_line": 696,
+      "prompt_assignments": [
+        {
+          "var": "sys_s",
+          "start_line": 663,
+          "end_line": 666,
+          "literal_value": null,
+          "source_range_text": "        sys_s = (\n            f\"Consolidate/summarize this {label} list into a compact structured summary preserving all IDs, \"\n            \"paths, commands, and factual details. Return ONLY JSON: {\\\"summary_items\\\": [\\\"...\\\"]}.\"\n        )"
+        }
       ]
     },
     "model_reflect_session": {
-      "lines": 739,
-      "sys_prompts": [
-        "\n        \"You are an AIOps Knowledge Reflection & Semantic Deduplication analyst. \"\n        \"Analyze the complete lossless conversation trace (and any prior chunk findings",
-        "\n                    \"You are an AIOps Knowledge Reflection analyst reading a multi-chunk lossless session trace. \"\n                    \"Extract key facts, tool errors, fixes, verified outputs, and exact `msg_id`s from this chunk. \"\n                    \"Return ONLY JSON: {\\\"chunk_findings\\\": [\\\"...\\\"], \\\"cited_msg_ids\\\": [\\\"...\\\"]}.\"\n                "
+      "source_file": "runtime/auto_learning.py",
+      "fn_start_line": 739,
+      "fn_end_line": 1008,
+      "prompt_assignments": [
+        {
+          "var": "sys_msg",
+          "start_line": 760,
+          "end_line": 774,
+          "literal_value": null,
+          "source_range_text": "    sys_msg = (\n        \"You are an AIOps Knowledge Reflection & Semantic Deduplication analyst. \"\n        \"Analyze the complete lossless conversation trace (and any prior chunk findings) and return ONLY a single valid JSON object. \"\n        \"Strict types required: \"\n        \"`should_learn` (boolean true/false, NEVER string), \"\n        \"`category` (one of: \" + \", \".join(LEARNING_CATEGORIES) + \"), \"\n        \"`title` (string), `cue` (string), \"\n        \"`applicability_conditions` (array of strings), \"\n        \"`generalized_lesson` (string), \"\n        \"`ephemeral_observations` (array of strings for volatile PIDs/timestamps/counts), \"\n        \"`evidence_citations` (array of {\\\"msg_id\\\": string, \\\"tool\\\": string, \\\"claim\\\": string, \\\"verified_by_output\\\": boolean}), \"\n        \"`semantic_relation` (\\\"unique\\\"|\\\"duplicate\\\"|\\\"supersedes\\\"|\\\"contradicts\\\"), \"\n        \"`target_id` (string or null), `relation_reason` (string). \"\n        \"If `correction_feedback` is provided, revise the lesson to remove or fix any unsupported claims using ONLY facts proven in the trace.\"\n    )"
+        },
+        {
+          "var": "u_payload",
+          "start_line": 850,
+          "end_line": 850,
+          "literal_value": null,
+          "source_range_text": "            u_payload = json.dumps(u_payload_obj, ensure_ascii=False)"
+        },
+        {
+          "var": "sys_chunk",
+          "start_line": 801,
+          "end_line": 805,
+          "literal_value": "You are an AIOps Knowledge Reflection analyst reading a multi-chunk lossless session trace. Extract key facts, tool errors, fixes, verified outputs, and exact `msg_id`s from this chunk. Return ONLY JSON: {\"chunk_findings\": [\"...\"], \"cited_msg_ids\": [\"...\"]}.",
+          "source_range_text": "                sys_chunk = (\n                    \"You are an AIOps Knowledge Reflection analyst reading a multi-chunk lossless session trace. \"\n                    \"Extract key facts, tool errors, fixes, verified outputs, and exact `msg_id`s from this chunk. \"\n                    \"Return ONLY JSON: {\\\"chunk_findings\\\": [\\\"...\\\"], \\\"cited_msg_ids\\\": [\\\"...\\\"]}.\"\n                )"
+        },
+        {
+          "var": "u_chunk",
+          "start_line": 806,
+          "end_line": 814,
+          "literal_value": null,
+          "source_range_text": "                u_chunk = json.dumps(\n                    {\n                        \"session_id\": session_id,\n                        \"chunk\": f\"{chunks_viewed + 1}/{est_total}\",\n                        \"trace_chunk\": chunk,\n                        \"prior_chunk_findings\": prior_notes,\n                    },\n                    ensure_ascii=False,\n                )"
+        }
       ]
     },
     "model_verify_knowledge": {
-      "lines": 1037,
-      "sys_prompts": [
-        "\n        \"You are an independent Knowledge Verification Auditor. \"\n        \"Verify whether the candidate lesson is genuinely supported by independent verified tool outputs or verified facts in the trace. \"\n        \"Distinguish verified factual claims from hypotheses/recommendations. \"\n        \"Reject (`knowledge_verified: false`",
-        "\n                    \"You are an independent Knowledge Verification Auditor inspecting chunk \"\n                    f\"{ver_chunks_done + 1}/{est_total} of a lossless trace. Record any errors, unresolved issues, or verified outputs relevant to the candidate. \"\n                    \"Return ONLY JSON: {\\\"chunk_observations\\\": [\\\"...\\\"]}.\"\n                "
+      "source_file": "runtime/auto_learning.py",
+      "fn_start_line": 1037,
+      "fn_end_line": 1222,
+      "prompt_assignments": [
+        {
+          "var": "sys_msg",
+          "start_line": 1057,
+          "end_line": 1067,
+          "literal_value": "You are an independent Knowledge Verification Auditor. Verify whether the candidate lesson is genuinely supported by independent verified tool outputs or verified facts in the trace. Distinguish verified factual claims from hypotheses/recommendations. Reject (`knowledge_verified: false`) if: (a) an error occurred and an unrelated tool succeeded without fixing the original error, (b) any factual claim contradicts tool outputs, or (c) unresolved factual claims remain unsupported. Return ONLY JSON with strict types: {\"knowledge_verified\": boolean (true/false), \"verification_reason\": string, \"verified_claims\": array of strings, \"hypotheses_or_recommendations\": array of strings, \"unresolved_factual_claims\": array of strings}.",
+          "source_range_text": "    sys_msg = (\n        \"You are an independent Knowledge Verification Auditor. \"\n        \"Verify whether the candidate lesson is genuinely supported by independent verified tool outputs or verified facts in the trace. \"\n        \"Distinguish verified factual claims from hypotheses/recommendations. \"\n        \"Reject (`knowledge_verified: false`) if: (a) an error occurred and an unrelated tool succeeded without fixing the original error, \"\n        \"(b) any factual claim contradicts tool outputs, or (c) unresolved factual claims remain unsupported. \"\n        \"Return ONLY JSON with strict types: \"\n        \"{\\\"knowledge_verified\\\": boolean (true/false), \\\"verification_reason\\\": string, \"\n        \"\\\"verified_claims\\\": array of strings, \\\"hypotheses_or_recommendations\\\": array of strings, \"\n        \"\\\"unresolved_factual_claims\\\": array of strings}.\"\n    )"
+        },
+        {
+          "var": "u_payload",
+          "start_line": 1116,
+          "end_line": 1128,
+          "literal_value": null,
+          "source_range_text": "            u_payload = json.dumps(\n                {\n                    \"candidate\": {\n                        \"category\": cand.get(\"category\"),\n                        \"generalized_lesson\": cand.get(\"generalized_lesson\"),\n                        \"applicability_conditions\": cand.get(\"applicability_conditions\"),\n                        \"evidence_citations\": cand.get(\"evidence_citations\"),\n                    },\n                    \"prior_chunk_observations\": prior_ver_notes,\n                    \"authoritative_trace_chunk\": chunk,\n                },\n                ensure_ascii=False,\n            )"
+        },
+        {
+          "var": "sys_c",
+          "start_line": 1090,
+          "end_line": 1094,
+          "literal_value": null,
+          "source_range_text": "                sys_c = (\n                    \"You are an independent Knowledge Verification Auditor inspecting chunk \"\n                    f\"{ver_chunks_done + 1}/{est_total} of a lossless trace. Record any errors, unresolved issues, or verified outputs relevant to the candidate. \"\n                    \"Return ONLY JSON: {\\\"chunk_observations\\\": [\\\"...\\\"]}.\"\n                )"
+        }
       ]
     }
+  },
+  "admission_prompt": {
+    "status": "NOT_PRESENT",
+    "reason": "Admission in AutoLearningStore.review_candidate (runtime/auto_learning.py:1940-2085) is deterministic schema + SHA-256 + transaction validation; no LLM prompt."
   }
 }
