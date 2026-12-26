@@ -487,13 +487,13 @@ def test_f03_and_f05_script_and_research_lifecycles_and_reconciliation(tmp_path:
         source_session_id="ses_s1",
         test_command="pytest tests/test_haproxy.py",
         test_passed=True,
-        test_output_sha256="abc123",
+        test_output_sha256="",
         exit_code=0,
         executed_artifact_sha256=scr_sha,
         raw_stdout="2 passed in 0.12s\n",
         raw_stderr="",
-        test_results={"assertions_passed": True, "passed_count": 2, "failed_count": 0, "error_count": 0},
-        trace_binding={"session_id": "ses_s1", "call_id": "call_1"},
+        test_results={"model_verified": True, "assertions_passed": True, "passed_count": 2, "failed_count": 0, "error_count": 0},
+        trace_binding={"session_id": "ses_s1", "msg_id": "m1", "part_id": "p1", "call_id": "call_1"},
     )
     assert reg_s["ok"] is True
     assert reg_s["script"]["auto_execute"] is False
@@ -689,110 +689,153 @@ def test_f10_authoritative_script_and_research_validation_and_downgrade(tmp_path
     )
 
     ws = tmp_path / "workspace" / "portal_live"
-    (ws / "scratch").mkdir(parents=True, exist_ok=True)
+    (ws / "scratch" / "a").mkdir(parents=True, exist_ok=True)
+    (ws / "scratch" / "b").mkdir(parents=True, exist_ok=True)
     (tmp_path / "harness_library" / "aiops" / "harnesses").mkdir(parents=True, exist_ok=True)
     (tmp_path / "harness_library" / "aiops" / "INDEX.md").write_text("# Library\n\n", encoding="utf-8")
     (tmp_path / "auto_learning" / "traces").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "auto_learning" / "exec_snapshots").mkdir(parents=True, exist_ok=True)
 
-    store = AutoLearningStore(tmp_path, auto_admit=False)
-    long_cmd = "pytest -q " + ("--ignore=x " * 25) + "test_good.py"
+    def f10_caller(messages):
+        sys_txt = messages[0]["content"]
+        if "script verification engine" in sys_txt:
+            payload = json.loads(messages[1]["content"])
+            cmd = payload.get("command", "")
+            if "echo " in cmd or "unrelated" in payload.get("raw_stdout", ""):
+                return {
+                    "content": json.dumps({
+                        "script_verified": False,
+                        "assertions_passed": False,
+                        "goal_matched": False,
+                        "test_method": "echo_only",
+                        "verification_reason": "Not an actual script test",
+                        "failed_checks": ["no_real_assertions"],
+                    }),
+                    "finish_reason": "stop",
+                }
+            return {
+                "content": json.dumps({
+                    "script_verified": True,
+                    "assertions_passed": True,
+                    "goal_matched": True,
+                    "test_method": "operational_smoke_and_assert",
+                    "verification_reason": "Operational script verified",
+                    "failed_checks": [],
+                }),
+                "finish_reason": "stop",
+            }
+        if "research verification engine" in sys_txt:
+            payload = json.loads(messages[1]["content"])
+            srcs = payload.get("sources") or []
+            if any("contradict" in s for s in srcs):
+                return {
+                    "content": json.dumps({
+                        "research_verified": False,
+                        "claim_bindings": [],
+                        "contradictions": ["Source B contradicts Source A"],
+                        "uncertainty": ["Needs revalidation"],
+                    }),
+                    "finish_reason": "stop",
+                }
+            return {
+                "content": json.dumps({
+                    "research_verified": True,
+                    "claim_bindings": [
+                        {"claim": payload["claims"][0], "source": srcs[-1], "msg_id": "m_r1", "part_id": "p_r1", "supported": True, "evidence_excerpt": "Confirmed in docs"}
+                    ],
+                    "contradictions": [],
+                    "uncertainty": [],
+                }),
+                "finish_reason": "stop",
+            }
+        return {"content": "{}", "finish_reason": "stop"}
+
+    store = AutoLearningStore(tmp_path, model_caller=f10_caller, auto_admit=False)
+    long_cmd = "python3 " + ("-W ignore " * 25) + str((ws / "scratch" / "a" / "check_haproxy.py").as_posix())
     assert len(long_cmd) > 250
 
-    def _run_trace_sync(name: str, content: str, cmd: str, out: str, exit_code: int | None):
-        sp = ws / "scratch" / name
+    def _run_trace_sync(rel_path: str, content: str, cmd: str, out: str, exit_code: int | None, *, with_exec_snap: bool = True):
+        sp = ws / "scratch" / rel_path
         sp.write_bytes(content.encode("utf-8"))
-        tp = tmp_path / "auto_learning" / "traces" / f"trace_{name}.json"
+        sha = _sha256(content.encode("utf-8"))
+        sid = f"ses_{rel_path.replace('/', '_')}"
+        cid = "c2"
+        if with_exec_snap:
+            snap = {
+                "session_id": sid,
+                "call_id": cid,
+                "command": cmd,
+                "exit_code": exit_code,
+                "artifacts": [{"filePath": sp.as_posix(), "pre_sha256": sha, "post_sha256": sha, "executed_artifact_sha256": sha}],
+            }
+            (tmp_path / "auto_learning" / "exec_snapshots" / f"{sid}_{cid}.json").write_text(json.dumps(snap), encoding="utf-8")
+        tp = tmp_path / "auto_learning" / "traces" / f"trace_{rel_path.replace('/', '_')}.json"
         msgs = [
-            {
-                "info": {"id": "m1", "role": "assistant"},
-                "parts": [
-                    {
-                        "id": "p1",
-                        "type": "tool",
-                        "tool": "write",
-                        "state": {
-                            "status": "completed",
-                            "callID": "c1",
-                            "input": {"filePath": sp.as_posix(), "content": content},
-                            "output": "ok",
-                        },
-                    }
-                ],
-            },
-            {
-                "info": {"id": "m2", "role": "assistant"},
-                "parts": [
-                    {
-                        "id": "p2",
-                        "type": "tool",
-                        "tool": "bash",
-                        "state": {
-                            "status": "completed",
-                            "callID": "c2",
-                            "input": {"command": cmd},
-                            "output": out,
-                            "metadata": {"exit": exit_code, "stderr": ""} if exit_code is not None else {},
-                        },
-                    }
-                ],
-            },
+            {"info": {"id": "m1", "role": "assistant"}, "parts": [{"id": "p1", "type": "tool", "tool": "write", "state": {"status": "completed", "callID": "c1", "input": {"filePath": sp.as_posix(), "content": content}, "output": "ok"}}]},
+            {"info": {"id": "m2", "role": "assistant"}, "parts": [{"id": "p2", "type": "tool", "tool": "bash", "state": {"status": "completed", "callID": cid, "input": {"command": cmd}, "output": out, "metadata": {"exit": exit_code, "stderr": ""} if exit_code is not None else {}}}]},
         ]
         tp.write_text(json.dumps(msgs), encoding="utf-8")
-        store._sync_admitted_registries(
-            {
-                "candidate_id": f"cand_{name}",
-                "session_id": f"ses_{name}",
-                "cue": f"cue {name}",
-                "provenance": {"lossless_trace_path": str(tp), "raw_trace_sha256": _sha256(tp.read_bytes())},
-            }
-        )
+        store._sync_admitted_registries({"candidate_id": f"cand_{sid}", "session_id": sid, "cue": f"cue {rel_path}", "provenance": {"lossless_trace_path": str(tp), "raw_trace_sha256": _sha256(tp.read_bytes())}})
         return sp
 
-    # 1. Non-zero exit code (exit=2, no Traceback/EXIT=1 string) -> UNVERIFIED
-    _run_trace_sync("nonzero.py", "def test_a(): assert True\n", "pytest nonzero.py", "no error string", 2)
-    # 2. Filename-only echo (exit=0) -> UNVERIFIED
-    _run_trace_sync("echo_only.py", "def test_b(): assert True\n", "echo echo_only.py", "echo_only.py", 0)
-    # 3. Compound command (exit=0) -> UNVERIFIED
-    _run_trace_sync("compound.py", "def test_c(): assert True\n", "echo compound.py && pytest", "1 passed", 0)
-    # 4. Missing exit metadata -> UNVERIFIED
-    _run_trace_sync("no_exit.py", "def test_d(): assert True\n", "pytest no_exit.py", "1 passed", None)
-    # 5. Genuine passing pytest with long command -> VALIDATED and full command preserved
-    _run_trace_sync("test_good.py", "def test_ok(): assert 1 == 1\n", long_cmd, "2 passed in 0.05s\n", 0)
+    # 1. Missing exec_snapshot (no fallback to write content or disk hash) -> UNVERIFIED
+    _run_trace_sync("missing_snap.py", "print('ok')\n", "python3 missing_snap.py", "ok", 0, with_exec_snap=False)
+    # 2. Non-zero exit code -> UNVERIFIED
+    _run_trace_sync("nonzero.py", "print('ok')\n", "python3 nonzero.py", "no error string", 2)
+    # 3. Same-name scripts in different paths (a/check_haproxy.py vs b/check_haproxy.py) get distinct IDs
+    sp_a = _run_trace_sync("a/check_haproxy.py", "print('SOCKET_OK')\n", long_cmd, "SOCKET_OK\n", 0)
+    sp_b = _run_trace_sync("b/check_haproxy.py", "print('B_OK')\n", f"python3 { (ws / 'scratch' / 'b' / 'check_haproxy.py').as_posix() }", "B_OK\n", 0)
 
-    by_name = {s["name"]: s for s in discover_validated_scripts(tmp_path)}
-    assert by_name["nonzero.py"]["effective_status"] == "UNVERIFIED"
-    assert by_name["echo_only.py"]["effective_status"] == "UNVERIFIED"
-    assert ("compound.py" not in by_name) or by_name["compound.py"]["effective_status"] == "UNVERIFIED"
-    assert by_name["no_exit.py"]["effective_status"] == "UNVERIFIED"
-    assert by_name["test_good.py"]["effective_status"] == "VALIDATED"
-    assert by_name["test_good.py"]["test_evidence"]["test_command"] == long_cmd
-    assert by_name["test_good.py"]["test_evidence"]["exit_code"] == 0
+    scripts = discover_validated_scripts(tmp_path)
+    by_path = {s["path"]: s for s in scripts}
+    assert by_path[(ws / "scratch" / "missing_snap.py").as_posix()]["effective_status"] == "UNVERIFIED"
+    assert by_path[(ws / "scratch" / "nonzero.py").as_posix()]["effective_status"] == "UNVERIFIED"
+    assert by_path[sp_a.as_posix()]["effective_status"] == "VALIDATED"
+    assert by_path[sp_b.as_posix()]["effective_status"] == "VALIDATED"
+    assert by_path[sp_a.as_posix()]["script_id"] != by_path[sp_b.as_posix()]["script_id"]
+    assert by_path[sp_a.as_posix()]["test_evidence"]["test_command"] == long_cmd
 
-    # 6. Research note with fabricated session: source or unverified model -> UNVERIFIED
-    r_bad = register_research_note(
-        tmp_path,
-        topic="Bad source note",
-        cue="bad",
-        sources=["session:ses_1#m1"],
-        verified_claims=["Claim"],
-        applicability_conditions=["Linux"],
-        verified_by_model=True,
-    )
-    assert r_bad["research"]["verification_status"] == "UNVERIFIED"
-    assert discover_research_notes(tmp_path)[0]["effective_status"] == "UNVERIFIED"
-
-    # 7. Non-destructive downgrade of legacy unsupported VALIDATED entry
-    sp_leg = ws / "scratch" / "legacy.py"
-    sp_leg.write_text("print(1)\n", encoding="utf-8")
-    register_validated_script(tmp_path, sp_leg, cue="leg", test_command="python legacy.py", test_passed=False)
+    # 4. Tampered raw_stdout -> UNVERIFIED
     reg_p = tmp_path / "harness_library" / "aiops" / "scripts_registry.json"
     reg = json.loads(reg_p.read_text(encoding="utf-8"))
-    leg_id = [k for k, v in reg["scripts"].items() if v["name"] == "legacy.py"][0]
-    reg["scripts"][leg_id]["status"] = "VALIDATED"
+    b_id = by_path[sp_b.as_posix()]["script_id"]
+    reg["scripts"][b_id]["test_evidence"]["raw_stdout"] = "TAMPERED"
     reg_p.write_text(json.dumps(reg), encoding="utf-8")
+    assert {s["path"]: s for s in discover_validated_scripts(tmp_path)}[sp_b.as_posix()]["effective_status"] == "UNVERIFIED"
 
+    # 5. F10.2 Multi-source research verification vs contradicting sources
+    tp_r = tmp_path / "auto_learning" / "traces" / "trace_res.json"
+    tp_r.write_text(json.dumps([{"info": {"id": "m_r1", "role": "assistant"}, "parts": [{"id": "p_r1", "type": "tool", "tool": "webfetch", "state": {"status": "completed", "output": "Confirmed in docs"}}]}]), encoding="utf-8")
+    store._sync_admitted_registries({
+        "candidate_id": "cand_res_ok",
+        "session_id": "ses_res_ok",
+        "category": "research",
+        "session_title": "Multi-source PG16",
+        "cue": "pg16 wal",
+        "sources": ["https://src1.example", "https://src2.example"],
+        "generalized_lesson": "WAL max_wal_size controls checkpoints.",
+        "knowledge_verified": True,
+        "provenance": {"lossless_trace_path": str(tp_r), "raw_trace_sha256": _sha256(tp_r.read_bytes())},
+    })
+    store._sync_admitted_registries({
+        "candidate_id": "cand_res_bad",
+        "session_id": "ses_res_bad",
+        "category": "research",
+        "session_title": "Contradicted note",
+        "cue": "contradict",
+        "sources": ["https://src1.example", "https://contradict.example"],
+        "generalized_lesson": "Unsupported claim.",
+        "knowledge_verified": True,
+        "provenance": {"lossless_trace_path": str(tp_r), "raw_trace_sha256": _sha256(tp_r.read_bytes())},
+    })
+    r_by_topic = {r["topic"]: r for r in discover_research_notes(tmp_path)}
+    assert r_by_topic["Multi-source PG16"]["effective_status"] == "FRESH"
+    assert r_by_topic["Multi-source PG16"]["claim_bindings"][0]["source"] == "https://src2.example"
+    assert r_by_topic["Contradicted note"]["effective_status"] == "UNVERIFIED"
+
+    # 6. Non-destructive downgrade of legacy forged VALIDATED entry
     dg = audit_and_downgrade_registries(tmp_path)
-    assert leg_id in dg["downgraded_scripts"]
-    after = {s["name"]: s for s in discover_validated_scripts(tmp_path)}
-    assert after["legacy.py"]["effective_status"] == "UNVERIFIED"
-    assert any(a["action"] == "downgraded" for a in after["legacy.py"]["audit_history"])
+    assert b_id in dg["downgraded_scripts"]
+    after_b = {s["path"]: s for s in discover_validated_scripts(tmp_path)}[sp_b.as_posix()]
+    assert after_b["effective_status"] == "UNVERIFIED"
+    assert any(a["action"] == "downgraded" for a in after_b["audit_history"])

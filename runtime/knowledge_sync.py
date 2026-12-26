@@ -300,13 +300,19 @@ def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
     tmp.replace(path)
 
 
+def _is_sha256_hex(val: Any) -> bool:
+    return isinstance(val, str) and len(val) == 64 and all(c in "0123456789abcdefABCDEF" for c in val)
+
+
 def _has_authoritative_script_evidence(entry: dict[str, Any], disk_sha: str | None) -> tuple[bool, str]:
-    """Verify F10 authoritative execution & test proof; never infer PASS from absence of error strings."""
+    """Verify F10.1 authoritative execution & test proof; never substitute registry/disk hash or trust caller flags."""
     if disk_sha is None:
         return False, "MISSING"
     ev = entry.get("test_evidence") or {}
-    exec_sha = str(ev.get("executed_artifact_sha256") or entry.get("sha256") or "").strip()
-    if not exec_sha or disk_sha != exec_sha or disk_sha != str(entry.get("sha256") or ""):
+    exec_sha = ev.get("executed_artifact_sha256")
+    if not _is_sha256_hex(exec_sha):
+        return False, "UNVERIFIED"
+    if disk_sha != exec_sha or (entry.get("sha256") and disk_sha != str(entry.get("sha256"))):
         return False, "STALE_HASH_MISMATCH"
     exit_code = ev.get("exit_code")
     if isinstance(exit_code, bool) or not isinstance(exit_code, int) or exit_code != 0:
@@ -315,19 +321,21 @@ def _has_authoritative_script_evidence(entry: dict[str, Any], disk_sha: str | No
         return False, "UNVERIFIED"
     if ev.get("raw_stdout") is None and ev.get("raw_stderr") is None:
         return False, "UNVERIFIED"
+    expected_out_sha = _sha256_text((ev.get("raw_stdout") or "") + "\n" + (ev.get("raw_stderr") or ""))
+    out_sha = str(ev.get("output_sha256") or "").strip()
+    if not _is_sha256_hex(out_sha) or out_sha != expected_out_sha:
+        return False, "UNVERIFIED"
+    tb = ev.get("trace_binding") or {}
+    if not isinstance(tb, dict):
+        return False, "UNVERIFIED"
+    if any(not str(tb.get(k) or "").strip() for k in ("session_id", "msg_id", "part_id", "call_id")):
+        return False, "UNVERIFIED"
     tr = ev.get("test_results") or {}
     if not isinstance(tr, dict):
         return False, "UNVERIFIED"
-    assertions_ok = bool(tr.get("assertions_passed")) or (
-        isinstance(tr.get("passed_count"), int)
-        and tr.get("passed_count", 0) > 0
-        and tr.get("failed_count", 0) == 0
-        and tr.get("error_count", 0) == 0
-    )
-    if not assertions_ok:
+    if not bool(tr.get("model_verified")) or not bool(tr.get("assertions_passed")):
         return False, "UNVERIFIED"
-    tb = ev.get("trace_binding") or {}
-    if not isinstance(tb, dict) or (not str(tb.get("session_id") or "").strip() and not tb.get("verified_by_runner")):
+    if int(tr.get("failed_count") or 0) > 0 or int(tr.get("error_count") or 0) > 0:
         return False, "UNVERIFIED"
     return True, "VALIDATED"
 
@@ -356,10 +364,13 @@ def register_validated_script(
         return {"ok": False, "error": f"Script not found: {sp}"}
     disk_sha = _sha256_file(sp)
     exec_sha = (executed_artifact_sha256 or "").strip() or None
-    out_sha = test_output_sha256.strip()
-    if not out_sha and (raw_stdout is not None or raw_stderr is not None):
+    out_sha = ""
+    if raw_stdout is not None or raw_stderr is not None:
         out_sha = _sha256_text((raw_stdout or "") + "\n" + (raw_stderr or ""))
-    sid = f"scr_{hashlib.sha256(sp.name.encode('utf-8')).hexdigest()[:10]}"
+    if test_output_sha256.strip():
+        out_sha = test_output_sha256.strip()
+    norm_path = sp.resolve().as_posix() if sp.exists() else sp.as_posix()
+    sid = f"scr_{hashlib.sha256(norm_path.encode('utf-8')).hexdigest()[:10]}"
     tb = dict(trace_binding or {})
     if source_session_id and not tb.get("session_id"):
         tb["session_id"] = source_session_id
@@ -367,7 +378,7 @@ def register_validated_script(
         "script_id": sid,
         "name": sp.name,
         "path": sp.as_posix(),
-        "sha256": exec_sha or disk_sha,
+        "sha256": exec_sha,
         "disk_sha256_at_register": disk_sha,
         "version": version,
         "cue": cue.strip(),

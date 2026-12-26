@@ -2239,8 +2239,148 @@ class AutoLearningStore:
                 self._rollback_tx()
                 return {"ok": False, "error_code": "ADMISSION_ROLLBACK", "error": f"{type(exc).__name__}: {exc}"}
 
+    def model_verify_research_claims(
+        self,
+        *,
+        sources: list[str],
+        claims: list[str],
+        trace_messages: list[dict[str, Any]],
+        evidence_citations: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """F10.2: Model-driven verification that each claim is supported by an actual source & trace citation."""
+        if not sources or not claims:
+            return {"research_verified": False, "claim_bindings": [], "contradictions": [], "uncertainty": ["missing_sources_or_claims"]}
+        source_evidence: list[dict[str, Any]] = []
+        for m_idx, m in enumerate(trace_messages):
+            mid = str((m.get("info") or {}).get("id") or f"msg_{m_idx}")
+            for p_idx, p in enumerate(m.get("parts") or []):
+                if p.get("type") != "tool":
+                    continue
+                st = p.get("state") or {}
+                if st.get("status") != "completed":
+                    continue
+                out = str(st.get("output") or "")
+                inp = st.get("input") or {}
+                source_evidence.append(
+                    {
+                        "msg_id": mid,
+                        "part_id": str(p.get("id") or st.get("callID") or f"part_{p_idx}"),
+                        "tool": str(p.get("tool") or ""),
+                        "input": inp,
+                        "output_sha256": _sha256_text(out),
+                        "output_excerpt": out[:4000],
+                    }
+                )
+        sys_p = (
+            "You are a strict research verification engine. Verify each claim against the actual sources and tool responses. "
+            "Return ONLY valid JSON: "
+            '{"research_verified": bool, "claim_bindings": [{"claim": str, "source": str, "msg_id": str, "part_id": str, "supported": bool, "evidence_excerpt": str}], '
+            '"contradictions": [str], "uncertainty": [str]}. '
+            "Never assign a claim to a source that does not support it; set research_verified=false if any claim is unsupported or contradicted."
+        )
+        user_p = json.dumps(
+            {
+                "sources": sources,
+                "claims": claims,
+                "evidence_citations": evidence_citations,
+                "tool_responses": source_evidence,
+            },
+            ensure_ascii=False,
+        )
+        inv, _ = _invoke_model_with_budget(
+            self.model_caller,
+            [{"role": "system", "content": sys_p}, {"role": "user", "content": user_p}],
+            stage="research_claim_verification",
+        )
+        parsed = _validate_model_invocation_output(inv, expected_keys=("research_verified",))
+        raw_bindings = parsed.get("claim_bindings") if isinstance(parsed.get("claim_bindings"), list) else []
+        valid_bindings: list[dict[str, Any]] = []
+        ev_by_mp = {(e["msg_id"], e["part_id"]): e["output_sha256"] for e in source_evidence}
+        for b in raw_bindings:
+            if not isinstance(b, dict):
+                continue
+            src = str(b.get("source") or "").strip()
+            mid = str(b.get("msg_id") or "").strip()
+            pid = str(b.get("part_id") or "").strip()
+            if b.get("supported") is True and src in sources and (mid, pid) in ev_by_mp:
+                valid_bindings.append(
+                    {
+                        "claim": str(b.get("claim") or "").strip(),
+                        "source": src,
+                        "msg_id": mid,
+                        "part_id": pid,
+                        "evidence_hash": ev_by_mp[(mid, pid)],
+                        "evidence_excerpt": str(b.get("evidence_excerpt") or "").strip(),
+                    }
+                )
+        contradictions = [str(x).strip() for x in (parsed.get("contradictions") or []) if str(x).strip()]
+        uncertainty = [str(x).strip() for x in (parsed.get("uncertainty") or []) if str(x).strip()]
+        verified = bool(parsed.get("research_verified") is True and len(valid_bindings) >= len(claims) and not contradictions)
+        return {
+            "research_verified": verified,
+            "claim_bindings": valid_bindings,
+            "contradictions": contradictions,
+            "uncertainty": uncertainty,
+            "raw_output": inv.get("content"),
+        }
+
+    def model_verify_script_execution(
+        self,
+        *,
+        script_path: Path,
+        script_content: str,
+        command: str,
+        exit_code: int,
+        raw_stdout: str,
+        raw_stderr: str,
+        session_goal: str,
+    ) -> dict[str, Any]:
+        """F10.3: Model-driven verification of operational/unit script test evidence (not hardcoded to pytest/unittest)."""
+        sys_p = (
+            "You are a strict AIOps script verification engine. Evaluate whether the execution evidence proves the script "
+            "was genuinely tested and achieved its technical/operational assertions (for Linux, Windows, SQL, Docker, HAProxy, pytest, etc.). "
+            "Exit code 0 alone is NOT sufficient (e.g. echo, syntax-only, or unrelated checks must be rejected). "
+            "Return ONLY valid JSON: "
+            '{"script_verified": bool, "assertions_passed": bool, "goal_matched": bool, "test_method": str, "verification_reason": str, "failed_checks": [str]}.'
+        )
+        user_p = json.dumps(
+            {
+                "script_path": script_path.as_posix(),
+                "script_content": script_content,
+                "command": command,
+                "exit_code": exit_code,
+                "raw_stdout": raw_stdout,
+                "raw_stderr": raw_stderr,
+                "session_goal": session_goal,
+            },
+            ensure_ascii=False,
+        )
+        inv, _ = _invoke_model_with_budget(
+            self.model_caller,
+            [{"role": "system", "content": sys_p}, {"role": "user", "content": user_p}],
+            stage="script_execution_verification",
+        )
+        parsed = _validate_model_invocation_output(inv, expected_keys=("script_verified",))
+        failed = [str(x).strip() for x in (parsed.get("failed_checks") or []) if str(x).strip()]
+        ok = bool(
+            parsed.get("script_verified") is True
+            and parsed.get("assertions_passed") is True
+            and parsed.get("goal_matched") is True
+            and not failed
+        )
+        return {
+            "model_verified": ok,
+            "assertions_passed": bool(parsed.get("assertions_passed") is True),
+            "goal_matched": bool(parsed.get("goal_matched") is True),
+            "test_method": str(parsed.get("test_method") or "operational"),
+            "verification_reason": str(parsed.get("verification_reason") or ""),
+            "failed_count": len(failed),
+            "error_count": 0,
+            "raw_output": inv.get("content"),
+        }
+
     def _sync_admitted_registries(self, cand: dict[str, Any]) -> None:
-        """Wire F03/F10 script & F05 research registries with authoritative proof; never swallow errors."""
+        """Wire F03/F10 script & F05 research registries with authoritative proof & model verification; never swallow errors."""
         import shlex
         errors: list[str] = []
         try:
@@ -2248,6 +2388,17 @@ class AutoLearningStore:
         except Exception as exc:
             self.last_registry_sync_error = f"registry_import_error:{type(exc).__name__}:{exc}"
             return
+        trace_msgs: list[dict[str, Any]] = []
+        prov = cand.get("provenance") or {}
+        tp = Path(str(prov.get("lossless_trace_path") or "")) if prov.get("lossless_trace_path") else None
+        if tp and tp.is_file():
+            try:
+                loaded_msgs = json.loads(tp.read_text(encoding="utf-8"))
+                if isinstance(loaded_msgs, list):
+                    trace_msgs = loaded_msgs
+            except Exception as exc:
+                errors.append(f"trace_load:{type(exc).__name__}:{exc}")
+
         try:
             if cand.get("category") == "research" or cand.get("sources"):
                 sources = [
@@ -2257,11 +2408,12 @@ class AutoLearningStore:
                 ]
                 claims = [str(cand.get("generalized_lesson") or "").strip()] if str(cand.get("generalized_lesson") or "").strip() else []
                 cites = [c for c in (cand.get("evidence_citations") or []) if isinstance(c, dict)]
-                bindings = [
-                    {"claim": str(c.get("claim") or ""), "source": sources[0], "msg_id": c.get("msg_id"), "part_id": c.get("part_id")}
-                    for c in cites
-                    if sources and c.get("claim")
-                ]
+                ver_r = self.model_verify_research_claims(
+                    sources=sources,
+                    claims=claims,
+                    trace_messages=trace_msgs,
+                    evidence_citations=cites,
+                )
                 register_research_note(
                     self.data_dir,
                     topic=str(cand.get("session_title") or cand.get("candidate_id") or "research"),
@@ -2269,10 +2421,10 @@ class AutoLearningStore:
                     sources=sources,
                     verified_claims=claims,
                     applicability_conditions=list(cand.get("applicability_conditions") or []),
-                    uncertainty=list(cand.get("ephemeral_observations") or []),
+                    uncertainty=list(set(list(cand.get("ephemeral_observations") or []) + ver_r.get("uncertainty", []) + ver_r.get("contradictions", []))),
                     version=f"{cand.get('version', 1)}.0.0",
-                    claim_bindings=bindings,
-                    verified_by_model=bool(cand.get("knowledge_verified")),
+                    claim_bindings=ver_r.get("claim_bindings") or [],
+                    verified_by_model=bool(cand.get("knowledge_verified") and ver_r.get("research_verified")),
                     trace_binding={
                         "session_id": cand.get("session_id"),
                         "candidate_id": cand.get("candidate_id"),
@@ -2283,12 +2435,10 @@ class AutoLearningStore:
             errors.append(f"research_sync:{type(exc).__name__}:{exc}")
 
         try:
-            prov = cand.get("provenance") or {}
-            tp = Path(str(prov.get("lossless_trace_path") or "")) if prov.get("lossless_trace_path") else None
-            if tp and tp.is_file():
-                msgs = json.loads(tp.read_text(encoding="utf-8"))
-                written_py: dict[str, dict[str, Any]] = {}
-                for m in msgs if isinstance(msgs, list) else []:
+            if trace_msgs:
+                exec_snap_dir = Path(os.environ.get("AIOPS_EXEC_SNAPSHOT_DIR", str(self.root / "exec_snapshots")))
+                written_paths: dict[str, dict[str, Any]] = {}
+                for m in trace_msgs:
                     mid = str((m.get("info") or {}).get("id") or "")
                     for p in m.get("parts") or []:
                         if p.get("type") != "tool":
@@ -2304,14 +2454,9 @@ class AutoLearningStore:
                         if tool_n in ("write", "edit"):
                             fp = str(inp.get("filePath") or "")
                             if fp.endswith(".py") and "/scratch/" in fp.replace("\\", "/"):
-                                content_txt = inp.get("content") if tool_n == "write" else None
-                                written_py[Path(fp).name] = {
-                                    "filePath": fp,
-                                    "executed_artifact_sha256": _sha256_text(content_txt) if isinstance(content_txt, str) else None,
-                                    "msg_id": mid,
-                                    "part_id": pid,
-                                }
-                        elif tool_n in ("bash", "exec-rw", "exec-ro") and written_py:
+                                norm_fp = Path(fp).resolve().as_posix() if Path(fp).exists() else Path(fp).as_posix()
+                                written_paths[norm_fp] = {"filePath": fp, "msg_id": mid, "part_id": pid}
+                        elif tool_n in ("bash", "exec-rw", "exec-ro") and written_paths:
                             cmd = str(inp.get("command") or "")
                             out = str(st.get("output") or "")
                             stderr_txt = str(meta.get("stderr") or st.get("error") or "")
@@ -2320,51 +2465,66 @@ class AutoLearningStore:
                                 tokens = shlex.split(cmd)
                             except Exception:
                                 tokens = cmd.split()
-                            # Reject compound shell chaining (&&, ||, ;, |) for automated test validation
                             has_compound = any(op in tokens for op in ("&&", "||", ";", "|"))
-                            is_test_runner = bool(tokens) and (
-                                "pytest" in tokens[0]
-                                or any(t in ("-m", "pytest", "unittest") for t in tokens[:4])
-                            )
-                            m_pass = re.search(r"(\d+)\s+passed", out)
-                            m_fail = re.search(r"(\d+)\s+(?:failed|errors?)", out)
-                            m_ut = re.search(r"Ran\s+(\d+)\s+tests?.*?\nOK\b", out, flags=re.DOTALL)
-                            passed_cnt = int(m_pass.group(1)) if m_pass else (int(m_ut.group(1)) if m_ut else 0)
-                            failed_cnt = int(m_fail.group(1)) if m_fail else 0
-                            assertions_ok = (not has_compound) and is_test_runner and passed_cnt > 0 and failed_cnt == 0
-                            for sname, sinfo in list(written_py.items()):
+                            # Authoritative execution-time artifact hash from exec_snapshots or runner metadata ONLY
+                            exec_snap = None
+                            snap_file = exec_snap_dir / f"{cand.get('session_id')}_{cid}.json"
+                            if snap_file.is_file():
+                                exec_snap = json.loads(snap_file.read_text(encoding="utf-8"))
+                            snap_arts = {
+                                (Path(a["filePath"]).resolve().as_posix() if Path(a["filePath"]).exists() else Path(a["filePath"]).as_posix()): a.get("executed_artifact_sha256")
+                                for a in ((exec_snap or {}).get("artifacts") or [])
+                                if isinstance(a, dict) and a.get("filePath")
+                            }
+                            meta_sha = meta.get("executed_artifact_sha256")
+                            for norm_fp, sinfo in list(written_paths.items()):
                                 sfp = sinfo["filePath"]
-                                invoked = (not has_compound) and any(Path(tok).name == sname or sname == tok for tok in tokens)
-                                if invoked and Path(sfp).is_file():
-                                    exec_ok = isinstance(exit_code, int) and not isinstance(exit_code, bool) and exit_code == 0
-                                    register_validated_script(
-                                        self.data_dir,
-                                        Path(sfp),
-                                        cue=str(cand.get("cue") or sname),
-                                        source_session_id=str(cand.get("session_id") or ""),
-                                        test_command=cmd,
-                                        test_passed=bool(exec_ok and assertions_ok),
-                                        test_output_sha256=_sha256_text(out + "\n" + stderr_txt),
-                                        exit_code=exit_code if isinstance(exit_code, int) and not isinstance(exit_code, bool) else None,
-                                        executed_artifact_sha256=sinfo.get("executed_artifact_sha256"),
+                                sp_obj = Path(sfp)
+                                if not sp_obj.is_file():
+                                    continue
+                                sname = sp_obj.name
+                                invoked = (not has_compound) and any(
+                                    tok == sfp or tok == norm_fp or tok.endswith(f"/scratch/{sname}") or tok == sname
+                                    for tok in tokens
+                                )
+                                if not invoked:
+                                    continue
+                                exec_sha = snap_arts.get(norm_fp) or (meta_sha if isinstance(meta_sha, str) else None)
+                                disk_sha = _sha256_bytes(sp_obj.read_bytes())
+                                exec_ok = isinstance(exit_code, int) and not isinstance(exit_code, bool) and exit_code == 0
+                                test_res: dict[str, Any] = {"model_verified": False, "assertions_passed": False, "failed_count": 0, "error_count": 0}
+                                if exec_ok and exec_sha and exec_sha == disk_sha and mid and pid and cid:
+                                    test_res = self.model_verify_script_execution(
+                                        script_path=sp_obj,
+                                        script_content=sp_obj.read_text(encoding="utf-8", errors="replace"),
+                                        command=cmd,
+                                        exit_code=exit_code,
                                         raw_stdout=out,
                                         raw_stderr=stderr_txt,
-                                        test_results={
-                                            "assertions_passed": assertions_ok,
-                                            "passed_count": passed_cnt,
-                                            "failed_count": failed_cnt,
-                                            "error_count": 0,
-                                            "is_test_runner": is_test_runner,
-                                        },
-                                        trace_binding={
-                                            "session_id": cand.get("session_id"),
-                                            "candidate_id": cand.get("candidate_id"),
-                                            "msg_id": mid,
-                                            "part_id": pid,
-                                            "call_id": cid,
-                                            "lossless_trace_sha256": prov.get("raw_trace_sha256"),
-                                        },
+                                        session_goal=str(cand.get("session_title") or cand.get("cue") or sname),
                                     )
+                                register_validated_script(
+                                    self.data_dir,
+                                    sp_obj,
+                                    cue=str(cand.get("cue") or sname),
+                                    source_session_id=str(cand.get("session_id") or ""),
+                                    test_command=cmd,
+                                    test_passed=bool(exec_ok and test_res.get("model_verified") and test_res.get("assertions_passed")),
+                                    test_output_sha256=_sha256_text(out + "\n" + stderr_txt),
+                                    exit_code=exit_code if isinstance(exit_code, int) and not isinstance(exit_code, bool) else None,
+                                    executed_artifact_sha256=exec_sha,
+                                    raw_stdout=out,
+                                    raw_stderr=stderr_txt,
+                                    test_results=test_res,
+                                    trace_binding={
+                                        "session_id": cand.get("session_id"),
+                                        "candidate_id": cand.get("candidate_id"),
+                                        "msg_id": mid,
+                                        "part_id": pid,
+                                        "call_id": cid,
+                                        "lossless_trace_sha256": prov.get("raw_trace_sha256"),
+                                    },
+                                )
         except Exception as exc:
             errors.append(f"script_sync:{type(exc).__name__}:{exc}")
         self.last_registry_sync_error = "; ".join(errors) if errors else None

@@ -144,16 +144,42 @@ function parseReadOutput(outStr: string): {
 
 export const ArtifactProvenancePlugin = async () => {
   const snapDir = process.env.AIOPS_READ_SNAPSHOT_DIR || "/data/aiops-qwen4/auto_learning/read_snapshots"
+  const execSnapDir = process.env.AIOPS_EXEC_SNAPSHOT_DIR || "/data/aiops-qwen4/auto_learning/exec_snapshots"
   const casDir = process.env.AIOPS_CAS_DIR || "/data/aiops-qwen4/auto_learning/cas_blobs"
   const preReads = new Map<string, PreReadState>()
+  const preExecs = new Map<string, { command: string; files: Record<string, PreReadState> }>()
+
+  const findScratchPyTargets = (cmd: string): string[] => {
+    const out = new Set<string>()
+    const rx = /((?:\/[^\s"'`]+)?scratch\/[^\s"'`;|&]+\.py)\b/g
+    let m: RegExpExecArray | null
+    while ((m = rx.exec(cmd)) !== null) {
+      const p = m[1].startsWith("/") ? m[1] : `/data/aiops-qwen4/workspace/portal_live/${m[1]}`
+      if (existsSync(p)) out.add(p)
+    }
+    return Array.from(out)
+  }
 
   return {
     "tool.execute.before": async (input: any, output: any) => {
       try {
-        if (!input || input.tool !== "read") return
+        if (!input) return
+        const key = `${String(input.sessionID || "")}_${String(input.callID || "")}`
+        if (input.tool === "bash") {
+          const cmd = String(output?.args?.command || input?.args?.command || "")
+          const targets = findScratchPyTargets(cmd)
+          if (targets.length > 0) {
+            const files: Record<string, PreReadState> = {}
+            for (const fp of targets) {
+              files[fp] = { ...streamHashAndCas(fp, casDir), filePath: fp, args: { offset: null, limit: null } }
+            }
+            preExecs.set(key, { command: cmd, files })
+          }
+          return
+        }
+        if (input.tool !== "read") return
         const fp = output?.args?.filePath || input?.args?.filePath
         if (!fp || typeof fp !== "string") return
-        const key = `${String(input.sessionID || "")}_${String(input.callID || "")}`
         const res = streamHashAndCas(fp, casDir)
         preReads.set(key, {
           ...res,
@@ -166,10 +192,45 @@ export const ArtifactProvenancePlugin = async () => {
     },
     "tool.execute.after": async (input: any, output: any) => {
       try {
-        if (!input || input.tool !== "read") return
+        if (!input) return
         const sid = String(input.sessionID || "")
         const cid = String(input.callID || "")
         const key = `${sid}_${cid}`
+        if (input.tool === "bash") {
+          const preEx = preExecs.get(key)
+          preExecs.delete(key)
+          if (!preEx) return
+          const outStr = typeof output?.output === "string" ? output.output : ""
+          const artifacts = Object.entries(preEx.files).map(([fp, pre]) => {
+            const post = streamHashAndCas(fp, casDir)
+            const verified = Boolean(pre.consistent && post.consistent && pre.sha256 === post.sha256)
+            return {
+              filePath: fp,
+              pre_sha256: pre.sha256,
+              post_sha256: post.sha256,
+              executed_artifact_sha256: verified ? pre.sha256 : null,
+              cas_blob_path: verified ? pre.casBlobPath : null,
+            }
+          })
+          mkdirSync(execSnapDir, { recursive: true })
+          const execRec = {
+            session_id: sid,
+            call_id: cid,
+            message_id: input.messageID || null,
+            part_id: input.partID || null,
+            command: preEx.command,
+            exit_code: typeof output?.metadata?.exit === "number" ? output.metadata.exit : null,
+            tool_output_sha256: createHash("sha256").update(outStr, "utf-8").digest("hex"),
+            artifacts,
+            executed_at: new Date().toISOString(),
+          }
+          const ep = join(execSnapDir, `${sid}_${cid}.json`)
+          const etmp = `${ep}.tmp.${process.pid}`
+          writeFileSync(etmp, JSON.stringify(execRec), "utf-8")
+          renameSync(etmp, ep)
+          return
+        }
+        if (input.tool !== "read") return
         const pre = preReads.get(key)
         preReads.delete(key)
 

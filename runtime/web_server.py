@@ -1981,22 +1981,48 @@ class Handler(BaseHTTPRequestHandler):
                 body = self._read_json() or {}
                 from runtime.knowledge_sync import register_validated_script
                 sp = Path(str(body.get("script_path") or ""))
+                # Trust boundary: caller-supplied flags cannot self-certify VALIDATED; always strip model_verified=True unless backed by server exec_snapshot + model verification
+                caller_tb = body.get("trace_binding") if isinstance(body.get("trace_binding"), dict) else {}
+                snap_ok = False
+                exec_sha = None
+                sid_tb = str(caller_tb.get("session_id") or "").strip()
+                cid_tb = str(caller_tb.get("call_id") or "").strip()
+                if sid_tb and cid_tb:
+                    es_path = DEFAULT_DATA_DIR / "auto_learning" / "exec_snapshots" / f"{sid_tb}_{cid_tb}.json"
+                    if es_path.is_file():
+                        es_data = json.loads(es_path.read_text(encoding="utf-8"))
+                        for art in es_data.get("artifacts") or []:
+                            if isinstance(art, dict) and Path(str(art.get("filePath") or "")).name == sp.name:
+                                exec_sha = art.get("executed_artifact_sha256")
+                                snap_ok = bool(exec_sha)
+                                break
+                tr_res = {"model_verified": False, "assertions_passed": False, "failed_count": 0, "error_count": 0}
+                if snap_ok and sp.is_file() and body.get("exit_code") == 0:
+                    tr_res = AUTO_LEARNING_STORE.model_verify_script_execution(
+                        script_path=sp,
+                        script_content=sp.read_text(encoding="utf-8", errors="replace"),
+                        command=str(body.get("test_command") or ""),
+                        exit_code=0,
+                        raw_stdout=str(body.get("raw_stdout") or ""),
+                        raw_stderr=str(body.get("raw_stderr") or ""),
+                        session_goal=str(body.get("cue") or sp.name),
+                    )
                 res = register_validated_script(
                     DEFAULT_DATA_DIR,
                     sp,
                     cue=str(body.get("cue") or sp.name),
                     version=str(body.get("version") or "1.0.0"),
                     compatibility=list(body.get("compatibility") or ["python>=3.10"]),
-                    source_session_id=str(body.get("source_session_id") or ""),
+                    source_session_id=sid_tb,
                     test_command=str(body.get("test_command") or ""),
-                    test_passed=bool(body.get("test_passed")),
-                    test_output_sha256=str(body.get("test_output_sha256") or ""),
+                    test_passed=bool(tr_res.get("model_verified") and tr_res.get("assertions_passed")),
+                    test_output_sha256="",
                     exit_code=body.get("exit_code"),
-                    executed_artifact_sha256=body.get("executed_artifact_sha256"),
+                    executed_artifact_sha256=exec_sha,
                     raw_stdout=body.get("raw_stdout"),
                     raw_stderr=body.get("raw_stderr"),
-                    test_results=body.get("test_results") if isinstance(body.get("test_results"), dict) else None,
-                    trace_binding=body.get("trace_binding") if isinstance(body.get("trace_binding"), dict) else None,
+                    test_results=tr_res,
+                    trace_binding=caller_tb,
                 )
                 if res.get("ok"):
                     refresh_portal_agents_pointers(DEFAULT_DATA_DIR, auto_learning_store=AUTO_LEARNING_STORE)
@@ -2006,6 +2032,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/learning/research/register":
                 body = self._read_json() or {}
                 from runtime.knowledge_sync import register_research_note
+                # Trust boundary: caller-supplied verified_by_model=True cannot bypass UNVERIFIED without server-side trace/model verification
                 res = register_research_note(
                     DEFAULT_DATA_DIR,
                     topic=str(body.get("topic") or ""),
@@ -2017,7 +2044,7 @@ class Handler(BaseHTTPRequestHandler):
                     freshness_ttl_days=int(body.get("freshness_ttl_days") or 30),
                     version=str(body.get("version") or "1.0.0"),
                     claim_bindings=list(body.get("claim_bindings") or []),
-                    verified_by_model=bool(body.get("verified_by_model")),
+                    verified_by_model=False,
                     trace_binding=body.get("trace_binding") if isinstance(body.get("trace_binding"), dict) else None,
                 )
                 if res.get("ok"):
