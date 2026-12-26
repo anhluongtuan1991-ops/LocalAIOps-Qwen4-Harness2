@@ -855,6 +855,8 @@ def model_reflect_session(
         "`cue` (string: write as generalized semantic problem-domain triggers, symptoms, tools, and synonyms so future paraphrased or cross-host tasks match — NEVER phrase as 'được yêu cầu...' or tie to one test prompt), "
         "`applicability_conditions` (array of strings), "
         "`generalized_lesson` (string), "
+        "`research_claims` (array of strings: when category is 'verified_research', list concise atomic technical claims directly observed in fetched files/URLs — excluding meta-commentary about token counts or assistant response phrasing; otherwise []), "
+        "`sources` (array of strings: exact fetched filePaths or URLs from tool inputs when category is 'verified_research'; otherwise []), "
         "`ephemeral_observations` (array of strings for volatile PIDs/timestamps/counts), "
         "`evidence_citations` (array of {\"msg_id\": string (MUST be an exact msg_id from trace_chunk), \"tool\": string, \"claim\": string, \"verified_by_output\": boolean}), "
         "`semantic_relation` (\"unique\"|\"duplicate\"|\"supersedes\"|\"contradicts\"), "
@@ -1116,6 +1118,7 @@ def model_reflect_session(
         raise ValueError("Strict schema type mismatch: 'target_id' must be string or null")
 
     sources_list = _require_str_list(final_parsed, "sources") if isinstance(final_parsed.get("sources"), list) else []
+    research_claims_list = _require_str_list(final_parsed, "research_claims") if isinstance(final_parsed.get("research_claims"), list) else []
     verified_claims_list = _require_str_list(final_parsed, "verified_claims") if isinstance(final_parsed.get("verified_claims"), list) else []
 
     return {
@@ -1126,6 +1129,7 @@ def model_reflect_session(
         "cue": cue,
         "applicability_conditions": applicability,
         "generalized_lesson": generalized_lesson,
+        "research_claims": research_claims_list,
         "ephemeral_observations": ephemeral_obs,
         "sources": sources_list,
         "verified_claims": verified_claims_list,

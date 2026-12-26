@@ -1081,3 +1081,90 @@ def test_durable_admission_and_registry_sync_stage_recovery(tmp_path: Path, monk
         assert len(store.list_candidates()) == 2
     finally:
         srv.shutdown()
+
+
+def test_research_claims_separated_from_generalized_lesson_verifies_research_note(tmp_path: Path):
+    from runtime.knowledge_sync import discover_research_notes
+
+    ws = tmp_path / "workspace" / "portal_live"
+    ws.mkdir(parents=True, exist_ok=True)
+    (ws / "AGENTS.md").write_text("# Portal\n", encoding="utf-8")
+    (tmp_path / "harness_library" / "aiops" / "harnesses").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "harness_library" / "aiops" / "INDEX.md").write_text("# Library\n\n", encoding="utf-8")
+
+    msgs = [
+        {"info": {"id": "msg_1", "role": "user"}, "parts": [{"id": "p0", "type": "text", "text": "Audit opencode.json"}]},
+        {
+            "info": {"id": "msg_2", "role": "assistant", "finish": "stop"},
+            "parts": [
+                {
+                    "id": "part_r1",
+                    "type": "tool",
+                    "tool": "read",
+                    "state": {
+                        "status": "completed",
+                        "input": {"filePath": "/etc/opencode/opencode.json"},
+                        "output": '{"limit": {"context": 262144, "output": 16384}}',
+                    },
+                },
+                {"id": "part_t1", "type": "text", "text": "Context limit is 262144."},
+            ],
+        },
+    ]
+
+    def caller(messages):
+        sys_txt = messages[0]["content"]
+        if "should_learn" in sys_txt:
+            return {
+                "content": json.dumps(
+                    {
+                        "should_learn": True,
+                        "title": "OpenCode limit audit",
+                        "category": "verified_research",
+                        "cue": "opencode config limit audit",
+                        "applicability_conditions": ["opencode.json present"],
+                        "generalized_lesson": "Meta-lesson mentioning token count 29820 and final phrasing.",
+                        "research_claims": ["limit.context is 262144 and limit.output is 16384"],
+                        "sources": ["/etc/opencode/opencode.json"],
+                        "evidence_citations": [{"msg_id": "msg_2", "part_id": "part_r1", "claim": "limit.context is 262144", "verified_by_output": True}],
+                        "semantic_relation": "unique",
+                        "target_id": None,
+                    }
+                ),
+                "finish_reason": "stop",
+                "request_id": "r1",
+            }
+        if "research verification engine" in sys_txt:
+            user_obj = json.loads(messages[1]["content"])
+            assert user_obj["claims"] == ["limit.context is 262144 and limit.output is 16384"]
+            return {
+                "content": json.dumps(
+                    {
+                        "research_verified": True,
+                        "claim_bindings": [
+                            {
+                                "claim": "limit.context is 262144 and limit.output is 16384",
+                                "source": "/etc/opencode/opencode.json",
+                                "msg_id": "msg_2",
+                                "part_id": "part_r1",
+                                "supported": True,
+                                "evidence_excerpt": '{"limit": {"context": 262144, "output": 16384}}',
+                            }
+                        ],
+                        "contradictions": [],
+                        "uncertainty": [],
+                    }
+                ),
+                "finish_reason": "stop",
+                "request_id": "r2",
+            }
+        return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "unsupported_claims": []}), "finish_reason": "stop", "request_id": "r3"}
+
+    store = AutoLearningStore(tmp_path, model_caller=caller, auto_admit=True)
+    rec = store.record_from_session("ses_rc_1", msgs, session_title="OpenCode limit audit")
+    assert rec["ok"] and rec["candidate"]["admission_status"] == "ADMITTED"
+    notes = discover_research_notes(tmp_path)
+    assert len(notes) == 1
+    assert notes[0]["verification_status"] == "VERIFIED"
+    assert notes[0]["freshness_status"] == "FRESH"
+    assert len(notes[0]["claim_bindings"]) == 1
