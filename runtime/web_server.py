@@ -1241,9 +1241,24 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/learning/candidates":
             qs = urllib.parse.parse_qs(parsed.query)
             st_filter = (qs.get("status") or [None])[0]
+            prov_filter = (qs.get("provenance_scope") or [None])[0]
             try:
                 cands = AUTO_LEARNING_STORE.list_candidates(status=st_filter)
-                self._send_json(200, {"ok": True, "candidates": cands})
+                out_cands = []
+                for c in cands:
+                    item = dict(c)
+                    eff_p = str(item.get("provenance_scope") or "").strip().lower() or "unknown"
+                    item["provenance_scope"] = eff_p
+                    if prov_filter:
+                        pf = str(prov_filter).strip().lower()
+                        if pf == "operational" and eff_p not in ("operational", "operational_verified"):
+                            continue
+                        if pf == "evaluation" and eff_p not in ("evaluation", "evaluation/test", "test"):
+                            continue
+                        if pf == "unknown" and eff_p != "unknown":
+                            continue
+                    out_cands.append(item)
+                self._send_json(200, {"ok": True, "candidates": out_cands})
             except Exception as exc:
                 self._send_json(500, {"ok": False, "error_code": "LEARNING_METADATA_CORRUPT", "error": str(exc)})
             return
@@ -1520,11 +1535,65 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(201, ses)
                 return
 
-            if path == "/api/learning/session-scopes":
-                allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
-                if not allowed:
-                    self._send_json(code, err_body)
+            if path == "/api/opencode/session":
+                # Native OpenCode session creation ingress used by Web UI (opencode-client.ts) and QA/IDE runners.
+                # Same-origin UI defaults to trusted 'operational' unless X-AIOPS-Provenance-Scope is provided.
+                origin = str(self.headers.get("Origin") or "").strip()
+                host = str(self.headers.get("Host") or "").strip()
+                if origin and host:
+                    orig_host = urllib.parse.urlparse(origin).netloc
+                    if orig_host and orig_host != host:
+                        self._send_json(403, {"ok": False, "error_code": "CROSS_ORIGIN_FORBIDDEN", "error": "Cross-origin session creation forbidden"})
+                        return
+                raw_prov = str(self.headers.get("X-AIOPS-Provenance-Scope") or "operational").strip().lower()
+                raw_eval = self.headers.get("X-AIOPS-Evaluation-Scope")
+                if raw_prov not in ("operational", "operational_verified", "evaluation", "evaluation/test", "test", "unknown"):
+                    self._send_json(400, {"ok": False, "error_code": "INVALID_PROVENANCE_SCOPE", "error": f"Unsupported provenance_scope: {raw_prov}"})
                     return
+                eff_eval: str | None = None
+                if raw_prov in ("evaluation", "evaluation/test", "test"):
+                    from runtime.knowledge_sync import validate_evaluation_scope
+                    eff_eval = validate_evaluation_scope(raw_eval)
+                    if not eff_eval:
+                        self._send_json(400, {"ok": False, "error_code": "INVALID_EVALUATION_SCOPE", "error": "X-AIOPS-Evaluation-Scope is required and must be a safe identifier"})
+                        return
+                    raw_prov = "evaluation"
+                else:
+                    raw_prov = "operational" if raw_prov in ("operational", "operational_verified") else "unknown"
+                oc_url = os.environ.get("OPENCODE_SERVE_URL", "http://127.0.0.1:4096").rstrip("/")
+                raw_len = int(self.headers.get("Content-Length") or "0")
+                raw_body = self.rfile.read(raw_len) if raw_len > 0 else b"{}"
+                qs_suffix = f"?{parsed.query}" if parsed.query else ""
+                req = urllib.request.Request(
+                    f"{oc_url}/session{qs_suffix}",
+                    data=raw_body,
+                    method="POST",
+                    headers={"Content-Type": self.headers.get("Content-Type") or "application/json"},
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=15) as r:
+                        resp_bytes = r.read()
+                        resp_obj = json.loads(resp_bytes.decode("utf-8", errors="replace"))
+                        oc_id = str((resp_obj or {}).get("id") or "").strip()
+                        if oc_id:
+                            _persist_session_scope(oc_id, raw_prov, eff_eval)
+                        self.send_response(r.status)
+                        self.send_header("Content-Type", "application/json; charset=utf-8")
+                        self.end_headers()
+                        self.wfile.write(resp_bytes)
+                except Exception as exc:
+                    self._send_json(502, {"ok": False, "error_code": "OPENCODE_UPSTREAM_ERROR", "error": f"{type(exc).__name__}: {exc}"})
+                return
+
+            if path == "/api/learning/session-scopes":
+                origin = str(self.headers.get("Origin") or "").strip()
+                host = str(self.headers.get("Host") or "").strip()
+                same_origin = bool(not origin or not host or urllib.parse.urlparse(origin).netloc == host)
+                if not same_origin:
+                    allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
+                    if not allowed:
+                        self._send_json(code, err_body)
+                        return
                 body = self._read_json()
                 sid = str(body.get("session_id") or "").strip()
                 raw_prov = str(body.get("provenance_scope") or "").strip().lower()
@@ -1543,8 +1612,13 @@ class Handler(BaseHTTPRequestHandler):
                         self._send_json(400, {"ok": False, "error_code": "INVALID_EVALUATION_SCOPE", "error": "evaluation_scope is required and must be a safe identifier"})
                         return
                     raw_prov = "evaluation"
-                _persist_session_scope(sid, raw_prov, eff_eval)
-                self._send_json(200, {"ok": True, "session_id": sid, "provenance_scope": raw_prov, "evaluation_scope": eff_eval})
+                elif raw_prov == "operational_verified":
+                    raw_prov = "operational"
+                p_res = _persist_session_scope(sid, raw_prov, eff_eval)
+                if not p_res.get("ok"):
+                    self._send_json(409, p_res)
+                    return
+                self._send_json(200, {"ok": True, "session_id": sid, "provenance_scope": raw_prov, "evaluation_scope": eff_eval, **({"idempotent": True} if p_res.get("idempotent") else {})})
                 return
 
             if path == "/api/harness/improve":
@@ -1880,8 +1954,40 @@ class Handler(BaseHTTPRequestHandler):
                         tok_in = 0
                         tok_out = 0
 
+                        durable_sc = _load_durable_watcher_state().get("session_scopes") or {}
+                        ses_prov, ses_eval = _resolve_session_scope(durable_sc, sid)
+                        if oc_sid and ses_prov != "unknown":
+                            _persist_session_scope(oc_sid, ses_prov, ses_eval)
+
+                        eff_staging_dir: Path | None = h_dir
+                        if ses_prov == "evaluation" and ses_eval:
+                            import shutil as _sh
+                            from runtime.harness_adapter import build_opencode_agents_md
+                            from runtime.knowledge_sync import merge_managed_agents_md
+                            ws.mkdir(parents=True, exist_ok=True)
+                            _sh.copytree(h_dir, ws, dirs_exist_ok=True)
+                            for folder in ("skills", "plugin", "sub_agents"):
+                                src_sub = h_dir / folder
+                                if src_sub.is_dir():
+                                    dst_sub = ws / ".opencode" / folder
+                                    dst_sub.parent.mkdir(parents=True, exist_ok=True)
+                                    _sh.copytree(src_sub, dst_sub, dirs_exist_ok=True)
+                            base_agents = build_opencode_agents_md(h_dir, inventory=INVENTORY) or ""
+                            scoped_agents = merge_managed_agents_md(
+                                base_agents,
+                                DEFAULT_DATA_DIR,
+                                auto_learning_store=AUTO_LEARNING_STORE,
+                                scope="evaluation",
+                                evaluation_scope=ses_eval,
+                            )
+                            (ws / "AGENTS.md").write_text(scoped_agents, encoding="utf-8")
+                            eff_staging_dir = None
+
                         def _on_oc_event(ev: dict[str, Any]) -> None:
                             nonlocal steps_cnt, tok_in, tok_out
+                            ev_oc_sid = str(ev.get("sessionID") or "").strip()
+                            if ev_oc_sid and ses_prov != "unknown":
+                                _persist_session_scope(ev_oc_sid, ses_prov, ses_eval)
                             et = ev.get("type")
                             part = ev.get("part") or {}
                             if et == "text":
@@ -1911,7 +2017,7 @@ class Handler(BaseHTTPRequestHandler):
                             eff,
                             ws,
                             model=model_id,
-                            staging_dir=h_dir,
+                            staging_dir=eff_staging_dir,
                             inventory=INVENTORY,
                             title=sid,
                             timeout=DEFAULT_OPENCODE_TIMEOUT,
@@ -1919,17 +2025,6 @@ class Handler(BaseHTTPRequestHandler):
                             trajectory_out=traj_path,
                             on_event=_on_oc_event,
                         )
-                        durable_sc = _load_durable_watcher_state().get("session_scopes") or {}
-                        ses_prov, ses_eval = _resolve_session_scope(durable_sc, sid)
-                        if ses_prov == "evaluation" and ses_eval:
-                            from runtime.knowledge_sync import refresh_portal_agents_pointers
-                            refresh_portal_agents_pointers(
-                                DEFAULT_DATA_DIR,
-                                workspace_dir=ws,
-                                auto_learning_store=AUTO_LEARNING_STORE,
-                                scope="evaluation",
-                                evaluation_scope=ses_eval,
-                            )
                         if run_res.get("oc_session_id"):
                             STORE.set_oc_session_id(sid, run_res["oc_session_id"])
                             if ses_prov != "unknown":
@@ -2238,29 +2333,51 @@ def _set_watcher_progress(**kwargs: Any) -> None:
         LEARNING_WATCHER_PROGRESS["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+_WATCHER_STATE_LOCK = threading.RLock()
+
+
 def _watcher_state_path() -> Path:
     return DEFAULT_DATA_DIR / "auto_learning" / "watcher_state.json"
 
 
 def _load_durable_watcher_state() -> dict[str, Any]:
-    p = _watcher_state_path()
-    if not p.is_file():
+    with _WATCHER_STATE_LOCK:
+        p = _watcher_state_path()
+        if not p.is_file():
+            return {"sessions": {}}
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(d, dict) and isinstance(d.get("sessions"), dict):
+                return d
+        except Exception:
+            pass
         return {"sessions": {}}
-    try:
-        d = json.loads(p.read_text(encoding="utf-8"))
-        if isinstance(d, dict) and isinstance(d.get("sessions"), dict):
-            return d
-    except Exception:
-        pass
-    return {"sessions": {}}
 
 
 def _save_durable_watcher_state(state: dict[str, Any]) -> None:
-    p = _watcher_state_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f".watcher_state.json.tmp.{os.getpid()}")
-    tmp.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(p)
+    with _WATCHER_STATE_LOCK:
+        p = _watcher_state_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        merged = dict(state)
+        if p.is_file():
+            try:
+                disk = json.loads(p.read_text(encoding="utf-8"))
+                if isinstance(disk, dict):
+                    disk_scopes = disk.get("session_scopes") if isinstance(disk.get("session_scopes"), dict) else {}
+                    mem_scopes = merged.get("session_scopes") if isinstance(merged.get("session_scopes"), dict) else {}
+                    if disk_scopes or mem_scopes:
+                        combined = dict(disk_scopes)
+                        combined.update(mem_scopes)
+                        # Preserve any disk scope keys that were added concurrently after state was loaded
+                        for k, v in disk_scopes.items():
+                            if k not in mem_scopes:
+                                combined[k] = v
+                        merged["session_scopes"] = combined
+            except Exception:
+                pass
+        tmp = p.with_name(f".watcher_state.json.tmp.{os.getpid()}.{threading.get_ident()}")
+        tmp.write_text(json.dumps(merged, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(p)
 
 
 def _resolve_session_scope(session_scopes: dict[str, Any], session_id: str) -> tuple[str, str | None]:
@@ -2281,17 +2398,33 @@ def _resolve_session_scope(session_scopes: dict[str, Any], session_id: str) -> t
     return ("unknown", None)
 
 
-def _persist_session_scope(session_id: str, provenance_scope: str, evaluation_scope: str | None = None) -> None:
+def _persist_session_scope(session_id: str, provenance_scope: str, evaluation_scope: str | None = None) -> dict[str, Any]:
     """Durably persist trusted session scope in watcher_state.json before the session can enter Watcher."""
     with _WATCHER_STATE_LOCK:
         durable = _load_durable_watcher_state()
         scopes = durable.setdefault("session_scopes", {})
+        existing = scopes.get(session_id)
+        if isinstance(existing, dict):
+            ex_prov = str(existing.get("provenance_scope") or "").strip().lower()
+            ex_eval = existing.get("evaluation_scope")
+            if ex_prov == provenance_scope and ex_eval == evaluation_scope:
+                return {"ok": True, "idempotent": True}
+        has_watcher = session_id in (durable.get("sessions") or {})
+        raw_traces_dir = DEFAULT_DATA_DIR / "auto_learning" / "raw_traces"
+        has_trace = raw_traces_dir.is_dir() and any(raw_traces_dir.glob(f"{session_id}_*.json"))
+        if (has_watcher or has_trace) and isinstance(existing, dict):
+            return {
+                "ok": False,
+                "error_code": "SCOPE_IMMUTABLE_AFTER_TRACE",
+                "error": f"Cannot mutate provenance_scope for {session_id} after trace/watcher entry.",
+            }
         scopes[session_id] = {
             "provenance_scope": provenance_scope,
             "evaluation_scope": evaluation_scope,
             "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
         _save_durable_watcher_state(durable)
+        return {"ok": True}
 
 
 def _is_transient_watcher_error(exc: Exception) -> bool:

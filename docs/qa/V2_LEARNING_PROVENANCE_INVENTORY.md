@@ -1,7 +1,7 @@
 # V2 Learning Provenance Inventory & Dry-Run Reclassification Plan (P01 Truthful Audit)
 
 - **Source Audit Snapshot:** `docs/qa/v2_learning_provenance_audit.json` (read-only export from `10.176.69.41` @ `f393ab7eaf8663e154dcff6c8945bb8db75b2918`)
-- **Dry-Run Manifest:** `docs/qa/v2_learning_dry_run_manifest.json` (`sha256=84620737e5fdebc6...`)
+- **Dry-Run Manifest:** `docs/qa/v2_learning_dry_run_manifest.json` (`sha256=34e4d7c2b7b89dae...`)
 - **Two-Axis Rule (P01):** `provenance_scope` (`operational` / `evaluation/test` / `unknown` / `teacher_candidate`) is strictly separated from verification/admission status (`ADMITTED`, `KV=true`, `UNVERIFIED`). `ADMITTED` or `KV=true` NEVER proves `operational`; missing authoritative session-purpose metadata stays `unknown` (fail-closed for operational `INDEX.md`). Zero data deletion.
 
 ## 1. Summary Counts (Two-Axis Provenance vs. Dry-Run Operational Impact)
@@ -10,7 +10,7 @@
 |---|---:|---:|---:|---:|---:|
 | Teacher Experiences (`EXP-*.md`) | 34 | 34 | 0 | 0 | 0 |
 | Local Experience Candidates (`candidates.json`) | 64 | 0 | 0 | 54 | 10 |
-| Script Registry (`scripts_registry.json`) | 1 | 0 | 0 | 0 | 1 |
+| Script Registry (`scripts_registry.json`) | 1 | 0 | 0 | 1 | 0 |
 | Research Registry (`research_registry.json`) | 4 | 0 | 0 | 4 | 0 |
 
 ### Operational `INDEX.md` Dry-Run Impact
@@ -19,7 +19,7 @@
 
 ## 2. Script & Research Registry Consistency
 
-- Script `scr_612498a89a` (`check_strata_health_v5.py`, session `None`, status=`VALIDATED`) -> `unknown` (no authoritative session_scopes or operational manifest; fail-closed UNKNOWN (ADMITTED/KV!=operational))
+- Script `scr_612498a89a` (`check_strata_health_v5.py`, session `ses_d4e3dc6feffemQ7blwQr8PMi8F`, status=`VALIDATED`) -> `evaluation/test` (authoritative QA manifest (docs/qa/automatic_learning/v5_remediation/RAW_EVIDENCE_MANIFEST.json, docs/qa/automatic_learning/v5_remediation/live_raw_evidence.json))
 - Research `res_1226637ee3` (session `ses_d4e26c58dffe2we7oRBhA5sZ3K`, verification=`UNVERIFIED`, freshness=`None`) -> `evaluation/test` (authoritative QA manifest (docs/qa/automatic_learning/v5_remediation/RAW_EVIDENCE_MANIFEST.json, docs/qa/automatic_learning/v5_remediation/live_raw_evidence.json))
 - Research `res_029bcfe481` (session `ses_d4e13e4e6ffeM4f3DSGVzU5NqI`, verification=`UNVERIFIED`, freshness=`None`) -> `evaluation/test` (authoritative QA manifest (docs/qa/automatic_learning/v5_remediation/live_raw_evidence.json))
 - Research `res_881cb807dd` (session `ses_d4dfb2de0ffeKG0WgcEAE02XFS`, verification=`UNVERIFIED`, freshness=`None`) -> `evaluation/test` (authoritative QA manifest (docs/qa/automatic_learning/v5_remediation/live_raw_evidence.json))

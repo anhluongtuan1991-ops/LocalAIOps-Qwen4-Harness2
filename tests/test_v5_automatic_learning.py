@@ -1639,3 +1639,191 @@ def test_p01_p03_end_to_end_session_scope_and_lossless_migration(tmp_path):
     assert web_server._resolve_session_scope({f"reg_{rnd}": {"provenance_scope": "operational"}}, f"reg_{rnd}") == ("operational", None)
 
 
+def test_qa_reproduced_runtime_bugs_and_ui_contract(tmp_path, monkeypatch):
+    """Reproduce QA-identified bugs at 4f27de9: _WATCHER_STATE_LOCK, catalog leaks, review_candidate defaults, eval tx rollback, and UI API contract."""
+    import uuid
+    from runtime import web_server
+    from runtime.knowledge_sync import _collect_verified_experience_catalog
+
+    rnd = uuid.uuid4().hex[:8]
+    monkeypatch.setattr(web_server, "DEFAULT_DATA_DIR", tmp_path)
+
+    # 1. _persist_session_scope MUST work without NameError and survive concurrent watcher save
+    ses_ui = f"ses_ui_{rnd}"
+    web_server._persist_session_scope(ses_ui, "operational", None)
+    st_before = web_server._load_durable_watcher_state()
+    assert st_before["session_scopes"][ses_ui]["provenance_scope"] == "operational"
+
+    # Simulate stale watcher snapshot saved concurrently after a second session scope is persisted
+    ses_ev = f"ses_ev_conc_{rnd}"
+    web_server._persist_session_scope(ses_ev, "evaluation", f"eval_{rnd}")
+    web_server._save_durable_watcher_state(st_before)  # stale snapshot without ses_ev
+    st_after = web_server._load_durable_watcher_state()
+    assert ses_ev in (st_after.get("session_scopes") or {}), "Stale watcher save clobbered concurrent session_scopes!"
+
+    # 2. _collect_verified_experience_catalog with existing operational INDEX.md:
+    #    - unlinked INDEX.md entry (missing from candidates.json) MUST NOT appear as operational
+    #    - evaluation_scope=None MUST NOT leak evaluation candidates when operational INDEX.md exists
+    lib = tmp_path / "harness_library" / "aiops"
+    (lib / "harnesses" / f"unlinked_{rnd}").mkdir(parents=True, exist_ok=True)
+    (lib / "harnesses" / f"unlinked_{rnd}" / "EXPERIENCE.md").write_text("# Unlinked\n", encoding="utf-8")
+    (lib / "INDEX.md").write_text(f"# Library\n\n## `harnesses/unlinked_{rnd}/`\n- harness: `harnesses/unlinked_{rnd}/EXPERIENCE.md`\n- cue: unlinked cue\n", encoding="utf-8")
+    ev_dir = lib / "eval_harnesses" / f"scope_{rnd}" / f"ev_cand_{rnd}"
+    ev_dir.mkdir(parents=True, exist_ok=True)
+    ev_art = ev_dir / "EXPERIENCE.md"
+    ev_art.write_text("# Eval\n", encoding="utf-8")
+    store = AutoLearningStore(tmp_path, auto_admit=True)
+    cand_state = store._load()
+    cand_state["candidates"][f"ev_cand_{rnd}"] = {
+        "candidate_id": f"ev_cand_{rnd}",
+        "admission_status": "ADMITTED",
+        "lifecycle_state": "ADMITTED",
+        "stale_flag": False,
+        "provenance_scope": "evaluation",
+        "evaluation_scope": f"scope_{rnd}",
+        "admitted_path": str(ev_art),
+        "cue": "eval cue",
+    }
+    store._save(cand_state)
+
+    op_cat, op_skip = _collect_verified_experience_catalog(tmp_path, auto_learning_store=store, scope="operational")
+    assert f"unlinked_{rnd}" not in {r["id"] for r in op_cat}, f"Unlinked INDEX entry leaked into operational: {op_cat}"
+    assert any("unlinked_index_entry" in s for s in op_skip)
+
+    ev_none_cat, _ = _collect_verified_experience_catalog(tmp_path, auto_learning_store=store, scope="evaluation", evaluation_scope=None)
+    assert f"ev_cand_{rnd}" not in {r["id"] for r in ev_none_cat}, "evaluation_scope=None leaked evaluation candidate!"
+
+    # 3. review_candidate MUST fail-closed when provenance_scope is missing or evaluation_scope is empty
+    st2 = store._load()
+    tr_path = tmp_path / "auto_learning" / "raw_traces" / f"tr_{rnd}.json"
+    tr_path.parent.mkdir(parents=True, exist_ok=True)
+    tr_bytes = b"[]"
+    tr_path.write_bytes(tr_bytes)
+    import hashlib
+    tr_sha = hashlib.sha256(tr_bytes).hexdigest()
+    art_raw = b"# Missing scope\n"
+    art_sha = hashlib.sha256(art_raw).hexdigest()
+    art_file = tmp_path / "auto_learning" / "candidates" / f"miss_rev_{rnd}" / "EXPERIENCE.md"
+    art_file.parent.mkdir(parents=True, exist_ok=True)
+    art_file.write_bytes(art_raw)
+    st2["candidates"][f"miss_rev_{rnd}"] = {
+        "candidate_id": f"miss_rev_{rnd}",
+        "session_id": f"s_miss_{rnd}",
+        "schema_valid": True,
+        "knowledge_verified": True,
+        "verified_artifact_sha256": art_sha,
+        "verified_source_revision": tr_sha,
+        "artifact_path": str(art_file),
+        "artifact_markdown": art_raw.decode(),
+        "provenance": {"lossless_trace_path": str(tr_path), "raw_trace_sha256": tr_sha},
+    }
+    store._save(st2)
+    rev_miss = store.review_candidate(f"miss_rev_{rnd}", action="admit", expected_sha256=art_sha)
+    assert not rev_miss["ok"] and rev_miss.get("error_code") == "UNKNOWN_PROVENANCE_SCOPE", rev_miss
+
+    # 4. reclassify_candidate_provenance rollback MUST remove newly created eval_harnesses/<scope>/ files on failure!
+    op_art_dir = lib / "harnesses" / f"op_rb_{rnd}"
+    op_art_dir.mkdir(parents=True, exist_ok=True)
+    (op_art_dir / "EXPERIENCE.md").write_text("# Op RB\n", encoding="utf-8")
+    st3 = store._load()
+    st3["candidates"][f"op_rb_{rnd}"] = {
+        "candidate_id": f"op_rb_{rnd}",
+        "admission_status": "ADMITTED",
+        "lifecycle_state": "ADMITTED",
+        "provenance_scope": "operational",
+        "category": "first_try_success",
+    }
+    store._save(st3)
+    rb_scope = f"rb_eval_{rnd}"
+    rb_res = store.reclassify_candidate_provenance(
+        {f"op_rb_{rnd}": {"provenance_scope": "evaluation", "evaluation_scope": rb_scope}},
+        dry_run=False,
+        _inject_failure=True,
+    )
+    assert not rb_res["ok"] and rb_res.get("rolled_back") is True
+    assert not (lib / "eval_harnesses" / rb_scope / f"op_rb_{rnd}" / "EXPERIENCE.md").exists(), "Eval artifact survived rollback!"
+    assert not (lib / "eval_harnesses" / rb_scope / "INDEX.md").exists(), "Eval INDEX survived rollback!"
+
+    # 5. UI API contract: summary includes provenance breakdown without erasing stored counts
+    summary = store.status_summary()
+    assert "provenance_counts" in summary, summary
+    assert summary["provenance_counts"]["total_stored_candidates"] == len(store.list_candidates())
+
+    # 6. Real HTTP /api/opencode/session, /api/learning/session-scopes (idempotent + immutable), and /api/learning/candidates
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+    import urllib.error
+    import urllib.request
+
+    class _MockOC(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            ln = int(self.headers.get("Content-Length") or "0")
+            _ = self.rfile.read(ln) if ln > 0 else b""
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"id": f"ses_oc_native_{rnd}"}).encode("utf-8"))
+
+    oc_srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockOC)
+    oc_port = oc_srv.server_address[1]
+    threading.Thread(target=oc_srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv("OPENCODE_SERVE_URL", f"http://127.0.0.1:{oc_port}")
+    monkeypatch.setattr(web_server, "AUTO_LEARNING_STORE", store)
+
+    api_srv = ThreadingHTTPServer(("127.0.0.1", 0), web_server.Handler)
+    api_port = api_srv.server_address[1]
+    threading.Thread(target=api_srv.serve_forever, daemon=True).start()
+    try:
+        # Normal Web UI native session creation via /api/opencode/session -> operational without manual input
+        req_oc = urllib.request.Request(
+            f"http://127.0.0.1:{api_port}/api/opencode/session",
+            data=b'{"title":"Normal UI chat"}',
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req_oc, timeout=5) as r:
+            oc_res = json.loads(r.read().decode("utf-8"))
+            assert oc_res["id"] == f"ses_oc_native_{rnd}"
+        st_oc = web_server._load_durable_watcher_state()
+        assert st_oc["session_scopes"][f"ses_oc_native_{rnd}"]["provenance_scope"] == "operational"
+
+        # Idempotent scope binding succeeds
+        req_idem = urllib.request.Request(
+            f"http://127.0.0.1:{api_port}/api/learning/session-scopes",
+            data=json.dumps({"session_id": f"ses_oc_native_{rnd}", "provenance_scope": "operational"}).encode("utf-8"),
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req_idem, timeout=5) as r:
+            assert json.loads(r.read().decode("utf-8")).get("idempotent") is True
+
+        # Once a trace exists for ses_oc_native_{rnd}, mutating its scope MUST fail with 409 SCOPE_IMMUTABLE_AFTER_TRACE
+        (tmp_path / "auto_learning" / "raw_traces" / f"ses_oc_native_{rnd}_abc.json").write_text("[]", encoding="utf-8")
+        req_mut = urllib.request.Request(
+            f"http://127.0.0.1:{api_port}/api/learning/session-scopes",
+            data=json.dumps({"session_id": f"ses_oc_native_{rnd}", "provenance_scope": "evaluation", "evaluation_scope": f"ev_{rnd}"}).encode("utf-8"),
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            urllib.request.urlopen(req_mut, timeout=5)
+            raise AssertionError("Expected 409 SCOPE_IMMUTABLE_AFTER_TRACE")
+        except urllib.error.HTTPError as he:
+            assert he.code == 409
+            assert json.loads(he.read().decode("utf-8")).get("error_code") == "SCOPE_IMMUTABLE_AFTER_TRACE"
+
+        # /api/learning/candidates returns provenance_scope='unknown' for missing scope (never 'operational')
+        with urllib.request.urlopen(f"http://127.0.0.1:{api_port}/api/learning/candidates", timeout=5) as r:
+            cands_resp = json.loads(r.read().decode("utf-8"))
+            by_id = {c["candidate_id"]: c for c in cands_resp["candidates"]}
+            assert by_id[f"miss_rev_{rnd}"]["provenance_scope"] == "unknown"
+            assert by_id[f"ev_cand_{rnd}"]["provenance_scope"] == "evaluation"
+    finally:
+        api_srv.shutdown()
+        oc_srv.shutdown()
+
+
+

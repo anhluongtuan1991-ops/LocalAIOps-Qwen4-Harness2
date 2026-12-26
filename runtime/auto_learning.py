@@ -2059,13 +2059,24 @@ class AutoLearningStore:
                 return plan
 
             tx_paths = [self.db_path, idx_path]
+            created_dirs: list[Path] = []
             if scr_changes or scripts_reg_path.is_file():
                 tx_paths.append(scripts_reg_path)
             if res_changes or research_reg_path.is_file():
                 tx_paths.append(research_reg_path)
             if agents_path and agents_path.is_file():
                 tx_paths.append(agents_path)
-            self._begin_tx(tx_paths)
+            for ch in changes:
+                if ch["after_scope"] in ("evaluation", "evaluation/test", "test") and ch["after_eval_scope"]:
+                    ev_scope_dir = self.library_root / "eval_harnesses" / ch["after_eval_scope"]
+                    ev_dir = ev_scope_dir / ch["candidate_id"]
+                    if not ev_scope_dir.exists() and ev_scope_dir not in created_dirs:
+                        created_dirs.append(ev_scope_dir)
+                    elif not ev_dir.exists() and ev_dir not in created_dirs:
+                        created_dirs.append(ev_dir)
+                    tx_paths.append(ev_dir / "EXPERIENCE.md")
+                    tx_paths.append(ev_scope_dir / "INDEX.md")
+            self._begin_tx(tx_paths, created_dirs=created_dirs)
             try:
                 idx_text = idx_path.read_text(encoding="utf-8") if idx_path.is_file() else ""
                 idx_changed = False
@@ -2593,8 +2604,8 @@ class AutoLearningStore:
                     "error": "Actual raw trace SHA-256 on disk does not match verified_source_revision.",
                 }
 
-            cand_scope = str(cand.get("provenance_scope") or "operational").strip().lower()
-            if cand_scope == "unknown":
+            cand_scope = str(cand.get("provenance_scope") or "").strip().lower() or "unknown"
+            if cand_scope not in ("operational", "operational_verified", "evaluation", "evaluation/test", "test"):
                 return {
                     "ok": False,
                     "error_code": "UNKNOWN_PROVENANCE_SCOPE",
@@ -2602,7 +2613,14 @@ class AutoLearningStore:
                 }
             is_eval_scope = cand_scope in ("evaluation", "evaluation/test", "test")
             if is_eval_scope:
-                ev_dir_name = re.sub(r"[^A-Za-z0-9._-]+", "_", str(cand.get("evaluation_scope") or "default")).strip("_") or "default"
+                from .knowledge_sync import validate_evaluation_scope
+                ev_dir_name = validate_evaluation_scope(cand.get("evaluation_scope"))
+                if not ev_dir_name:
+                    return {
+                        "ok": False,
+                        "error_code": "INVALID_EVALUATION_SCOPE",
+                        "error": "Evaluation candidate requires a valid non-empty evaluation_scope.",
+                    }
                 entry_dir = lib_root / "eval_harnesses" / ev_dir_name / candidate_id
             else:
                 entry_dir = lib_root / "harnesses" / candidate_id
@@ -3282,6 +3300,22 @@ class AutoLearningStore:
             for c in cands:
                 st = _compute_lifecycle_state(c)
                 counts[st] = counts.get(st, 0) + 1
+            op_stored = 0
+            op_usable = 0
+            ev_archived = 0
+            unk_stored = 0
+            for c in cands:
+                ps = str(c.get("provenance_scope") or "").strip().lower() or "unknown"
+                if ps in ("operational", "operational_verified"):
+                    op_stored += 1
+                    if str(c.get("admission_status") or "").upper() == "ADMITTED" and not c.get("stale_flag"):
+                        op_usable += 1
+                elif ps in ("evaluation", "evaluation/test", "test"):
+                    ev_archived += 1
+                else:
+                    unk_stored += 1
+            teacher_dir = self.data_dir / "knowledge_teacher" / "candidate_experiences"
+            teacher_cnt = len(list(teacher_dir.rglob("EXP-*.md"))) if teacher_dir.is_dir() else 0
             return {
                 "auto_reflection_enabled": auto_reflection_enabled,
                 "model_driven": True,
@@ -3294,6 +3328,14 @@ class AutoLearningStore:
                 "total_candidates": len(cands),
                 "stale_candidates": sum(1 for c in cands if c.get("stale_flag")),
                 "counts_by_lifecycle_state": counts,
+                "provenance_counts": {
+                    "total_stored_candidates": len(cands),
+                    "operational_stored": op_stored,
+                    "operational_usable": op_usable,
+                    "evaluation_archived": ev_archived,
+                    "unknown_provenance": unk_stored,
+                    "teacher_experiences": teacher_cnt,
+                },
                 "reflected_sessions_count": len(state.get("reflected_sessions") or {}),
                 "application_assessments_count": len(state.get("application_assessments") or {}),
                 "recovery_required": self.recovery_required,

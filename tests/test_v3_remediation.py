@@ -128,8 +128,20 @@ def test_v3_al02_agents_md_includes_admitted_experience_catalog_and_refreshes(tm
         encoding="utf-8",
     )
     (ws / "AGENTS.md").write_text("# OWNER CUSTOM HEADER\nKeep this untouched.\n", encoding="utf-8")
+    store_v3 = AutoLearningStore(data_dir, auto_admit=True)
+    st_v3 = store_v3._load()
+    st_v3["candidates"]["auto_ab4ed182be_r2"] = {
+        "candidate_id": "auto_ab4ed182be_r2",
+        "admission_status": "ADMITTED",
+        "lifecycle_state": "ADMITTED",
+        "stale_flag": False,
+        "provenance_scope": "operational",
+        "category": "error_self_corrected",
+        "cue": "Avoid cross-DB msdb queries inside db_read when endpoint is scoped to OpsLabDB",
+    }
+    store_v3._save(st_v3)
 
-    changed = refresh_portal_agents_pointers(data_dir, ws)
+    changed = refresh_portal_agents_pointers(data_dir, ws, auto_learning_store=store_v3)
     assert changed["ok"] is True
     assert changed["updated"] is True
     updated = (ws / "AGENTS.md").read_text(encoding="utf-8")

@@ -209,6 +209,15 @@ def _collect_verified_experience_catalog(
     evaluation_scope: str | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Collect verified ADMITTED experience entries from INDEX.md + AutoLearningStore without truncating cues or silently dropping entries."""
+    eff_scope = str(scope or "operational").strip().lower()
+    eff_eval: str | None = None
+    if eff_scope in ("evaluation", "evaluation/test", "test"):
+        eff_eval = validate_evaluation_scope(evaluation_scope)
+        if not eff_eval:
+            return [], ["invalid_or_missing_evaluation_scope"]
+    elif eff_scope not in ("operational", "operational_verified", "all"):
+        return [], [f"invalid_scope:{eff_scope}"]
+
     lib_root = data_dir / "harness_library" / "aiops"
     idx_path = lib_root / "INDEX.md"
     if not idx_path.is_file():
@@ -228,7 +237,7 @@ def _collect_verified_experience_catalog(
             except Exception:
                 cand_map = {}
 
-    txt = idx_path.read_text(encoding="utf-8", errors="replace")
+    txt = idx_path.read_text(encoding="utf-8", errors="replace") if idx_path.is_file() else ""
     parsed: list[dict[str, str]] = []
     cur: dict[str, str] | None = None
     for raw_line in txt.splitlines():
@@ -288,9 +297,8 @@ def _collect_verified_experience_catalog(
             cat = str(c.get("category") or item["category"]).strip() or "general"
             app_conds = [str(x).strip() for x in (c.get("applicability_conditions") or []) if str(x).strip()]
         else:
-            cue_full = item["cue"]
-            cat = item["category"] or "general"
-            app_conds = []
+            skipped_unverified.append(f"unlinked_index_entry:{eid}")
+            continue
         verified.append(
             {
                 "id": eid,
@@ -301,13 +309,13 @@ def _collect_verified_experience_catalog(
                 "sha256": art_sha,
             }
         )
-    if str(scope or "operational").strip().lower() in ("evaluation", "evaluation/test", "test"):
+    if eff_scope in ("evaluation", "evaluation/test", "test") and eff_eval:
         for eid, c in cand_map.items():
             if eid in seen or not isinstance(c, dict):
                 continue
             if str(c.get("provenance_scope") or "").strip().lower() not in ("evaluation", "evaluation/test", "test"):
                 continue
-            if evaluation_scope is not None and c.get("evaluation_scope") != evaluation_scope:
+            if validate_evaluation_scope(c.get("evaluation_scope")) != eff_eval:
                 continue
             if str(c.get("admission_status") or "").upper() != "ADMITTED" or c.get("stale_flag"):
                 continue
