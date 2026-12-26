@@ -143,12 +143,11 @@ def _sync_opencode_config(oc_cfg_path: Path, steps: int, build_prompt: str | Non
     if oc_cfg_path.is_file():
         try:
             loaded = json.loads(oc_cfg_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                cfg = loaded
         except (OSError, json.JSONDecodeError):
             return
-        if not isinstance(cfg, dict):
+        if not isinstance(loaded, dict):
             return
+        cfg = loaded
     agent = cfg.get("agent")
     if not isinstance(agent, dict):
         agent = {}

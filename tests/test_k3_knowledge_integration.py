@@ -355,6 +355,7 @@ def test_v2_materialization_prompts_skills_refs_memory_and_routing_table(tmp_pat
 
 
 def test_v2_legacy_nonempty_workspace_refreshes_agents_offloads_history_and_protects_corrupt_opencode_json(tmp_path: Path) -> None:
+    import uuid
     from runtime.harness_adapter import _sync_opencode_config
     from runtime.knowledge_sync import MANAGED_AGENTS_BEGIN, MANAGED_AGENTS_END
 
@@ -365,17 +366,24 @@ def test_v2_legacy_nonempty_workspace_refreshes_agents_offloads_history_and_prot
     ha.mkdir(parents=True, exist_ok=True)
     ws.mkdir(parents=True, exist_ok=True)
 
+    rand_owner = f"OWNER_TOKEN_{uuid.uuid4().hex[:10]}"
+    rand_active = f"ACTIVE_FACT_{uuid.uuid4().hex[:10]}"
+    rand_live = f"LIVE_FACT_{uuid.uuid4().hex[:10]}"
+    rand_obs = f"PRIOR_OBS_{uuid.uuid4().hex[:10]}"
+
     old_ltm = (
         "# Facts đã kiểm chứng của workspace này\n"
         "- Danh mục hệ thống ĐÃ cấu hình: sys_763807c9 (lab-infra)\n"
-        "- (Ghi nhớ cho lượt sau) Mã smoke-test người dùng yêu cầu lưu: CORE_SMOKE_42\n\n"
+        f"- (Ghi nhớ cho lượt sau) {rand_owner}\n\n"
         "## K1/K3 Compact Knowledge Invariants\n"
         "- Các số liệu sự cố cũ là HISTORICAL_NON_CURRENT_STATE.\n"
         "- Đọc SQL an toàn dùng native tool db_read.\n"
         "- Tài liệu chi tiết nằm ở memory/universal_*.md.\n"
     )
-    (ha / "LongTermMEMORY.md").write_text(old_ltm + "- ACTIVE_ONLY_FACT: keep_active\n", encoding="utf-8")
-    (ws / "LongTermMEMORY.md").write_text(old_ltm + "- LIVE_ONLY_FACT: keep_live\n", encoding="utf-8")
+    (ha / "LongTermMEMORY.md").write_text(old_ltm + f"- {rand_active}: keep_active\n", encoding="utf-8")
+    (ws / "LongTermMEMORY.md").write_text(old_ltm + f"- {rand_live}: keep_live\n", encoding="utf-8")
+    (ws / "memory").mkdir(parents=True, exist_ok=True)
+    (ws / "memory" / "workspace_observations_20261226.md").write_text(f"- {rand_obs}: existing_obs\n", encoding="utf-8")
 
     old_agents = "\n\n---\n\n".join(
         [
@@ -389,15 +397,20 @@ def test_v2_legacy_nonempty_workspace_refreshes_agents_offloads_history_and_prot
     )
     (ws / "AGENTS.md").write_text(old_agents, encoding="utf-8")
 
-    corrupt_raw = "{not valid json"
-    (ws / "opencode.json").write_text(corrupt_raw, encoding="utf-8")
-    _sync_opencode_config(ws / "opencode.json", 120)
-    assert (ws / "opencode.json").read_text(encoding="utf-8") == corrupt_raw
+    # 1) Corrupt syntax AND non-object JSON root must NEVER be overwritten or reported as promote success
+    for bad_raw in ("{not valid json", "[1, 2, 3]", '"just_a_string"'):
+        (ws / "opencode.json").write_text(bad_raw, encoding="utf-8")
+        _sync_opencode_config(ws / "opencode.json", 120)
+        assert (ws / "opencode.json").read_text(encoding="utf-8") == bad_raw
+        fail_res = materialize_knowledge(repo_root=repo_root, target_data_dir=data_dir, target_workspace=ws, dry_run=False)
+        assert fail_res["ok"] is False and fail_res["applied"] is False
+        assert "INVALID_OPENCODE_CONFIG" in str(fail_res.get("error") or "")
+        assert (ws / "opencode.json").read_text(encoding="utf-8") == bad_raw
 
+    # 2) Valid opencode.json -> full materialize succeeds, offloads history without losing random Owner/active/live/obs facts
+    (ws / "opencode.json").write_text(json.dumps({"model": "strata/qwen4-35b-a3b-compact", "agent": {"build": {"steps": 120}}}), encoding="utf-8")
     res1 = materialize_knowledge(repo_root=repo_root, target_data_dir=data_dir, target_workspace=ws, dry_run=False)
     assert res1["ok"] and res1["applied"]
-    assert "opencode_config_error" in res1
-    assert (ws / "opencode.json").read_text(encoding="utf-8") == corrupt_raw
 
     new_agents = (ws / "AGENTS.md").read_text(encoding="utf-8")
     assert "Bạn là AI AIOps/SRE/DBA nội bộ (legacy v1 prompt)." not in new_agents
@@ -405,20 +418,26 @@ def test_v2_legacy_nonempty_workspace_refreshes_agents_offloads_history_and_prot
     assert "Bạn là chuyên gia AI AIOps/SRE/DBA nội bộ" in new_agents
     assert "Phân biệt biên thực thi:" in new_agents
     assert "# CONFIGURED INVENTORY" in new_agents
-    assert "CORE_SMOKE_42" in new_agents
+    assert rand_owner in new_agents
     assert new_agents.count("**Tra cứu nhanh Skill") == 1
 
     new_ltm = (ws / "LongTermMEMORY.md").read_text(encoding="utf-8")
-    assert "CORE_SMOKE_42" in new_ltm
-    assert "ACTIVE_ONLY_FACT: keep_active" in new_ltm
-    assert "LIVE_ONLY_FACT: keep_live" in new_ltm
+    assert rand_owner in new_ltm
+    assert f"{rand_active}: keep_active" in new_ltm
+    assert f"{rand_live}: keep_live" in new_ltm
     assert "sys_763807c9 (lab-infra)" not in new_ltm
     assert "Các số liệu sự cố cũ là HISTORICAL_NON_CURRENT_STATE." not in new_ltm
-    obs = (ws / "memory" / "workspace_observations_20261226.md").read_text(encoding="utf-8")
-    assert "sys_763807c9 (lab-infra)" in obs
 
-    # Second pass must be byte-identical (idempotent)
-    res2 = materialize_knowledge(repo_root=repo_root, target_data_dir=data_dir, target_workspace=ws, dry_run=False)
-    assert res2["ok"] and res2["applied"]
-    assert (ws / "AGENTS.md").read_text(encoding="utf-8") == new_agents
-    assert (ws / "LongTermMEMORY.md").read_text(encoding="utf-8") == new_ltm
+    obs_ws_1 = (ws / "memory" / "workspace_observations_20261226.md").read_text(encoding="utf-8")
+    obs_ha_1 = (ha / "memory" / "workspace_observations_20261226.md").read_text(encoding="utf-8")
+    assert "sys_763807c9 (lab-infra)" in obs_ws_1 and "sys_763807c9 (lab-infra)" in obs_ha_1
+    assert rand_obs in obs_ws_1 and rand_obs in obs_ha_1
+
+    # 3) Second and third materialize passes must preserve ALL offloaded/existing on-demand memory and be byte-identical
+    for _ in range(2):
+        res_n = materialize_knowledge(repo_root=repo_root, target_data_dir=data_dir, target_workspace=ws, dry_run=False)
+        assert res_n["ok"] and res_n["applied"]
+        assert (ws / "AGENTS.md").read_text(encoding="utf-8") == new_agents
+        assert (ws / "LongTermMEMORY.md").read_text(encoding="utf-8") == new_ltm
+        assert (ws / "memory" / "workspace_observations_20261226.md").read_text(encoding="utf-8") == obs_ws_1
+        assert (ha / "memory" / "workspace_observations_20261226.md").read_text(encoding="utf-8") == obs_ha_1

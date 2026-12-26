@@ -691,8 +691,25 @@ def _refresh_agents_prompt_and_memory(
     return "\n\n---\n\n".join(out_sections)
 
 
-def _offload_historical_snapshot_ltm(ltm_text: str) -> tuple[str, list[str]]:
-    """Separate historical workspace snapshot facts from always-on LTM while preserving Owner/user facts."""
+_HISTORICAL_SNAPSHOT_PREFIXES = (
+    "# Facts đã kiểm chứng",
+    "- Danh mục hệ thống ĐÃ cấu hình",
+    "- Infrastructure Lab (",
+    "Infrastructure Lab (",
+    "- PostgreSQL Lab (",
+    "PostgreSQL Lab (",
+    "- SQL Server Lab (",
+    "SQL Server Lab (",
+    "- Container (xem bằng",
+    "- HAProxy stats (CSV)",
+    "- PostgreSQL trong ",
+    "- HAProxy :18081/",
+    "- PostgreSQL Lab `incidents`",
+)
+
+
+def _offload_historical_snapshot_ltm(ltm_text: str, *, obs_text: str = "") -> tuple[str, list[str]]:
+    """Separate known-provenance historical workspace snapshot facts from always-on LTM while preserving all Owner/new facts."""
     lines = ltm_text.splitlines()
     kept: list[str] = []
     offloaded: list[str] = []
@@ -723,10 +740,15 @@ def _offload_historical_snapshot_ltm(ltm_text: str) -> tuple[str, list[str]]:
                 continue
             in_old_v1_compact = False
         if in_hist:
-            if "(Ghi nhớ cho lượt sau)" in ln or "CORE_SMOKE_42" in ln:
-                kept.append(ln)
-            elif s:
+            if not s:
+                continue
+            is_known_hist = any(s.startswith(p) for p in _HISTORICAL_SNAPSHOT_PREFIXES) or (
+                bool(obs_text) and s in obs_text
+            )
+            if is_known_hist:
                 offloaded.append(ln)
+            else:
+                kept.append(ln)
             continue
         kept.append(ln)
     return "\n".join(kept).strip() + ("\n" if kept else ""), offloaded
@@ -1037,9 +1059,11 @@ def materialize_knowledge(
     compact_add = (src_mem_dir / "always_on_compact_LTM.md").read_text(encoding="utf-8", errors="replace")
 
     offloaded_hist: list[str] = []
-    if (src_mem_dir / "workspace_observations_20261226.md").is_file():
-        active_ltm_txt, off_a = _offload_historical_snapshot_ltm(active_ltm_txt)
-        live_ltm_txt, off_l = _offload_historical_snapshot_ltm(live_ltm_txt)
+    obs_src = src_mem_dir / "workspace_observations_20261226.md"
+    if obs_src.is_file():
+        obs_txt = obs_src.read_text(encoding="utf-8", errors="replace")
+        active_ltm_txt, off_a = _offload_historical_snapshot_ltm(active_ltm_txt, obs_text=obs_txt)
+        live_ltm_txt, off_l = _offload_historical_snapshot_ltm(live_ltm_txt, obs_text=obs_txt)
         for ol in off_a + off_l:
             if ol not in offloaded_hist:
                 offloaded_hist.append(ol)
@@ -1148,11 +1172,29 @@ def materialize_knowledge(
             _copy_tree_tracked(src_scripts, harness_active / "scripts")
         for mod in mem_modules:
             mod_bytes = (src_mem_dir / mod).read_bytes()
-            if mod == "workspace_observations_20261226.md" and offloaded_hist:
+            if mod == "workspace_observations_20261226.md":
                 base_obs = mod_bytes.decode("utf-8", errors="replace").rstrip()
-                extra = [ln for ln in offloaded_hist if ln.strip() and ln.strip() not in base_obs]
-                if extra:
-                    mod_bytes = (base_obs + "\n\n## Archived Workspace Snapshot Facts (Migrated from LTM)\n" + "\n".join(extra) + "\n").encode("utf-8")
+                existing_archived: list[str] = []
+                for existing_obs_path in (
+                    dst_mem / mod,
+                    (target_workspace / "memory" / mod) if target_workspace is not None else None,
+                ):
+                    if existing_obs_path is not None and existing_obs_path.is_file():
+                        for eln in existing_obs_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                            es = eln.strip()
+                            if es and es != "## Archived Workspace Snapshot Facts (Migrated from LTM)" and es not in base_obs and eln not in existing_archived:
+                                existing_archived.append(eln)
+                for ln in offloaded_hist:
+                    ls = ln.strip()
+                    if ls and ls not in base_obs and ln not in existing_archived:
+                        existing_archived.append(ln)
+                if existing_archived:
+                    mod_bytes = (
+                        base_obs
+                        + "\n\n## Archived Workspace Snapshot Facts (Migrated from LTM)\n"
+                        + "\n".join(existing_archived)
+                        + "\n"
+                    ).encode("utf-8")
             _stage_write(dst_mem / mod, mod_bytes)
         if src_exp_dir.is_dir():
             _copy_tree_tracked(src_exp_dir, dst_teacher_exp)
@@ -1175,15 +1217,13 @@ def materialize_knowledge(
                 try:
                     oc_cfg = json.loads(oc_path.read_text(encoding="utf-8"))
                 except Exception as exc:
-                    oc_cfg = None
-                    plan["opencode_config_error"] = f"{type(exc).__name__}: {exc}"
-                if isinstance(oc_cfg, dict):
-                    oc_cfg.setdefault("agent", {}).setdefault("build", {})["prompt"] = (
-                        src_shared_dir / "build.prompt.md"
-                    ).read_text(encoding="utf-8")
-                    _stage_write(oc_path, (json.dumps(oc_cfg, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
-                elif "opencode_config_error" not in plan:
-                    plan["opencode_config_error"] = "opencode.json root is not a JSON object"
+                    raise ValueError(f"INVALID_OPENCODE_CONFIG: {type(exc).__name__}: {exc}") from exc
+                if not isinstance(oc_cfg, dict):
+                    raise ValueError("INVALID_OPENCODE_CONFIG: opencode.json root is not a JSON object")
+                oc_cfg.setdefault("agent", {}).setdefault("build", {})["prompt"] = (
+                    src_shared_dir / "build.prompt.md"
+                ).read_text(encoding="utf-8")
+                _stage_write(oc_path, (json.dumps(oc_cfg, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
             if dst_mem.is_dir():
                 _copy_tree_tracked(dst_mem, target_workspace / "memory")
             if (harness_active / "references").is_dir():
