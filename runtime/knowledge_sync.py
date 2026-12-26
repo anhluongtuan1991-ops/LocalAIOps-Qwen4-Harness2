@@ -366,23 +366,42 @@ def refresh_portal_agents_pointers(
     return {"ok": False, "updated": False, "entry_count": 0, "agents_sha256": None, "error": last_err}
 
 
-def ensure_portal_opencode_config(workspace_dir: Path) -> dict[str, Any]:
-    """Ensure portal_live/opencode.json enables experimental.continue_loop_on_deny so permission reject allows Model recovery."""
+def ensure_portal_opencode_config(workspace_dir: Path, *, oc_url: str | None = None) -> dict[str, Any]:
+    """Ensure portal_live/opencode.json and live opencode serve enable experimental.continue_loop_on_deny."""
+    import urllib.parse
+    import urllib.request
+
     cfg_path = workspace_dir / "opencode.json"
     if not cfg_path.is_file():
         return {"ok": False, "updated": False, "error": f"Missing opencode.json: {cfg_path}"}
     try:
         cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
         exp = cfg.setdefault("experimental", {})
-        if exp.get("continue_loop_on_deny") is True:
-            return {"ok": True, "updated": False, "error": None}
-        exp["continue_loop_on_deny"] = True
-        tmp = cfg_path.with_name(f".opencode.json.tmp.{os.getpid()}")
-        tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        tmp.replace(cfg_path)
-        return {"ok": True, "updated": True, "error": None}
+        updated = False
+        if exp.get("continue_loop_on_deny") is not True:
+            exp["continue_loop_on_deny"] = True
+            tmp = cfg_path.with_name(f".opencode.json.tmp.{os.getpid()}")
+            tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            tmp.replace(cfg_path)
+            updated = True
+        live_patched = False
+        base_url = (oc_url or os.environ.get("OPENCODE_SERVE_URL", "http://127.0.0.1:4096")).rstrip("/")
+        try:
+            qdir = urllib.parse.quote(str(workspace_dir), safe="")
+            req = urllib.request.Request(
+                f"{base_url}/config?directory={qdir}",
+                data=json.dumps({"experimental": {"continue_loop_on_deny": True}}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="PATCH",
+            )
+            with urllib.request.urlopen(req, timeout=2) as r:
+                if r.status == 200:
+                    live_patched = True
+        except Exception:
+            pass
+        return {"ok": True, "updated": updated, "live_patched": live_patched, "error": None}
     except Exception as exc:
-        return {"ok": False, "updated": False, "error": f"{type(exc).__name__}: {exc}"}
+        return {"ok": False, "updated": False, "live_patched": False, "error": f"{type(exc).__name__}: {exc}"}
 
 
 def rollback_knowledge_apply(backup_dir: Path) -> dict[str, Any]:
