@@ -159,51 +159,156 @@ def reconcile_memory_text(existing_ltm: str, compact_addendum: str) -> str:
     return reconcile_two_memories(existing_ltm, "", compact_addendum)["merged_text"]
 
 
-def _build_experience_catalog_lines(data_dir: Path, max_entries: int = 40) -> list[str]:
-    """Extract compact (id + 1-line cue) catalog entries from harness_library/aiops/INDEX.md without loading full EXPERIENCE.md bodies."""
+def _collect_verified_experience_catalog(
+    data_dir: Path,
+    *,
+    auto_learning_store: Any | None = None,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Collect verified ADMITTED experience entries from INDEX.md + AutoLearningStore without truncating cues or silently dropping entries."""
     lib_root = data_dir / "harness_library" / "aiops"
     idx_path = lib_root / "INDEX.md"
     if not idx_path.is_file():
-        return []
+        return [], []
+
+    cand_map: dict[str, dict[str, Any]] = {}
+    if auto_learning_store is not None and hasattr(auto_learning_store, "_load"):
+        try:
+            cand_map = (auto_learning_store._load().get("candidates") or {})
+        except Exception:
+            cand_map = {}
+    else:
+        cjson = data_dir / "auto_learning" / "candidates.json"
+        if cjson.is_file():
+            try:
+                cand_map = (json.loads(cjson.read_text(encoding="utf-8")).get("candidates") or {})
+            except Exception:
+                cand_map = {}
+
     txt = idx_path.read_text(encoding="utf-8", errors="replace")
-    entries: list[tuple[str, str]] = []
-    cur_id: str | None = None
+    parsed: list[dict[str, str]] = []
+    cur: dict[str, str] | None = None
     for raw_line in txt.splitlines():
-        m_head = re.match(r"^##\s+`harnesses/([^/`]+)/?`", raw_line.strip())
+        s = raw_line.strip()
+        m_head = re.match(r"^##\s+`harnesses/([^/`]+)/?`", s)
         if m_head:
-            cur_id = m_head.group(1)
+            if cur and cur.get("id"):
+                parsed.append(cur)
+            cur = {"id": m_head.group(1), "category": "general", "cue": ""}
             continue
-        if cur_id:
-            m_cue = re.match(r"^-\s+cue:\s*(.+)$", raw_line.strip())
-            if m_cue:
-                cue_txt = m_cue.group(1).strip()
-                if len(cue_txt) > 200:
-                    cue_txt = cue_txt[:197].rstrip() + "..."
-                entries.append((cur_id, cue_txt))
-                cur_id = None
+        if cur is not None:
+            m_cat = re.match(r"^-\s+harness:\s+`[^`]+`\s+—\s+([^\s]+)", s)
+            if m_cat:
+                cur["category"] = m_cat.group(1).strip()
                 continue
-        m_bullet = re.match(r"^-\s+`([^`]+)`\s*:\s*(.+)$", raw_line.strip())
-        if m_bullet and not raw_line.strip().startswith("- cue:"):
-            entries.append((m_bullet.group(1).strip(), m_bullet.group(2).strip()[:200]))
-    lines: list[str] = []
-    for eid, cue in entries[:max_entries]:
+            m_cue = re.match(r"^-\s+cue:\s*(.+)$", s)
+            if m_cue:
+                cur["cue"] = m_cue.group(1).strip()
+                continue
+        m_bullet = re.match(r"^-\s+`([^`]+)`\s*:\s*(.+)$", s)
+        if m_bullet and not s.startswith("- cue:"):
+            parsed.append({"id": m_bullet.group(1).strip(), "category": "general", "cue": m_bullet.group(2).strip()})
+    if cur and cur.get("id"):
+        parsed.append(cur)
+
+    verified: list[dict[str, Any]] = []
+    skipped_unverified: list[str] = []
+    seen: set[str] = set()
+    for item in parsed:
+        eid = item["id"]
+        if eid in seen:
+            continue
+        seen.add(eid)
         exp_path = lib_root / "harnesses" / eid / "EXPERIENCE.md"
-        if exp_path.is_file():
-            lines.append(f"  - `{eid}` (`{exp_path}`): {cue}")
-    return lines
+        if not exp_path.is_file():
+            skipped_unverified.append(f"missing_artifact:{eid}")
+            continue
+        art_sha = _sha256_file(exp_path)
+        c = cand_map.get(eid)
+        if c is not None:
+            adm_st = str(c.get("admission_status") or c.get("status") or "").upper()
+            lc_st = str(c.get("lifecycle_state") or "").upper()
+            if c.get("stale_flag") or lc_st == "STALE" or adm_st == "REJECTED":
+                skipped_unverified.append(f"stale_or_rejected:{eid}")
+                continue
+            if adm_st != "ADMITTED" and lc_st != "ADMITTED":
+                skipped_unverified.append(f"not_admitted:{eid}")
+                continue
+            exp_sha = c.get("verified_artifact_sha256") or c.get("admitted_sha256")
+            if exp_sha and exp_sha != art_sha:
+                skipped_unverified.append(f"hash_mismatch:{eid}")
+                continue
+            cue_full = str(c.get("cue") or item["cue"]).strip()
+            cat = str(c.get("category") or item["category"]).strip() or "general"
+        else:
+            cue_full = item["cue"]
+            cat = item["category"] or "general"
+        verified.append(
+            {
+                "id": eid,
+                "category": cat,
+                "cue": cue_full,
+                "path": exp_path.as_posix(),
+                "sha256": art_sha,
+            }
+        )
+    return verified, skipped_unverified
 
 
-def merge_managed_agents_md(existing_agents: str, data_dir: Path) -> str:
+def _write_catalog_shards(data_dir: Path, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Write per-category shard files with full original cues when catalog exceeds inline budget."""
+    shards_dir = data_dir / "harness_library" / "aiops" / "catalog_shards"
+    shards_dir.mkdir(parents=True, exist_ok=True)
+    by_cat: dict[str, list[dict[str, Any]]] = {}
+    for e in entries:
+        by_cat.setdefault(e["category"], []).append(e)
+    shard_meta: list[dict[str, Any]] = []
+    for cat in sorted(by_cat):
+        safe_cat = re.sub(r"[^a-zA-Z0-9_-]+", "_", cat) or "general"
+        sp = shards_dir / f"{safe_cat}.md"
+        lines = [f"# Experience Catalog Shard — {cat}", ""]
+        for e in by_cat[cat]:
+            lines.append(f"- `{e['id']}` (`{e['path']}`, sha256={e['sha256'][:12]}): {e['cue']}")
+        tmp = sp.with_name(f".{sp.name}.tmp.{os.getpid()}")
+        tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        tmp.replace(sp)
+        shard_meta.append({"category": cat, "path": sp.as_posix(), "count": len(by_cat[cat])})
+    return shard_meta
+
+
+def merge_managed_agents_md(
+    existing_agents: str,
+    data_dir: Path,
+    *,
+    auto_learning_store: Any | None = None,
+    inline_limit: int | None = None,
+) -> str:
     """Preserve all unmanaged Owner/operational AGENTS.md content and idempotently update only the managed Knowledge pointer block."""
-    exp_lines = _build_experience_catalog_lines(data_dir)
+    if inline_limit is None:
+        inline_limit = int(os.environ.get("AIOPS_AGENTS_INLINE_EXP_LIMIT", "80"))
+    verified_entries, _ = _collect_verified_experience_catalog(data_dir, auto_learning_store=auto_learning_store)
+    inline_entries = verified_entries if len(verified_entries) <= inline_limit else verified_entries[-inline_limit:]
+    shard_meta: list[dict[str, Any]] = []
+    if len(verified_entries) > inline_limit:
+        shard_meta = _write_catalog_shards(data_dir, verified_entries)
+
+    exp_lines = [
+        f"  - `{e['id']}` (`{e['path']}`, sha256={e['sha256'][:12]}): {e['cue']}"
+        for e in inline_entries
+    ]
+    shard_lines = [
+        f"  - Shard `{s['category']}` ({s['count']} mục): `{s['path']}`"
+        for s in shard_meta
+    ]
     pointers = [
         MANAGED_AGENTS_BEGIN,
         "## KNOWLEDGE SOURCES & ADMITTED EXPERIENCES (ON-DEMAND)",
         "- **Quy tắc tra cứu kinh nghiệm:** Trước khi điều tra lỗi phức tạp, chạy lệnh hệ thống hoặc truy vấn SQL đa bước, hãy rà nhanh danh mục kinh nghiệm đã kiểm chứng dưới đây. Nếu có mục liên quan đến hệ thống/lỗi/công cụ đang gặp, hãy chủ động gọi tool `read` đọc file `EXPERIENCE.md` tương ứng trước khi thực thi để tránh lặp lại lỗi cũ.",
-        f"- **Native Local Library (`{(data_dir / 'harness_library' / 'aiops' / 'INDEX.md').as_posix()}`):** {len(exp_lines)} bài học đã kiểm chứng (`ADMITTED`):",
+        "- **Phạm vi điều tra chỉ đọc (read-only):** Trong các tác vụ kiểm tra sức khỏe/điều tra read-only, KHÔNG tự gửi HTTP `POST`/`PUT`/`DELETE`/`PATCH` hoặc tạo bản ghi test ngoài phạm vi yêu cầu; các thao tác ghi đã được cấp phép (`exec-rw`, `bash` được duyệt) vẫn thực thi bình thường.",
+        f"- **Native Local Library (`{(data_dir / 'harness_library' / 'aiops' / 'INDEX.md').as_posix()}`):** {len(verified_entries)} bài học đã xác minh (`ADMITTED`, hiển thị trực tiếp {len(inline_entries)}/{len(verified_entries)}):",
         *exp_lines,
-        f"- **Native Skills (`.opencode/skills/`):** OpenCode nạp danh sách skill tự động; chỉ đọc chi tiết bằng `skill` tool khi tác vụ cần.",
-        f"- **On-Demand Memory (`memory/`):** Các module quy tắc chi tiết (`universal_*.md`, `scoped_enterprise_ha_patterns.md`) chỉ đọc khi cần.",
+        *(["- **Danh mục phân mảnh đầy đủ (Catalog Shards — đọc thêm khi cần tìm bài học cũ hơn):**", *shard_lines] if shard_lines else []),
+        "- **Native Skills (`.opencode/skills/`):** OpenCode nạp danh sách skill tự động; chỉ đọc chi tiết bằng `skill` tool khi tác vụ cần.",
+        "- **On-Demand Memory (`memory/`):** Các module quy tắc chi tiết (`universal_*.md`, `scoped_enterprise_ha_patterns.md`) chỉ đọc khi cần.",
         f"- **Teacher Candidate Experiences (`{(data_dir / 'knowledge_teacher' / 'candidate_experiences' / 'INDEX.md').as_posix()}`):** Hồ sơ thực chiến tham khảo (`provenance=teacher_candidate`).",
         MANAGED_AGENTS_END,
     ]
@@ -220,20 +325,64 @@ def merge_managed_agents_md(existing_agents: str, data_dir: Path) -> str:
     return (base + "\n\n" + block + "\n") if base else (block + "\n")
 
 
-def refresh_portal_agents_pointers(data_dir: Path, workspace_dir: Path | None = None) -> bool:
-    """Atomically refresh only the managed K3_KNOWLEDGE_POINTERS block in portal_live/AGENTS.md after library mutations."""
+def refresh_portal_agents_pointers(
+    data_dir: Path,
+    workspace_dir: Path | None = None,
+    *,
+    auto_learning_store: Any | None = None,
+    inline_limit: int | None = None,
+) -> dict[str, Any]:
+    """Atomically refresh the managed K3_KNOWLEDGE_POINTERS block in portal_live/AGENTS.md with observable status & retry."""
     ws = workspace_dir if workspace_dir is not None else (data_dir / "workspace" / "portal_live")
     agents_path = ws / "AGENTS.md"
     if not agents_path.is_file():
-        return False
-    existing = agents_path.read_text(encoding="utf-8", errors="replace")
-    updated = merge_managed_agents_md(existing, data_dir)
-    if updated == existing:
-        return False
-    tmp = agents_path.with_name(f".AGENTS.md.tmp.{os.getpid()}")
-    tmp.write_text(updated, encoding="utf-8")
-    tmp.replace(agents_path)
-    return True
+        return {"ok": False, "updated": False, "entry_count": 0, "agents_sha256": None, "error": f"AGENTS.md missing: {agents_path}"}
+    last_err: str | None = None
+    for attempt in range(2):
+        try:
+            existing = agents_path.read_text(encoding="utf-8", errors="replace")
+            verified_entries, skipped = _collect_verified_experience_catalog(data_dir, auto_learning_store=auto_learning_store)
+            updated = merge_managed_agents_md(
+                existing,
+                data_dir,
+                auto_learning_store=auto_learning_store,
+                inline_limit=inline_limit,
+            )
+            changed = updated != existing
+            if changed:
+                tmp = agents_path.with_name(f".AGENTS.md.tmp.{os.getpid()}_{attempt}")
+                tmp.write_text(updated, encoding="utf-8")
+                tmp.replace(agents_path)
+            return {
+                "ok": True,
+                "updated": changed,
+                "entry_count": len(verified_entries),
+                "skipped_unverified": skipped,
+                "agents_sha256": _sha256_text(updated),
+                "error": None,
+            }
+        except Exception as exc:
+            last_err = f"{type(exc).__name__}: {exc}"
+    return {"ok": False, "updated": False, "entry_count": 0, "agents_sha256": None, "error": last_err}
+
+
+def ensure_portal_opencode_config(workspace_dir: Path) -> dict[str, Any]:
+    """Ensure portal_live/opencode.json enables experimental.continue_loop_on_deny so permission reject allows Model recovery."""
+    cfg_path = workspace_dir / "opencode.json"
+    if not cfg_path.is_file():
+        return {"ok": False, "updated": False, "error": f"Missing opencode.json: {cfg_path}"}
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        exp = cfg.setdefault("experimental", {})
+        if exp.get("continue_loop_on_deny") is True:
+            return {"ok": True, "updated": False, "error": None}
+        exp["continue_loop_on_deny"] = True
+        tmp = cfg_path.with_name(f".opencode.json.tmp.{os.getpid()}")
+        tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        tmp.replace(cfg_path)
+        return {"ok": True, "updated": True, "error": None}
+    except Exception as exc:
+        return {"ok": False, "updated": False, "error": f"{type(exc).__name__}: {exc}"}
 
 
 def rollback_knowledge_apply(backup_dir: Path) -> dict[str, Any]:

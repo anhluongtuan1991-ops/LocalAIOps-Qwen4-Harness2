@@ -602,9 +602,9 @@ class FileLibraryStore:
         with self._connect() as conn:
             existing = conn.execute(
                 "SELECT * FROM file_assets WHERE status != 'deleted' AND direction = 'output' "
-                "AND COALESCE(session_id, '') = COALESCE(?, '') AND COALESCE(message_id, '') = COALESCE(?, '') "
+                "AND COALESCE(session_id, '') = COALESCE(?, '') "
                 "AND sha256 = ? AND filename = ?",
-                (session_id, message_id, sha256, display_name),
+                (session_id, sha256, display_name),
             ).fetchone()
             if existing is not None:
                 return self._row_to_record(existing)

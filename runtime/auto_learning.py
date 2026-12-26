@@ -90,12 +90,6 @@ def _invoke_model_with_budget(
         return inv, budget
     except (ContextBudgetExceededError, StrataCallTimeoutError):
         raise
-    except TimeoutError as exc:
-        raise StrataCallTimeoutError(str(exc) or "model_call_timed_out") from exc
-    except urllib.error.URLError as exc:
-        if isinstance(exc.reason, TimeoutError) or "timed out" in str(exc.reason).lower():
-            raise StrataCallTimeoutError(str(exc.reason)) from exc
-        raise
     except urllib.error.HTTPError as exc:
         body = ""
         try:
@@ -107,6 +101,12 @@ def _invoke_model_with_budget(
             b["runtime_overflow_error"] = body
             b["runtime_overflow_error_sha256"] = _sha256_text(body)
             raise ContextBudgetExceededError(b, stage) from exc
+        raise
+    except TimeoutError as exc:
+        raise StrataCallTimeoutError(str(exc) or "model_call_timed_out") from exc
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, TimeoutError) or "timed out" in str(exc.reason).lower():
+            raise StrataCallTimeoutError(str(exc.reason)) from exc
         raise
 
 
@@ -1560,6 +1560,8 @@ class AutoLearningStore:
         self.auto_admit = (os.environ.get("AIOPS_AUTO_LEARNING_AUTO_ADMIT", "0") == "1") if auto_admit is None else bool(auto_admit)
         self.recovery_required: bool = False
         self.recovery_error: str | None = None
+        self.last_agents_refresh_error: str | None = None
+        self.last_agents_refresh_status: dict[str, Any] | None = None
         self._lock = threading.RLock()
         self._session_locks_guard = threading.Lock()
         self._session_locks: dict[str, threading.Lock] = {}
@@ -1973,12 +1975,11 @@ class AutoLearningStore:
                         tmp_idx.replace(idx_path)
                     self._save(state)
                     self._commit_tx()
-                    try:
-                        from .knowledge_sync import refresh_portal_agents_pointers
-                        refresh_portal_agents_pointers(self.data_dir)
-                    except Exception:
-                        pass
-                    return {"ok": True, "candidate": cand}
+                    from .knowledge_sync import refresh_portal_agents_pointers
+                    ref_res = refresh_portal_agents_pointers(self.data_dir, auto_learning_store=self)
+                    self.last_agents_refresh_status = ref_res
+                    self.last_agents_refresh_error = None if ref_res.get("ok") else ref_res.get("error")
+                    return {"ok": True, "candidate": cand, "agents_refresh": ref_res}
                 except Exception as exc:
                     self._rollback_tx()
                     return {"ok": False, "error_code": "REVIEW_ROLLBACK", "error": f"{type(exc).__name__}: {exc}"}
@@ -2075,12 +2076,11 @@ class AutoLearningStore:
                 cand["lifecycle_state"] = _compute_lifecycle_state(cand)
                 self._save(state)
                 self._commit_tx()
-                try:
-                    from .knowledge_sync import refresh_portal_agents_pointers
-                    refresh_portal_agents_pointers(self.data_dir)
-                except Exception:
-                    pass
-                return {"ok": True, "candidate": cand}
+                from .knowledge_sync import refresh_portal_agents_pointers
+                ref_res = refresh_portal_agents_pointers(self.data_dir, auto_learning_store=self)
+                self.last_agents_refresh_status = ref_res
+                self.last_agents_refresh_error = None if ref_res.get("ok") else ref_res.get("error")
+                return {"ok": True, "candidate": cand, "agents_refresh": ref_res}
             except Exception as exc:
                 self._rollback_tx()
                 return {"ok": False, "error_code": "ADMISSION_ROLLBACK", "error": f"{type(exc).__name__}: {exc}"}
@@ -2208,6 +2208,8 @@ class AutoLearningStore:
                 "application_assessments_count": len(state.get("application_assessments") or {}),
                 "recovery_required": self.recovery_required,
                 "recovery_error": self.recovery_error,
+                "last_agents_refresh_error": self.last_agents_refresh_error,
+                "last_agents_refresh_status": self.last_agents_refresh_status,
                 "last_watcher_error": last_watcher_error,
                 "per_session_errors": per_session_errors or {},
                 "admission_policy": {

@@ -130,7 +130,8 @@ def test_v3_al02_agents_md_includes_admitted_experience_catalog_and_refreshes(tm
     (ws / "AGENTS.md").write_text("# OWNER CUSTOM HEADER\nKeep this untouched.\n", encoding="utf-8")
 
     changed = refresh_portal_agents_pointers(data_dir, ws)
-    assert changed is True
+    assert changed["ok"] is True
+    assert changed["updated"] is True
     updated = (ws / "AGENTS.md").read_text(encoding="utf-8")
     assert "# OWNER CUSTOM HEADER" in updated
     assert "Keep this untouched." in updated
@@ -146,3 +147,107 @@ def test_v3_ui01_ssh_read_allows_pgrep_and_pidof():
     assert ok_pidof["ok"] is True
     blocked = InventoryStore.classify_ssh_readonly_command("pgrep -af x && rm -rf /")
     assert blocked["ok"] is False
+
+
+def test_v3_al01_http_400_context_overflow_caught_before_url_error():
+    import io
+    import urllib.error
+    from runtime.auto_learning import ContextBudgetExceededError, StrataCallTimeoutError, _invoke_model_with_budget
+
+    def raise_http_400(_msgs):
+        raise urllib.error.HTTPError(
+            "http://127.0.0.1:8080/v1/chat/completions",
+            400,
+            "Bad Request",
+            {},
+            io.BytesIO(b'{"error":"request exceeds context window"}'),
+        )
+
+    def raise_url_timeout(_msgs):
+        raise urllib.error.URLError(TimeoutError("timed out"))
+
+    try:
+        _invoke_model_with_budget(raise_http_400, [{"role": "user", "content": "hi"}], stage="test")
+        assert False, "Expected ContextBudgetExceededError"
+    except ContextBudgetExceededError:
+        pass
+
+    try:
+        _invoke_model_with_budget(raise_url_timeout, [{"role": "user", "content": "hi"}], stage="test")
+        assert False, "Expected StrataCallTimeoutError"
+    except StrataCallTimeoutError:
+        pass
+
+
+def test_v3_al02_scalable_catalog_no_cue_truncation_and_shards(tmp_path: Path):
+    data_dir = tmp_path / "data"
+    ws = data_dir / "workspace" / "portal_live"
+    ws.mkdir(parents=True, exist_ok=True)
+    lib = data_dir / "harness_library" / "aiops"
+    (lib / "harnesses").mkdir(parents=True, exist_ok=True)
+    store = AutoLearningStore(data_dir, auto_admit=True)
+    long_cue = "C" * 320 + "_FULL_CUE_END"
+    idx_lines = ["# Library — aiops", ""]
+    cands = {}
+    for i in range(4):
+        eid = f"auto_scale_{i}"
+        d = lib / "harnesses" / eid
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "EXPERIENCE.md").write_text(f"# {eid}\n", encoding="utf-8")
+        idx_lines.extend([
+            f"## `harnesses/{eid}/`",
+            f"- harness: `harnesses/{eid}/EXPERIENCE.md` — linux_ops v1",
+            f"- cue:     {long_cue}_{i}",
+            "",
+        ])
+        cands[eid] = {
+            "candidate_id": eid,
+            "admission_status": "ADMITTED",
+            "lifecycle_state": "STALE" if i == 3 else "ADMITTED",
+            "stale_flag": (i == 3),
+            "category": "linux_ops",
+            "cue": f"{long_cue}_{i}",
+        }
+    (lib / "INDEX.md").write_text("\n".join(idx_lines), encoding="utf-8")
+    st = store._load()
+    st["candidates"] = cands
+    store._save(st)
+    (ws / "AGENTS.md").write_text("# Portal\n", encoding="utf-8")
+
+    res = refresh_portal_agents_pointers(data_dir, ws, auto_learning_store=store, inline_limit=2)
+    assert res["ok"] is True
+    assert res["entry_count"] == 3  # excludes stale auto_scale_3
+    agents_txt = (ws / "AGENTS.md").read_text(encoding="utf-8")
+    assert f"{long_cue}_1" in agents_txt  # full >200 char cue preserved
+    assert "auto_scale_3" not in agents_txt
+    shard = lib / "catalog_shards" / "linux_ops.md"
+    assert shard.is_file()
+    shard_txt = shard.read_text(encoding="utf-8")
+    assert "auto_scale_0" in shard_txt and f"{long_cue}_0" in shard_txt
+
+
+def test_v3_infra02_opencode_continue_loop_on_deny(tmp_path: Path):
+    from runtime.knowledge_sync import ensure_portal_opencode_config
+
+    ws = tmp_path / "ws"
+    ws.mkdir(parents=True, exist_ok=True)
+    (ws / "opencode.json").write_text('{"permission":{"bash":{"*":"ask"}}}\n', encoding="utf-8")
+    r1 = ensure_portal_opencode_config(ws)
+    assert r1["ok"] is True and r1["updated"] is True
+    cfg = json.loads((ws / "opencode.json").read_text(encoding="utf-8"))
+    assert cfg["experimental"]["continue_loop_on_deny"] is True
+    assert cfg["permission"]["bash"]["*"] == "ask"
+
+
+def test_v3_ui01_file_library_dedup_across_messages(tmp_path: Path):
+    from runtime.file_library import FileLibraryStore
+
+    fl = FileLibraryStore(tmp_path)
+    src = tmp_path / "workspace" / "portal_live" / "scratch" / "proxy_chain_auditor.py"
+    src.parent.mkdir(parents=True, exist_ok=True)
+    src.write_text("print('audit')\n", encoding="utf-8")
+    r1 = fl.register_artifact(workspace_path="scratch/proxy_chain_auditor.py", session_id="ses_dup", message_id="msg_1", part_id="p_1")
+    r2 = fl.register_artifact(workspace_path="scratch/proxy_chain_auditor.py", session_id="ses_dup", message_id="msg_2", part_id="p_2")
+    assert r1["id"] == r2["id"]
+    listed = fl.list_files(session_id="ses_dup")
+    assert len(listed) == 1
