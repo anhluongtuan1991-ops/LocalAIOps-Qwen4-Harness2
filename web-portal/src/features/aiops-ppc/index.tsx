@@ -831,9 +831,17 @@ export function AiopsPpcPage() {
                 </strong>
                 {' · '}Discovery:{' '}
                 <strong>
-                  {Array.isArray(data?.skills?.discovered)
-                    ? data.skills.discovered.length
-                    : '—'}
+                  {data?.skills?.runtime_discovery?.status === 'measured' &&
+                  typeof data.skills.runtime_discovery.count === 'number'
+                    ? data.skills.runtime_discovery.count
+                    : typeof data?.integrity?.skills?.runtime_discovered_count === 'number'
+                      ? data.integrity.skills.runtime_discovered_count
+                      : typeof data?.skills?.discovered_count === 'number'
+                        ? data.skills.discovered_count
+                        : Array.isArray(data?.skills?.discovered) &&
+                            data.skills.discovered.length > 0
+                          ? data.skills.discovered.length
+                          : 'Chưa đo'}
                 </strong>
               </div>
               <div>

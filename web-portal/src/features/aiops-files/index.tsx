@@ -76,6 +76,7 @@ export function AiopsFilesPage() {
   >('all')
   const [typeFilter, setTypeFilter] = useState<TypeCategoryFilter>('all')
   const [sessionFilter, setSessionFilter] = useState<string>('all')
+  const [groupDuplicates, setGroupDuplicates] = useState(true)
   const [previewFile, setPreviewFile] = useState<FileAssetRecord | null>(null)
 
   const { data, isLoading, isError, refetch } = useQuery({
@@ -113,6 +114,26 @@ export function AiopsFilesPage() {
     })
   }, [directionFilter, items, search, sessionFilter, typeFilter])
 
+  const displayedItems = useMemo(() => {
+    if (!groupDuplicates) {
+      return filtered.map((item) => ({ item, dupCount: 1 }))
+    }
+    const grouped = new Map<string, { item: FileAssetRecord; dupCount: number }>()
+    for (const item of filtered) {
+      const key = `${item.direction}:${item.filename}`
+      const existing = grouped.get(key)
+      if (!existing) {
+        grouped.set(key, { item, dupCount: 1 })
+      } else {
+        existing.dupCount += 1
+        if (item.created_at > existing.item.created_at) {
+          existing.item = item
+        }
+      }
+    }
+    return Array.from(grouped.values())
+  }, [filtered, groupDuplicates])
+
   return (
     <>
       <Header fixed className='border-b border-slate-200 bg-white'>
@@ -125,8 +146,21 @@ export function AiopsFilesPage() {
               variant='outline'
               className='border-slate-200 bg-slate-50 text-xs text-slate-600'
             >
-              {filtered.length} tệp
+              {groupDuplicates && displayedItems.length !== filtered.length
+                ? `${displayedItems.length} nhóm (${filtered.length} bản ghi)`
+                : `${filtered.length} tệp`}
             </Badge>
+            {filtered.length > 0 && (
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                className='h-7 px-2.5 text-xs'
+                onClick={() => setGroupDuplicates((prev) => !prev)}
+              >
+                {groupDuplicates ? 'Hiện tất cả bản ghi' : 'Gom tệp trùng tên'}
+              </Button>
+            )}
           </div>
           {IS_ROUND_A_MOCK && (
             <Badge
@@ -242,12 +276,21 @@ export function AiopsFilesPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filtered.map((item) => (
+                {displayedItems.map(({ item, dupCount }) => (
                   <TableRow key={item.id}>
                     <TableCell className='font-mono text-xs font-medium text-slate-900'>
                       <div className='flex items-center gap-2'>
                         <FileText className='size-3.5 shrink-0 text-slate-400' />
                         <span>{item.filename}</span>
+                        {dupCount > 1 && (
+                          <Badge
+                            variant='outline'
+                            className='border-slate-200 bg-slate-100 px-1.5 py-0 font-mono text-[10px] text-slate-600'
+                            title={`Có ${dupCount} bản ghi trùng tên (bấm 'Hiện tất cả bản ghi' để xem từng bản ghi)`}
+                          >
+                            ×{dupCount}
+                          </Badge>
+                        )}
                       </div>
                     </TableCell>
                     <TableCell>
