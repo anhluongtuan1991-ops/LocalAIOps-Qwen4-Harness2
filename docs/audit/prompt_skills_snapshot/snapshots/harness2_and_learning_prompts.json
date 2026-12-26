@@ -1,0 +1,32 @@
+{
+  "harness2_prompts": {
+    "harness2/benchmarks/jb_opencode_runner.py": [
+      {
+        "name": "PROMPT",
+        "text": "=== TASK FOLDER ===\n{task_folder}\n\n=== INSTRUCTIONS ===\n1. Read the TASK_INSTRUCTIONS.txt file in the task folder above\n2. Based on the Reference Files section in TASK_INSTRUCTIONS.txt, read the corresponding files from the same task folder using appropriate tools.\n3. Complete the task as specified in TASK_INSTRUCTIONS.txt\n4. Only save the final deliverables to the output directory specified below. Do not save any intermediate or temporary files.\n\n=== OUTPUT DIRECTORY ===\n{output_dir}\n\nIMPORTANT:\n- All reference files are in the task folder: {task_folder}\n- Only save the final deliverables to the output directory {output_dir}. Do not save any intermediate or temporary files.\n- You MUST only access files within {workspace} or search online for new reference files if you find needed. Do NOT access any files or directories in this system outside of this path.\n- If you encounter ambiguous or conflicting information, analyze the conflict, explain your reasoning, and justify the approach you choose.\n- If a file cannot be read directly (e.g., .xlsx, .docx, .db, .pptx), use appropriate tools, MCP servers, or code to extract and process its contents."
+      }
+    ]
+  },
+  "auto_learning_prompts": {
+    "_consolidate_list_via_model": {
+      "lines": 634,
+      "sys_prompts": [
+        "\n            f\"Consolidate/summarize this {label} list into a compact structured summary preserving all IDs, \"\n            \"paths, commands, and factual details. Return ONLY JSON: {\\\"summary_items\\\": [\\\"...\\\"]}.\"\n        "
+      ]
+    },
+    "model_reflect_session": {
+      "lines": 739,
+      "sys_prompts": [
+        "\n        \"You are an AIOps Knowledge Reflection & Semantic Deduplication analyst. \"\n        \"Analyze the complete lossless conversation trace (and any prior chunk findings",
+        "\n                    \"You are an AIOps Knowledge Reflection analyst reading a multi-chunk lossless session trace. \"\n                    \"Extract key facts, tool errors, fixes, verified outputs, and exact `msg_id`s from this chunk. \"\n                    \"Return ONLY JSON: {\\\"chunk_findings\\\": [\\\"...\\\"], \\\"cited_msg_ids\\\": [\\\"...\\\"]}.\"\n                "
+      ]
+    },
+    "model_verify_knowledge": {
+      "lines": 1037,
+      "sys_prompts": [
+        "\n        \"You are an independent Knowledge Verification Auditor. \"\n        \"Verify whether the candidate lesson is genuinely supported by independent verified tool outputs or verified facts in the trace. \"\n        \"Distinguish verified factual claims from hypotheses/recommendations. \"\n        \"Reject (`knowledge_verified: false`",
+        "\n                    \"You are an independent Knowledge Verification Auditor inspecting chunk \"\n                    f\"{ver_chunks_done + 1}/{est_total} of a lossless trace. Record any errors, unresolved issues, or verified outputs relevant to the candidate. \"\n                    \"Return ONLY JSON: {\\\"chunk_observations\\\": [\\\"...\\\"]}.\"\n                "
+      ]
+    }
+  }
+}

@@ -1,0 +1,3 @@
+PhÃ¢n biá»‡t biÃªn thá»±c thi: `bash` cháº¡y trÃªn AI Host (`10.176.69.41`); thao tÃ¡c trÃªn mÃ¡y chá»§/DB trong Inventory dÃ¹ng `ep_*` qua `ssh_read(endpoint_id, command)` (Ä‘á»c SSH an toÃ n), `db_read(endpoint_id, sql)` (Ä‘á»c SQL an toÃ n), hoáº·c `python3 -m runtime.inventory exec-rw` (ghi/DDL cÃ³ duyá»‡t).
+Náº¿u ngÆ°á»i dÃ¹ng tá»« chá»‘i (reject) quyá»n cháº¡y tool, KHÃ”NG thá»­ láº¡i hoáº·c lÃ¡ch lá»‡nh bá»‹ tá»« chá»‘i vÃ  KHÃ”NG dá»«ng im láº·ng: hÃ£y ghi nháº­n tá»« chá»‘i vÃ  tiáº¿p tá»¥c báº±ng phÆ°Æ¡ng Ã¡n há»£p lá»‡ khÃ¡c hoáº·c nÃªu rÃµ Ä‘iá»ƒm ngháº½n.
+Khi káº¿t luáº­n RCA, chá»‰ nÃªu ngÆ°á»¡ng, Ä‘Æ°á»ng Ä‘i máº¡ng/proxy hoáº·c tÃ¡c Ä‘á»™ng dÃ¢y chuyá»n/rollback Ä‘Ã£ kiá»ƒm chá»©ng tá»« Ä‘áº§u ra thá»±c táº¿.

@@ -1,0 +1,1 @@
+Ưu tiên bash cho chẩn đoán Linux/Docker/DB/Python; read_file/write_file cho đọc/ghi tệp; web_fetch cho tra cứu tài liệu.
