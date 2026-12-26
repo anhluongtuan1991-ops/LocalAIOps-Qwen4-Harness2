@@ -2415,7 +2415,14 @@ def _run_watcher_cycle(
                     current_stage="reflection",
                     current_started_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 )
-                rec_res = AUTO_LEARNING_STORE.record_from_session(sid, msgs, session_title=stitle)
+                scope_meta = (durable.get("session_scopes") or {}).get(sid) or {}
+                rec_res = AUTO_LEARNING_STORE.record_from_session(
+                    sid,
+                    msgs,
+                    session_title=stitle,
+                    provenance_scope=str(scope_meta.get("provenance_scope") or "operational"),
+                    evaluation_scope=scope_meta.get("evaluation_scope"),
+                )
                 outcome = str(rec_res.get("outcome") or ("no_learning" if rec_res.get("eligible") is False else ("admitted" if rec_res.get("ok") else "failed")))
                 if rec_res.get("registry_sync_pending") or rec_res.get("registry_sync_error") or outcome == "registry_sync_failed":
                     cur_stage = "registry_sync"

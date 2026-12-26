@@ -1922,6 +1922,90 @@ class AutoLearningStore:
                 c["lifecycle_state"] = _compute_lifecycle_state(c)
             return c
 
+    def reclassify_candidate_provenance(
+        self,
+        updates: dict[str, dict[str, Any]],
+        *,
+        dry_run: bool = True,
+        expected_db_sha256: str | None = None,
+    ) -> dict[str, Any]:
+        """Dry-run-capable, transaction-backed provenance reclassification without deleting any records or artifacts."""
+        with self._lock:
+            cur_sha = _sha256_bytes(self.db_path.read_bytes()) if self.db_path.is_file() else None
+            if expected_db_sha256 is not None and cur_sha != expected_db_sha256:
+                return {
+                    "ok": False,
+                    "applied": False,
+                    "error_code": "STALE_DB_HASH",
+                    "error": "candidates.json changed since dry-run; aborting reclassification.",
+                }
+            state = self._load()
+            cands = state.get("candidates") or {}
+            changes: list[dict[str, Any]] = []
+            for cid, meta in (updates or {}).items():
+                if cid not in cands or not isinstance(meta, dict):
+                    continue
+                c = cands[cid]
+                new_scope = str(meta.get("provenance_scope") or c.get("provenance_scope") or "operational").strip().lower()
+                new_eval = meta.get("evaluation_scope", c.get("evaluation_scope"))
+                changes.append(
+                    {
+                        "candidate_id": cid,
+                        "before_scope": c.get("provenance_scope") or "operational",
+                        "after_scope": new_scope,
+                        "before_eval_scope": c.get("evaluation_scope"),
+                        "after_eval_scope": new_eval,
+                    }
+                )
+            plan = {
+                "ok": True,
+                "dry_run": dry_run,
+                "applied": False,
+                "db_sha256_before": cur_sha,
+                "changes_count": len(changes),
+                "changes": changes,
+            }
+            if dry_run:
+                return plan
+            lib_root = self.data_dir / "harness_library" / "aiops"
+            idx_path = lib_root / "INDEX.md"
+            self._begin_tx([self.db_path, idx_path])
+            try:
+                idx_text = idx_path.read_text(encoding="utf-8") if idx_path.is_file() else ""
+                idx_changed = False
+                for ch in changes:
+                    cid = ch["candidate_id"]
+                    c = cands[cid]
+                    c["provenance_scope"] = ch["after_scope"]
+                    c["evaluation_scope"] = ch["after_eval_scope"]
+                    if ch["after_scope"] in ("evaluation", "evaluation/test", "test", "unknown") and idx_text:
+                        hdr = f"## `harnesses/{cid}/`"
+                        if hdr in idx_text:
+                            lines_kept: list[str] = []
+                            skip = False
+                            for ln in idx_text.splitlines():
+                                if ln.strip() == hdr:
+                                    skip = True
+                                    continue
+                                if skip and ln.strip().startswith("## "):
+                                    skip = False
+                                if not skip:
+                                    lines_kept.append(ln)
+                            idx_text = "\n".join(lines_kept).strip() + "\n"
+                            idx_changed = True
+                if idx_changed and idx_path.is_file():
+                    tmp_idx = idx_path.with_suffix(".md.tmp")
+                    tmp_idx.write_text(idx_text, encoding="utf-8")
+                    tmp_idx.replace(idx_path)
+                self._save(state)
+                self._commit_tx()
+                plan["applied"] = True
+                plan["db_sha256_after"] = _sha256_bytes(self.db_path.read_bytes()) if self.db_path.is_file() else None
+                return plan
+            except Exception as exc:
+                self._rollback_tx()
+                return {"ok": False, "applied": False, "rolled_back": True, "error": f"{type(exc).__name__}: {exc}"}
+
     def _allocate_candidate_id(self, cands: dict[str, Any], session_id: str, raw_sha: str) -> str:
         base_id = f"auto_{_sha256_text(f'{session_id}:{raw_sha}')[:10]}"
         if base_id not in cands:
@@ -1931,8 +2015,19 @@ class AutoLearningStore:
             rev += 1
         return f"{base_id}_r{rev}"
 
-    def record_from_session(self, session_id: str, messages: list[dict[str, Any]], *, session_title: str = "") -> dict[str, Any]:
+    def record_from_session(
+        self,
+        session_id: str,
+        messages: list[dict[str, Any]],
+        *,
+        session_title: str = "",
+        provenance_scope: str = "operational",
+        evaluation_scope: str | None = None,
+    ) -> dict[str, Any]:
         """Run lossless Model reflection -> verification -> bounded self-correction -> re-verification."""
+        prov_scope = str(provenance_scope or "operational").strip().lower()
+        if prov_scope not in ("operational", "operational_verified", "evaluation", "evaluation/test", "test", "unknown"):
+            prov_scope = "unknown"
         if self.recovery_required:
             return {
                 "ok": False,
@@ -1944,7 +2039,23 @@ class AutoLearningStore:
         with sess_lock:
             with self._lock:
                 state = self._load()
-                existing_catalog = list((state.get("candidates") or {}).values())
+                all_cands = list((state.get("candidates") or {}).values())
+                if prov_scope in ("operational", "operational_verified"):
+                    existing_catalog = [
+                        c for c in all_cands
+                        if str(c.get("provenance_scope") or "operational").strip().lower() in ("operational", "operational_verified")
+                    ]
+                elif prov_scope in ("evaluation", "evaluation/test", "test"):
+                    existing_catalog = [
+                        c for c in all_cands
+                        if str(c.get("provenance_scope") or "operational").strip().lower() in ("operational", "operational_verified")
+                        or (
+                            str(c.get("provenance_scope") or "").strip().lower() in ("evaluation", "evaluation/test", "test")
+                            and (evaluation_scope is None or c.get("evaluation_scope") == evaluation_scope)
+                        )
+                    ]
+                else:
+                    existing_catalog = []
 
             raw_bytes = json.dumps(messages, sort_keys=True, ensure_ascii=False).encode("utf-8")
             raw_sha = _sha256_bytes(raw_bytes)
@@ -2101,6 +2212,8 @@ class AutoLearningStore:
                     "initial_verification": initial_verification,
                     "stale_flag": False,
                     "stale_reason": None,
+                    "provenance_scope": prov_scope,
+                    "evaluation_scope": evaluation_scope,
                     "admission_status": "CANDIDATE_PENDING_REVIEW" if (schema_ok and ver_res["knowledge_verified"]) else "VALIDATION_FAILED",
                     "created_at": _now_iso(),
                     "artifact_path": str(exp_path),
@@ -2129,6 +2242,8 @@ class AutoLearningStore:
                     "last_message_id": prov.get("last_message_id"),
                     "raw_trace_sha256": raw_sha,
                     "lossless_trace_path": str(trace_path),
+                    "provenance_scope": prov_scope,
+                    "evaluation_scope": evaluation_scope,
                     "checked_at": _now_iso(),
                 }
                 self._save(state)
@@ -2317,10 +2432,23 @@ class AutoLearningStore:
                     "error": "Actual raw trace SHA-256 on disk does not match verified_source_revision.",
                 }
 
-            entry_dir = lib_root / "harnesses" / candidate_id
+            cand_scope = str(cand.get("provenance_scope") or "operational").strip().lower()
+            if cand_scope == "unknown":
+                return {
+                    "ok": False,
+                    "error_code": "UNKNOWN_PROVENANCE_SCOPE",
+                    "error": "Cannot admit unknown-provenance candidate into operational library.",
+                }
+            is_eval_scope = cand_scope in ("evaluation", "evaluation/test", "test")
+            if is_eval_scope:
+                ev_dir_name = re.sub(r"[^A-Za-z0-9._-]+", "_", str(cand.get("evaluation_scope") or "default")).strip("_") or "default"
+                entry_dir = lib_root / "eval_harnesses" / ev_dir_name / candidate_id
+            else:
+                entry_dir = lib_root / "harnesses" / candidate_id
             dst_exp = entry_dir / "EXPERIENCE.md"
             created_dirs = [] if entry_dir.exists() else [entry_dir]
-            self._begin_tx([dst_exp, idx_path, self.db_path], created_dirs=created_dirs)
+            tx_targets = [dst_exp, self.db_path] if is_eval_scope else [dst_exp, idx_path, self.db_path]
+            self._begin_tx(tx_targets, created_dirs=created_dirs)
 
             try:
                 entry_dir.mkdir(parents=True, exist_ok=True)
@@ -2328,43 +2456,44 @@ class AutoLearningStore:
                 tmp_dst.write_bytes(raw_bytes)
                 tmp_dst.replace(dst_exp)
 
-                idx_text = idx_path.read_text(encoding="utf-8") if idx_path.is_file() else f"# Library — {lib_root.name}\n"
-                cands = state.get("candidates") or {}
-                sup_id = cand.get("supersedes")
-                if cand.get("dedup_status") == "supersedes" and isinstance(sup_id, str) and sup_id in cands:
-                    # Remove superseded entry from idx_text atomically in the same INDEX.md write
-                    sup_header = f"## `harnesses/{sup_id}/`"
-                    if sup_header in idx_text:
-                        lines_kept: list[str] = []
-                        skip = False
-                        for ln in idx_text.splitlines():
-                            if ln.strip() == sup_header:
-                                skip = True
-                                continue
-                            if skip and ln.strip().startswith("## "):
-                                skip = False
-                            if not skip:
-                                lines_kept.append(ln)
-                        idx_text = "\n".join(lines_kept).strip() + "\n"
-                    cands[sup_id]["stale_flag"] = True
-                    cands[sup_id]["stale_reason"] = f"Superseded by admitted {candidate_id} (v{cand.get('version', 1)})"
-                    cands[sup_id]["lifecycle_state"] = _compute_lifecycle_state(cands[sup_id])
+                if not is_eval_scope:
+                    idx_text = idx_path.read_text(encoding="utf-8") if idx_path.is_file() else f"# Library — {lib_root.name}\n"
+                    cands = state.get("candidates") or {}
+                    sup_id = cand.get("supersedes")
+                    if cand.get("dedup_status") == "supersedes" and isinstance(sup_id, str) and sup_id in cands:
+                        # Remove superseded entry from idx_text atomically in the same INDEX.md write
+                        sup_header = f"## `harnesses/{sup_id}/`"
+                        if sup_header in idx_text:
+                            lines_kept: list[str] = []
+                            skip = False
+                            for ln in idx_text.splitlines():
+                                if ln.strip() == sup_header:
+                                    skip = True
+                                    continue
+                                if skip and ln.strip().startswith("## "):
+                                    skip = False
+                                if not skip:
+                                    lines_kept.append(ln)
+                            idx_text = "\n".join(lines_kept).strip() + "\n"
+                        cands[sup_id]["stale_flag"] = True
+                        cands[sup_id]["stale_reason"] = f"Superseded by admitted {candidate_id} (v{cand.get('version', 1)})"
+                        cands[sup_id]["lifecycle_state"] = _compute_lifecycle_state(cands[sup_id])
 
-                header = f"## `harnesses/{candidate_id}/`"
-                entry_block = (
-                    f"{header}\n"
-                    f"- harness: `harnesses/{candidate_id}/EXPERIENCE.md` — {cand['category']} v{cand.get('version', 1)}\n"
-                    f"- why:     `harnesses/{candidate_id}/EXPERIENCE.md`\n"
-                    f"- cue:     {cand.get('cue', '')}\n"
-                )
-                if header in idx_text:
-                    pattern = re.compile(rf"{re.escape(header)}\n(?:- .*\n)*")
-                    idx_text = pattern.sub(entry_block, idx_text, count=1)
-                else:
-                    idx_text = idx_text.rstrip() + "\n\n" + entry_block
-                tmp_idx = idx_path.with_suffix(".md.tmp")
-                tmp_idx.write_text(idx_text, encoding="utf-8")
-                tmp_idx.replace(idx_path)
+                    header = f"## `harnesses/{candidate_id}/`"
+                    entry_block = (
+                        f"{header}\n"
+                        f"- harness: `harnesses/{candidate_id}/EXPERIENCE.md` — {cand['category']} v{cand.get('version', 1)}\n"
+                        f"- why:     `harnesses/{candidate_id}/EXPERIENCE.md`\n"
+                        f"- cue:     {cand.get('cue', '')}\n"
+                    )
+                    if header in idx_text:
+                        pattern = re.compile(rf"{re.escape(header)}\n(?:- .*\n)*")
+                        idx_text = pattern.sub(entry_block, idx_text, count=1)
+                    else:
+                        idx_text = idx_text.rstrip() + "\n\n" + entry_block
+                    tmp_idx = idx_path.with_suffix(".md.tmp")
+                    tmp_idx.write_text(idx_text, encoding="utf-8")
+                    tmp_idx.replace(idx_path)
 
                 cand["admission_status"] = "ADMITTED"
                 cand["admission_retry_pending"] = False
@@ -2659,6 +2788,8 @@ class AutoLearningStore:
                         "candidate_id": cand.get("candidate_id"),
                         "verified_source_revision": cand.get("verified_source_revision"),
                     },
+                    provenance_scope=str(cand.get("provenance_scope") or "operational"),
+                    evaluation_scope=cand.get("evaluation_scope"),
                 )
                 res_status = "ok"
         except Exception as exc:
@@ -2774,6 +2905,8 @@ class AutoLearningStore:
                                         "cas_blob_path": cas_bp,
                                         "lossless_trace_sha256": prov.get("raw_trace_sha256"),
                                     },
+                                    provenance_scope=str(cand.get("provenance_scope") or "operational"),
+                                    evaluation_scope=cand.get("evaluation_scope"),
                                 )
                 if scr_status != "pending":
                     scr_status = "ok"

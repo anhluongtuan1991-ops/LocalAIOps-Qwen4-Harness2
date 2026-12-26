@@ -162,10 +162,35 @@ def reconcile_memory_text(existing_ltm: str, compact_addendum: str) -> str:
     return reconcile_two_memories(existing_ltm, "", compact_addendum)["merged_text"]
 
 
+def _is_operational_provenance(entry: dict[str, Any]) -> bool:
+    ps = str(entry.get("provenance_scope") or "operational").strip().lower()
+    return ps in ("operational", "operational_verified")
+
+
+def _matches_provenance_scope(
+    entry: dict[str, Any],
+    *,
+    scope: str = "operational",
+    evaluation_scope: str | None = None,
+) -> bool:
+    sc = str(scope or "operational").strip().lower()
+    if sc == "all":
+        return True
+    if _is_operational_provenance(entry):
+        return True
+    if sc in ("evaluation", "evaluation/test", "test"):
+        ps = str(entry.get("provenance_scope") or "").strip().lower()
+        if ps in ("evaluation", "evaluation/test", "test"):
+            return evaluation_scope is None or entry.get("evaluation_scope") == evaluation_scope
+    return False
+
+
 def _collect_verified_experience_catalog(
     data_dir: Path,
     *,
     auto_learning_store: Any | None = None,
+    scope: str = "operational",
+    evaluation_scope: str | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Collect verified ADMITTED experience entries from INDEX.md + AutoLearningStore without truncating cues or silently dropping entries."""
     lib_root = data_dir / "harness_library" / "aiops"
@@ -240,6 +265,9 @@ def _collect_verified_experience_catalog(
             if exp_sha and exp_sha != art_sha:
                 skipped_unverified.append(f"hash_mismatch:{eid}")
                 continue
+            if not _matches_provenance_scope(c, scope=scope, evaluation_scope=evaluation_scope):
+                skipped_unverified.append(f"non_operational_scope:{eid}")
+                continue
             cue_full = str(c.get("cue") or item["cue"]).strip()
             cat = str(c.get("category") or item["category"]).strip() or "general"
             app_conds = [str(x).strip() for x in (c.get("applicability_conditions") or []) if str(x).strip()]
@@ -257,6 +285,37 @@ def _collect_verified_experience_catalog(
                 "sha256": art_sha,
             }
         )
+    if str(scope or "operational").strip().lower() in ("evaluation", "evaluation/test", "test"):
+        for eid, c in cand_map.items():
+            if eid in seen or not isinstance(c, dict):
+                continue
+            if str(c.get("provenance_scope") or "").strip().lower() not in ("evaluation", "evaluation/test", "test"):
+                continue
+            if evaluation_scope is not None and c.get("evaluation_scope") != evaluation_scope:
+                continue
+            if str(c.get("admission_status") or "").upper() != "ADMITTED" or c.get("stale_flag"):
+                continue
+            ap = Path(str(c.get("admitted_path") or ""))
+            if not ap.is_file():
+                continue
+            art_sha = _sha256_file(ap)
+            exp_sha = c.get("verified_artifact_sha256") or c.get("admitted_sha256")
+            if exp_sha and exp_sha != art_sha:
+                continue
+            seen.add(eid)
+            app_conds = [str(x).strip() for x in (c.get("applicability_conditions") or []) if str(x).strip()]
+            verified.append(
+                {
+                    "id": eid,
+                    "category": str(c.get("category") or "general").strip() or "general",
+                    "cue": str(c.get("cue") or "").strip(),
+                    "applicability": "; ".join(app_conds[:3]),
+                    "path": ap.as_posix(),
+                    "sha256": art_sha,
+                    "provenance_scope": c.get("provenance_scope"),
+                    "evaluation_scope": c.get("evaluation_scope"),
+                }
+            )
     return verified, skipped_unverified
 
 
@@ -379,6 +438,8 @@ def register_validated_script(
     raw_stderr: str | None = None,
     test_results: dict[str, Any] | None = None,
     trace_binding: dict[str, Any] | None = None,
+    provenance_scope: str = "operational",
+    evaluation_scope: str | None = None,
 ) -> dict[str, Any]:
     """F03/F10: Register a script with authoritative execution & test evidence (auto_execute=False)."""
     sp = Path(script_path)
@@ -405,6 +466,8 @@ def register_validated_script(
         "version": version,
         "cue": cue.strip(),
         "compatibility": compatibility or ["python>=3.10"],
+        "provenance_scope": str(provenance_scope or "operational").strip().lower(),
+        "evaluation_scope": evaluation_scope,
         "provenance": {"source_session_id": source_session_id, "registered_at": _now_iso()},
         "test_evidence": {
             "passed": False,
@@ -447,7 +510,12 @@ def register_validated_script(
     return {"ok": True, "script": entry}
 
 
-def discover_validated_scripts(data_dir: Path) -> list[dict[str, Any]]:
+def discover_validated_scripts(
+    data_dir: Path,
+    *,
+    scope: str = "operational",
+    evaluation_scope: str | None = None,
+) -> list[dict[str, Any]]:
     """F03/F10: Return registered scripts with live hash freshness AND authoritative proof check."""
     reg_p = _scripts_registry_path(data_dir)
     if not reg_p.is_file():
@@ -460,6 +528,8 @@ def discover_validated_scripts(data_dir: Path) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for entry in (reg.get("scripts") or {}).values():
         if not isinstance(entry, dict):
+            continue
+        if not _matches_provenance_scope(entry, scope=scope, evaluation_scope=evaluation_scope):
             continue
         p = Path(str(entry.get("path") or ""))
         cur_sha = _sha256_file(p) if p.is_file() else None
@@ -534,6 +604,8 @@ def register_research_note(
     claim_bindings: list[dict[str, Any]] | None = None,
     verified_by_model: bool = False,
     trace_binding: dict[str, Any] | None = None,
+    provenance_scope: str = "operational",
+    evaluation_scope: str | None = None,
 ) -> dict[str, Any]:
     """F05: Persist structured research artifact with real source/claim bindings and freshness TTL."""
     clean_sources = [str(s).strip() for s in (sources or []) if str(s).strip() and not str(s).strip().startswith("session:")]
@@ -580,6 +652,8 @@ def register_research_note(
         "claim_bindings": bindings,
         "verified_by_model": bool(verified_by_model),
         "verification_status": ver_status,
+        "provenance_scope": str(provenance_scope or "operational").strip().lower(),
+        "evaluation_scope": evaluation_scope,
         "trace_binding": trace_binding or {},
         "applicability_conditions": applicability_conditions,
         "uncertainty": uncertainty or [],
@@ -621,7 +695,13 @@ def _verify_research_proof_on_disk(entry: dict[str, Any]) -> bool:
     return bool(claims and all(c in bound_claims for c in claims) and entry.get("verified_by_model") and art_ok)
 
 
-def discover_research_notes(data_dir: Path, *, now_ts: float | None = None) -> list[dict[str, Any]]:
+def discover_research_notes(
+    data_dir: Path,
+    *,
+    now_ts: float | None = None,
+    scope: str = "operational",
+    evaluation_scope: str | None = None,
+) -> list[dict[str, Any]]:
     """F05: Return research notes with live freshness and revalidated verification status."""
     reg_p = _research_registry_path(data_dir)
     if not reg_p.is_file():
@@ -635,6 +715,8 @@ def discover_research_notes(data_dir: Path, *, now_ts: float | None = None) -> l
     out: list[dict[str, Any]] = []
     for entry in (reg.get("notes") or {}).values():
         if not isinstance(entry, dict):
+            continue
+        if not _matches_provenance_scope(entry, scope=scope, evaluation_scope=evaluation_scope):
             continue
         ttl_s = max(1, int(entry.get("freshness_ttl_days") or 30)) * 86400
         freshness = "NEEDS_REVALIDATION"

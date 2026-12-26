@@ -1168,3 +1168,278 @@ def test_research_claims_separated_from_generalized_lesson_verifies_research_not
     assert notes[0]["verification_status"] == "VERIFIED"
     assert notes[0]["freshness_status"] == "FRESH"
     assert len(notes[0]["claim_bindings"]) == 1
+
+
+def test_provenance_boundary_isolates_eval_and_unknown_without_deleting_data(tmp_path):
+    """Randomized-ID regression: operational, evaluation_scope, and unknown provenance boundaries."""
+    import uuid
+    from runtime.knowledge_sync import (
+        _collect_verified_experience_catalog,
+        discover_research_notes,
+        discover_validated_scripts,
+        materialize_knowledge,
+        merge_managed_agents_md,
+        register_research_note,
+        register_validated_script,
+    )
+
+    rnd = uuid.uuid4().hex[:8]
+    op_ses = f"ses_op_{rnd}"
+    eval_ses_a = f"ses_eval_a_{rnd}"
+    eval_ses_b = f"ses_eval_b_{rnd}"
+    unk_ses = f"ses_unk_{rnd}"
+    eval_scope = f"qa_eval_{rnd}"
+    op_title = f"Prod incident {rnd}"
+    eval_title = f"Eval scenario {rnd}"
+    unk_title = f"Unverified probe {rnd}"
+
+    op_evidence = f"pg_stat_activity_check_{rnd}_pid_4412_idle_in_tx"
+    eval_evidence = f"synthetic_eval_probe_{rnd}_port_9911_timeout"
+    unk_evidence = f"ambiguous_probe_{rnd}_no_provenance"
+
+    def make_msgs(ev_text: str):
+        return [
+            {
+                "info": {"id": f"m1_{rnd}", "role": "user"},
+                "parts": [{"id": f"p1_{rnd}", "type": "text", "text": f"Investigate {ev_text}"}],
+            },
+            {
+                "info": {"id": f"m2_{rnd}", "role": "assistant", "finish": "stop"},
+                "parts": [
+                    {
+                        "id": f"p2_{rnd}",
+                        "type": "tool",
+                        "tool": "ssh_read",
+                        "callID": f"c1_{rnd}",
+                        "state": {"status": "completed", "input": {"command": "ss -tulpn"}, "output": ev_text},
+                    },
+                    {"id": f"p3_{rnd}", "type": "text", "text": f"Observed {ev_text}."},
+                ],
+            },
+        ]
+
+    seen_catalog_prompts: list[str] = []
+
+    def caller(messages):
+        sys_txt = messages[0]["content"]
+        user_txt = messages[1]["content"] if len(messages) > 1 else ""
+        seen_catalog_prompts.append(user_txt)
+        if "should_learn" in sys_txt:
+            ev = op_evidence if op_evidence in user_txt else (eval_evidence if eval_evidence in user_txt else unk_evidence)
+            scope_tag = "operational" if op_evidence in user_txt else ("eval" if eval_evidence in user_txt else "unknown")
+            return {
+                "content": json.dumps(
+                    {
+                        "should_learn": True,
+                        "title": f"Lesson_{scope_tag}_{rnd}",
+                        "category": "first_try_success",
+                        "cue": f"When seeing {ev}",
+                        "applicability_conditions": [f"Observed {ev}"],
+                        "generalized_lesson": f"Verify {ev} before acting",
+                        "evidence_citations": [
+                            {
+                                "msg_id": f"m2_{rnd}",
+                                "part_id": f"p2_{rnd}",
+                                "claim": f"Observed {ev}",
+                                "verified_by_output": True,
+                            }
+                        ],
+                        "semantic_relation": "unique",
+                        "target_id": None,
+                    }
+                ),
+                "finish_reason": "stop",
+                "request_id": f"r_{rnd}",
+            }
+        return {
+            "content": json.dumps({"knowledge_verified": True, "verification_reason": "Matched tool output", "unsupported_claims": []}),
+            "finish_reason": "stop",
+            "request_id": f"v_{rnd}",
+        }
+
+    store = AutoLearningStore(tmp_path, model_caller=caller, auto_admit=True)
+
+    # 1. Operational session -> admitted into operational INDEX.md & AGENTS.md
+    op_rec = store.record_from_session(op_ses, make_msgs(op_evidence), session_title=op_title, provenance_scope="operational")
+    assert op_rec["ok"], op_rec
+    op_cid = op_rec["candidate"]["candidate_id"]
+    assert op_rec["candidate"]["admission_status"] == "ADMITTED", op_rec
+    assert op_rec["candidate"]["provenance_scope"] == "operational"
+
+    # 2. Evaluation session A -> admitted into isolated eval_harnesses/<eval_scope>/, NOT operational INDEX.md
+    ev_rec = store.record_from_session(
+        eval_ses_a,
+        make_msgs(eval_evidence),
+        session_title=eval_title,
+        provenance_scope="evaluation",
+        evaluation_scope=eval_scope,
+    )
+    assert ev_rec["ok"], ev_rec
+    ev_cid = ev_rec["candidate"]["candidate_id"]
+    assert ev_rec["candidate"]["admission_status"] == "ADMITTED", ev_rec
+    assert ev_rec["candidate"]["provenance_scope"] == "evaluation"
+    assert ev_rec["candidate"]["evaluation_scope"] == eval_scope
+
+    # 3. Unknown provenance session -> blocked from operational admission
+    unk_rec = store.record_from_session(unk_ses, make_msgs(unk_evidence), session_title=unk_title, provenance_scope="unknown")
+    assert unk_rec["outcome"] == "admission_failed", unk_rec
+    unk_cid = unk_rec["candidate"]["candidate_id"]
+    assert unk_rec["candidate"]["admission_status"] != "ADMITTED"
+    unk_sha = unk_rec["candidate"].get("content_sha256") or unk_rec["candidate"].get("sha256") or ""
+    unk_rev = store.review_candidate(unk_cid, action="admit", expected_sha256=unk_sha)
+    assert not unk_rev["ok"] and unk_rev.get("error_code") == "UNKNOWN_PROVENANCE_SCOPE", unk_rev
+
+    # Operational INDEX.md, catalog, and AGENTS.md must contain op_cid and MUST NOT contain ev_cid or unk_cid
+    op_index = (tmp_path / "harness_library" / "aiops" / "INDEX.md").read_text(encoding="utf-8")
+    assert op_cid in op_index
+    assert ev_cid not in op_index
+    assert unk_cid not in op_index
+
+    op_catalog, _ = _collect_verified_experience_catalog(tmp_path, auto_learning_store=store, scope="operational")
+    op_cids = {row.get("candidate_id") or row.get("id") for row in op_catalog}
+    assert op_cid in op_cids
+    assert ev_cid not in op_cids
+    assert unk_cid not in op_cids
+
+    agents_text = merge_managed_agents_md("# Header\n", tmp_path, auto_learning_store=store)
+    assert "INDEX.md" in agents_text
+    assert f"Lesson_eval_{rnd}" not in agents_text
+    assert ev_cid not in agents_text
+
+    # Session B in the same evaluation_scope CAN retrieve Session A's evaluation experience,
+    # while a different evaluation_scope CANNOT retrieve Session A's evaluation experience
+    eval_catalog, _ = _collect_verified_experience_catalog(
+        tmp_path, auto_learning_store=store, scope="evaluation", evaluation_scope=eval_scope
+    )
+    eval_cids = {row.get("candidate_id") or row.get("id") for row in eval_catalog}
+    assert ev_cid in eval_cids
+    assert unk_cid not in eval_cids
+    other_eval_catalog, _ = _collect_verified_experience_catalog(
+        tmp_path, auto_learning_store=store, scope="evaluation", evaluation_scope=f"other_{rnd}"
+    )
+    other_eval_cids = {row.get("candidate_id") or row.get("id") for row in other_eval_catalog}
+    assert ev_cid not in other_eval_cids
+    eval_exp_file = tmp_path / "harness_library" / "aiops" / "eval_harnesses" / eval_scope / ev_cid / "EXPERIENCE.md"
+    assert eval_exp_file.is_file()
+
+    # Consolidation on a second operational session must not receive evaluation experience in existing_catalog
+    seen_catalog_prompts.clear()
+    op_ses_2 = f"ses_op2_{rnd}"
+    store.record_from_session(op_ses_2, make_msgs(op_evidence + "_2"), session_title=op_title + " 2", provenance_scope="operational")
+    assert any(op_cid in p for p in seen_catalog_prompts)
+    assert not any(ev_cid in p for p in seen_catalog_prompts)
+
+    # Script & Research Registry scope isolation
+    import hashlib
+    op_scr_path = tmp_path / f"op_scr_{rnd}.py"
+    ev_scr_path = tmp_path / f"ev_scr_{rnd}.py"
+    op_scr_path.write_text(f"print('op_{rnd}')\n", encoding="utf-8")
+    ev_scr_path.write_text(f"print('ev_{rnd}')\n", encoding="utf-8")
+    op_scr_sha = hashlib.sha256(op_scr_path.read_bytes()).hexdigest()
+    ev_scr_sha = hashlib.sha256(ev_scr_path.read_bytes()).hexdigest()
+
+    op_scr = register_validated_script(
+        tmp_path,
+        op_scr_path,
+        cue=f"Operational script {rnd}",
+        source_session_id=op_ses,
+        test_command=f"python {op_scr_path.name}",
+        test_passed=True,
+        exit_code=0,
+        executed_artifact_sha256=op_scr_sha,
+        raw_stdout=f"op_{rnd}\n",
+        provenance_scope="operational",
+    )
+    ev_scr = register_validated_script(
+        tmp_path,
+        ev_scr_path,
+        cue=f"Eval script {rnd}",
+        source_session_id=eval_ses_a,
+        test_command=f"python {ev_scr_path.name}",
+        test_passed=True,
+        exit_code=0,
+        executed_artifact_sha256=ev_scr_sha,
+        raw_stdout=f"ev_{rnd}\n",
+        provenance_scope="evaluation",
+        evaluation_scope=eval_scope,
+    )
+    assert op_scr["ok"] and ev_scr["ok"], (op_scr, ev_scr)
+    op_scr_id = op_scr.get("script_id") or (op_scr.get("script") or {}).get("script_id") or (op_scr.get("entry") or {}).get("script_id")
+    ev_scr_id = ev_scr.get("script_id") or (ev_scr.get("script") or {}).get("script_id") or (ev_scr.get("entry") or {}).get("script_id")
+    assert {s["script_id"] for s in discover_validated_scripts(tmp_path, scope="operational")} == {op_scr_id}
+    ev_disc_scripts = {s["script_id"] for s in discover_validated_scripts(tmp_path, scope="evaluation", evaluation_scope=eval_scope)}
+    assert ev_scr_id in ev_disc_scripts
+    assert op_scr_id in ev_disc_scripts
+    assert ev_scr_id not in {s["script_id"] for s in discover_validated_scripts(tmp_path, scope="evaluation", evaluation_scope=f"other_{rnd}")}
+
+    op_res = register_research_note(
+        tmp_path,
+        topic=f"Op topic {rnd}",
+        cue=f"Op cue {rnd}",
+        sources=["https://example.org/op"],
+        verified_claims=[f"Op claim {rnd}"],
+        applicability_conditions=["Linux prod"],
+        claim_bindings=[{"claim": f"Op claim {rnd}", "source": "https://example.org/op", "supported": True, "evidence_excerpt": f"Op claim {rnd}"}],
+        verified_by_model=True,
+        provenance_scope="operational",
+    )
+    ev_res = register_research_note(
+        tmp_path,
+        topic=f"Eval topic {rnd}",
+        cue=f"Eval cue {rnd}",
+        sources=["https://example.org/ev"],
+        verified_claims=[f"Eval claim {rnd}"],
+        applicability_conditions=["Eval sandbox"],
+        claim_bindings=[{"claim": f"Eval claim {rnd}", "source": "https://example.org/ev", "supported": True, "evidence_excerpt": f"Eval claim {rnd}"}],
+        verified_by_model=True,
+        provenance_scope="evaluation",
+        evaluation_scope=eval_scope,
+    )
+    assert op_res["ok"] and ev_res["ok"], (op_res, ev_res)
+    op_res_id = op_res.get("research_id") or (op_res.get("research") or {}).get("research_id") or (op_res.get("note") or {}).get("research_id") or (op_res.get("entry") or {}).get("research_id")
+    ev_res_id = ev_res.get("research_id") or (ev_res.get("research") or {}).get("research_id") or (ev_res.get("note") or {}).get("research_id") or (ev_res.get("entry") or {}).get("research_id")
+    assert {n["research_id"] for n in discover_research_notes(tmp_path, scope="operational")} == {op_res_id}
+    ev_disc_notes = {n["research_id"] for n in discover_research_notes(tmp_path, scope="evaluation", evaluation_scope=eval_scope)}
+    assert ev_res_id in ev_disc_notes
+    assert ev_res_id not in {n["research_id"] for n in discover_research_notes(tmp_path, scope="evaluation", evaluation_scope=f"other_{rnd}")}
+
+    # Reclassification dry-run, stale-hash abort, and transactional apply
+    dry = store.reclassify_candidate_provenance(
+        {op_cid: {"provenance_scope": "evaluation", "evaluation_scope": eval_scope}},
+        dry_run=True,
+    )
+    assert dry["ok"] and dry["dry_run"] and dry["applied"] is False and dry["changes_count"] == 1
+    assert op_cid in (tmp_path / "harness_library" / "aiops" / "INDEX.md").read_text(encoding="utf-8")
+
+    stale = store.reclassify_candidate_provenance(
+        {op_cid: {"provenance_scope": "evaluation", "evaluation_scope": eval_scope}},
+        dry_run=False,
+        expected_db_sha256="0" * 64,
+    )
+    assert not stale["ok"] and stale["error_code"] == "STALE_DB_HASH"
+
+    applied = store.reclassify_candidate_provenance(
+        {op_cid: {"provenance_scope": "evaluation", "evaluation_scope": eval_scope}},
+        dry_run=False,
+        expected_db_sha256=dry["db_sha256_before"],
+    )
+    assert applied["ok"] and applied["applied"] is True
+    assert op_cid not in (tmp_path / "harness_library" / "aiops" / "INDEX.md").read_text(encoding="utf-8")
+    # Candidate and raw trace are preserved (no data deletion)
+    cand_after = store.get_candidate(op_cid)
+    assert cand_after is not None
+    assert cand_after["provenance_scope"] == "evaluation"
+    assert cand_after["evaluation_scope"] == eval_scope
+    if cand_after.get("raw_trace_path"):
+        assert Path(cand_after["raw_trace_path"]).is_file()
+
+    # Materialize knowledge preserves provenance boundaries on live workspace
+    repo_root = Path(__file__).resolve().parents[1]
+    live_ws = tmp_path / "portal_live"
+    live_ws.mkdir(parents=True, exist_ok=True)
+    mat = materialize_knowledge(repo_root=repo_root, target_data_dir=tmp_path, target_workspace=live_ws, dry_run=False)
+    assert mat["ok"] and mat["applied"]
+    live_agents = (live_ws / "AGENTS.md").read_text(encoding="utf-8")
+    assert f"Lesson_eval_{rnd}" not in live_agents
+    assert op_cid not in live_agents
+
