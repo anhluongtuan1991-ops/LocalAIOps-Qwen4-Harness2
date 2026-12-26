@@ -552,6 +552,26 @@ export function AiopsPpcPage() {
   })
 
   const {
+    data: learningScriptsResp,
+    isLoading: isLearningScriptsLoading,
+    refetch: refetchLearningScripts,
+  } = useQuery({
+    queryKey: ['learning-scripts'],
+    queryFn: () => adminApi.getLearningScripts(),
+    retry: false,
+  })
+
+  const {
+    data: learningResearchResp,
+    isLoading: isLearningResearchLoading,
+    refetch: refetchLearningResearch,
+  } = useQuery({
+    queryKey: ['learning-research'],
+    queryFn: () => adminApi.getLearningResearch(),
+    retry: false,
+  })
+
+  const {
     data: versionData,
   } = useQuery({
     queryKey: ['admin-version-ppc'],
@@ -747,7 +767,7 @@ export function AiopsPpcPage() {
     )
   }, [data?.skills?.discovered, skillSearch])
 
-  const engineMode = data?.ppc_state.mode ?? 'IDLE'
+  const engineMode = data?.ppc_state?.mode ?? 'IDLE'
   const hasHarness2Count =
     typeof data?.harness2_count === 'number' &&
     typeof data?.harness2_total === 'number'
@@ -1771,6 +1791,9 @@ export function AiopsPpcPage() {
                       learningStatus.watcher_progress ??
                       data?.automatic_learning?.watcher_progress
                     }
+                    recoveryRequired={learningStatus.recovery_required}
+                    recoveryError={learningStatus.recovery_error}
+                    lastError={learningStatus.last_watcher_error}
                   />
 
                   {learningStatus.counts_by_lifecycle_state && (
@@ -2185,6 +2208,226 @@ export function AiopsPpcPage() {
                     </button>
                   )}
                 </>
+              )}
+            </div>
+
+            {/* V5: Script Library (/api/learning/scripts) */}
+            <div className='space-y-3 rounded-lg border border-slate-200 bg-white p-4'>
+              <div className='flex flex-wrap items-center justify-between gap-2'>
+                <div>
+                  <h3 className='text-sm font-semibold text-slate-900'>
+                    Kho Script đã xác minh (Script Library ·{' '}
+                    {learningScriptsResp?.ok
+                      ? learningScriptsResp.scripts.length
+                      : learningStatus?.scripts_count ?? 'UNKNOWN'}
+                    )
+                  </h3>
+                  <p className='text-xs text-slate-500'>
+                    Dữ liệu read-only từ <code className='font-mono'>/api/learning/scripts</code> — phân biệt rõ VALIDATED với UNVERIFIED / STALE / MISSING.
+                  </p>
+                </div>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  onClick={() => void refetchLearningScripts()}
+                >
+                  Làm mới
+                </Button>
+              </div>
+
+              {isLearningScriptsLoading ? (
+                <div className='text-xs text-slate-500'>Đang tải danh sách Script...</div>
+              ) : !learningScriptsResp || !learningScriptsResp.ok ? (
+                <div className='rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800'>
+                  Không khả dụng / lỗi tải <code className='font-mono'>/api/learning/scripts</code>:{' '}
+                  {learningScriptsResp?.error ?? 'Chưa có dữ liệu từ Backend (UNKNOWN)'}
+                </div>
+              ) : learningScriptsResp.scripts.length === 0 ? (
+                <div className='rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500'>
+                  Chưa có script nào được ghi nhận trong Script Library (0 mục).
+                </div>
+              ) : (
+                <div className='space-y-2'>
+                  {learningScriptsResp.scripts.map((sc, idx) => {
+                    const st = (sc.status ?? 'UNVERIFIED').toUpperCase()
+                    const isValidated = st === 'VALIDATED'
+                    const badgeCls = isValidated
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                      : st === 'STALE_HASH_MISMATCH' || st === 'STALE' || st === 'MISSING'
+                        ? 'border-amber-200 bg-amber-50 text-amber-800'
+                        : 'border-slate-200 bg-slate-100 text-slate-700'
+                    const evLinks = sc.evidence_links ?? sc.evidence_refs ?? []
+                    return (
+                      <div
+                        key={sc.id ?? sc.script_id ?? sc.path ?? idx}
+                        className='space-y-1.5 rounded-md border border-slate-200 bg-slate-50/50 p-3 text-xs'
+                      >
+                        <div className='flex flex-wrap items-center justify-between gap-2'>
+                          <div className='flex flex-wrap items-center gap-1.5'>
+                            <span className='font-mono font-semibold text-slate-900'>
+                              {sc.title || sc.name || sc.rel_path || sc.path || sc.id || 'Script'}
+                            </span>
+                            <Badge variant='outline' className={`text-[10px] ${badgeCls}`}>
+                              {st}
+                            </Badge>
+                            {sc.version !== undefined && sc.version !== null && (
+                              <Badge variant='outline' className='border-slate-200 bg-white text-[10px] text-slate-600'>
+                                v{String(sc.version)}
+                              </Badge>
+                            )}
+                            {sc.freshness && (
+                              <Badge variant='outline' className='border-slate-200 bg-white text-[10px] text-slate-600'>
+                                {sc.freshness}
+                              </Badge>
+                            )}
+                          </div>
+                          <span className='font-mono text-[10px] text-slate-500'>
+                            test_passed: {sc.test_passed === true ? 'true' : sc.test_passed === false ? 'false' : 'UNKNOWN'}
+                            {typeof sc.exit_code === 'number' ? ` · exit=${sc.exit_code}` : ''}
+                          </span>
+                        </div>
+                        {sc.description && <p className='text-slate-700'>{sc.description}</p>}
+                        <div className='flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[10px] text-slate-500'>
+                          {(sc.path || sc.rel_path) && <span>path: {sc.rel_path ?? sc.path}</span>}
+                          {(sc.executed_sha256 || sc.sha256 || sc.revision) && (
+                            <span>sha256: {(sc.executed_sha256 ?? sc.sha256 ?? sc.revision ?? '').slice(0, 16)}…</span>
+                          )}
+                          {sc.compatibility && (
+                            <span>
+                              compat:{' '}
+                              {typeof sc.compatibility === 'string'
+                                ? sc.compatibility
+                                : JSON.stringify(sc.compatibility)}
+                            </span>
+                          )}
+                        </div>
+                        {evLinks.length > 0 && (
+                          <div className='text-[10px] text-slate-600'>
+                            Bằng chứng: <span className='font-mono'>{evLinks.join(', ')}</span>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* V5: Research Library (/api/learning/research) */}
+            <div className='space-y-3 rounded-lg border border-slate-200 bg-white p-4'>
+              <div className='flex flex-wrap items-center justify-between gap-2'>
+                <div>
+                  <h3 className='text-sm font-semibold text-slate-900'>
+                    Kho Nghiên cứu (Research Library ·{' '}
+                    {learningResearchResp?.ok
+                      ? learningResearchResp.research.length
+                      : learningStatus?.research_notes_count ?? 'UNKNOWN'}
+                    )
+                  </h3>
+                  <p className='text-xs text-slate-500'>
+                    Dữ liệu read-only từ <code className='font-mono'>/api/learning/research</code> — nguồn, claims đã kiểm chứng, độ tươi (freshness) và mức độ không chắc chắn.
+                  </p>
+                </div>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  onClick={() => void refetchLearningResearch()}
+                >
+                  Làm mới
+                </Button>
+              </div>
+
+              {isLearningResearchLoading ? (
+                <div className='text-xs text-slate-500'>Đang tải danh sách Research...</div>
+              ) : !learningResearchResp || !learningResearchResp.ok ? (
+                <div className='rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800'>
+                  Không khả dụng / lỗi tải <code className='font-mono'>/api/learning/research</code>:{' '}
+                  {learningResearchResp?.error ?? 'Chưa có dữ liệu từ Backend (UNKNOWN)'}
+                </div>
+              ) : learningResearchResp.research.length === 0 ? (
+                <div className='rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500'>
+                  Chưa có ghi chú nghiên cứu nào trong Research Library (0 mục).
+                </div>
+              ) : (
+                <div className='space-y-2'>
+                  {learningResearchResp.research.map((rn, idx) => {
+                    const st = (rn.status ?? rn.freshness ?? 'UNVERIFIED').toUpperCase()
+                    const isFresh = st === 'FRESH' || st === 'VALIDATED'
+                    const badgeCls = isFresh
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                      : st === 'NEEDS_REVALIDATION' || st === 'STALE' || st === 'MISSING'
+                        ? 'border-amber-200 bg-amber-50 text-amber-800'
+                        : 'border-slate-200 bg-slate-100 text-slate-700'
+                    const sources = rn.sources ?? []
+                    const claims = rn.verified_claims ?? rn.claims ?? []
+                    const evLinks = rn.evidence_links ?? rn.evidence_refs ?? []
+                    return (
+                      <div
+                        key={rn.id ?? rn.note_id ?? rn.title ?? idx}
+                        className='space-y-1.5 rounded-md border border-slate-200 bg-slate-50/50 p-3 text-xs'
+                      >
+                        <div className='flex flex-wrap items-center justify-between gap-2'>
+                          <div className='flex flex-wrap items-center gap-1.5'>
+                            <span className='font-semibold text-slate-900'>
+                              {rn.title || rn.topic || rn.id || 'Research Note'}
+                            </span>
+                            <Badge variant='outline' className={`text-[10px] ${badgeCls}`}>
+                              {st}
+                            </Badge>
+                            {rn.version !== undefined && rn.version !== null && (
+                              <Badge variant='outline' className='border-slate-200 bg-white text-[10px] text-slate-600'>
+                                v{String(rn.version)}
+                              </Badge>
+                            )}
+                            {typeof rn.freshness_ttl_days === 'number' && (
+                              <Badge variant='outline' className='border-slate-200 bg-white text-[10px] text-slate-600'>
+                                TTL: {rn.freshness_ttl_days}d
+                              </Badge>
+                            )}
+                          </div>
+                          {(rn.sha256 || rn.revision) && (
+                            <span className='font-mono text-[10px] text-slate-500'>
+                              rev: {(rn.sha256 ?? rn.revision ?? '').slice(0, 16)}…
+                            </span>
+                          )}
+                        </div>
+                        {sources.length > 0 && (
+                          <div className='text-[11px] text-slate-700'>
+                            Nguồn ({sources.length}):{' '}
+                            {sources
+                              .map((s) => (typeof s === 'string' ? s : s.title || s.url || ''))
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </div>
+                        )}
+                        {claims.length > 0 && (
+                          <div className='text-[11px] text-slate-700'>
+                            Claims ({claims.length}):{' '}
+                            {claims
+                              .map((c) => (typeof c === 'string' ? c : c.claim || ''))
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </div>
+                        )}
+                        {rn.uncertainty && (
+                          <div className='text-[11px] text-amber-800'>
+                            Giới hạn / Uncertainty:{' '}
+                            {Array.isArray(rn.uncertainty)
+                              ? rn.uncertainty.join('; ')
+                              : rn.uncertainty}
+                          </div>
+                        )}
+                        {evLinks.length > 0 && (
+                          <div className='text-[10px] text-slate-600'>
+                            Bằng chứng: <span className='font-mono'>{evLinks.join(', ')}</span>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
               )}
             </div>
           </TabsContent>
@@ -2886,6 +3129,9 @@ export function AiopsPpcPage() {
                       learningStatus?.watcher_progress ??
                       data?.automatic_learning?.watcher_progress
                     }
+                    recoveryRequired={learningStatus?.recovery_required}
+                    recoveryError={learningStatus?.recovery_error}
+                    lastError={learningStatus?.last_watcher_error}
                   />
 
                   <div className='flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-1.5'>

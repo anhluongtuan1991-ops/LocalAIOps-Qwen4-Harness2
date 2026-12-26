@@ -1,7 +1,7 @@
 import { Badge } from '@/components/ui/badge'
 import type { WatcherProgressInfo } from '@/mocks/admin-fixtures'
 
-function formatDuration(sec?: number): string {
+function formatDuration(sec?: number | null): string {
   if (typeof sec !== 'number' || !Number.isFinite(sec) || sec <= 0) return '—'
   const rounded = Math.round(sec)
   if (rounded < 60) return `${rounded}s`
@@ -31,18 +31,32 @@ const STATE_BADGE: Record<string, { label: string; className: string }> = {
     label: 'Đang đánh giá vận dụng (assessment)',
     className: 'border-violet-200 bg-violet-50 text-violet-700',
   },
+  all_backoff: {
+    label: 'Tạm giãn (Backoff)',
+    className: 'border-amber-200 bg-amber-50 text-amber-800',
+  },
+  deferred_pending: {
+    label: 'Hoãn chờ xử lý (Deferred)',
+    className: 'border-amber-200 bg-amber-50 text-amber-800',
+  },
   error: {
     label: 'Lỗi Watcher',
     className: 'border-rose-200 bg-rose-50 text-rose-700',
   },
 }
 
-export function WatcherProgressBar({ wp }: { wp: WatcherProgressInfo | null | undefined }) {
+export function WatcherProgressBar({
+  wp,
+  recoveryRequired,
+  recoveryError,
+  lastError,
+}: {
+  wp: WatcherProgressInfo | null | undefined
+  recoveryRequired?: boolean | null
+  recoveryError?: string | null
+  lastError?: string | null
+}) {
   if (!wp) return null
-  const pct =
-    typeof wp.percent === 'number' && Number.isFinite(wp.percent)
-      ? Math.max(0, Math.min(100, wp.percent))
-      : 0
   const st = wp.state ?? 'idle'
   const badge = STATE_BADGE[st] ?? {
     label: st,
@@ -54,6 +68,30 @@ export function WatcherProgressBar({ wp }: { wp: WatcherProgressInfo | null | un
     st === 'running_assessment' ||
     st === 'yielding_to_chat'
 
+  const hasOpenWork =
+    (wp.pending_count ?? 0) > 0 ||
+    (wp.retry_count ?? 0) > 0 ||
+    (wp.deferred_count ?? 0) > 0 ||
+    (wp.remaining_sessions ?? 0) > 0
+
+  const rawPct =
+    typeof wp.percent === 'number' && Number.isFinite(wp.percent)
+      ? Math.max(0, Math.min(100, wp.percent))
+      : null
+  // Never display a false 100% completion while pending/retry/deferred work remains.
+  const displayPct = rawPct !== null && rawPct >= 100 && hasOpenWork ? 99.9 : rawPct
+
+  const etaDisplay =
+    wp.eta_status === 'UNKNOWN'
+      ? 'UNKNOWN (chưa đủ dữ liệu)'
+      : typeof wp.eta_seconds === 'number' && wp.eta_seconds > 0
+        ? `~${formatDuration(wp.eta_seconds)}`
+        : isActive || st === 'all_backoff' || st === 'deferred_pending'
+          ? 'UNKNOWN'
+          : '—'
+
+  const effectiveLastError = lastError ?? wp.last_error ?? null
+
   return (
     <div className='space-y-1.5 rounded-md border border-slate-200 bg-white p-2.5 text-[11px]'>
       <div className='flex flex-wrap items-center justify-between gap-2'>
@@ -62,9 +100,22 @@ export function WatcherProgressBar({ wp }: { wp: WatcherProgressInfo | null | un
           <Badge variant='outline' className={`text-[10px] ${badge.className}`}>
             {badge.label}
           </Badge>
+          {typeof recoveryRequired === 'boolean' && (
+            <Badge
+              variant='outline'
+              className={`text-[10px] ${
+                recoveryRequired
+                  ? 'border-amber-200 bg-amber-50 text-amber-800'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+              }`}
+            >
+              {recoveryRequired ? 'Cần phục hồi (recovery_required)' : 'Phục hồi: OK'}
+            </Badge>
+          )}
         </div>
         <span className='font-mono text-[11px] font-semibold text-slate-800'>
-          {pct.toFixed(1)}% ({wp.processed_sessions ?? 0}/{wp.eligible_sessions ?? wp.total_sessions ?? 0} phiên)
+          {displayPct !== null ? `${displayPct.toFixed(1)}%` : 'Chưa đo'} (
+          {wp.processed_sessions ?? '—'}/{wp.eligible_sessions ?? wp.total_sessions ?? '—'} phiên)
         </span>
       </div>
 
@@ -73,30 +124,42 @@ export function WatcherProgressBar({ wp }: { wp: WatcherProgressInfo | null | un
           className={`h-full transition-all duration-300 ${
             st === 'error'
               ? 'bg-rose-500'
-              : isActive
-                ? 'bg-sky-500'
-                : 'bg-emerald-500'
+              : st === 'all_backoff' || st === 'deferred_pending'
+                ? 'bg-amber-500'
+                : isActive
+                  ? 'bg-sky-500'
+                  : 'bg-emerald-500'
           }`}
-          style={{ width: `${pct}%` }}
+          style={{ width: `${displayPct ?? 0}%` }}
         />
       </div>
 
       <div className='flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[10px] text-slate-600'>
+        <div className='flex flex-wrap items-center gap-x-2.5 gap-y-0.5'>
+          <span>
+            Chờ: <strong>{wp.pending_count ?? wp.remaining_sessions ?? '—'}</strong>
+          </span>
+          <span>
+            Thử lại: <strong>{wp.retry_count ?? wp.transient_retry_count ?? '—'}</strong>
+          </span>
+          <span>
+            Hoãn: <strong>{wp.deferred_count ?? wp.deferred_error_count ?? '—'}</strong>
+          </span>
+          <span>
+            Lỗi: <strong>{wp.failed_count ?? '—'}</strong>
+          </span>
+          <span>
+            Thành công: <strong>{wp.success_count ?? '—'}</strong>
+          </span>
+          <span>
+            Không có bài học: <strong>{wp.no_learning_count ?? '—'}</strong>
+          </span>
+          {typeof wp.busy_skipped_sessions === 'number' && wp.busy_skipped_sessions > 0 && (
+            <span>· Bỏ qua bận: {wp.busy_skipped_sessions}</span>
+          )}
+        </div>
         <span>
-          Còn lại: <strong>{wp.remaining_sessions ?? 0}</strong>
-          {typeof wp.busy_skipped_sessions === 'number' && wp.busy_skipped_sessions > 0
-            ? ` · Bỏ qua bận: ${wp.busy_skipped_sessions}`
-            : ''}
-        </span>
-        <span>
-          ETA:{' '}
-          <strong>
-            {typeof wp.eta_seconds === 'number' && wp.eta_seconds > 0
-              ? `~${formatDuration(wp.eta_seconds)}`
-              : isActive
-                ? 'Đang tính...'
-                : '—'}
-          </strong>
+          ETA: <strong>{etaDisplay}</strong>
           {typeof wp.current_elapsed_seconds === 'number' && wp.current_elapsed_seconds > 0
             ? ` · Đã chạy: ${formatDuration(wp.current_elapsed_seconds)}`
             : ''}
@@ -108,6 +171,13 @@ export function WatcherProgressBar({ wp }: { wp: WatcherProgressInfo | null | un
           Phiên đang xử lý: <strong>{wp.current_session_title || wp.current_session_id}</strong>
           {wp.current_session_title && wp.current_session_id ? ` (${wp.current_session_id})` : ''}
           {wp.current_stage ? ` · stage: ${wp.current_stage}` : ''}
+        </div>
+      )}
+
+      {(effectiveLastError || recoveryError) && (
+        <div className='rounded border border-rose-200 bg-rose-50 px-2 py-1 font-mono text-[10px] text-rose-800'>
+          {effectiveLastError && <div>Lỗi gần nhất: {effectiveLastError}</div>}
+          {recoveryError && <div>Lỗi phục hồi: {recoveryError}</div>}
         </div>
       )}
     </div>

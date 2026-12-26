@@ -2455,6 +2455,9 @@ function KnowledgeTraceTabView({
         {(learningStatus?.watcher_progress || automaticLearning?.watcher_progress) && (
           <WatcherProgressBar
             wp={learningStatus?.watcher_progress ?? automaticLearning?.watcher_progress}
+            recoveryRequired={learningStatus?.recovery_required}
+            recoveryError={learningStatus?.recovery_error}
+            lastError={learningStatus?.last_watcher_error}
           />
         )}
         <div className='text-[11px] text-slate-500'>

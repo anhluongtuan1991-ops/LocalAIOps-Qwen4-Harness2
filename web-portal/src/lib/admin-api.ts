@@ -145,7 +145,12 @@ export interface LearningStatusResponse {
   application_assessments_count?: number
   recovery_required?: boolean
   recovery_error?: string | null
+  last_agents_refresh_error?: string | null
+  last_agents_refresh_status?: string | null
   last_watcher_error?: string | null
+  per_session_errors?: Record<string, unknown>
+  scripts_count?: number
+  research_notes_count?: number
   watcher_progress?: WatcherProgressInfo | null
   context_capability?: ContextCapabilityInfo | null
   admission_policy?: {
@@ -156,6 +161,71 @@ export interface LearningStatusResponse {
     knowledge_verification_required?: boolean
     never_auto_promote_unverified?: boolean
   }
+  http_status?: number
+  error?: string | null
+}
+
+export interface LearningScriptEntry {
+  id?: string
+  script_id?: string
+  title?: string | null
+  name?: string | null
+  path?: string | null
+  rel_path?: string | null
+  description?: string | null
+  version?: string | number | null
+  compatibility?: string | Record<string, unknown> | null
+  status?: string | null
+  sha256?: string | null
+  executed_sha256?: string | null
+  current_sha256?: string | null
+  revision?: string | null
+  freshness?: string | null
+  test_passed?: boolean | null
+  exit_code?: number | null
+  invocation?: string | null
+  command?: string | null
+  evidence_links?: string[] | null
+  evidence_refs?: string[] | null
+  source_session_id?: string | null
+  created_at?: string | null
+  updated_at?: string | null
+  audit_history?: Array<Record<string, unknown>> | null
+}
+
+export interface LearningScriptsResponse {
+  ok: boolean
+  scripts: LearningScriptEntry[]
+  http_status?: number
+  error?: string | null
+}
+
+export interface LearningResearchEntry {
+  id?: string
+  note_id?: string
+  title?: string | null
+  topic?: string | null
+  version?: string | number | null
+  status?: string | null
+  freshness?: string | null
+  freshness_ttl_days?: number | null
+  sha256?: string | null
+  revision?: string | null
+  sources?: Array<string | { url?: string; title?: string; verified?: boolean }> | null
+  verified_claims?: Array<string | { claim?: string; evidence?: string }> | null
+  claims?: Array<string | { claim?: string; evidence?: string }> | null
+  uncertainty?: string | string[] | null
+  applicability?: string | string[] | null
+  evidence_links?: string[] | null
+  evidence_refs?: string[] | null
+  source_session_id?: string | null
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface LearningResearchResponse {
+  ok: boolean
+  research: LearningResearchEntry[]
   http_status?: number
   error?: string | null
 }
@@ -2560,6 +2630,76 @@ export const adminApi = {
       return {
         ok: false,
         error: e instanceof Error ? e.message : 'Lỗi kết nối /api/learning/status',
+      }
+    }
+  },
+
+  async getLearningScripts(): Promise<LearningScriptsResponse | null> {
+    if (IS_ROUND_A_MOCK) return null
+    try {
+      const res = await fetch('/api/learning/scripts', {
+        headers: { Accept: 'application/json' },
+      })
+      const raw = (await res.json().catch(() => null)) as Record<
+        string,
+        unknown
+      > | null
+      if (!res.ok || !raw || raw.ok !== true) {
+        return {
+          ok: false,
+          scripts: [],
+          http_status: res.status,
+          error:
+            (raw && typeof raw.error === 'string' && raw.error) ||
+            `HTTP ${res.status}`,
+        }
+      }
+      return {
+        ok: true,
+        scripts: Array.isArray(raw.scripts)
+          ? (raw.scripts as LearningScriptEntry[])
+          : [],
+      }
+    } catch (e) {
+      return {
+        ok: false,
+        scripts: [],
+        error: e instanceof Error ? e.message : 'Lỗi kết nối /api/learning/scripts',
+      }
+    }
+  },
+
+  async getLearningResearch(): Promise<LearningResearchResponse | null> {
+    if (IS_ROUND_A_MOCK) return null
+    try {
+      const res = await fetch('/api/learning/research', {
+        headers: { Accept: 'application/json' },
+      })
+      const raw = (await res.json().catch(() => null)) as Record<
+        string,
+        unknown
+      > | null
+      if (!res.ok || !raw || raw.ok !== true) {
+        return {
+          ok: false,
+          research: [],
+          http_status: res.status,
+          error:
+            (raw && typeof raw.error === 'string' && raw.error) ||
+            `HTTP ${res.status}`,
+        }
+      }
+      return {
+        ok: true,
+        research: Array.isArray(raw.research)
+          ? (raw.research as LearningResearchEntry[])
+          : [],
+      }
+    } catch (e) {
+      return {
+        ok: false,
+        research: [],
+        error: e instanceof Error ? e.message : 'Lỗi kết nối /api/learning/research',
       }
     }
   },

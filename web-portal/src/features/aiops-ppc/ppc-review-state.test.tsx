@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { adminApi } from '@/lib/admin-api'
 import type { HarnessState } from '@/mocks/admin-fixtures'
+import { WatcherProgressBar } from '@/components/watcher-progress-bar'
 import { AiopsPpcPage, resolveSkillsDiscoveryDisplay } from './index'
 
 const SHA_1 =
@@ -454,5 +455,103 @@ describe('AiopsPpcPage K4-FINAL-CLOSURE component gates', () => {
       text: 'Không khả dụng',
       state: 'unavailable',
     })
+  })
+
+  it('V5 WatcherProgressBar displays backoff/deferred states, ETA UNKNOWN, never false 100%, and recovery/last error', async () => {
+    const screen = await render(
+      <WatcherProgressBar
+        wp={{
+          state: 'all_backoff',
+          eligible_sessions: 67,
+          processed_sessions: 10,
+          pending_count: 50,
+          retry_count: 5,
+          deferred_count: 2,
+          failed_count: 1,
+          success_count: 8,
+          no_learning_count: 1,
+          percent: 100,
+          eta_status: 'UNKNOWN',
+          eta_seconds: null,
+        }}
+        recoveryRequired={true}
+        recoveryError='checkpoint_corrupt'
+        lastError='strata_timeout_900s'
+      />
+    )
+
+    await expect.element(screen.getByText('Tạm giãn (Backoff)')).toBeVisible()
+    await expect.element(screen.getByText('Cần phục hồi (recovery_required)')).toBeVisible()
+    await expect.element(screen.getByText('UNKNOWN (chưa đủ dữ liệu)')).toBeVisible()
+    expect(screen.container.textContent).not.toContain('100.0%')
+    await expect.element(screen.getByText(/Lỗi gần nhất: strata_timeout_900s/)).toBeVisible()
+    await expect.element(screen.getByText(/Lỗi phục hồi: checkpoint_corrupt/)).toBeVisible()
+  })
+
+  it('V5 Script & Research Libraries render VALIDATED/FRESH vs UNVERIFIED/STALE_HASH_MISMATCH/NEEDS_REVALIDATION and API errors', async () => {
+    vi.spyOn(adminApi, 'getHarnessState').mockResolvedValue(buildState())
+    vi.spyOn(adminApi, 'getLearningStatus').mockResolvedValue({
+      ok: true,
+      scripts_count: 2,
+      research_notes_count: 2,
+    })
+    vi.spyOn(adminApi, 'getLearningCandidates').mockResolvedValue({ ok: true, candidates: [] })
+    vi.spyOn(adminApi, 'getLearningRetrievalEvidence').mockResolvedValue({ ok: true, items: [] })
+    vi.spyOn(adminApi, 'getLearningScripts').mockResolvedValue({
+      ok: true,
+      scripts: [
+        {
+          id: 'scr_1',
+          title: 'pg_health.py',
+          status: 'VALIDATED',
+          version: '1.0',
+          test_passed: true,
+          exit_code: 0,
+          executed_sha256: 'abcdef1234567890abcdef',
+          evidence_links: ['ses_1'],
+        },
+        {
+          id: 'scr_2',
+          title: 'unverified_tool.py',
+          status: 'STALE_HASH_MISMATCH',
+          test_passed: null,
+        },
+      ],
+    })
+    vi.spyOn(adminApi, 'getLearningResearch').mockResolvedValue({
+      ok: true,
+      research: [
+        {
+          id: 'res_1',
+          title: 'PG16 WAL Tuning',
+          status: 'FRESH',
+          freshness_ttl_days: 7,
+          sources: ['https://postgresql.org/docs'],
+          verified_claims: ['wal_compression reduces I/O'],
+          uncertainty: 'Depends on workload',
+        },
+        {
+          id: 'res_2',
+          title: 'Old Kernel Note',
+          status: 'NEEDS_REVALIDATION',
+        },
+      ],
+    })
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <SidebarProvider>
+          <AiopsPpcPage />
+        </SidebarProvider>
+      </QueryClientProvider>
+    )
+
+    await expect.element(screen.getByText('pg_health.py')).toBeVisible()
+    await expect.element(screen.getByText('VALIDATED', { exact: true })).toBeVisible()
+    await expect.element(screen.getByText('STALE_HASH_MISMATCH', { exact: true })).toBeVisible()
+    await expect.element(screen.getByText('PG16 WAL Tuning')).toBeVisible()
+    await expect.element(screen.getByText('FRESH', { exact: true })).toBeVisible()
+    await expect.element(screen.getByText('NEEDS_REVALIDATION', { exact: true })).toBeVisible()
   })
 })

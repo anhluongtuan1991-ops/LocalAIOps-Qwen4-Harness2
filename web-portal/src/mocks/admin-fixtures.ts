@@ -173,6 +173,8 @@ export interface WatcherProgressInfo {
     | 'yielding_to_chat'
     | 'running_reflection'
     | 'running_assessment'
+    | 'all_backoff'
+    | 'deferred_pending'
     | 'error'
     | string
   total_sessions?: number
@@ -180,16 +182,26 @@ export interface WatcherProgressInfo {
   eligible_sessions?: number
   processed_sessions?: number
   remaining_sessions?: number
-  percent?: number
+  pending_count?: number
+  retry_count?: number
+  deferred_count?: number
+  failed_count?: number
+  success_count?: number
+  no_learning_count?: number
+  percent?: number | null
   current_session_id?: string | null
   current_session_title?: string | null
   current_stage?: string | null
   current_started_at?: string | null
-  current_elapsed_seconds?: number
-  last_duration_seconds?: number
-  avg_duration_seconds?: number
-  eta_seconds?: number
+  current_elapsed_seconds?: number | null
+  last_duration_seconds?: number | null
+  avg_duration_seconds?: number | null
+  eta_seconds?: number | null
+  eta_status?: 'UNKNOWN' | 'MEASURED' | string | null
   updated_at?: string | null
+  deferred_error_count?: number
+  transient_retry_count?: number
+  last_error?: string | null
 }
 
 export interface ReflectionStatusInfo {
