@@ -145,9 +145,73 @@ def _require_str_list(obj: dict[str, Any], key: str) -> list[str]:
     return [x.strip() for x in val if x.strip()]
 
 
-def _extract_json_object(raw_text: str) -> dict[str, Any]:
-    """Parse a JSON object from model output (handles optional ```json fences)."""
-    txt = (raw_text or "").strip()
+def _strip_trailing_commas_outside_strings(txt: str) -> str:
+    """Remove trailing commas before '}' or ']' ONLY outside JSON string literals."""
+    out: list[str] = []
+    in_str = False
+    esc = False
+    n = len(txt)
+    i = 0
+    while i < n:
+        ch = txt[i]
+        if in_str:
+            out.append(ch)
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            out.append(ch)
+            i += 1
+            continue
+        if ch == ",":
+            j = i + 1
+            while j < n and txt[j] in " \t\r\n":
+                j += 1
+            if j < n and txt[j] in "}]":
+                i += 1
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _strip_think_outside_json(txt: str) -> str:
+    """Strip <think>...</think> reasoning blocks ONLY outside JSON string literals."""
+    out: list[str] = []
+    in_str = False
+    esc = False
+    n = len(txt)
+    i = 0
+    while i < n:
+        if not in_str and txt.startswith("<think>", i):
+            end_idx = txt.find("</think>", i + 7)
+            if end_idx != -1:
+                i = end_idx + 8
+                continue
+        ch = txt[i]
+        out.append(ch)
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        i += 1
+    return "".join(out)
+
+
+def _extract_json_object(raw_text: str, *, expected_keys: tuple[str, ...] | None = None) -> dict[str, Any]:
+    """Parse an outer JSON object from model output without mutating string contents."""
+    txt = _strip_think_outside_json((raw_text or "").strip()).strip()
     if txt.startswith("```"):
         lines = txt.splitlines()
         if lines and lines[0].startswith("```"):
@@ -155,18 +219,41 @@ def _extract_json_object(raw_text: str) -> dict[str, Any]:
         if lines and lines[-1].strip() == "```":
             lines = lines[:-1]
         txt = "\n".join(lines).strip()
-    try:
-        obj = json.loads(txt)
-        if isinstance(obj, dict):
-            return obj
-    except Exception:
-        pass
-    start = txt.find("{")
-    end = txt.rfind("}")
-    if start != -1 and end > start:
-        obj = json.loads(txt[start : end + 1])
-        if isinstance(obj, dict):
-            return obj
+    cleaned_full = _strip_trailing_commas_outside_strings(txt)
+    for candidate in (txt, cleaned_full):
+        try:
+            obj = json.loads(candidate)
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            pass
+    decoder = json.JSONDecoder()
+    candidates: list[tuple[int, dict[str, Any]]] = []
+    for source in (txt, cleaned_full):
+        idx = 0
+        while idx < len(source):
+            pos = source.find("{", idx)
+            if pos == -1:
+                break
+            try:
+                obj, end_pos = decoder.raw_decode(source, pos)
+                if isinstance(obj, dict):
+                    candidates.append((end_pos - pos, obj))
+                    idx = max(pos + 1, end_pos)
+                    continue
+            except Exception:
+                pass
+            idx = pos + 1
+        if candidates:
+            break
+    if candidates:
+        if expected_keys:
+            matching = [c for c in candidates if any(k in c[1] for k in expected_keys)]
+            if matching:
+                matching.sort(key=lambda c: c[0], reverse=True)
+                return matching[0][1]
+        candidates.sort(key=lambda c: c[0], reverse=True)
+        return candidates[0][1]
     raise ValueError("Model output did not contain a valid JSON object")
 
 
@@ -178,6 +265,7 @@ def _validate_model_invocation_output(
     inv: dict[str, Any],
     *,
     required_list_key: str | None = None,
+    expected_keys: tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     """Validate model invocation did not truncate/cancel, has valid finish_reason, and returned a non-empty JSON object."""
     raw_fr = inv.get("finish_reason") if "finish_reason" in inv else inv.get("finish")
@@ -190,7 +278,7 @@ def _validate_model_invocation_output(
         raise ValueError(f"Model output truncated or incomplete (finish_reason={finish})")
     if finish and finish not in ("stop", "tool_calls", "end_turn"):
         raise ValueError(f"Unexpected model finish_reason={finish}")
-    obj = _extract_json_object(inv.get("content") or "")
+    obj = _extract_json_object(inv.get("content") or "", expected_keys=expected_keys)
     if not obj:
         raise ValueError("Invalid or empty chunk model output")
     if required_list_key is not None:
@@ -763,14 +851,15 @@ def model_reflect_session(
         "Strict types required: "
         "`should_learn` (boolean true/false, NEVER string), "
         "`category` (one of: " + ", ".join(LEARNING_CATEGORIES) + "), "
-        "`title` (string), `cue` (string), "
+        "`title` (string), "
+        "`cue` (string: write as generalized semantic problem-domain triggers, symptoms, tools, and synonyms so future paraphrased or cross-host tasks match — NEVER phrase as 'được yêu cầu...' or tie to one test prompt), "
         "`applicability_conditions` (array of strings), "
         "`generalized_lesson` (string), "
         "`ephemeral_observations` (array of strings for volatile PIDs/timestamps/counts), "
-        "`evidence_citations` (array of {\"msg_id\": string, \"tool\": string, \"claim\": string, \"verified_by_output\": boolean}), "
+        "`evidence_citations` (array of {\"msg_id\": string (MUST be an exact msg_id from trace_chunk), \"tool\": string, \"claim\": string, \"verified_by_output\": boolean}), "
         "`semantic_relation` (\"unique\"|\"duplicate\"|\"supersedes\"|\"contradicts\"), "
         "`target_id` (string or null), `relation_reason` (string). "
-        "If `correction_feedback` is provided, revise the lesson to remove or fix any unsupported claims using ONLY facts proven in the trace."
+        "If `correction_feedback` is provided, revise the lesson to fix any schema/citation/verification issues using ONLY exact msg_ids and facts proven in the trace."
     )
     catalog_view = _build_full_catalog_view(existing_catalog)
     eff_chunk_chars = _compute_effective_chunk_chars(
@@ -865,9 +954,58 @@ def model_reflect_session(
                     "prompt_tokens": inv.get("prompt_tokens", 0),
                     "completion_tokens": inv.get("completion_tokens", 0),
                     "elapsed_s": inv.get("elapsed_s", 0.0),
+                    "finish_reason": inv.get("finish_reason"),
+                    "raw_output": inv.get("content"),
                 }
             )
-            final_parsed = _validate_model_invocation_output(inv)
+            try:
+                expected_k = ("should_learn",) if is_last else ("chunk_findings",)
+                final_parsed = _validate_model_invocation_output(inv, expected_keys=expected_k)
+            except ValueError as parse_err:
+                if isinstance(parse_err, OutputLengthExceededError):
+                    raise
+                invocations[-1]["parse_error"] = str(parse_err)
+                repair_sys = (
+                    "Repair the malformed JSON output below into a SINGLE valid JSON object matching the exact schema "
+                    "(keys: should_learn, title, category, cue, applicability_conditions, generalized_lesson, "
+                    "evidence_citations, semantic_relation, target_id). "
+                    "Ground every field strictly in the original evidence provided. Return ONLY valid JSON."
+                )
+                repair_inv, rep_b = _invoke_model_with_budget(
+                    model_caller,
+                    [
+                        {"role": "system", "content": repair_sys},
+                        {
+                            "role": "user",
+                            "content": json.dumps(
+                                {
+                                    "error": str(parse_err),
+                                    "raw_output": inv.get("content") or "",
+                                    "original_evidence": u_payload,
+                                },
+                                ensure_ascii=False,
+                            ),
+                        },
+                    ],
+                    stage="reflection_json_repair",
+                )
+                invocations.append(
+                    {
+                        "stage": "reflection_json_repair",
+                        "request_id": repair_inv.get("request_id"),
+                        "model": repair_inv.get("model"),
+                        "input_sha256": _sha256_text(str(inv.get("content") or "")),
+                        "preflight_tokens": rep_b.get("tokens"),
+                        "token_count_mode": rep_b.get("mode"),
+                        "prompt_tokens": repair_inv.get("prompt_tokens", 0),
+                        "completion_tokens": repair_inv.get("completion_tokens", 0),
+                        "elapsed_s": repair_inv.get("elapsed_s", 0.0),
+                        "finish_reason": repair_inv.get("finish_reason"),
+                        "raw_output": repair_inv.get("content"),
+                    }
+                )
+                inv = repair_inv
+                final_parsed = _validate_model_invocation_output(repair_inv, expected_keys=expected_k)
             succeeded_chunks.append(chunk)
             viewed_chars += len(chunk_str)
             chunks_viewed += 1
@@ -980,9 +1118,9 @@ def model_reflect_session(
     return {
         "eligible": True,
         "session_id": session_id,
-        "session_title": title[:200],
+        "session_title": title,
         "category": category,
-        "cue": cue[:240],
+        "cue": cue,
         "applicability_conditions": applicability,
         "generalized_lesson": generalized_lesson,
         "ephemeral_observations": ephemeral_obs,
@@ -1781,21 +1919,32 @@ class AutoLearningStore:
 
             self_correction_attempted = False
             initial_verification = None
-            if schema_ok and not ver_res["knowledge_verified"]:
+            initial_invocations = list((reflection.get("provenance") or {}).get("invocations") or [])
+            if (not schema_ok) or (schema_ok and not ver_res["knowledge_verified"]):
                 self_correction_attempted = True
                 initial_verification = ver_res
+                fb = (
+                    {
+                        "schema_error": schema_reason,
+                        "valid_msg_ids": sorted(valid_msg_ids),
+                        "note": "Fix schema or citation msg_id using ONLY exact msg_ids from valid_msg_ids.",
+                    }
+                    if not schema_ok
+                    else {
+                        "verification_reason": ver_res["verification_reason"],
+                        "unsupported_claims": ver_res["unsupported_claims"],
+                    }
+                )
                 revised = model_reflect_session(
                     session_id,
                     messages,
                     session_title=session_title,
                     existing_catalog=existing_catalog,
-                    correction_feedback={
-                        "verification_reason": ver_res["verification_reason"],
-                        "unsupported_claims": ver_res["unsupported_claims"],
-                    },
+                    correction_feedback=fb,
                     max_chunk_chars=self.max_chunk_chars,
                     model_caller=self.model_caller,
                 )
+                rev_invs = list((revised.get("provenance") or {}).get("invocations") or revised.get("invocations") or [])
                 if revised.get("eligible"):
                     rev_msg_ids = set(revised.pop("valid_msg_ids", []))
                     rev_schema_ok, rev_schema_reason = validate_candidate_schema(revised, rev_msg_ids)
@@ -1805,6 +1954,10 @@ class AutoLearningStore:
                         ver_res = model_verify_knowledge(
                             reflection, messages, max_chunk_chars=self.max_chunk_chars, model_caller=self.model_caller
                         )
+                (reflection.setdefault("provenance", {}))["repair_history"] = {
+                    "initial_invocations": initial_invocations,
+                    "revised_invocations": rev_invs,
+                }
 
             with self._lock:
                 state = self._load()
@@ -2076,6 +2229,7 @@ class AutoLearningStore:
                 cand["lifecycle_state"] = _compute_lifecycle_state(cand)
                 self._save(state)
                 self._commit_tx()
+                self._sync_admitted_registries(cand)
                 from .knowledge_sync import refresh_portal_agents_pointers
                 ref_res = refresh_portal_agents_pointers(self.data_dir, auto_learning_store=self)
                 self.last_agents_refresh_status = ref_res
@@ -2084,6 +2238,154 @@ class AutoLearningStore:
             except Exception as exc:
                 self._rollback_tx()
                 return {"ok": False, "error_code": "ADMISSION_ROLLBACK", "error": f"{type(exc).__name__}: {exc}"}
+
+    def _sync_admitted_registries(self, cand: dict[str, Any]) -> None:
+        """Wire F03 script & F05 research registries automatically upon candidate admission."""
+        try:
+            from .knowledge_sync import register_research_note, register_validated_script
+        except Exception:
+            return
+        try:
+            if cand.get("category") == "research" or cand.get("sources"):
+                sources = [str(s).strip() for s in (cand.get("sources") or []) if str(s).strip()]
+                if not sources:
+                    sources = [f"session:{cand.get('session_id')}#{c.get('msg_id')}" for c in (cand.get("evidence_citations") or []) if isinstance(c, dict)]
+                register_research_note(
+                    self.data_dir,
+                    topic=str(cand.get("session_title") or cand.get("candidate_id") or "research"),
+                    cue=str(cand.get("cue") or ""),
+                    sources=sources or [str(cand.get("admitted_path") or "")],
+                    verified_claims=[str(cand.get("generalized_lesson") or "")],
+                    applicability_conditions=list(cand.get("applicability_conditions") or []),
+                    uncertainty=list(cand.get("ephemeral_observations") or []),
+                    version=f"{cand.get('version', 1)}.0.0",
+                )
+        except Exception:
+            pass
+        try:
+            prov = cand.get("provenance") or {}
+            tp = Path(str(prov.get("lossless_trace_path") or "")) if prov.get("lossless_trace_path") else None
+            if tp and tp.is_file():
+                msgs = json.loads(tp.read_text(encoding="utf-8"))
+                written_py: dict[str, str] = {}
+                for m in msgs if isinstance(msgs, list) else []:
+                    for p in m.get("parts") or []:
+                        if p.get("type") != "tool":
+                            continue
+                        tool_n = str(p.get("tool") or "")
+                        st = p.get("state") or {}
+                        if st.get("status") != "completed":
+                            continue
+                        inp = st.get("input") or {}
+                        if tool_n in ("write", "edit"):
+                            fp = str(inp.get("filePath") or "")
+                            if fp.endswith(".py") and "/scratch/" in fp.replace("\\", "/"):
+                                written_py[Path(fp).name] = fp
+                        elif tool_n in ("bash", "exec-rw", "exec-ro") and written_py:
+                            cmd = str(inp.get("command") or "")
+                            out = str(st.get("output") or "")
+                            if "Traceback" in out or "EXIT=1" in out or "SyntaxError" in out:
+                                continue
+                            for sname, sfp in list(written_py.items()):
+                                if sname in cmd and Path(sfp).is_file():
+                                    register_validated_script(
+                                        self.data_dir,
+                                        Path(sfp),
+                                        cue=str(cand.get("cue") or sname),
+                                        source_session_id=str(cand.get("session_id") or ""),
+                                        test_command=cmd[:200],
+                                        test_passed=True,
+                                        test_output_sha256=_sha256_text(out),
+                                    )
+        except Exception:
+            pass
+
+    def audit_historical_recoverability(self) -> dict[str, Any]:
+        """F01 read-only audit: inspect existing candidates for legacy truncation and trace recoverability without overwriting."""
+        with self._lock:
+            state = self._load()
+        cands = state.get("candidates") or {}
+        findings: list[dict[str, Any]] = []
+        for cid, c in cands.items():
+            if not isinstance(c, dict):
+                continue
+            title = str(c.get("session_title") or "")
+            cue = str(c.get("cue") or "")
+            prov = c.get("provenance") or {}
+            trace_p = Path(str(prov.get("lossless_trace_path") or "")) if prov.get("lossless_trace_path") else None
+            has_trace = bool(trace_p and trace_p.is_file())
+            invs = prov.get("invocations") or []
+            has_raw_inv = any(isinstance(iv, dict) and bool(iv.get("raw_output")) for iv in invs)
+            findings.append(
+                {
+                    "candidate_id": cid,
+                    "title_len": len(title),
+                    "cue_len": len(cue),
+                    "possible_legacy_title_cap": len(title) == 200,
+                    "possible_legacy_cue_cap": len(cue) == 240,
+                    "lossless_trace_available": has_trace,
+                    "raw_invocation_preserved": has_raw_inv,
+                    "recoverable": has_trace,
+                }
+            )
+        return {
+            "total_candidates": len(findings),
+            "possible_legacy_truncated": sum(1 for f in findings if f["possible_legacy_title_cap"] or f["possible_legacy_cue_cap"]),
+            "recoverable_count": sum(1 for f in findings if f["recoverable"]),
+            "items": findings,
+        }
+
+    def reconcile_admission_library(self, *, repair_index: bool = False) -> dict[str, Any]:
+        """Reconcile ADMITTED candidates against harnesses/<id>/EXPERIENCE.md and INDEX.md; optional non-destructive index repair."""
+        with self._lock:
+            state = self._load()
+            cands = state.get("candidates") or {}
+            idx_path = self.library_root / "INDEX.md"
+            idx_txt = idx_path.read_text(encoding="utf-8", errors="replace") if idx_path.is_file() else ""
+            missing_artifacts: list[str] = []
+            missing_from_index: list[str] = []
+            hash_mismatches: list[str] = []
+            repaired_index: list[str] = []
+            for cid, c in cands.items():
+                if not isinstance(c, dict):
+                    continue
+                if c.get("admission_status") != "ADMITTED" or c.get("stale_flag"):
+                    continue
+                exp_p = self.library_root / "harnesses" / cid / "EXPERIENCE.md"
+                if not exp_p.is_file():
+                    missing_artifacts.append(cid)
+                    continue
+                disk_sha = _sha256_bytes(exp_p.read_bytes())
+                exp_sha = c.get("admitted_sha256") or c.get("verified_artifact_sha256")
+                if exp_sha and disk_sha != exp_sha:
+                    hash_mismatches.append(cid)
+                    continue
+                header = f"## `harnesses/{cid}/`"
+                if header not in idx_txt:
+                    if repair_index:
+                        cat = str(c.get("category") or "operational_experience")
+                        cue = str(c.get("cue") or c.get("session_title") or cid).strip()
+                        entry = (
+                            f"\n{header}\n"
+                            f"- harness: `harnesses/{cid}/EXPERIENCE.md` — {cat} v1\n"
+                            f"- why:     `harnesses/{cid}/EXPERIENCE.md`\n"
+                            f"- cue:     {cue}\n"
+                        )
+                        idx_txt = idx_txt.rstrip() + "\n" + entry
+                        repaired_index.append(cid)
+                    else:
+                        missing_from_index.append(cid)
+            if repair_index and repaired_index:
+                tmp = idx_path.with_name(f".INDEX.tmp.{os.getpid()}")
+                tmp.write_text(idx_txt, encoding="utf-8")
+                tmp.replace(idx_path)
+            return {
+                "ok": not missing_artifacts and not hash_mismatches and (not missing_from_index or bool(repaired_index)),
+                "missing_artifacts": missing_artifacts,
+                "missing_from_index": missing_from_index,
+                "hash_mismatches": hash_mismatches,
+                "repaired_index": repaired_index,
+            }
 
     def assess_session_retrievals(self, session_id: str, messages: list[dict[str, Any]], *, session_title: str = "") -> list[dict[str, Any]]:
         """C01 & C06: Persistent assessment keyed by (session, msg, part/call, artifact) with CRLF-safe provenance."""

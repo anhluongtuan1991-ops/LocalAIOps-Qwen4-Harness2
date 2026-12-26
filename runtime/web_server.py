@@ -1221,10 +1221,21 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 summary["context_capability"] = get_runtime_context_capability()
                 summary["watcher_progress"] = get_watcher_progress()
+                from runtime.knowledge_sync import discover_research_notes, discover_validated_scripts
+                summary["scripts_count"] = len(discover_validated_scripts(DEFAULT_DATA_DIR))
+                summary["research_notes_count"] = len(discover_research_notes(DEFAULT_DATA_DIR))
                 summary["contract_version"] = "v2.1"
                 self._send_json(200, {"ok": True, **summary})
             except Exception as exc:
                 self._send_json(500, {"ok": False, "error_code": "LEARNING_METADATA_CORRUPT", "error": str(exc)})
+            return
+        if path == "/api/learning/scripts":
+            from runtime.knowledge_sync import discover_validated_scripts
+            self._send_json(200, {"ok": True, "scripts": discover_validated_scripts(DEFAULT_DATA_DIR)})
+            return
+        if path == "/api/learning/research":
+            from runtime.knowledge_sync import discover_research_notes
+            self._send_json(200, {"ok": True, "research": discover_research_notes(DEFAULT_DATA_DIR)})
             return
         if path == "/api/learning/candidates":
             qs = urllib.parse.parse_qs(parsed.query)
@@ -1958,6 +1969,52 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, {"ok": True, "session_id": sid, "assessments": items})
                 return
 
+            if path == "/api/learning/requeue-deferred":
+                body = self._read_json() or {}
+                sid_filter = str(body.get("session_id") or "").strip() or None
+                res = requeue_deferred_sessions(sid_filter)
+                self._send_json(200, res)
+                return
+
+            if path == "/api/learning/scripts/register":
+                body = self._read_json() or {}
+                from runtime.knowledge_sync import register_validated_script
+                sp = Path(str(body.get("script_path") or ""))
+                res = register_validated_script(
+                    DEFAULT_DATA_DIR,
+                    sp,
+                    cue=str(body.get("cue") or sp.name),
+                    version=str(body.get("version") or "1.0.0"),
+                    compatibility=list(body.get("compatibility") or ["python>=3.10"]),
+                    source_session_id=str(body.get("source_session_id") or ""),
+                    test_command=str(body.get("test_command") or ""),
+                    test_passed=bool(body.get("test_passed")),
+                    test_output_sha256=str(body.get("test_output_sha256") or ""),
+                )
+                if res.get("ok"):
+                    refresh_portal_agents_pointers(DEFAULT_DATA_DIR, auto_learning_store=AUTO_LEARNING_STORE)
+                self._send_json(200 if res.get("ok") else 400, res)
+                return
+
+            if path == "/api/learning/research/register":
+                body = self._read_json() or {}
+                from runtime.knowledge_sync import register_research_note
+                res = register_research_note(
+                    DEFAULT_DATA_DIR,
+                    topic=str(body.get("topic") or ""),
+                    cue=str(body.get("cue") or ""),
+                    sources=list(body.get("sources") or []),
+                    verified_claims=list(body.get("verified_claims") or []),
+                    applicability_conditions=list(body.get("applicability_conditions") or []),
+                    uncertainty=list(body.get("uncertainty") or []),
+                    freshness_ttl_days=int(body.get("freshness_ttl_days") or 30),
+                    version=str(body.get("version") or "1.0.0"),
+                )
+                if res.get("ok"):
+                    refresh_portal_agents_pointers(DEFAULT_DATA_DIR, auto_learning_store=AUTO_LEARNING_STORE)
+                self._send_json(200 if res.get("ok") else 400, res)
+                return
+
             self._send_json(404, {"error": "not_found", "message": f"Route not found: {path}"})
         except Exception as exc:
             self._send_json(400, {"ok": False, "error": f"{type(exc).__name__}: {exc}", "message": str(exc)})
@@ -2004,6 +2061,12 @@ LEARNING_WATCHER_PROGRESS: dict[str, Any] = {
     "eligible_sessions": 0,
     "processed_sessions": 0,
     "remaining_sessions": 0,
+    "pending_count": 0,
+    "retry_count": 0,
+    "deferred_count": 0,
+    "failed_count": 0,
+    "success_count": 0,
+    "no_learning_count": 0,
     "percent": 0.0,
     "current_session_id": None,
     "current_session_title": None,
@@ -2012,6 +2075,7 @@ LEARNING_WATCHER_PROGRESS: dict[str, Any] = {
     "last_duration_seconds": None,
     "avg_duration_seconds": None,
     "eta_seconds": None,
+    "eta_status": "UNKNOWN",
     "updated_at": None,
 }
 
@@ -2036,146 +2100,377 @@ def _set_watcher_progress(**kwargs: Any) -> None:
         LEARNING_WATCHER_PROGRESS["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _auto_learning_watcher() -> None:
-    """Background watcher: yields to active chat/Strata slots, isolates per-session errors, uses revision checkpoints."""
+def _watcher_state_path() -> Path:
+    return DEFAULT_DATA_DIR / "auto_learning" / "watcher_state.json"
+
+
+def _load_durable_watcher_state() -> dict[str, Any]:
+    p = _watcher_state_path()
+    if not p.is_file():
+        return {"sessions": {}}
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+        if isinstance(d, dict) and isinstance(d.get("sessions"), dict):
+            return d
+    except Exception:
+        pass
+    return {"sessions": {}}
+
+
+def _save_durable_watcher_state(state: dict[str, Any]) -> None:
+    p = _watcher_state_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(f".watcher_state.json.tmp.{os.getpid()}")
+    tmp.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(p)
+
+
+def _is_transient_watcher_error(exc: Exception) -> bool:
+    import urllib.error as _ue
+
+    if isinstance(exc, (TimeoutError, ConnectionError, OSError)):
+        return True
+    if isinstance(exc, _ue.URLError) and not isinstance(exc, _ue.HTTPError):
+        return True
+    msg = str(exc).lower()
+    return "timed out" in msg or "connection" in msg
+
+
+def requeue_deferred_sessions(session_id: str | None = None) -> dict[str, Any]:
+    """Explicit recovery path: requeue deferred_error sessions for retry instead of permanent silent skip."""
+    durable = _load_durable_watcher_state()
+    sess_meta: dict[str, dict[str, Any]] = durable.setdefault("sessions", {})
+    requeued: list[str] = []
+    for k_sid, rec in list(sess_meta.items()):
+        if session_id and k_sid != session_id:
+            continue
+        if rec.get("status") in ("deferred_error", "transient_backoff"):
+            rec["status"] = "reflection_done" if rec.get("last_stage") == "assessment" else "requeued"
+            rec["retry_count"] = 0
+            rec["next_retry_at"] = 0.0
+            rec["requeued_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            LEARNING_PER_SESSION_ERRORS.pop(k_sid, None)
+            LEARNING_FAILED_SESSION_REVS.pop(k_sid, None)
+            requeued.append(k_sid)
+    if requeued:
+        _save_durable_watcher_state(durable)
+    return {"ok": True, "requeued_count": len(requeued), "requeued_sessions": requeued}
+
+
+def _record_watcher_failure(
+    sess_meta: dict[str, dict[str, Any]],
+    durable: dict[str, Any],
+    sid: str,
+    trace_sha: str,
+    stage: str,
+    exc: Exception,
+    max_transient_retries: int,
+) -> str:
+    err_str = f"{type(exc).__name__}: {exc}"
+    LEARNING_PER_SESSION_ERRORS[sid] = err_str
+    prev = sess_meta.get(sid) or {}
+    prev_retries = int(prev.get("retry_count") or 0) if prev.get("trace_sha") == trace_sha else 0
+    if _is_transient_watcher_error(exc) and prev_retries < max_transient_retries:
+        next_retries = prev_retries + 1
+        backoff_s = 60 * (3 ** (next_retries - 1))
+        sess_meta[sid] = {
+            "trace_sha": trace_sha,
+            "status": "transient_backoff",
+            "retry_count": next_retries,
+            "next_retry_at": time.time() + backoff_s,
+            "last_stage": stage,
+            "last_error": err_str,
+            "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+        _save_durable_watcher_state(durable)
+        return "transient_backoff"
+    LEARNING_FAILED_SESSION_REVS[sid] = trace_sha
+    sess_meta[sid] = {
+        "trace_sha": trace_sha,
+        "status": "deferred_error",
+        "retry_count": prev_retries,
+        "last_stage": stage,
+        "last_error": err_str,
+        "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    _save_durable_watcher_state(durable)
+    return "deferred_error"
+
+
+def _run_watcher_cycle(
+    oc_url: str,
+    qdir: str,
+    durable: dict[str, Any],
+    inference_durations: list[float],
+    *,
+    max_transient_retries: int = 3,
+    slot_status_fn: Any | None = None,
+) -> str:
     global LAST_LEARNING_WATCHER_ERROR
     import urllib.request as _ur
 
+    _slot_fn = slot_status_fn or _query_strata_slot_status
+    sess_meta: dict[str, dict[str, Any]] = durable.setdefault("sessions", {})
+    slot_st = _slot_fn()
+    if slot_st.get("status") != "measured" or (slot_st.get("running") or 0) > 0 or (slot_st.get("queued") or 0) > 0:
+        _set_watcher_progress(state="yielding_to_chat", current_stage=None)
+        return "yielding_to_chat"
+    _set_watcher_progress(state="scanning", current_stage=None, current_session_id=None, current_session_title=None)
+    with _ur.urlopen(f"{oc_url}/session/status?directory={qdir}", timeout=4) as rs:
+        statuses = json.loads(rs.read().decode("utf-8", errors="replace")) or {}
+    with _ur.urlopen(f"{oc_url}/session?directory={qdir}", timeout=6) as r:
+        sessions = json.loads(r.read().decode("utf-8", errors="replace")) or []
+    if isinstance(sessions, list):
+        sessions = sorted(sessions, key=lambda s: float(((s.get("time") or {}).get("updated") or 0)), reverse=True)
+    else:
+        sessions = []
+
+    eligible = [
+        s for s in sessions
+        if str(s.get("id") or "")
+        and not (isinstance(statuses, dict) and (statuses.get(str(s.get("id") or "")) or {}).get("type") == "busy")
+    ]
+    total_s = len(sessions)
+    elig_n = len(eligible)
+    busy_n = max(0, total_s - elig_n)
+    now_ts = time.time()
+
+    pending_work: list[tuple[str, str, list[dict[str, Any]], str, str]] = []
+    deferred_cnt = 0
+    backoff_cnt = 0
+    failed_cnt = 0
+    success_cnt = 0
+    no_learning_cnt = 0
+
+    for s in eligible:
+        sid = str(s.get("id") or "")
+        stitle = str(s.get("title") or "")[:120]
+        trace_sha: str | None = None
+        slot_now = _slot_fn()
+        if (slot_now.get("running") or 0) > 0 or (slot_now.get("queued") or 0) > 0:
+            _set_watcher_progress(state="yielding_to_chat", current_stage=None)
+            return "yielding_to_chat"
+        try:
+            rec = sess_meta.get(sid) or {}
+            if rec.get("trace_sha") == "__prescan__":
+                if rec.get("status") == "deferred_error":
+                    deferred_cnt += 1
+                    continue
+                if rec.get("status") == "transient_backoff" and float(rec.get("next_retry_at") or 0) > now_ts:
+                    backoff_cnt += 1
+                    continue
+            with _ur.urlopen(f"{oc_url}/session/{urllib.parse.quote(sid, safe='')}/message?directory={qdir}", timeout=6) as rm:
+                msgs = json.loads(rm.read().decode("utf-8", errors="replace")) or []
+            trace_sha = hashlib.sha256(json.dumps(msgs, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+            if rec.get("trace_sha") == trace_sha:
+                if rec.get("status") == "deferred_error":
+                    deferred_cnt += 1
+                    continue
+                if rec.get("status") == "transient_backoff" and float(rec.get("next_retry_at") or 0) > now_ts:
+                    backoff_cnt += 1
+                    continue
+            elif LEARNING_FAILED_SESSION_REVS.get(sid) == trace_sha:
+                deferred_cnt += 1
+                continue
+            needs_ref = AUTO_LEARNING_STORE.needs_reflection(sid, msgs)
+            if needs_ref:
+                pending_work.append((sid, stitle, msgs, trace_sha, "reflection"))
+            elif rec.get("status") in ("reflection_done", "requeued") and rec.get("trace_sha") == trace_sha:
+                start_st = "assessment" if (rec.get("status") == "reflection_done" or rec.get("last_stage") == "assessment") else "reflection"
+                pending_work.append((sid, stitle, msgs, trace_sha, start_st))
+            else:
+                try:
+                    assessed = AUTO_LEARNING_STORE.assess_session_retrievals(sid, msgs, session_title=stitle)
+                    if assessed:
+                        LEARNING_PER_SESSION_ERRORS.pop(sid, None)
+                        if sess_meta.pop(sid, None) is not None:
+                            _save_durable_watcher_state(durable)
+                except Exception as ass_exc:
+                    st_fail = _record_watcher_failure(sess_meta, durable, sid, trace_sha, "assessment", ass_exc, max_transient_retries)
+                    if st_fail == "transient_backoff":
+                        backoff_cnt += 1
+                    else:
+                        deferred_cnt += 1
+                    failed_cnt += 1
+        except Exception as sess_exc:
+            sha_key = trace_sha or "__prescan__"
+            st_fail = _record_watcher_failure(sess_meta, durable, sid, sha_key, "prescan", sess_exc, max_transient_retries)
+            if st_fail == "transient_backoff":
+                backoff_cnt += 1
+            else:
+                deferred_cnt += 1
+            failed_cnt += 1
+
+    work_n = len(pending_work)
+    eta_val: float | None = round((sum(inference_durations) / len(inference_durations)) * work_n, 1) if (inference_durations and work_n > 0) else (0.0 if (work_n == 0 and backoff_cnt == 0 and deferred_cnt == 0) else None)
+    eta_status = "ESTIMATED" if (inference_durations and work_n > 0) else ("DONE" if eta_val == 0.0 else "UNKNOWN")
+    init_pct = 100.0 if (work_n == 0 and backoff_cnt == 0 and deferred_cnt == 0) else 0.0
+    _set_watcher_progress(
+        total_sessions=total_s,
+        busy_skipped_sessions=busy_n,
+        eligible_sessions=work_n,
+        processed_sessions=0,
+        remaining_sessions=work_n,
+        pending_count=work_n,
+        retry_count=backoff_cnt,
+        deferred_count=deferred_cnt,
+        failed_count=failed_cnt,
+        success_count=success_cnt,
+        no_learning_count=no_learning_cnt,
+        deferred_error_count=deferred_cnt,
+        transient_retry_count=backoff_cnt,
+        percent=init_pct,
+        eta_seconds=eta_val,
+        eta_status=eta_status,
+    )
+
+    interrupted = False
+    for idx, (sid, stitle, msgs, trace_sha, start_stage) in enumerate(pending_work):
+        slot_now = _slot_fn()
+        if (slot_now.get("running") or 0) > 0 or (slot_now.get("queued") or 0) > 0:
+            _set_watcher_progress(state="yielding_to_chat", current_stage=None)
+            interrupted = True
+            break
+        cur_stage = start_stage
+        try:
+            t0 = time.monotonic()
+            if start_stage == "reflection":
+                _set_watcher_progress(
+                    state="running_reflection",
+                    current_session_id=sid,
+                    current_session_title=stitle,
+                    current_stage="reflection",
+                    current_started_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                )
+                rec_res = AUTO_LEARNING_STORE.record_from_session(sid, msgs, session_title=stitle)
+                if rec_res.get("eligible") is False and rec_res.get("ok") is not False:
+                    no_learning_cnt += 1
+                elif rec_res.get("ok"):
+                    success_cnt += 1
+                sess_meta[sid] = {
+                    "trace_sha": trace_sha,
+                    "status": "reflection_done",
+                    "last_stage": "reflection",
+                    "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                }
+                _save_durable_watcher_state(durable)
+            cur_stage = "assessment"
+            _set_watcher_progress(
+                state="running_assessment",
+                current_session_id=sid,
+                current_session_title=stitle,
+                current_stage="assessment",
+                current_started_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            )
+            AUTO_LEARNING_STORE.assess_session_retrievals(sid, msgs, session_title=stitle)
+            dur = round(time.monotonic() - t0, 1)
+            inference_durations.append(dur)
+            if len(inference_durations) > 20:
+                inference_durations.pop(0)
+            avg_dur = round(sum(inference_durations) / len(inference_durations), 1)
+            rem = max(0, work_n - (idx + 1))
+            _set_watcher_progress(
+                last_duration_seconds=dur,
+                avg_duration_seconds=avg_dur,
+                eta_seconds=round(avg_dur * rem, 1) if rem > 0 else 0.0,
+                eta_status="ESTIMATED" if rem > 0 else "DONE",
+            )
+            LEARNING_PER_SESSION_ERRORS.pop(sid, None)
+            LEARNING_FAILED_SESSION_REVS.pop(sid, None)
+            sess_meta[sid] = {
+                "trace_sha": trace_sha,
+                "status": "completed",
+                "last_stage": "assessment",
+                "duration_s": dur,
+                "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            }
+            _save_durable_watcher_state(durable)
+        except Exception as sess_exc:
+            failed_cnt += 1
+            st_fail = _record_watcher_failure(sess_meta, durable, sid, trace_sha, cur_stage, sess_exc, max_transient_retries)
+            if st_fail == "transient_backoff":
+                backoff_cnt += 1
+            else:
+                deferred_cnt += 1
+
+        done_n = idx + 1
+        rem_n = max(0, work_n - done_n)
+        pct = round((done_n / work_n) * 100.0, 1) if work_n > 0 else 100.0
+        _set_watcher_progress(
+            processed_sessions=done_n,
+            remaining_sessions=rem_n,
+            pending_count=rem_n,
+            retry_count=backoff_cnt,
+            deferred_count=deferred_cnt,
+            failed_count=failed_cnt,
+            success_count=success_cnt,
+            no_learning_count=no_learning_cnt,
+            deferred_error_count=deferred_cnt,
+            transient_retry_count=backoff_cnt,
+            percent=pct,
+        )
+
+    if interrupted:
+        return "yielding_to_chat"
+
+    final_state = "idle"
+    final_pct = 100.0
+    final_eta: float | None = 0.0
+    final_eta_status = "DONE"
+    if work_n == 0 and backoff_cnt > 0:
+        final_state = "all_backoff"
+        final_pct = 0.0
+        final_eta = None
+        final_eta_status = "UNKNOWN"
+    elif work_n == 0 and deferred_cnt > 0:
+        final_state = "deferred_pending"
+        final_pct = 0.0
+        final_eta = None
+        final_eta_status = "UNKNOWN"
+    _set_watcher_progress(
+        state=final_state,
+        current_session_id=None,
+        current_session_title=None,
+        current_stage=None,
+        current_started_at=None,
+        remaining_sessions=0,
+        pending_count=0,
+        retry_count=backoff_cnt,
+        deferred_count=deferred_cnt,
+        failed_count=failed_cnt,
+        success_count=success_cnt,
+        no_learning_count=no_learning_cnt,
+        percent=final_pct,
+        eta_seconds=final_eta,
+        eta_status=final_eta_status,
+    )
+    LAST_LEARNING_WATCHER_ERROR = None
+    return final_state
+
+
+def _auto_learning_watcher() -> None:
+    """Background watcher: durable revision-scoped queue, transient backoff, chat priority, and accurate telemetry."""
+    global LAST_LEARNING_WATCHER_ERROR
     oc_url = os.environ.get("OPENCODE_SERVE_URL", "http://127.0.0.1:4096").rstrip("/")
     ws_dir = str(DEFAULT_DATA_DIR / "workspace" / "portal_live")
     qdir = urllib.parse.quote(ws_dir, safe="")
     inference_durations: list[float] = []
+    durable = _load_durable_watcher_state()
+    sess_meta: dict[str, dict[str, Any]] = durable.setdefault("sessions", {})
+    # Hydrate per-session error map for /api/learning/status observability
+    for k_sid, rec in sess_meta.items():
+        if rec.get("status") in ("deferred_error", "transient_backoff") and rec.get("last_error"):
+            LEARNING_PER_SESSION_ERRORS[k_sid] = str(rec["last_error"])
+
     while True:
         try:
-            # MD-07: Prioritize active user chat & 3-session parallel workloads
-            slot_st = _query_strata_slot_status()
-            if slot_st.get("status") != "measured" or (slot_st.get("running") or 0) > 0 or (slot_st.get("queued") or 0) > 0:
-                _set_watcher_progress(state="yielding_to_chat", current_stage=None)
+            st = _run_watcher_cycle(oc_url, qdir, durable, inference_durations, max_transient_retries=3)
+            if st == "yielding_to_chat":
                 time.sleep(10)
                 continue
-            _set_watcher_progress(state="scanning", current_stage=None, current_session_id=None, current_session_title=None)
-            with _ur.urlopen(f"{oc_url}/session/status?directory={qdir}", timeout=4) as rs:
-                statuses = json.loads(rs.read().decode("utf-8", errors="replace")) or {}
-            with _ur.urlopen(f"{oc_url}/session?directory={qdir}", timeout=6) as r:
-                sessions = json.loads(r.read().decode("utf-8", errors="replace")) or []
-            if isinstance(sessions, list):
-                sessions = sorted(sessions, key=lambda s: float(((s.get("time") or {}).get("updated") or 0)), reverse=True)
-            else:
-                sessions = []
-
-            eligible = [
-                s for s in sessions
-                if str(s.get("id") or "")
-                and not (isinstance(statuses, dict) and (statuses.get(str(s.get("id") or "")) or {}).get("type") == "busy")
-            ]
-            total_s = len(sessions)
-            elig_n = len(eligible)
-            busy_n = max(0, total_s - elig_n)
-
-            # Pre-scan quickly (no LLM calls) to find ONLY sessions that actually need reflection or assessment
-            pending_work: list[tuple[str, str, list[dict[str, Any]], str, bool]] = []
-            for s in eligible:
-                sid = str(s.get("id") or "")
-                stitle = str(s.get("title") or "")[:120]
-                slot_now = _query_strata_slot_status()
-                if (slot_now.get("running") or 0) > 0 or (slot_now.get("queued") or 0) > 0:
-                    _set_watcher_progress(state="yielding_to_chat", current_stage=None)
-                    pending_work = []
-                    break
-                try:
-                    with _ur.urlopen(f"{oc_url}/session/{urllib.parse.quote(sid, safe='')}/message?directory={qdir}", timeout=6) as rm:
-                        msgs = json.loads(rm.read().decode("utf-8", errors="replace")) or []
-                    trace_sha = hashlib.sha256(json.dumps(msgs, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
-                    if LEARNING_FAILED_SESSION_REVS.get(sid) == trace_sha:
-                        continue
-                    needs_ref = AUTO_LEARNING_STORE.needs_reflection(sid, msgs)
-                    if needs_ref:
-                        pending_work.append((sid, stitle, msgs, trace_sha, True))
-                    else:
-                        # Fast local check: only runs LLM if there are unassessed harness_library reads
-                        assessed = AUTO_LEARNING_STORE.assess_session_retrievals(sid, msgs, session_title=stitle)
-                        if assessed:
-                            LEARNING_PER_SESSION_ERRORS.pop(sid, None)
-                except Exception as sess_exc:
-                    LEARNING_PER_SESSION_ERRORS[sid] = f"{type(sess_exc).__name__}: {sess_exc}"
-                    if "trace_sha" in locals():
-                        LEARNING_FAILED_SESSION_REVS[sid] = trace_sha
-
-            work_n = len(pending_work)
-            _set_watcher_progress(
-                total_sessions=total_s,
-                busy_skipped_sessions=busy_n,
-                eligible_sessions=work_n,
-                processed_sessions=0,
-                remaining_sessions=work_n,
-                percent=0.0 if work_n > 0 else 100.0,
-                eta_seconds=round((sum(inference_durations) / len(inference_durations)) * work_n, 1) if (inference_durations and work_n > 0) else 0.0,
-            )
-
-            for idx, (sid, stitle, msgs, trace_sha, _needs_ref) in enumerate(pending_work):
-                # Re-check chat priority before reflecting each session
-                slot_now = _query_strata_slot_status()
-                if (slot_now.get("running") or 0) > 0 or (slot_now.get("queued") or 0) > 0:
-                    _set_watcher_progress(state="yielding_to_chat", current_stage=None)
-                    break
-                try:
-                    t0 = time.monotonic()
-                    _set_watcher_progress(
-                        state="running_reflection",
-                        current_session_id=sid,
-                        current_session_title=stitle,
-                        current_stage="reflection",
-                        current_started_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    )
-                    AUTO_LEARNING_STORE.record_from_session(sid, msgs, session_title=stitle)
-                    _set_watcher_progress(
-                        state="running_assessment",
-                        current_session_id=sid,
-                        current_session_title=stitle,
-                        current_stage="assessment",
-                        current_started_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    )
-                    AUTO_LEARNING_STORE.assess_session_retrievals(sid, msgs, session_title=stitle)
-                    dur = round(time.monotonic() - t0, 1)
-                    inference_durations.append(dur)
-                    if len(inference_durations) > 20:
-                        inference_durations.pop(0)
-                    avg_dur = round(sum(inference_durations) / len(inference_durations), 1)
-                    rem = max(0, work_n - (idx + 1))
-                    _set_watcher_progress(
-                        last_duration_seconds=dur,
-                        avg_duration_seconds=avg_dur,
-                        eta_seconds=round(avg_dur * rem, 1) if rem > 0 else 0.0,
-                    )
-                    LEARNING_PER_SESSION_ERRORS.pop(sid, None)
-                    LEARNING_FAILED_SESSION_REVS.pop(sid, None)
-                except Exception as sess_exc:
-                    LEARNING_PER_SESSION_ERRORS[sid] = f"{type(sess_exc).__name__}: {sess_exc}"
-                    LEARNING_FAILED_SESSION_REVS[sid] = trace_sha
-
-                done_n = idx + 1
-                rem_n = max(0, work_n - done_n)
-                pct = round((done_n / work_n) * 100.0, 1) if work_n > 0 else 100.0
-                _set_watcher_progress(
-                    processed_sessions=done_n,
-                    remaining_sessions=rem_n,
-                    percent=pct,
-                )
-
-            _set_watcher_progress(
-                state="idle",
-                current_session_id=None,
-                current_session_title=None,
-                current_stage=None,
-                current_started_at=None,
-                remaining_sessions=0,
-                percent=100.0,
-                eta_seconds=0.0,
-            )
-            LAST_LEARNING_WATCHER_ERROR = None
         except Exception as exc:
             LAST_LEARNING_WATCHER_ERROR = f"{type(exc).__name__}: {exc}"
-            _set_watcher_progress(state="error", current_stage=None, current_started_at=None)
+            _set_watcher_progress(state="error", current_stage=None, current_started_at=None, eta_seconds=None, eta_status="UNKNOWN")
         time.sleep(60)
 
 
