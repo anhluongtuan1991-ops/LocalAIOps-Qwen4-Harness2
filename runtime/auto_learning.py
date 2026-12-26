@@ -2229,6 +2229,7 @@ class AutoLearningStore:
                 cand["lifecycle_state"] = _compute_lifecycle_state(cand)
                 self._save(state)
                 self._commit_tx()
+                self._sync_admitted_registries(cand)
                 from .knowledge_sync import refresh_portal_agents_pointers
                 ref_res = refresh_portal_agents_pointers(self.data_dir, auto_learning_store=self)
                 self.last_agents_refresh_status = ref_res
@@ -2237,6 +2238,67 @@ class AutoLearningStore:
             except Exception as exc:
                 self._rollback_tx()
                 return {"ok": False, "error_code": "ADMISSION_ROLLBACK", "error": f"{type(exc).__name__}: {exc}"}
+
+    def _sync_admitted_registries(self, cand: dict[str, Any]) -> None:
+        """Wire F03 script & F05 research registries automatically upon candidate admission."""
+        try:
+            from .knowledge_sync import register_research_note, register_validated_script
+        except Exception:
+            return
+        try:
+            if cand.get("category") == "research" or cand.get("sources"):
+                sources = [str(s).strip() for s in (cand.get("sources") or []) if str(s).strip()]
+                if not sources:
+                    sources = [f"session:{cand.get('session_id')}#{c.get('msg_id')}" for c in (cand.get("evidence_citations") or []) if isinstance(c, dict)]
+                register_research_note(
+                    self.data_dir,
+                    topic=str(cand.get("session_title") or cand.get("candidate_id") or "research"),
+                    cue=str(cand.get("cue") or ""),
+                    sources=sources or [str(cand.get("admitted_path") or "")],
+                    verified_claims=[str(cand.get("generalized_lesson") or "")],
+                    applicability_conditions=list(cand.get("applicability_conditions") or []),
+                    uncertainty=list(cand.get("ephemeral_observations") or []),
+                    version=f"{cand.get('version', 1)}.0.0",
+                )
+        except Exception:
+            pass
+        try:
+            prov = cand.get("provenance") or {}
+            tp = Path(str(prov.get("lossless_trace_path") or "")) if prov.get("lossless_trace_path") else None
+            if tp and tp.is_file():
+                msgs = json.loads(tp.read_text(encoding="utf-8"))
+                written_py: dict[str, str] = {}
+                for m in msgs if isinstance(msgs, list) else []:
+                    for p in m.get("parts") or []:
+                        if p.get("type") != "tool":
+                            continue
+                        tool_n = str(p.get("tool") or "")
+                        st = p.get("state") or {}
+                        if st.get("status") != "completed":
+                            continue
+                        inp = st.get("input") or {}
+                        if tool_n in ("write", "edit"):
+                            fp = str(inp.get("filePath") or "")
+                            if fp.endswith(".py") and "/scratch/" in fp.replace("\\", "/"):
+                                written_py[Path(fp).name] = fp
+                        elif tool_n in ("bash", "exec-rw", "exec-ro") and written_py:
+                            cmd = str(inp.get("command") or "")
+                            out = str(st.get("output") or "")
+                            if "Traceback" in out or "EXIT=1" in out or "SyntaxError" in out:
+                                continue
+                            for sname, sfp in list(written_py.items()):
+                                if sname in cmd and Path(sfp).is_file():
+                                    register_validated_script(
+                                        self.data_dir,
+                                        Path(sfp),
+                                        cue=str(cand.get("cue") or sname),
+                                        source_session_id=str(cand.get("session_id") or ""),
+                                        test_command=cmd[:200],
+                                        test_passed=True,
+                                        test_output_sha256=_sha256_text(out),
+                                    )
+        except Exception:
+            pass
 
     def audit_historical_recoverability(self) -> dict[str, Any]:
         """F01 read-only audit: inspect existing candidates for legacy truncation and trace recoverability without overwriting."""

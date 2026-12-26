@@ -1221,10 +1221,21 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 summary["context_capability"] = get_runtime_context_capability()
                 summary["watcher_progress"] = get_watcher_progress()
+                from runtime.knowledge_sync import discover_research_notes, discover_validated_scripts
+                summary["scripts_count"] = len(discover_validated_scripts(DEFAULT_DATA_DIR))
+                summary["research_notes_count"] = len(discover_research_notes(DEFAULT_DATA_DIR))
                 summary["contract_version"] = "v2.1"
                 self._send_json(200, {"ok": True, **summary})
             except Exception as exc:
                 self._send_json(500, {"ok": False, "error_code": "LEARNING_METADATA_CORRUPT", "error": str(exc)})
+            return
+        if path == "/api/learning/scripts":
+            from runtime.knowledge_sync import discover_validated_scripts
+            self._send_json(200, {"ok": True, "scripts": discover_validated_scripts(DEFAULT_DATA_DIR)})
+            return
+        if path == "/api/learning/research":
+            from runtime.knowledge_sync import discover_research_notes
+            self._send_json(200, {"ok": True, "research": discover_research_notes(DEFAULT_DATA_DIR)})
             return
         if path == "/api/learning/candidates":
             qs = urllib.parse.parse_qs(parsed.query)
@@ -1963,6 +1974,45 @@ class Handler(BaseHTTPRequestHandler):
                 sid_filter = str(body.get("session_id") or "").strip() or None
                 res = requeue_deferred_sessions(sid_filter)
                 self._send_json(200, res)
+                return
+
+            if path == "/api/learning/scripts/register":
+                body = self._read_json() or {}
+                from runtime.knowledge_sync import register_validated_script
+                sp = Path(str(body.get("script_path") or ""))
+                res = register_validated_script(
+                    DEFAULT_DATA_DIR,
+                    sp,
+                    cue=str(body.get("cue") or sp.name),
+                    version=str(body.get("version") or "1.0.0"),
+                    compatibility=list(body.get("compatibility") or ["python>=3.10"]),
+                    source_session_id=str(body.get("source_session_id") or ""),
+                    test_command=str(body.get("test_command") or ""),
+                    test_passed=bool(body.get("test_passed")),
+                    test_output_sha256=str(body.get("test_output_sha256") or ""),
+                )
+                if res.get("ok"):
+                    refresh_portal_agents_pointers(DEFAULT_DATA_DIR, auto_learning_store=AUTO_LEARNING_STORE)
+                self._send_json(200 if res.get("ok") else 400, res)
+                return
+
+            if path == "/api/learning/research/register":
+                body = self._read_json() or {}
+                from runtime.knowledge_sync import register_research_note
+                res = register_research_note(
+                    DEFAULT_DATA_DIR,
+                    topic=str(body.get("topic") or ""),
+                    cue=str(body.get("cue") or ""),
+                    sources=list(body.get("sources") or []),
+                    verified_claims=list(body.get("verified_claims") or []),
+                    applicability_conditions=list(body.get("applicability_conditions") or []),
+                    uncertainty=list(body.get("uncertainty") or []),
+                    freshness_ttl_days=int(body.get("freshness_ttl_days") or 30),
+                    version=str(body.get("version") or "1.0.0"),
+                )
+                if res.get("ok"):
+                    refresh_portal_agents_pointers(DEFAULT_DATA_DIR, auto_learning_store=AUTO_LEARNING_STORE)
+                self._send_json(200 if res.get("ok") else 400, res)
                 return
 
             self._send_json(404, {"error": "not_found", "message": f"Route not found: {path}"})
