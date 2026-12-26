@@ -232,8 +232,8 @@ def test_v3_infra02_opencode_continue_loop_on_deny(tmp_path: Path):
     ws = tmp_path / "ws"
     ws.mkdir(parents=True, exist_ok=True)
     (ws / "opencode.json").write_text('{"permission":{"bash":{"*":"ask"}}}\n', encoding="utf-8")
-    r1 = ensure_portal_opencode_config(ws)
-    assert r1["ok"] is True and r1["updated"] is True
+    r1 = ensure_portal_opencode_config(ws, oc_url="http://127.0.0.1:19999")
+    assert r1["persisted"] is True and r1["updated"] is True
     cfg = json.loads((ws / "opencode.json").read_text(encoding="utf-8"))
     assert cfg["experimental"]["continue_loop_on_deny"] is True
     assert cfg["permission"]["bash"]["*"] == "ask"
@@ -251,3 +251,71 @@ def test_v3_ui01_file_library_dedup_across_messages(tmp_path: Path):
     assert r1["id"] == r2["id"]
     listed = fl.list_files(session_id="ses_dup")
     assert len(listed) == 1
+
+
+def test_v3_al02_scale_81_and_1000_experiences(tmp_path: Path):
+    for total_n in (81, 1000):
+        d_root = tmp_path / f"scale_{total_n}"
+        ws = d_root / "workspace" / "portal_live"
+        ws.mkdir(parents=True, exist_ok=True)
+        lib = d_root / "harness_library" / "aiops"
+        (lib / "harnesses").mkdir(parents=True, exist_ok=True)
+        store = AutoLearningStore(d_root, auto_admit=True)
+        idx_lines = ["# Library — aiops", ""]
+        cands = {}
+        cats = ("linux_ops", "sql_diag", "network_proxy", "script_debug")
+        for i in range(total_n):
+            eid = f"auto_s{total_n}_{i:04d}"
+            cat = cats[i % len(cats)]
+            exp_d = lib / "harnesses" / eid
+            exp_d.mkdir(parents=True, exist_ok=True)
+            (exp_d / "EXPERIENCE.md").write_text(f"# {eid}\nLesson body {i}\n", encoding="utf-8")
+            cue = f"Full cue for {eid} in {cat} with detail_" + ("Z" * 220)
+            idx_lines.extend([
+                f"## `harnesses/{eid}/`",
+                f"- harness: `harnesses/{eid}/EXPERIENCE.md` — {cat} v1",
+                f"- cue:     {cue}",
+                "",
+            ])
+            cands[eid] = {
+                "candidate_id": eid,
+                "admission_status": "ADMITTED",
+                "lifecycle_state": "ADMITTED",
+                "stale_flag": False,
+                "category": cat,
+                "cue": cue,
+            }
+        (lib / "INDEX.md").write_text("\n".join(idx_lines), encoding="utf-8")
+        st = store._load()
+        st["candidates"] = cands
+        store._save(st)
+        (ws / "AGENTS.md").write_text("# Portal\n", encoding="utf-8")
+
+        res = refresh_portal_agents_pointers(d_root, ws, auto_learning_store=store, inline_limit=80)
+        assert res["ok"] is True
+        assert res["entry_count"] == total_n
+        agents_txt = (ws / "AGENTS.md").read_text(encoding="utf-8")
+        # Bounded inline context (only 80 inline entries, not all 1000)
+        assert agents_txt.count("sha256=") == 80
+        # All entries preserved without truncation across shards
+        total_in_shards = 0
+        for cat in cats:
+            sp = lib / "catalog_shards" / f"{cat}.md"
+            assert sp.is_file()
+            sp_txt = sp.read_text(encoding="utf-8")
+            total_in_shards += sp_txt.count("sha256=")
+        assert total_in_shards == total_n
+        assert f"Full cue for auto_s{total_n}_0000" in (lib / "catalog_shards" / f"{cats[0]}.md").read_text(encoding="utf-8")
+
+
+def test_v3_infra02_patch_error_observable_and_not_silent(tmp_path: Path):
+    from runtime.knowledge_sync import ensure_portal_opencode_config
+
+    ws = tmp_path / "ws_err"
+    ws.mkdir(parents=True, exist_ok=True)
+    (ws / "opencode.json").write_text('{"permission":{"bash":{"*":"ask"}}}\n', encoding="utf-8")
+    res = ensure_portal_opencode_config(ws, oc_url="http://127.0.0.1:19999")
+    assert res["persisted"] is True
+    assert res["live_applied"] is False
+    assert res["live_patch_error"] is not None
+    assert res["ok"] is False

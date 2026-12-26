@@ -1143,6 +1143,7 @@ class Handler(BaseHTTPRequestHandler):
                     },
                     "automatic_learning": auto_learn_summary,
                     "integrity": integrity,
+                    "runtime_config": LAST_OPENCODE_CONFIG_STATUS,
                 },
             )
             return
@@ -1992,6 +1993,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 LAST_LEARNING_WATCHER_ERROR: str | None = None
+LAST_OPENCODE_CONFIG_STATUS: dict[str, Any] | None = None
 LEARNING_PER_SESSION_ERRORS: dict[str, str] = {}
 LEARNING_FAILED_SESSION_REVS: dict[str, str] = {}
 LEARNING_WATCHER_LOCK = threading.Lock()
@@ -2157,7 +2159,7 @@ def _auto_learning_watcher() -> None:
 
 
 def main() -> None:
-    global LAST_LEARNING_WATCHER_ERROR
+    global LAST_LEARNING_WATCHER_ERROR, LAST_OPENCODE_CONFIG_STATUS
     INVENTORY.seed_default_labs(DEFAULT_ENV_CONFIG)
     ensure_default_harness(DEFAULT_DATA_DIR / "harness_active", DEFAULT_DATA_DIR / "workspace")
     ref_res = refresh_portal_agents_pointers(DEFAULT_DATA_DIR, auto_learning_store=AUTO_LEARNING_STORE)
@@ -2165,8 +2167,9 @@ def main() -> None:
         LAST_LEARNING_WATCHER_ERROR = f"AGENTS_REFRESH_ERROR: {ref_res.get('error')}"
         print(LAST_LEARNING_WATCHER_ERROR, flush=True)
     oc_cfg_res = ensure_portal_opencode_config(DEFAULT_DATA_DIR / "workspace" / "portal_live")
-    if not oc_cfg_res.get("ok"):
-        print(f"OPENCODE_CONFIG_REFRESH_ERROR: {oc_cfg_res.get('error')}", flush=True)
+    LAST_OPENCODE_CONFIG_STATUS = oc_cfg_res
+    if not oc_cfg_res.get("ok") or oc_cfg_res.get("live_patch_error"):
+        print(f"OPENCODE_CONFIG_REFRESH_ERROR: {oc_cfg_res}", flush=True)
     if os.environ.get("AIOPS_AUTO_LEARNING_REFLECTION", "1") != "0":
         threading.Thread(target=_auto_learning_watcher, daemon=True, name="auto-learning-watcher").start()
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
