@@ -1,0 +1,3 @@
+Ưu tiên inventory_get/endpoint_exec khi làm việc trên target trong danh mục; bash/read_file/write_file cho thao tác cục bộ và đọc tài liệu/kinh nghiệm; web_fetch cho tra cứu.
+- `INVENTORY_NOT_CONFIGURED` là capability-missing, không phải lỗi input: thử đúng 1 lần rồi chuyển sang bash probe trực tiếp theo các anchor đã kiểm chứng ở LongTermMEMORY.md; không dừng lại, không bịa danh mục, không lặp lại cùng một lệnh lỗi, và ghi rõ trong câu trả lời rằng danh mục chưa cấu hình.
+- `endpoint_exec` theo protocol: SSH → shell command (vd `uname -r`); PostgreSQL/SQL Server → một câu SQL (vd `SELECT version();`); HTTP → method + path. Exit code / row trả về là bằng chứng thật — trích trực tiếp vào báo cáo, không suy đoán số liệu chưa đo.

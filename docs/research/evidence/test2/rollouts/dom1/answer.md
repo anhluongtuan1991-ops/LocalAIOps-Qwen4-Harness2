@@ -1,0 +1,2 @@
+- **Kernel Linux (Infrastructure Lab)**: `5.15.0-181-generic` — đo qua SSH `ep_42d07b7a`, lệnh `uname -r` (exit_code 0); khớp metadata `last_check_detail` (Ubuntu).
+- **PostgreSQL (PostgreSQL Lab)**: `PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1)` — đo qua `ep_c9ae9c17`, `SELECT version();` (1 row); catalogue ghi ngắn "PostgreSQL 14", đo thực tế chi tiết hơn.

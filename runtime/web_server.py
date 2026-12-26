@@ -1,0 +1,931 @@
+"""Fixed-endpoint Vietnamese Web UI & SSE API server for LocalAIOps-Qwen4-Harness2."""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import mimetypes
+import os
+import queue
+import shlex
+import sqlite3
+import subprocess
+import threading
+import time
+import urllib.parse
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from harness2.core.library import Library
+
+from .agent_loop import DEFAULT_DATA_DIR, DEFAULT_ENV_CONFIG, SessionStore, ensure_default_harness
+from .harness_adapter import extract_opencode_errors, extract_opencode_text, run_opencode_native, run_propose_probe_compose
+from .inventory import InventoryStore
+from .strata_client import DEFAULT_STRATA_URL, get_active_model, stream_chat
+from .strata_substrate import STRATA_SURFACE
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+PORT = int(os.environ.get("AIOPS_WEB_PORT", "18000"))
+DEFAULT_OPENCODE_TIMEOUT = int(os.environ.get("AIOPS_OPENCODE_TIMEOUT", "3600"))
+DB_PATH = DEFAULT_DATA_DIR / "data" / "sessions.db"
+CHAT_LIVE_FLAG = DEFAULT_DATA_DIR / "data" / "chat_live_exclusive.flag"
+STORE = SessionStore(DB_PATH)
+INVENTORY = InventoryStore(DB_PATH)
+PPC_STATE: dict[str, Any] = {"running": False, "last_result": None}
+
+
+def is_chat_live_exclusive() -> bool:
+    return os.environ.get("AIOPS_CHAT_LIVE_EXCLUSIVE", "0") == "1" or (DEFAULT_DATA_DIR / "data" / "chat_live_exclusive.flag").is_file()
+
+
+def _safe_contained_file(root_dir: Path, rel_path: str) -> Path | None:
+    """Resolve rel_path under root_dir using path-component containment (blocks sibling prefix & symlinks)."""
+    try:
+        root_resolved = root_dir.resolve(strict=True)
+        rel_clean = urllib.parse.unquote(rel_path).lstrip("/")
+        if not rel_clean:
+            return None
+        candidate = (root_resolved / rel_clean).resolve(strict=True)
+    except (OSError, ValueError):
+        return None
+    if not candidate.is_relative_to(root_resolved) or not candidate.is_file():
+        return None
+    return candidate
+
+
+def _is_admin_mutation_allowed(headers: Any) -> tuple[bool, int, dict[str, Any]]:
+    """Fail-closed admin mutation boundary: always requires configured Owner admin token."""
+    expected_tok = os.environ.get("AIOPS_ADMIN_TOKEN", "").strip()
+    if not expected_tok:
+        tok_file = DEFAULT_DATA_DIR / "secrets" / "admin.token"
+        if tok_file.is_file():
+            try:
+                expected_tok = tok_file.read_text(encoding="utf-8").strip()
+            except OSError:
+                expected_tok = ""
+    if not expected_tok:
+        return False, 403, {
+            "ok": False,
+            "error": "admin_token_not_configured",
+            "message": "Admin token chưa được cấu hình trên máy chủ (fail-closed).",
+        }
+    origin = str(headers.get("Origin") or "").strip()
+    host = str(headers.get("Host") or "").strip()
+    if origin and host:
+        orig_host = urllib.parse.urlparse(origin).netloc
+        if orig_host and orig_host != host:
+            return False, 403, {
+                "ok": False,
+                "error": "cross_origin_forbidden",
+                "message": "Yêu cầu cross-origin không được phép.",
+            }
+    supplied = str(headers.get("X-Admin-Token") or "").strip()
+    if not supplied:
+        auth = str(headers.get("Authorization") or "")
+        if auth.lower().startswith("bearer "):
+            supplied = auth[7:].strip()
+    if not supplied or supplied != expected_tok:
+        return False, 403, {
+            "ok": False,
+            "error": "admin_auth_required",
+            "message": "Thiếu hoặc sai X-Admin-Token quản trị.",
+        }
+    return True, 200, {}
+
+
+def _parse_inventory_sql_command(command: str) -> tuple[str, str] | None:
+    """Extract (endpoint_id, sql) from a single unambiguous runtime.inventory exec/exec-ro/exec-rw command."""
+    cmd = (command or "").strip()
+    if not cmd or "\n" in cmd or "\r" in cmd:
+        return None
+    try:
+        lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        tokens = list(lex)
+    except ValueError:
+        return None
+    shell_ops = {";", "&", "&&", "|", "||", ">", ">>", "<", "<<", "(", ")"}
+    if any(t in shell_ops for t in tokens):
+        return None
+    # Expect exact structure: <python> -m runtime.inventory [--db <path>] (exec|exec-ro|exec-rw) <eid> <sql>
+    if len(tokens) < 6:
+        return None
+    if Path(tokens[0]).name not in ("python", "python3") and not Path(tokens[0]).name.startswith("python3."):
+        return None
+    if tokens[1] != "-m" or tokens[2] != "runtime.inventory":
+        return None
+    idx = 3
+    if idx + 1 < len(tokens) and tokens[idx] == "--db":
+        idx += 2
+    if len(tokens) != idx + 3:
+        return None
+    subcmd, eid, sql = tokens[idx], tokens[idx + 1], tokens[idx + 2]
+    if subcmd not in ("exec", "exec-ro", "exec-rw") or not eid or not sql:
+        return None
+    return eid, sql
+
+
+def enrich_session_details(sid: str) -> dict[str, Any]:
+    """Read-only enrichment of session messages with OpenCode tokens, parts, and tool_calls."""
+    messages = STORE.get_messages(sid)
+    oc_sid = STORE.get_oc_session_id(sid) or sid
+    tokens = {"input": 0, "cache_read": 0, "output": 0, "reasoning": 0}
+    parts_out: list[dict[str, Any]] = []
+    tool_calls: list[dict[str, Any]] = []
+    telemetry_synced = False
+
+    oc_db = DEFAULT_DATA_DIR / "workspace" / "portal_live" / ".ocdata" / "opencode" / "opencode-local.db"
+    if oc_db.is_file():
+        try:
+            with contextlib.closing(sqlite3.connect(f"file:{oc_db}?mode=ro", uri=True)) as conn:
+                msg_rows = conn.execute(
+                    "SELECT id, data FROM message WHERE session_id = ? ORDER BY time_created ASC",
+                    (oc_sid,),
+                ).fetchall()
+                part_rows = conn.execute(
+                    "SELECT id, message_id, data FROM part WHERE session_id = ? ORDER BY time_created ASC",
+                    (oc_sid,),
+                ).fetchall()
+            if msg_rows or part_rows:
+                telemetry_synced = True
+            for _, raw_m in msg_rows:
+                dm = json.loads(raw_m or "{}")
+                if dm.get("role") == "assistant":
+                    tk = dm.get("tokens") or {}
+                    tokens["input"] += int(tk.get("input") or 0)
+                    tokens["cache_read"] += int((tk.get("cache") or {}).get("read") or 0)
+                    tokens["output"] += int(tk.get("output") or 0)
+                    tokens["reasoning"] += int(tk.get("reasoning") or 0)
+            for pid, mid, raw_p in part_rows:
+                dp = json.loads(raw_p or "{}")
+                ptype = str(dp.get("type") or "")
+                if ptype == "tool":
+                    st = dp.get("state") or {}
+                    tc = {
+                        "id": pid,
+                        "message_id": mid,
+                        "tool": dp.get("tool"),
+                        "status": st.get("status"),
+                        "input": st.get("input"),
+                        "output_preview": str(st.get("output") or "")[:4000],
+                        "error": st.get("error"),
+                    }
+                    tool_calls.append(tc)
+                    parts_out.append({"id": pid, "message_id": mid, "type": "tool", **tc})
+                elif ptype in ("text", "reasoning"):
+                    parts_out.append({
+                        "id": pid,
+                        "message_id": mid,
+                        "type": ptype,
+                        "text": str(dp.get("text") or ""),
+                    })
+        except Exception:
+            pass
+
+    if not telemetry_synced and messages:
+        for m in messages:
+            st = m.get("stats") or {}
+            if any(k in st for k in ("tokens_in", "tokens_out", "input", "output", "cache_read", "reasoning")):
+                telemetry_synced = True
+                tokens["input"] += int(st.get("input") or st.get("tokens_in") or 0)
+                tokens["cache_read"] += int(st.get("cache_read") or 0)
+                tokens["output"] += int(st.get("output") or st.get("tokens_out") or 0)
+                tokens["reasoning"] += int(st.get("reasoning") or 0)
+            for tr in (m.get("tool_traces") or []):
+                tool_calls.append(tr)
+
+    return {
+        "session_id": sid,
+        "oc_session_id": oc_sid,
+        "telemetry_synced": telemetry_synced,
+        "tokens": tokens,
+        "tool_calls": tool_calls,
+        "parts": parts_out,
+        "messages": messages,
+    }
+
+
+def collect_admin_status(headers: Any = None) -> dict[str, Any]:
+    import urllib.request
+    exclusive = is_chat_live_exclusive()
+    oc_up = False
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:4096/global/health", timeout=2) as r:
+            oc_up = r.status == 200
+    except Exception:
+        pass
+    strata_up = False
+    try:
+        get_active_model(DEFAULT_STRATA_URL, timeout=2)
+        strata_up = True
+    except Exception:
+        pass
+    owner_verified = bool(headers is not None and _is_admin_mutation_allowed(headers)[0])
+    return {
+        "mode": "chat_live_exclusive" if exclusive else "normal",
+        "chat_live_exclusive": exclusive,
+        "parallel": 1,
+        "opencode_serve_port": 4096,
+        "opencode_serve_up": oc_up,
+        "strata_up": strata_up,
+        "ppc_running": PPC_STATE["running"],
+        "owner_ingress_verified": owner_verified,
+        "status": "busy" if PPC_STATE["running"] else ("idle" if (strata_up and oc_up) else "degraded"),
+    }
+
+
+def collect_version_manifest() -> dict[str, Any]:
+    app_root = Path(__file__).resolve().parent.parent
+    git_sha = "unknown"
+    try:
+        git_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=str(app_root), text=True, timeout=3).strip()
+    except Exception:
+        pass
+    files_sha: dict[str, str] = {}
+    for sub in ("runtime", "web", "harness2/core"):
+        d = app_root / sub
+        if d.is_dir():
+            for p in sorted(d.glob("*")):
+                if p.is_file() and p.suffix in (".py", ".js", ".html", ".css"):
+                    rel = str(p.relative_to(app_root)).replace("\\", "/")
+                    files_sha[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return {"git_sha": git_sha, "app_root": str(app_root), "files_sha256": files_sha}
+
+
+_STRATA_ENGINE_FIELDS = (
+    "model", "max_context", "images", "gen", "version", "context", "kv",
+    "expert_slots", "experts", "expert_cache_mib", "spec", "mtp_max", "lookup",
+    "vram_free_mib", "arena_mib", "pool_workers", "pcie_frac",
+    "conversation_cache_mib", "conversation_cache_slots", "conversation_cache_min_tokens",
+    "prefill_cap", "drafting",
+)
+_STRATA_LIVE_FIELDS = (
+    "state", "queued", "phase", "prompt_tokens", "prompt_read", "prompt_total",
+    "generated", "max_tokens", "elapsed_s", "tok_s", "tok_s_mean",
+    "prefill_tok_s_mean", "reused", "tok_s_window_s",
+)
+_STRATA_CACHE_FIELDS = (
+    "enabled", "budget_mib", "slots", "parked", "bytes", "evictions", "parks",
+    "restores", "last_event", "last_tokens", "last_at", "refused_total",
+    "requests", "requests_reused", "reused_tokens", "prompt_tokens",
+    "last_reused", "last_prompt",
+)
+_STRATA_TOTALS_FIELDS = (
+    "since", "requests", "prompt_tokens", "reused", "output_tokens",
+    "prompt_ms", "decode_ms", "drafts_offered", "drafts_accepted",
+)
+_STRATA_HW_FIELDS = (
+    "gpu_util", "gpu_mem_used", "gpu_mem_total", "gpu_temp", "gpu_power",
+    "gpu_power_limit", "gpu_pcie_gen", "gpu_pcie_gen_max", "gpu_pcie_width",
+    "gpu_pcie_width_max", "gpu_pcie_rx_mb", "gpu_pcie_tx_mb",
+    "cpu", "ram_used", "ram_total", "disk_read_mb", "disk_write_mb",
+    "tok_s", "tok_s_mean", "prefill_tok_s_mean",
+)
+_STRATA_REQ_FIELDS = (
+    "id", "time", "duration_s", "finish", "gen", "prompt_tokens", "reused",
+    "output_tokens", "first_engine_token_s", "prompt_total", "prompt_read",
+    "engine_generated", "prompt_ms", "decode_ms", "decode_tok_s", "hit_rate",
+    "drafts_offered", "drafts_accepted",
+)
+
+
+_STRATA_HW_STATIC_FIELDS = (
+    "gpu_name", "gpu_vram_total_mib", "gpu_count", "gpu_note",
+    "cpu_name", "cores", "threads", "sockets", "numa_nodes", "psutil",
+)
+_STRATA_HISTORY_KEYS = (
+    "gpu_util", "gpu_mem_used", "gpu_temp", "gpu_power", "gpu_pcie_rx_mb",
+    "cpu", "ram_used", "disk_read_mb", "tok_s", "prefill_tok_s_mean",
+)
+
+
+def _is_scalar(val: Any) -> bool:
+    return val is None or isinstance(val, (bool, int, float, str))
+
+
+def _project_dict(obj: Any, fields: tuple[str, ...]) -> dict[str, Any] | None:
+    if not isinstance(obj, dict):
+        return None
+    return {k: obj.get(k) for k in fields if k in obj and _is_scalar(obj.get(k))}
+
+
+def _read_strata_gpu_roles() -> dict[str, Any] | None:
+    cfg_path = Path(os.environ.get("STRATA_LAUNCH_CONFIG", "/home/anhlt/.local/state/strata/launch/compact-64k.json"))
+    if not cfg_path.is_file():
+        return None
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        roles = cfg.get("gpu_roles")
+        cards = cfg.get("gpu_cards")
+        if isinstance(roles, dict):
+            return {
+                "gpu": cfg.get("gpu") if _is_scalar(cfg.get("gpu")) else None,
+                "gpu_roles": {str(k): str(v) for k, v in roles.items() if _is_scalar(v)},
+                "gpu_cards": {str(k): str(v) for k, v in cards.items() if _is_scalar(v)} if isinstance(cards, dict) else None,
+            }
+    except Exception:
+        pass
+    return None
+
+
+def collect_strata_native_metrics(strata_url: str = DEFAULT_STRATA_URL, timeout: int = 3) -> dict[str, Any] | None:
+    """Fetch read-only telemetry from local Strata GET /metrics with strict scalar/shape projection."""
+    import urllib.request
+
+    base = strata_url.rstrip("/")
+    if base.endswith("/v1"):
+        base = base[:-3]
+    try:
+        with urllib.request.urlopen(f"{base}/metrics", timeout=timeout) as r:
+            raw = json.loads(r.read().decode("utf-8", errors="replace"))
+    except Exception:
+        return None
+    if not isinstance(raw, dict):
+        return None
+    reqs = [
+        _project_dict(item, _STRATA_REQ_FIELDS)
+        for item in sorted(
+            [x for x in (raw.get("requests") or []) if isinstance(x, dict)],
+            key=lambda x: float(x.get("time") or 0),
+        )[-10:]
+    ]
+    hist_raw = raw.get("history")
+    hist: dict[str, list[int | float | None]] | None = None
+    if isinstance(hist_raw, dict):
+        hist = {}
+        for k in _STRATA_HISTORY_KEYS:
+            arr = hist_raw.get(k)
+            if isinstance(arr, list):
+                hist[k] = [v for v in arr[-120:] if v is None or (isinstance(v, (int, float)) and not isinstance(v, bool))]
+    elif isinstance(hist_raw, list):
+        # Fallback if an older/custom fixture provides list of scalar dicts
+        hist_list = []
+        for h in hist_raw[-30:]:
+            if isinstance(h, dict):
+                proj = _project_dict(h, ("time", "tok_s", "gpu_temp", "gpu_util", "cpu", "ram_used", "queued"))
+                if proj:
+                    hist_list.append(proj)
+        hist = hist_list  # type: ignore[assignment]
+
+    gpu_cfg = _read_strata_gpu_roles()
+    return {
+        "source": "strata_native_metrics",
+        "time": raw.get("time") if isinstance(raw.get("time"), (int, float)) and not isinstance(raw.get("time"), bool) else None,
+        "engine": _project_dict(raw.get("engine"), _STRATA_ENGINE_FIELDS),
+        "live": _project_dict(raw.get("live"), _STRATA_LIVE_FIELDS),
+        "conversation_cache": _project_dict(raw.get("conversation_cache"), _STRATA_CACHE_FIELDS),
+        "totals": _project_dict(raw.get("totals"), _STRATA_TOTALS_FIELDS),
+        "hardware": _project_dict(raw.get("hardware"), _STRATA_HW_FIELDS),
+        "hardware_static": _project_dict(raw.get("hardware_static"), _STRATA_HW_STATIC_FIELDS),
+        "gpu_config": gpu_cfg,
+        "requests": [r for r in reqs if r is not None],
+        "history": hist,
+    }
+
+
+def collect_telemetry() -> dict[str, Any]:
+    gpus: list[dict[str, Any]] = []
+    try:
+        out = subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=index,name,memory.used,memory.total,temperature.gpu,utilization.gpu", "--format=csv,noheader,nounits"],
+            text=True,
+            timeout=5,
+        ).strip()
+        for line in out.splitlines():
+            p = [x.strip() for x in line.split(",")]
+            gpus.append({
+                "index": int(p[0]),
+                "name": p[1],
+                "vram_used_mib": int(p[2]),
+                "vram_total_mib": int(p[3]),
+                "temp_c": int(p[4]),
+                "util_pct": int(p[5]),
+            })
+    except Exception as exc:
+        gpus.append({"error": str(exc)})
+
+    ram = {}
+    try:
+        mi = {}
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            k, v = line.split(":", 1)
+            mi[k.strip()] = int(v.strip().split()[0])
+        ram = {
+            "total_gib": round(mi["MemTotal"] / (1024 * 1024), 2),
+            "used_gib": round((mi["MemTotal"] - mi["MemAvailable"]) / (1024 * 1024), 2),
+        }
+    except Exception:
+        pass
+
+    strata_model = None
+    strata_ok = False
+    try:
+        strata_model = get_active_model(DEFAULT_STRATA_URL, timeout=3)
+        strata_ok = True
+    except Exception:
+        pass
+
+    strata_metrics = collect_strata_native_metrics(DEFAULT_STRATA_URL, timeout=3)
+    metrics_available = strata_metrics is not None
+    metrics_status = "ok" if metrics_available else ("metrics_unavailable" if strata_ok else "strata_down")
+    return {
+        "strata_ok": strata_ok,
+        "metrics_available": metrics_available,
+        "metrics_status": metrics_status,
+        "model": strata_model,
+        "gpus": gpus,
+        "ram": ram,
+        "ppc_running": PPC_STATE["running"],
+        "strata_metrics": strata_metrics,
+    }
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt: str, *args: Any) -> None:
+        return
+
+    def _send_json(self, code: int, payload: Any) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _read_json(self) -> dict[str, Any]:
+        n = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(n) if n > 0 else b"{}"
+        return json.loads(raw.decode("utf-8"))
+
+    def do_GET(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        qs = urllib.parse.parse_qs(parsed.query)
+
+        if path == "/health":
+            self._send_json(200, {"status": "ok"})
+            return
+        if path in ("/api/status", "/api/admin/status"):
+            self._send_json(200, collect_admin_status(self.headers))
+            return
+        if path == "/api/version":
+            self._send_json(200, collect_version_manifest())
+            return
+        if path == "/api/telemetry":
+            self._send_json(200, collect_telemetry())
+            return
+        if path == "/api/monitor/metrics":
+            m = collect_strata_native_metrics(DEFAULT_STRATA_URL, timeout=3)
+            if m is None:
+                self._send_json(503, {"ok": False, "error": "strata_metrics_unavailable"})
+            else:
+                self._send_json(200, m)
+            return
+        if path == "/api/groups":
+            self._send_json(200, {"groups": INVENTORY.list_groups()})
+            return
+        if path == "/api/systems":
+            self._send_json(
+                200,
+                {
+                    "groups": INVENTORY.list_groups(),
+                    "systems": INVENTORY.list_systems(
+                        search=(qs.get("search") or [""])[0],
+                        group_id=(qs.get("group_id") or [""])[0],
+                        enabled_only=False,
+                    ),
+                },
+            )
+            return
+        if path == "/api/credentials":
+            self._send_json(200, {"credentials": INVENTORY.list_credentials()})
+            return
+        if path == "/api/sessions":
+            self._send_json(200, {"sessions": STORE.list_sessions()})
+            return
+        if path.startswith("/api/sessions/") and path.endswith("/messages"):
+            sid = path.split("/")[3]
+            self._send_json(200, enrich_session_details(sid))
+            return
+        if path == "/api/harness":
+            tree = ensure_default_harness(DEFAULT_DATA_DIR / "harness_active", DEFAULT_DATA_DIR / "workspace")
+            lib = Library(DEFAULT_DATA_DIR / "harness_library", "aiops", STRATA_SURFACE)
+            idx_txt = lib.index.read_text(encoding="utf-8", errors="replace") if lib.exists() else ""
+            ws_files = sorted(
+                str(p.relative_to(DEFAULT_DATA_DIR / "workspace")).replace("\\", "/")
+                for p in (DEFAULT_DATA_DIR / "workspace").rglob("*")
+                if p.is_file() and ".tool_outputs" not in p.parts
+            )[:100]
+            self._send_json(
+                200,
+                {
+                    "files": list(tree.keys()),
+                    "library_index": idx_txt,
+                    "library_entries": lib.entries() if lib.exists() else [],
+                    "workspace_files": ws_files,
+                    "ppc_state": PPC_STATE,
+                },
+            )
+            return
+        if path in ("/api/harness/file", "/api/harness/library/file"):
+            lib_root = DEFAULT_DATA_DIR / "harness_library" / "aiops"
+            sid_q = (qs.get("session_id") or [""])[0].strip()
+            rel_q = (qs.get("rel_path") or qs.get("path") or [""])[0].strip()
+            if sid_q:
+                if "/" in sid_q or "\\" in sid_q or ".." in sid_q:
+                    self._send_json(403, {"ok": False, "error": "forbidden_path"})
+                    return
+                rel_q = f"harnesses/{sid_q}/EXPERIENCE.md"
+            if not rel_q:
+                self._send_json(400, {"ok": False, "error": "missing_session_id_or_rel_path"})
+                return
+            rel_norm = urllib.parse.unquote(rel_q).replace("\\", "/").lstrip("/")
+            for prefix in ("harness_library/aiops/", "aiops/"):
+                if rel_norm.startswith(prefix):
+                    rel_norm = rel_norm[len(prefix):]
+            if ".." in Path(rel_norm).parts or not rel_norm.endswith(".md"):
+                self._send_json(403, {"ok": False, "error": "forbidden_path"})
+                return
+            target = _safe_contained_file(lib_root, rel_norm)
+            if target is None:
+                self._send_json(404, {"ok": False, "error": "file_not_found"})
+                return
+            raw_bytes = target.read_bytes()
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "rel_path": rel_norm,
+                    "content": raw_bytes.decode("utf-8", errors="replace"),
+                    "bytes": len(raw_bytes),
+                    "sha256": hashlib.sha256(raw_bytes).hexdigest(),
+                },
+            )
+            return
+        if path.startswith("/api/files/"):
+            target = _safe_contained_file(DEFAULT_DATA_DIR / "workspace", path[len("/api/files/"):])
+            if target is None:
+                self._send_json(404, {"error": "file_not_found"})
+                return
+            data = target.read_bytes()
+            ctype, _ = mimetypes.guess_type(str(target))
+            self.send_response(200)
+            self.send_header("Content-Type", ctype or "application/octet-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+
+        rel_ui = "index.html" if path == "/" else path.lstrip("/")
+        ui_target = _safe_contained_file(WEB_DIR, rel_ui)
+        if ui_target is None:
+            self._send_json(404, {"error": "not_found"})
+            return
+        data = ui_target.read_bytes()
+        ctype, _ = mimetypes.guess_type(str(ui_target))
+        self.send_response(200)
+        self.send_header("Content-Type", ctype or "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        admin_inventory_routes = (
+            "/api/admin/groups",
+            "/api/admin/systems",
+            "/api/admin/endpoints",
+            "/api/admin/credentials",
+            "/api/admin/sql/inspect",
+        )
+        is_admin_ep_check = path.startswith("/api/admin/endpoints/") and path.endswith("/check")
+        if path in admin_inventory_routes or is_admin_ep_check:
+            path = "/api/" + path[len("/api/admin/"):]
+        try:
+            if path in ("/api/groups", "/api/systems", "/api/endpoints", "/api/credentials", "/api/credentials/rotate", "/api/sql/inspect") or (path.startswith("/api/endpoints/") and path.endswith("/check")):
+                allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
+                if not allowed:
+                    self._send_json(code, err_body)
+                    return
+
+            if path == "/api/sql/inspect":
+                b = self._read_json()
+                eid = str(b.get("endpoint_id") or "").strip()
+                sql = str(b.get("sql") or "").strip()
+                if (not eid or not sql) and b.get("command"):
+                    parsed_cmd = _parse_inventory_sql_command(str(b.get("command") or ""))
+                    if parsed_cmd:
+                        eid, sql = parsed_cmd
+                if not eid or not sql:
+                    self._send_json(400, {"ok": False, "error": "invalid_sql_inspect_request", "message": "Cần endpoint_id + sql hoặc command runtime.inventory hợp lệ."})
+                    return
+                self._send_json(200, INVENTORY.inspect_sql_target(eid, sql))
+                return
+
+            if path == "/api/groups":
+                b = self._read_json()
+                g = INVENTORY.upsert_group(
+                    str(b["name"]),
+                    gid=b.get("id"),
+                    parent_id=b.get("parent_id") or None,
+                    description=str(b.get("description") or ""),
+                    environment=str(b.get("environment") or ""),
+                )
+                self._send_json(200, g)
+                return
+
+            if path == "/api/systems":
+                b = self._read_json()
+                sid = b.get("id") or None
+                s = INVENTORY.create_or_update_system(
+                    sid=sid,
+                    group_id=str(b["group_id"]),
+                    display_name=str(b["display_name"]),
+                    hostname=str(b["hostname"]),
+                    aliases=list(b["aliases"]) if "aliases" in b and b["aliases"] is not None else (None if sid else []),
+                    os_type=str(b["os_type"]) if "os_type" in b and b["os_type"] is not None else (None if sid else ""),
+                    tags=list(b["tags"]) if "tags" in b and b["tags"] is not None else (None if sid else []),
+                    notes=str(b["notes"]) if "notes" in b and b["notes"] is not None else (None if sid else ""),
+                    enabled=bool(b["enabled"]) if "enabled" in b and b["enabled"] is not None else (None if sid else False),
+                )
+                self._send_json(200, s)
+                return
+
+            if path == "/api/endpoints":
+                b = self._read_json()
+                eid = b.get("id") or None
+                ep = INVENTORY.create_or_update_endpoint(
+                    eid=eid,
+                    system_id=str(b["system_id"]),
+                    display_name=str(b["display_name"]),
+                    protocol=str(b["protocol"]),
+                    address=str(b["address"]),
+                    port=int(b["port"]),
+                    database_name=str(b["database_name"]) if "database_name" in b and b["database_name"] is not None else (None if eid else ""),
+                    default_path=str(b["default_path"]) if "default_path" in b and b["default_path"] is not None else (None if eid else ""),
+                    credential_id=b["credential_id"] if "credential_id" in b else (None if eid else None),
+                    preserve_credential=("credential_id" not in b),
+                    enabled=bool(b["enabled"]) if "enabled" in b and b["enabled"] is not None else (None if eid else False),
+                )
+                self._send_json(200, ep)
+                return
+
+            if path.startswith("/api/endpoints/") and path.endswith("/check"):
+                self._read_json()
+                eid = path.split("/")[3]
+                res = INVENTORY.check_endpoint(eid, allow_disabled=True)
+                ep_obj = INVENTORY.get_endpoint(eid)
+                if ep_obj is not None:
+                    self._send_json(200, {**ep_obj, **res})
+                else:
+                    self._send_json(404, {"ok": False, "error": "endpoint_not_found", "message": f"Endpoint {eid} not found"})
+                return
+
+            if path == "/api/credentials":
+                b = self._read_json()
+                c = INVENTORY.create_or_update_credential(
+                    cid=b.get("id"),
+                    label=str(b["label"]),
+                    username=str(b["username"]),
+                    secret_type=str(b.get("secret_type") or "password"),
+                    secret_value=b.get("secret_value"),
+                    metadata=b.get("metadata"),
+                )
+                self._send_json(200, c)
+                return
+
+            if path == "/api/credentials/rotate":
+                self._read_json()
+                info = INVENTORY.rotate_encryption_key()
+                self._send_json(200, {"ok": True, **info})
+                return
+
+            if path == "/api/sessions":
+                body = self._read_json()
+                ses = STORE.create_session(title=str(body.get("title") or "Phiên mới"), domain=str(body.get("domain") or "aiops"))
+                self._send_json(201, ses)
+                return
+
+            if path == "/api/harness/improve":
+                if is_chat_live_exclusive():
+                    self._send_json(
+                        409,
+                        {
+                            "ok": False,
+                            "status": "HOLD",
+                            "error_code": "CHAT_LIVE_EXCLUSIVE",
+                            "error": "PPC (/api/harness/improve) is temporarily on HOLD while Chat Live (:8443) holds exclusive --parallel 1 access.",
+                        },
+                    )
+                    return
+                body = self._read_json()
+                tid = str(body.get("task_id") or f"ppc_{threading.get_ident()}")
+                prompt = str(body.get("prompt") or "").strip()
+                domain = str(body.get("domain") or "aiops")
+                exp_art = str(body.get("expected_artifact") or "").strip()
+                if not prompt:
+                    self._send_json(400, {"error": "empty_prompt"})
+                    return
+                PPC_STATE["running"] = True
+                try:
+                    res = run_propose_probe_compose(tid, prompt, domain=domain, expected_artifact=exp_art, inventory=INVENTORY)
+                    PPC_STATE["last_result"] = res
+                finally:
+                    PPC_STATE["running"] = False
+                self._send_json(200 if res.get("ok") else (501 if res.get("error_code") == "NATIVE_INCOMPATIBLE" else 500), res)
+                return
+
+            if path.startswith("/api/sessions/") and path.endswith("/reflect"):
+                self._read_json()
+                sid = path.split("/")[3]
+                self._send_json(
+                    501,
+                    {
+                        "ok": False,
+                        "status": "BLOCKED",
+                        "error_code": "NATIVE_INCOMPATIBLE",
+                        "session_id": sid,
+                        "error": "Upstream Harness² only runs reflection inside schedule.run_task via Proposer(claude_cli|opencode); custom reflect_and_record is disabled per UPSTREAM BASELINE FIRST.",
+                    },
+                )
+                return
+
+            if path.startswith("/api/sessions/") and path.endswith("/chat"):
+                if is_chat_live_exclusive():
+                    self._send_json(
+                        409,
+                        {
+                            "ok": False,
+                            "status": "HOLD",
+                            "error_code": "CHAT_LIVE_EXCLUSIVE",
+                            "error": "Old UI chat (:18000) is temporarily on HOLD while Chat Live (:8443) holds exclusive --parallel 1 access.",
+                        },
+                    )
+                    return
+                sid = path.split("/")[3]
+                body = self._read_json()
+                prompt = str(body.get("message") or "").strip()
+                target_hint = str(body.get("target_hint") or "").strip()
+                if not prompt:
+                    self._send_json(400, {"error": "empty_message"})
+                    return
+
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "close")
+                self.end_headers()
+
+                q: queue.Queue[dict[str, Any] | None] = queue.Queue()
+
+                def _worker() -> None:
+                    try:
+                        prior = STORE.get_messages(sid)
+                        oc_sid = STORE.get_oc_session_id(sid)
+                        title_update = prompt.splitlines()[0][:60] if not prior else None
+                        STORE.append_message(sid, "user", prompt, update_title=title_update)
+                        eff = f"[Target được chọn từ danh mục: {target_hint}]\n{prompt}" if target_hint else prompt
+                        if prior and not oc_sid:
+                            hist = "\n".join(f"[{m['role']}]: {m['content']}" for m in prior)
+                            eff = f"Lịch sử hội thoại đầy đủ:\n{hist}\n\nYêu cầu hiện tại:\n{eff}"
+
+                        ws = DEFAULT_DATA_DIR / "workspace" / "sessions" / sid
+                        turn_idx = sum(1 for m in prior if m.get("role") == "user") + 1
+                        traj_path = DEFAULT_DATA_DIR / "trajectories" / f"{sid}_oc_turn{turn_idx}.jsonl"
+                        if traj_path.exists():
+                            traj_path = DEFAULT_DATA_DIR / "trajectories" / f"{sid}_oc_turn{turn_idx}_{int(time.time() * 1000)}.jsonl"
+                        h_dir = DEFAULT_DATA_DIR / "harness_active"
+                        ensure_default_harness(h_dir, DEFAULT_DATA_DIR / "workspace")
+                        model_id = get_active_model(DEFAULT_STRATA_URL, timeout=10)
+
+                        native_traces: list[dict[str, Any]] = []
+                        steps_cnt = 0
+                        tok_in = 0
+                        tok_out = 0
+
+                        def _on_oc_event(ev: dict[str, Any]) -> None:
+                            nonlocal steps_cnt, tok_in, tok_out
+                            et = ev.get("type")
+                            part = ev.get("part") or {}
+                            if et == "text":
+                                txt = str(part.get("text") or "")
+                                if txt:
+                                    q.put({"type": "content_delta", "delta": txt})
+                            elif et == "tool_use":
+                                st = part.get("state") or {}
+                                tr = {
+                                    "name": part.get("tool"),
+                                    "args": st.get("input"),
+                                    "result": {
+                                        "ok": st.get("status") == "completed",
+                                        "output": st.get("output"),
+                                        "metadata": st.get("metadata"),
+                                    },
+                                }
+                                native_traces.append(tr)
+                                q.put({"type": "tool", "event": tr})
+                            elif et == "step_finish":
+                                steps_cnt += 1
+                                tk = part.get("tokens") or {}
+                                tok_in += int(tk.get("input") or 0)
+                                tok_out += int(tk.get("output") or 0)
+
+                        run_res = run_opencode_native(
+                            eff,
+                            ws,
+                            model=model_id,
+                            staging_dir=h_dir,
+                            inventory=INVENTORY,
+                            title=sid,
+                            timeout=DEFAULT_OPENCODE_TIMEOUT,
+                            session=oc_sid or None,
+                            trajectory_out=traj_path,
+                            on_event=_on_oc_event,
+                        )
+                        if run_res.get("oc_session_id"):
+                            STORE.set_oc_session_id(sid, run_res["oc_session_id"])
+                        ans = extract_opencode_text(traj_path)
+                        oc_errors = extract_opencode_errors(traj_path)
+                        has_err = (not run_res["ok"]) or bool(oc_errors)
+                        status = "DONE" if (not has_err and ans) else ("ERROR" if has_err else "INCOMPLETE")
+                        if has_err:
+                            err_note = run_res.get("stderr") or "; ".join(oc_errors) or ", ".join(run_res.get("callback_errors") or [])
+                            if not ans:
+                                ans = f"[OpenCode rc={run_res['exit_code']}] {err_note}".strip()
+                            elif err_note:
+                                ans = f"{ans}\n\n[OpenCode rc={run_res['exit_code']}] {err_note}".strip()
+                        stats = {
+                            "steps": max(1, steps_cnt),
+                            "prompt_tokens": tok_in,
+                            "completion_tokens": tok_out,
+                            "elapsed_s": run_res["elapsed_s"],
+                            "exit_code": run_res["exit_code"],
+                            "timed_out": run_res.get("timed_out", False),
+                            "callback_errors": run_res.get("callback_errors", []),
+                            "oc_session_id": run_res.get("oc_session_id", oc_sid),
+                            "timeout_s": DEFAULT_OPENCODE_TIMEOUT,
+                            "executor": "opencode-native",
+                            "model": model_id,
+                            "trajectory_path": str(traj_path),
+                        }
+                        STORE.append_message(sid, "assistant", ans, tool_traces=native_traces, stats=stats)
+                        q.put({"type": "done", "status": status, "content": ans, "stats": stats, "tool_traces": native_traces})
+                    except Exception as exc:
+                        q.put({"type": "error", "error": f"{type(exc).__name__}: {exc}"})
+                    finally:
+                        q.put(None)
+
+                threading.Thread(target=_worker, daemon=True).start()
+                while True:
+                    ev = q.get()
+                    if ev is None:
+                        break
+                    line = f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode("utf-8")
+                    self.wfile.write(line)
+                    self.wfile.flush()
+                return
+
+            self._send_json(404, {"error": "not_found", "message": f"Route not found: {path}"})
+        except Exception as exc:
+            self._send_json(400, {"ok": False, "error": f"{type(exc).__name__}: {exc}", "message": str(exc)})
+
+    def do_DELETE(self) -> None:
+        path = urllib.parse.urlparse(self.path).path
+        allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
+        if not allowed:
+            self._send_json(code, err_body)
+            return
+        if path.startswith("/api/groups/"):
+            ok, msg = INVENTORY.delete_group(path.split("/")[3])
+            self._send_json(200 if ok else 409, {"ok": ok, "message": msg})
+            return
+        if path.startswith("/api/systems/"):
+            ok, msg = INVENTORY.delete_system(path.split("/")[3])
+            self._send_json(200 if ok else 409, {"ok": ok, "message": msg})
+            return
+        if path.startswith("/api/endpoints/"):
+            ok, msg = INVENTORY.delete_endpoint(path.split("/")[3])
+            self._send_json(200 if ok else 409, {"ok": ok, "message": msg})
+            return
+        if path.startswith("/api/credentials/"):
+            ok, msg = INVENTORY.delete_credential(path.split("/")[3])
+            self._send_json(200 if ok else 409, {"ok": ok, "message": msg})
+            return
+        self._send_json(404, {"error": "not_found"})
+
+
+def main() -> None:
+    INVENTORY.seed_default_labs(DEFAULT_ENV_CONFIG)
+    ensure_default_harness(DEFAULT_DATA_DIR / "harness_active", DEFAULT_DATA_DIR / "workspace")
+    srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    print(f"LocalAIOps-Qwen4-Harness2 Web UI listening on http://0.0.0.0:{PORT}", flush=True)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

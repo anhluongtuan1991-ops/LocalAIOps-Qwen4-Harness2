@@ -1,0 +1,17 @@
+<notes>
+KEEP_BASE — context/harness/ kept as-is; no edits this round.
+
+Every practitioner-model failure present in the evidence is already covered by the round-1 merge (dom1's container-health-check skill + inv1's haproxy_stats.py and tool_guidance pointer), and the merge is verified end-to-end:
+
+- base1 — the two failure moments the checkpoint already fixes: (1) guessed awk column offsets on the HAProxy stats CSV (rollouts/base1.md L67-74, L87-92), emitting a mislabeled "status=0, check=UP, lbtot=2272" for lab_api_back/app1 where the real by-name fields are status=UP, check_status=L4OK, stot=22; the misread leaked into deliverables/base1/answer.md.txt L9. Now covered by scripts/haproxy_stats.py plus the tool_guidance.md L4 rule (parse by column NAME, never count offsets). (2) In-container procfs numbers reported as container resources with no scope labels (base1.md L75-80: overlay 1.3T/68%, Mem total 64284 → deliverable L14-17). Now covered by the skill's attribute step and omission 1.
+
+- base2 — the healthy reference run. Its behaviors (parse by header name L332; docker stats 82.66MiB/4GiB L305-306; worker_processes auto read as an observation, not an error, L340; explicit host-stats caveat L345) are exactly what the skill now encodes. Nothing to change; restating it would duplicate the skill.
+
+- dom1 — clean run with the skill alone: HOST/CONTAINER two-scope table (pool/dom1/rollout.md L137-140), worker_processes auto reconciled (nproc=56 ⇒ 56 workers) and framed as a tunable observation (L133), consistency chain /health 200 ⇔ backend UP ⇔ processes running stated explicitly (L126). No residual gap to edit.
+
+- inv1 — the script fixed the stats misread (pool/inv1/rollout.md L35-37: script rejected the endpoint_exec JSON envelope; L64-74: agent diagnosed it and extracted the body; L77: status=UP|check_status=L4OK), but reproduced base1's scoping omission: df overlay 1.3T/68% and free total 62Gi reported under "tài nguyên bên trong lab-infra" with no HOST/CONTAINER labels (L117-125, repeated in the conclusion L130). That is skill-absence on inv1's own harness, not a gap in the merged checkpoint: pool/c1/rollout.md ran with an empty harness.diff — i.e., exactly today's context/harness/ — loaded the skill first (L1), ran the script cleanly, and delivered a labeled CONTAINER row from docker stats (L414: 88.64MiB / 4GiB, 2.16%), applying the attribute rule ("Container không có quota riêng đo được qua procfs → docker stats", L419), with no failure marker anywhere in the run. The omission is resolved; no edit is warranted.
+
+Residuals deliberately not edited: (a) the endpoint_exec JSON-envelope friction (inv1 L35-37, self-recovered; c1 L334 handles it proactively) is procedure/script territory, owned by the adjacent candidate, and the agent already recovers unaided; (b) omission 2's "(hoặc cgroup)" alternative has never been measured in any trajectory — inv1 L82-87 does establish that docker is unreachable inside the container while the host shell works — but no run was tripped by it, the skill header already marks all values re-checkable, and the mission treats an edit without a supporting trajectory moment as buying nothing.
+
+The checkpoint already satisfies all validation rules as-is: guardrails.md L2 carries the verbatim container-health-check trigger line; no template braces appear in any always-on file; scripts/haproxy_stats.py ships alongside the tool_guidance.md L4 pointer that names it.
+</notes>
