@@ -104,7 +104,7 @@ def test_v3_al01_timeout_triggers_adaptive_lossless_chunk_split(tmp_path: Path):
         }
 
     store = AutoLearningStore(data_dir, model_caller=flaky_timeout_caller, auto_admit=True)
-    res = store.record_from_session("ses_timeout_test", _make_sample_messages(6), session_title="Multi-tool timeout recovery")
+    res = store.record_from_session("ses_timeout_test", _make_sample_messages(6), session_title="Multi-tool timeout recovery", provenance_scope="operational")
     assert res["ok"] is True
     assert calls["reflection_timeouts"] >= 1
     assert res["candidate"]["admission_status"] == "ADMITTED"
@@ -205,6 +205,7 @@ def test_v3_al02_scalable_catalog_no_cue_truncation_and_shards(tmp_path: Path):
             "admission_status": "ADMITTED",
             "lifecycle_state": "STALE" if i == 3 else "ADMITTED",
             "stale_flag": (i == 3),
+            "provenance_scope": "operational",
             "category": "linux_ops",
             "cue": f"{long_cue}_{i}",
         }
@@ -282,6 +283,7 @@ def test_v3_al02_scale_81_and_1000_experiences(tmp_path: Path):
                 "admission_status": "ADMITTED",
                 "lifecycle_state": "ADMITTED",
                 "stale_flag": False,
+                "provenance_scope": "operational",
                 "category": cat,
                 "cue": cue,
             }

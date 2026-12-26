@@ -1924,12 +1924,18 @@ class AutoLearningStore:
 
     def reclassify_candidate_provenance(
         self,
-        updates: dict[str, dict[str, Any]],
+        updates: dict[str, dict[str, Any]] | None = None,
         *,
+        script_updates: dict[str, dict[str, Any]] | None = None,
+        research_updates: dict[str, dict[str, Any]] | None = None,
+        target_workspace: Path | None = None,
         dry_run: bool = True,
         expected_db_sha256: str | None = None,
+        _inject_failure: bool = False,
     ) -> dict[str, Any]:
-        """Dry-run-capable, transaction-backed provenance reclassification without deleting any records or artifacts."""
+        """Dry-run-capable, transaction-backed provenance reclassification across candidates, registries, INDEX.md, and AGENTS.md without deleting any records or artifacts."""
+        from .knowledge_sync import refresh_portal_agents_pointers, validate_evaluation_scope
+
         with self._lock:
             cur_sha = _sha256_bytes(self.db_path.read_bytes()) if self.db_path.is_file() else None
             if expected_db_sha256 is not None and cur_sha != expected_db_sha256:
@@ -1941,35 +1947,125 @@ class AutoLearningStore:
                 }
             state = self._load()
             cands = state.get("candidates") or {}
+            lib_root = self.data_dir / "harness_library" / "aiops"
+            idx_path = lib_root / "INDEX.md"
+            scripts_reg_path = lib_root / "scripts_registry.json"
+            research_reg_path = lib_root / "research_registry.json"
+            agents_path = (Path(target_workspace) / "AGENTS.md") if target_workspace else None
+
+            scripts_reg = json.loads(scripts_reg_path.read_text(encoding="utf-8")) if scripts_reg_path.is_file() else {"scripts": []}
+            research_reg = json.loads(research_reg_path.read_text(encoding="utf-8")) if research_reg_path.is_file() else {"notes": []}
+            scripts_raw = scripts_reg.get("scripts") or scripts_reg.get("items") or {}
+            research_raw = research_reg.get("notes") or research_reg.get("research") or research_reg.get("research_notes") or research_reg.get("items") or {}
+            scripts_list = list(scripts_raw.values()) if isinstance(scripts_raw, dict) else list(scripts_raw)
+            research_list = list(research_raw.values()) if isinstance(research_raw, dict) else list(research_raw)
+            scripts_by_id = {str(s.get("script_id")): s for s in scripts_list if isinstance(s, dict)}
+            research_by_id = {str(r.get("research_id")): r for r in research_list if isinstance(r, dict)}
+
             changes: list[dict[str, Any]] = []
             for cid, meta in (updates or {}).items():
                 if cid not in cands or not isinstance(meta, dict):
-                    continue
+                    return {
+                        "ok": False,
+                        "applied": False,
+                        "error_code": "INVALID_MIGRATION_INPUT",
+                        "error": f"Unknown candidate_id or invalid metadata: {cid}",
+                    }
                 c = cands[cid]
-                new_scope = str(meta.get("provenance_scope") or c.get("provenance_scope") or "operational").strip().lower()
+                new_scope = str(meta.get("provenance_scope") or "").strip().lower() or "unknown"
+                if new_scope not in ("operational", "operational_verified", "evaluation", "evaluation/test", "test", "unknown"):
+                    return {
+                        "ok": False,
+                        "applied": False,
+                        "error_code": "INVALID_MIGRATION_INPUT",
+                        "error": f"Invalid provenance_scope '{new_scope}' for {cid}",
+                    }
                 new_eval = meta.get("evaluation_scope", c.get("evaluation_scope"))
+                if new_scope in ("evaluation", "evaluation/test", "test"):
+                    new_eval = validate_evaluation_scope(new_eval)
+                    if not new_eval:
+                        return {
+                            "ok": False,
+                            "applied": False,
+                            "error_code": "INVALID_EVALUATION_SCOPE",
+                            "error": f"Missing or unsafe evaluation_scope for {cid}",
+                        }
+                else:
+                    new_eval = None
                 changes.append(
                     {
+                        "kind": "candidate",
                         "candidate_id": cid,
-                        "before_scope": c.get("provenance_scope") or "operational",
+                        "before_scope": c.get("provenance_scope") or "unknown",
                         "after_scope": new_scope,
                         "before_eval_scope": c.get("evaluation_scope"),
                         "after_eval_scope": new_eval,
                     }
                 )
+
+            scr_changes: list[dict[str, Any]] = []
+            for sid, meta in (script_updates or {}).items():
+                if sid not in scripts_by_id or not isinstance(meta, dict):
+                    return {
+                        "ok": False,
+                        "applied": False,
+                        "error_code": "INVALID_MIGRATION_INPUT",
+                        "error": f"Unknown script_id or invalid metadata: {sid}",
+                    }
+                s_obj = scripts_by_id[sid]
+                new_scope = str(meta.get("provenance_scope") or "").strip().lower() or "unknown"
+                new_eval = validate_evaluation_scope(meta.get("evaluation_scope", s_obj.get("evaluation_scope"))) if new_scope in ("evaluation", "evaluation/test", "test") else None
+                if new_scope in ("evaluation", "evaluation/test", "test") and not new_eval:
+                    return {"ok": False, "applied": False, "error_code": "INVALID_EVALUATION_SCOPE", "error": f"Invalid evaluation_scope for {sid}"}
+                scr_changes.append({"kind": "script", "script_id": sid, "before_scope": s_obj.get("provenance_scope") or "unknown", "after_scope": new_scope, "after_eval_scope": new_eval})
+
+            res_changes: list[dict[str, Any]] = []
+            for rid, meta in (research_updates or {}).items():
+                if rid not in research_by_id or not isinstance(meta, dict):
+                    return {
+                        "ok": False,
+                        "applied": False,
+                        "error_code": "INVALID_MIGRATION_INPUT",
+                        "error": f"Unknown research_id or invalid metadata: {rid}",
+                    }
+                r_obj = research_by_id[rid]
+                new_scope = str(meta.get("provenance_scope") or "").strip().lower() or "unknown"
+                new_eval = validate_evaluation_scope(meta.get("evaluation_scope", r_obj.get("evaluation_scope"))) if new_scope in ("evaluation", "evaluation/test", "test") else None
+                if new_scope in ("evaluation", "evaluation/test", "test") and not new_eval:
+                    return {"ok": False, "applied": False, "error_code": "INVALID_EVALUATION_SCOPE", "error": f"Invalid evaluation_scope for {rid}"}
+                res_changes.append({"kind": "research", "research_id": rid, "before_scope": r_obj.get("provenance_scope") or "unknown", "after_scope": new_scope, "after_eval_scope": new_eval})
+
+            hashes_before = {
+                "candidates_json": cur_sha,
+                "index_md": _sha256_bytes(idx_path.read_bytes()) if idx_path.is_file() else None,
+                "scripts_registry_json": _sha256_bytes(scripts_reg_path.read_bytes()) if scripts_reg_path.is_file() else None,
+                "research_registry_json": _sha256_bytes(research_reg_path.read_bytes()) if research_reg_path.is_file() else None,
+                "agents_md": _sha256_bytes(agents_path.read_bytes()) if (agents_path and agents_path.is_file()) else None,
+            }
             plan = {
                 "ok": True,
                 "dry_run": dry_run,
                 "applied": False,
                 "db_sha256_before": cur_sha,
+                "hashes_before": hashes_before,
                 "changes_count": len(changes),
+                "script_changes_count": len(scr_changes),
+                "research_changes_count": len(res_changes),
                 "changes": changes,
+                "script_changes": scr_changes,
+                "research_changes": res_changes,
             }
             if dry_run:
                 return plan
-            lib_root = self.data_dir / "harness_library" / "aiops"
-            idx_path = lib_root / "INDEX.md"
-            self._begin_tx([self.db_path, idx_path])
+
+            tx_paths = [self.db_path, idx_path]
+            if scr_changes or scripts_reg_path.is_file():
+                tx_paths.append(scripts_reg_path)
+            if res_changes or research_reg_path.is_file():
+                tx_paths.append(research_reg_path)
+            if agents_path and agents_path.is_file():
+                tx_paths.append(agents_path)
+            self._begin_tx(tx_paths)
             try:
                 idx_text = idx_path.read_text(encoding="utf-8") if idx_path.is_file() else ""
                 idx_changed = False
@@ -1993,14 +2089,68 @@ class AutoLearningStore:
                                     lines_kept.append(ln)
                             idx_text = "\n".join(lines_kept).strip() + "\n"
                             idx_changed = True
+                    if ch["after_scope"] in ("evaluation", "evaluation/test", "test") and ch["after_eval_scope"]:
+                        src_art = self.library_root / "harnesses" / cid / "EXPERIENCE.md"
+                        if src_art.is_file():
+                            ev_dir = self.library_root / "eval_harnesses" / ch["after_eval_scope"] / cid
+                            ev_dir.mkdir(parents=True, exist_ok=True)
+                            ev_art = ev_dir / "EXPERIENCE.md"
+                            if not ev_art.is_file():
+                                ev_art.write_bytes(src_art.read_bytes())
+                            ev_idx = self.library_root / "eval_harnesses" / ch["after_eval_scope"] / "INDEX.md"
+                            ev_hdr = f"## `eval_harnesses/{ch['after_eval_scope']}/{cid}/`"
+                            ev_idx_txt = ev_idx.read_text(encoding="utf-8") if ev_idx.is_file() else f"# Eval Library — {ch['after_eval_scope']}\n"
+                            if ev_hdr not in ev_idx_txt:
+                                ev_idx_txt = ev_idx_txt.rstrip() + f"\n\n{ev_hdr}\n- harness: `{ev_art.as_posix()}` — {c.get('category', 'general')} v{c.get('version', 1)}\n"
+                                ev_idx.write_text(ev_idx_txt, encoding="utf-8")
                 if idx_changed and idx_path.is_file():
                     tmp_idx = idx_path.with_suffix(".md.tmp")
                     tmp_idx.write_text(idx_text, encoding="utf-8")
                     tmp_idx.replace(idx_path)
+
+                if scr_changes:
+                    for ch in scr_changes:
+                        s_obj = scripts_by_id[ch["script_id"]]
+                        s_obj["provenance_scope"] = ch["after_scope"]
+                        s_obj["evaluation_scope"] = ch["after_eval_scope"]
+                    tmp_scr = scripts_reg_path.with_suffix(".json.tmp")
+                    tmp_scr.write_text(json.dumps(scripts_reg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                    tmp_scr.replace(scripts_reg_path)
+
+                if res_changes:
+                    for ch in res_changes:
+                        r_obj = research_by_id[ch["research_id"]]
+                        r_obj["provenance_scope"] = ch["after_scope"]
+                        r_obj["evaluation_scope"] = ch["after_eval_scope"]
+                    tmp_res = research_reg_path.with_suffix(".json.tmp")
+                    tmp_res.write_text(json.dumps(research_reg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                    tmp_res.replace(research_reg_path)
+
+                if _inject_failure:
+                    raise RuntimeError("injected_migration_failure")
+
                 self._save(state)
+                agents_refresh = None
+                if agents_path and agents_path.is_file() and target_workspace is not None:
+                    agents_refresh = refresh_portal_agents_pointers(
+                        self.data_dir,
+                        workspace_dir=Path(target_workspace),
+                        auto_learning_store=self,
+                        scope="operational",
+                    )
+                    if not agents_refresh.get("ok"):
+                        raise RuntimeError(f"agents_refresh_failed: {agents_refresh.get('error')}")
                 self._commit_tx()
                 plan["applied"] = True
+                plan["agents_refresh"] = agents_refresh
                 plan["db_sha256_after"] = _sha256_bytes(self.db_path.read_bytes()) if self.db_path.is_file() else None
+                plan["hashes_after"] = {
+                    "candidates_json": plan["db_sha256_after"],
+                    "index_md": _sha256_bytes(idx_path.read_bytes()) if idx_path.is_file() else None,
+                    "scripts_registry_json": _sha256_bytes(scripts_reg_path.read_bytes()) if scripts_reg_path.is_file() else None,
+                    "research_registry_json": _sha256_bytes(research_reg_path.read_bytes()) if research_reg_path.is_file() else None,
+                    "agents_md": _sha256_bytes(agents_path.read_bytes()) if (agents_path and agents_path.is_file()) else None,
+                }
                 return plan
             except Exception as exc:
                 self._rollback_tx()
@@ -2021,13 +2171,24 @@ class AutoLearningStore:
         messages: list[dict[str, Any]],
         *,
         session_title: str = "",
-        provenance_scope: str = "operational",
+        provenance_scope: str | None = None,
         evaluation_scope: str | None = None,
     ) -> dict[str, Any]:
         """Run lossless Model reflection -> verification -> bounded self-correction -> re-verification."""
-        prov_scope = str(provenance_scope or "operational").strip().lower()
+        from .knowledge_sync import validate_evaluation_scope
+
+        prov_scope = str(provenance_scope or "").strip().lower() or "unknown"
         if prov_scope not in ("operational", "operational_verified", "evaluation", "evaluation/test", "test", "unknown"):
             prov_scope = "unknown"
+        if prov_scope in ("evaluation", "evaluation/test", "test"):
+            valid_eval = validate_evaluation_scope(evaluation_scope)
+            if not valid_eval:
+                prov_scope = "unknown"
+                evaluation_scope = None
+            else:
+                evaluation_scope = valid_eval
+        else:
+            evaluation_scope = None
         if self.recovery_required:
             return {
                 "ok": False,
@@ -2043,15 +2204,15 @@ class AutoLearningStore:
                 if prov_scope in ("operational", "operational_verified"):
                     existing_catalog = [
                         c for c in all_cands
-                        if str(c.get("provenance_scope") or "operational").strip().lower() in ("operational", "operational_verified")
+                        if str(c.get("provenance_scope") or "").strip().lower() in ("operational", "operational_verified")
                     ]
                 elif prov_scope in ("evaluation", "evaluation/test", "test"):
                     existing_catalog = [
                         c for c in all_cands
-                        if str(c.get("provenance_scope") or "operational").strip().lower() in ("operational", "operational_verified")
+                        if str(c.get("provenance_scope") or "").strip().lower() in ("operational", "operational_verified")
                         or (
                             str(c.get("provenance_scope") or "").strip().lower() in ("evaluation", "evaluation/test", "test")
-                            and (evaluation_scope is None or c.get("evaluation_scope") == evaluation_scope)
+                            and validate_evaluation_scope(c.get("evaluation_scope")) == evaluation_scope
                         )
                     ]
                 else:

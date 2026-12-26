@@ -1247,6 +1247,12 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self._send_json(500, {"ok": False, "error_code": "LEARNING_METADATA_CORRUPT", "error": str(exc)})
             return
+        if path.startswith("/api/learning/session-scopes/"):
+            sid = urllib.parse.unquote(path.split("/api/learning/session-scopes/", 1)[1]).strip()
+            durable = _load_durable_watcher_state()
+            prov, ev = _resolve_session_scope(durable.get("session_scopes") or {}, sid)
+            self._send_json(200, {"ok": True, "session_id": sid, "provenance_scope": prov, "evaluation_scope": ev})
+            return
         if path == "/api/learning/retrieval-evidence":
             oc_url = os.environ.get("OPENCODE_SERVE_URL", "http://127.0.0.1:4096")
             ws_dir = str(DEFAULT_DATA_DIR / "workspace" / "portal_live")
@@ -1492,8 +1498,53 @@ class Handler(BaseHTTPRequestHandler):
 
             if path == "/api/sessions":
                 body = self._read_json()
+                raw_prov = body.get("provenance_scope")
+                raw_eval = body.get("evaluation_scope")
+                # App-owned interactive session creation defaults to 'operational' unless 'evaluation'/'unknown' is requested
+                eff_prov = str(raw_prov or "operational").strip().lower()
+                if eff_prov not in ("operational", "operational_verified", "evaluation", "evaluation/test", "test", "unknown"):
+                    self._send_json(400, {"ok": False, "error_code": "INVALID_PROVENANCE_SCOPE", "error": f"Unsupported provenance_scope: {eff_prov}"})
+                    return
+                eff_eval: str | None = None
+                if eff_prov in ("evaluation", "evaluation/test", "test"):
+                    from runtime.knowledge_sync import validate_evaluation_scope
+                    eff_eval = validate_evaluation_scope(raw_eval)
+                    if not eff_eval:
+                        self._send_json(400, {"ok": False, "error_code": "INVALID_EVALUATION_SCOPE", "error": "evaluation_scope is required and must be a safe identifier"})
+                        return
+                    eff_prov = "evaluation"
                 ses = STORE.create_session(title=str(body.get("title") or "Phiên mới"), domain=str(body.get("domain") or "aiops"))
+                _persist_session_scope(ses["id"], eff_prov, eff_eval)
+                ses["provenance_scope"] = eff_prov
+                ses["evaluation_scope"] = eff_eval
                 self._send_json(201, ses)
+                return
+
+            if path == "/api/learning/session-scopes":
+                allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
+                if not allowed:
+                    self._send_json(code, err_body)
+                    return
+                body = self._read_json()
+                sid = str(body.get("session_id") or "").strip()
+                raw_prov = str(body.get("provenance_scope") or "").strip().lower()
+                raw_eval = body.get("evaluation_scope")
+                if not sid:
+                    self._send_json(400, {"ok": False, "error_code": "MISSING_SESSION_ID", "error": "session_id is required"})
+                    return
+                if raw_prov not in ("operational", "operational_verified", "evaluation", "evaluation/test", "test", "unknown"):
+                    self._send_json(400, {"ok": False, "error_code": "INVALID_PROVENANCE_SCOPE", "error": f"Unsupported provenance_scope: {raw_prov}"})
+                    return
+                eff_eval = None
+                if raw_prov in ("evaluation", "evaluation/test", "test"):
+                    from runtime.knowledge_sync import validate_evaluation_scope
+                    eff_eval = validate_evaluation_scope(raw_eval)
+                    if not eff_eval:
+                        self._send_json(400, {"ok": False, "error_code": "INVALID_EVALUATION_SCOPE", "error": "evaluation_scope is required and must be a safe identifier"})
+                        return
+                    raw_prov = "evaluation"
+                _persist_session_scope(sid, raw_prov, eff_eval)
+                self._send_json(200, {"ok": True, "session_id": sid, "provenance_scope": raw_prov, "evaluation_scope": eff_eval})
                 return
 
             if path == "/api/harness/improve":
@@ -1868,8 +1919,21 @@ class Handler(BaseHTTPRequestHandler):
                             trajectory_out=traj_path,
                             on_event=_on_oc_event,
                         )
+                        durable_sc = _load_durable_watcher_state().get("session_scopes") or {}
+                        ses_prov, ses_eval = _resolve_session_scope(durable_sc, sid)
+                        if ses_prov == "evaluation" and ses_eval:
+                            from runtime.knowledge_sync import refresh_portal_agents_pointers
+                            refresh_portal_agents_pointers(
+                                DEFAULT_DATA_DIR,
+                                workspace_dir=ws,
+                                auto_learning_store=AUTO_LEARNING_STORE,
+                                scope="evaluation",
+                                evaluation_scope=ses_eval,
+                            )
                         if run_res.get("oc_session_id"):
                             STORE.set_oc_session_id(sid, run_res["oc_session_id"])
+                            if ses_prov != "unknown":
+                                _persist_session_scope(run_res["oc_session_id"], ses_prov, ses_eval)
                         ans = extract_opencode_text(traj_path)
                         oc_errors = extract_opencode_errors(traj_path)
                         has_err = (not run_res["ok"]) or bool(oc_errors)
@@ -1927,7 +1991,15 @@ class Handler(BaseHTTPRequestHandler):
                         title = str((sinfo or {}).get("title") or "")
                 except Exception:
                     pass
-                res = AUTO_LEARNING_STORE.record_from_session(sid, msgs or [], session_title=title)
+                durable_sc = _load_durable_watcher_state().get("session_scopes") or {}
+                prov_scope, eval_scope = _resolve_session_scope(durable_sc, sid)
+                res = AUTO_LEARNING_STORE.record_from_session(
+                    sid,
+                    msgs or [],
+                    session_title=title,
+                    provenance_scope=prov_scope,
+                    evaluation_scope=eval_scope,
+                )
                 self._send_json(200 if res.get("ok") else 422, res)
                 return
 
@@ -2191,6 +2263,37 @@ def _save_durable_watcher_state(state: dict[str, Any]) -> None:
     tmp.replace(p)
 
 
+def _resolve_session_scope(session_scopes: dict[str, Any], session_id: str) -> tuple[str, str | None]:
+    """Resolve trusted provenance_scope & evaluation_scope for a session; missing or invalid scope fails closed to 'unknown'."""
+    from runtime.knowledge_sync import validate_evaluation_scope
+
+    meta = (session_scopes or {}).get(session_id)
+    if not isinstance(meta, dict):
+        return ("unknown", None)
+    prov = str(meta.get("provenance_scope") or "").strip().lower()
+    if prov in ("operational", "operational_verified"):
+        return ("operational", None)
+    if prov in ("evaluation", "evaluation/test", "test"):
+        ev = validate_evaluation_scope(meta.get("evaluation_scope"))
+        if not ev:
+            return ("unknown", None)
+        return ("evaluation", ev)
+    return ("unknown", None)
+
+
+def _persist_session_scope(session_id: str, provenance_scope: str, evaluation_scope: str | None = None) -> None:
+    """Durably persist trusted session scope in watcher_state.json before the session can enter Watcher."""
+    with _WATCHER_STATE_LOCK:
+        durable = _load_durable_watcher_state()
+        scopes = durable.setdefault("session_scopes", {})
+        scopes[session_id] = {
+            "provenance_scope": provenance_scope,
+            "evaluation_scope": evaluation_scope,
+            "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+        _save_durable_watcher_state(durable)
+
+
 def _is_transient_watcher_error(exc: Exception) -> bool:
     import urllib.error as _ue
 
@@ -2415,13 +2518,13 @@ def _run_watcher_cycle(
                     current_stage="reflection",
                     current_started_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 )
-                scope_meta = (durable.get("session_scopes") or {}).get(sid) or {}
+                prov_scope, eval_scope = _resolve_session_scope(durable.get("session_scopes") or {}, sid)
                 rec_res = AUTO_LEARNING_STORE.record_from_session(
                     sid,
                     msgs,
                     session_title=stitle,
-                    provenance_scope=str(scope_meta.get("provenance_scope") or "operational"),
-                    evaluation_scope=scope_meta.get("evaluation_scope"),
+                    provenance_scope=prov_scope,
+                    evaluation_scope=eval_scope,
                 )
                 outcome = str(rec_res.get("outcome") or ("no_learning" if rec_res.get("eligible") is False else ("admitted" if rec_res.get("ok") else "failed")))
                 if rec_res.get("registry_sync_pending") or rec_res.get("registry_sync_error") or outcome == "registry_sync_failed":

@@ -162,8 +162,21 @@ def reconcile_memory_text(existing_ltm: str, compact_addendum: str) -> str:
     return reconcile_two_memories(existing_ltm, "", compact_addendum)["merged_text"]
 
 
+_EVAL_SCOPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def validate_evaluation_scope(evaluation_scope: str | None) -> str | None:
+    """Return validated evaluation_scope token or None if missing/unsafe (prevents traversal/wildcards)."""
+    raw = str(evaluation_scope or "").strip()
+    if not raw or ".." in raw or "/" in raw or "\\" in raw:
+        return None
+    if not _EVAL_SCOPE_RE.match(raw):
+        return None
+    return raw
+
+
 def _is_operational_provenance(entry: dict[str, Any]) -> bool:
-    ps = str(entry.get("provenance_scope") or "operational").strip().lower()
+    ps = str(entry.get("provenance_scope") or "").strip().lower()
     return ps in ("operational", "operational_verified")
 
 
@@ -179,9 +192,12 @@ def _matches_provenance_scope(
     if _is_operational_provenance(entry):
         return True
     if sc in ("evaluation", "evaluation/test", "test"):
+        valid_eval = validate_evaluation_scope(evaluation_scope)
+        if not valid_eval:
+            return False
         ps = str(entry.get("provenance_scope") or "").strip().lower()
         if ps in ("evaluation", "evaluation/test", "test"):
-            return evaluation_scope is None or entry.get("evaluation_scope") == evaluation_scope
+            return validate_evaluation_scope(entry.get("evaluation_scope")) == valid_eval
     return False
 
 
@@ -847,14 +863,23 @@ def merge_managed_agents_md(
     *,
     auto_learning_store: Any | None = None,
     inline_limit: int | None = None,
+    scope: str = "operational",
+    evaluation_scope: str | None = None,
 ) -> str:
     """Preserve all unmanaged Owner/operational AGENTS.md content and idempotently update only the managed Knowledge pointer block."""
     if inline_limit is None:
         inline_limit = int(os.environ.get("AIOPS_AGENTS_INLINE_EXP_LIMIT", "80"))
-    verified_entries, _ = _collect_verified_experience_catalog(data_dir, auto_learning_store=auto_learning_store)
+    eff_scope = str(scope or "operational").strip().lower()
+    eff_eval_scope = validate_evaluation_scope(evaluation_scope) if eff_scope in ("evaluation", "evaluation/test", "test") else None
+    verified_entries, _ = _collect_verified_experience_catalog(
+        data_dir,
+        auto_learning_store=auto_learning_store,
+        scope=eff_scope,
+        evaluation_scope=eff_eval_scope,
+    )
     inline_entries = verified_entries if len(verified_entries) <= inline_limit else verified_entries[-inline_limit:]
     shard_meta: list[dict[str, Any]] = []
-    if len(verified_entries) > inline_limit:
+    if len(verified_entries) > inline_limit and eff_scope in ("operational", "operational_verified"):
         shard_meta = _write_catalog_shards(data_dir, verified_entries)
 
     exp_lines = [
@@ -866,15 +891,16 @@ def merge_managed_agents_md(
         f"  - Shard `{s['category']}` ({s['count']} mục): `{s['path']}`"
         for s in shard_meta
     ]
-    reg_scripts = discover_validated_scripts(data_dir)
-    reg_names = {s.get("name") for s in reg_scripts}
+    reg_scripts = discover_validated_scripts(data_dir, scope=eff_scope, evaluation_scope=eff_eval_scope)
+    all_reg_scripts = discover_validated_scripts(data_dir, scope="all")
+    all_reg_names = {s.get("name") for s in all_reg_scripts}
     scratch_lines: list[str] = []
     for s in reg_scripts[:12]:
         compat = ", ".join(s.get("compatibility") or [])
         scratch_lines.append(
             f"  - `{s['path']}` [v{s.get('version')} | {s['effective_status']} | sha256={str(s.get('sha256') or '')[:12]} | compat={compat} | auto_exec=False]: {s.get('cue')}"
         )
-    if len(reg_scripts) > 12:
+    if len(reg_scripts) > 12 and eff_scope in ("operational", "operational_verified"):
         sc_shard = data_dir / "harness_library" / "aiops" / "catalog_shards" / "scripts.md"
         sc_shard.parent.mkdir(parents=True, exist_ok=True)
         sc_lines = ["# Validated Scripts Full Catalog", ""] + [
@@ -886,7 +912,7 @@ def merge_managed_agents_md(
     scratch_dir = data_dir / "workspace" / "portal_live" / "scratch"
     if scratch_dir.is_dir():
         for sp in sorted(scratch_dir.glob("*.py"), key=lambda p: p.stat().st_mtime, reverse=True)[:12]:
-            if sp.name in reg_names:
+            if sp.name in all_reg_names:
                 continue
             try:
                 first_doc = ""
@@ -898,13 +924,13 @@ def merge_managed_agents_md(
                 scratch_lines.append(f"  - `scratch/{sp.name}` [UNVERIFIED - inspect & test before reuse]" + (f": {first_doc}" if first_doc else ""))
             except Exception:
                 continue
-    research_notes = discover_research_notes(data_dir)
+    research_notes = discover_research_notes(data_dir, scope=eff_scope, evaluation_scope=eff_eval_scope)
     research_lines = [
         f"  - `{r['research_id']}` [v{r.get('version')} | {r.get('verification_status', 'UNVERIFIED')} | {r['freshness_status']} | `{r['artifact_path']}`]: {r['cue']}"
         + (" [UNVERIFIED - revalidate before relying]" if r.get("verification_status") != "VERIFIED" else "")
         for r in research_notes[:12]
     ]
-    if len(research_notes) > 12:
+    if len(research_notes) > 12 and eff_scope in ("operational", "operational_verified"):
         rs_shard = data_dir / "harness_library" / "aiops" / "catalog_shards" / "research.md"
         rs_shard.parent.mkdir(parents=True, exist_ok=True)
         rs_lines = ["# Research Notes Full Catalog", ""] + [
@@ -913,12 +939,17 @@ def merge_managed_agents_md(
         ]
         rs_shard.write_text("\n".join(rs_lines) + "\n", encoding="utf-8")
         research_lines.append(f"  - Full Research Catalog Shard ({len(research_notes)} notes): `{rs_shard.as_posix()}`")
+    lib_index_path = (
+        (data_dir / "harness_library" / "aiops" / "eval_harnesses" / eff_eval_scope / "INDEX.md")
+        if eff_eval_scope
+        else (data_dir / "harness_library" / "aiops" / "INDEX.md")
+    )
     pointers = [
         MANAGED_AGENTS_BEGIN,
         "## KNOWLEDGE SOURCES & ADMITTED EXPERIENCES (ON-DEMAND)",
         "- **Quy tắc tra cứu kinh nghiệm:** Trước khi điều tra lỗi phức tạp, chạy lệnh hệ thống hoặc truy vấn SQL đa bước, hãy rà nhanh danh mục kinh nghiệm đã kiểm chứng dưới đây. Nếu có mục liên quan đến hệ thống/lỗi/công cụ đang gặp, hãy chủ động gọi tool `read` đọc file `EXPERIENCE.md` tương ứng trước khi thực thi để tránh lặp lại lỗi cũ.",
         "- **Phạm vi điều tra chỉ đọc (read-only):** Trong các tác vụ kiểm tra sức khỏe/điều tra read-only, KHÔNG tự gửi HTTP `POST`/`PUT`/`DELETE`/`PATCH` hoặc tạo bản ghi test ngoài phạm vi yêu cầu; các thao tác ghi đã được cấp phép (`exec-rw`, `bash` được duyệt) vẫn thực thi bình thường.",
-        f"- **Native Local Library (`{(data_dir / 'harness_library' / 'aiops' / 'INDEX.md').as_posix()}`):** {len(verified_entries)} bài học đã xác minh (`ADMITTED`, hiển thị trực tiếp {len(inline_entries)}/{len(verified_entries)}):",
+        f"- **Native Local Library (`{lib_index_path.as_posix()}`):** {len(verified_entries)} bài học đã xác minh (`ADMITTED`, hiển thị trực tiếp {len(inline_entries)}/{len(verified_entries)}):",
         *exp_lines,
         *(["- **Danh mục phân mảnh đầy đủ (Catalog Shards — đọc thêm khi cần tìm bài học cũ hơn):**", *shard_lines] if shard_lines else []),
         *(["- **Script tái sử dụng (đọc & kiểm tra tương thích/test_evidence trước khi chạy, không auto-exec):**", *scratch_lines] if scratch_lines else []),
@@ -947,6 +978,8 @@ def refresh_portal_agents_pointers(
     *,
     auto_learning_store: Any | None = None,
     inline_limit: int | None = None,
+    scope: str = "operational",
+    evaluation_scope: str | None = None,
 ) -> dict[str, Any]:
     """Atomically refresh the managed K3_KNOWLEDGE_POINTERS block in portal_live/AGENTS.md with observable status & retry."""
     ws = workspace_dir if workspace_dir is not None else (data_dir / "workspace" / "portal_live")
@@ -957,12 +990,19 @@ def refresh_portal_agents_pointers(
     for attempt in range(2):
         try:
             existing = agents_path.read_text(encoding="utf-8", errors="replace")
-            verified_entries, skipped = _collect_verified_experience_catalog(data_dir, auto_learning_store=auto_learning_store)
+            verified_entries, skipped = _collect_verified_experience_catalog(
+                data_dir,
+                auto_learning_store=auto_learning_store,
+                scope=scope,
+                evaluation_scope=evaluation_scope,
+            )
             updated = merge_managed_agents_md(
                 existing,
                 data_dir,
                 auto_learning_store=auto_learning_store,
                 inline_limit=inline_limit,
+                scope=scope,
+                evaluation_scope=evaluation_scope,
             )
             changed = updated != existing
             if changed:

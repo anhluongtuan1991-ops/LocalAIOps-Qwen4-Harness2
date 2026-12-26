@@ -122,7 +122,7 @@ def test_al02_malformed_json_and_citation_repair_via_model(tmp_path: Path):
         }
 
     store = AutoLearningStore(data_dir, model_caller=repair_caller, auto_admit=True)
-    res = store.record_from_session("ses_repair", _make_msgs(4), session_title="Repair test")
+    res = store.record_from_session("ses_repair", _make_msgs(4), session_title="Repair test", provenance_scope="operational")
     assert res["ok"] is True
     assert calls["json_repair"] == 1
     assert calls["citation_repair"] == 1
@@ -173,7 +173,7 @@ def test_f01_preserve_full_title_and_cue_240_241_1000_4096_unicode_multiline(tmp
             }
 
         store = AutoLearningStore(d, model_caller=caller, auto_admit=True)
-        res = store.record_from_session(f"ses_{length}", _make_msgs(4), session_title=long_title)
+        res = store.record_from_session(f"ses_{length}", _make_msgs(4), session_title=long_title, provenance_scope="operational")
         assert res["ok"] is True
         assert res["candidate"]["session_title"] == long_title
         assert res["candidate"]["cue"] == long_cue
@@ -301,8 +301,8 @@ def test_al_experience_library_reports_active_vs_stale_archived_counts(tmp_path:
     store = AutoLearningStore(data_dir, auto_admit=True)
     st = store._load()
     st["candidates"] = {
-        "exp_active": {"candidate_id": "exp_active", "admission_status": "ADMITTED", "lifecycle_state": "ADMITTED", "stale_flag": False, "cue": "Active cue", "applicability_conditions": ["Linux"]},
-        "exp_stale": {"candidate_id": "exp_stale", "admission_status": "ADMITTED", "lifecycle_state": "STALE", "stale_flag": True, "cue": "Old cue"},
+        "exp_active": {"candidate_id": "exp_active", "admission_status": "ADMITTED", "lifecycle_state": "ADMITTED", "stale_flag": False, "provenance_scope": "operational", "cue": "Active cue", "applicability_conditions": ["Linux"]},
+        "exp_stale": {"candidate_id": "exp_stale", "admission_status": "ADMITTED", "lifecycle_state": "STALE", "stale_flag": True, "provenance_scope": "operational", "cue": "Old cue"},
     }
     store._save(st)
     refresh_portal_agents_pointers(data_dir, ws, auto_learning_store=store)
@@ -369,7 +369,7 @@ def test_al_concurrent_duplicate_admission_idempotency(tmp_path: Path):
         }
 
     store = AutoLearningStore(tmp_path, model_caller=caller, auto_admit=False)
-    rec = store.record_from_session("ses_conc_same", _make_msgs(4), session_title="Concurrent HAProxy check")
+    rec = store.record_from_session("ses_conc_same", _make_msgs(4), session_title="Concurrent HAProxy check", provenance_scope="operational")
     assert rec["ok"] is True
     cid = rec["candidate"]["candidate_id"]
     sha = rec["candidate"]["sha256"]
@@ -644,6 +644,10 @@ def test_f06_f07_actual_watcher_cycle_prescan_isolation_checkpoint_and_requeue(t
         web_server.LEARNING_FAILED_SESSION_REVS.clear()
 
         durable = web_server._load_durable_watcher_state()
+        durable["session_scopes"] = {
+            "ses_adm": {"provenance_scope": "operational", "evaluation_scope": None},
+            "ses_reg": {"provenance_scope": "operational", "evaluation_scope": None},
+        }
         durations: list[float] = []
         idle_slots = lambda: {"status": "measured", "running": 0, "queued": 0}
         oc_url = f"http://127.0.0.1:{port}"
@@ -940,7 +944,7 @@ def test_research_end_to_end_verified_research_category_via_record_from_session(
         {"info": {"id": "msg_2", "role": "assistant", "finish": "stop"}, "parts": [{"id": "part_2", "type": "text", "text": "Done."}]},
     ]
     store = AutoLearningStore(tmp_path, model_caller=res_caller, auto_admit=True)
-    rec = store.record_from_session("ses_res_e2e", msgs, session_title="PG16 checkpoint_timeout docs")
+    rec = store.record_from_session("ses_res_e2e", msgs, session_title="PG16 checkpoint_timeout docs", provenance_scope="operational")
     assert rec["ok"] is True
     assert rec["outcome"] == "admitted"
     notes = discover_research_notes(tmp_path)
@@ -1058,6 +1062,10 @@ def test_durable_admission_and_registry_sync_stage_recovery(tmp_path: Path, monk
         web_server.LEARNING_PER_SESSION_ERRORS.clear()
         web_server.LEARNING_FAILED_SESSION_REVS.clear()
         durable = web_server._load_durable_watcher_state()
+        durable["session_scopes"] = {
+            "ses_adm": {"provenance_scope": "operational", "evaluation_scope": None},
+            "ses_reg": {"provenance_scope": "operational", "evaluation_scope": None},
+        }
 
         # Cycle 1: ses_adm fails admission, ses_reg fails registry_sync -> neither marked completed, not idle/100%
         st1 = web_server._run_watcher_cycle(f"http://127.0.0.1:{port}", "portal_live", durable, [], max_transient_retries=2, slot_status_fn=lambda: {"status": "measured", "running": 0, "queued": 0})
@@ -1161,7 +1169,7 @@ def test_research_claims_separated_from_generalized_lesson_verifies_research_not
         return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "unsupported_claims": []}), "finish_reason": "stop", "request_id": "r3"}
 
     store = AutoLearningStore(tmp_path, model_caller=caller, auto_admit=True)
-    rec = store.record_from_session("ses_rc_1", msgs, session_title="OpenCode limit audit")
+    rec = store.record_from_session("ses_rc_1", msgs, session_title="OpenCode limit audit", provenance_scope="operational")
     assert rec["ok"] and rec["candidate"]["admission_status"] == "ADMITTED"
     notes = discover_research_notes(tmp_path)
     assert len(notes) == 1
@@ -1442,4 +1450,192 @@ def test_provenance_boundary_isolates_eval_and_unknown_without_deleting_data(tmp
     live_agents = (live_ws / "AGENTS.md").read_text(encoding="utf-8")
     assert f"Lesson_eval_{rnd}" not in live_agents
     assert op_cid not in live_agents
+
+
+def test_p01_p03_end_to_end_session_scope_and_lossless_migration(tmp_path):
+    """P01-P03 regression: fail-closed missing/invalid scope, no scratch leakage, full registry+AGENTS migration & rollback."""
+    import hashlib
+    import uuid
+    from runtime import web_server
+    from runtime.knowledge_sync import (
+        _collect_verified_experience_catalog,
+        discover_research_notes,
+        discover_validated_scripts,
+        merge_managed_agents_md,
+        register_research_note,
+        register_validated_script,
+    )
+
+    rnd = uuid.uuid4().hex[:8]
+    ev_scope = f"eval_p03_{rnd}"
+    miss_ses = f"ses_missing_{rnd}"
+    ev_ses = f"ses_ev_{rnd}"
+    bad_ev_ses = f"ses_badev_{rnd}"
+
+    op_ses = f"ses_op_mig_{rnd}"
+
+    def make_msgs(tag: str):
+        return [
+            {"info": {"id": f"m1_{tag}", "role": "user"}, "parts": [{"id": f"p1_{tag}", "type": "text", "text": f"Check {tag}"}]},
+            {
+                "info": {"id": f"m2_{tag}", "role": "assistant", "finish": "stop"},
+                "parts": [
+                    {
+                        "id": f"p2_{tag}",
+                        "type": "tool",
+                        "tool": "ssh_read",
+                        "callID": f"c1_{tag}",
+                        "state": {"status": "completed", "input": {"command": "uptime"}, "output": f"out_{tag}"},
+                    },
+                    {"id": f"p3_{tag}", "type": "text", "text": f"Done {tag}"},
+                ],
+            },
+        ]
+
+    def caller(messages):
+        sys_txt = messages[0]["content"]
+        user_txt = messages[1]["content"] if len(messages) > 1 else ""
+        if "should_learn" in sys_txt:
+            tag = ev_ses if ev_ses in user_txt else (bad_ev_ses if bad_ev_ses in user_txt else (op_ses if op_ses in user_txt else miss_ses))
+            return {
+                "content": json.dumps(
+                    {
+                        "should_learn": True,
+                        "title": f"Title_{tag}",
+                        "category": "first_try_success",
+                        "cue": f"Cue_{tag}",
+                        "applicability_conditions": [f"Cond_{tag}"],
+                        "generalized_lesson": f"Lesson_{tag}",
+                        "evidence_citations": [{"msg_id": f"m2_{tag}", "part_id": f"p2_{tag}", "claim": f"out_{tag}", "verified_by_output": True}],
+                        "semantic_relation": "unique",
+                        "target_id": None,
+                    }
+                ),
+                "finish_reason": "stop",
+                "request_id": f"r_{rnd}",
+            }
+        return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "unsupported_claims": []}), "finish_reason": "stop", "request_id": f"v_{rnd}"}
+
+    store = AutoLearningStore(tmp_path, model_caller=caller, auto_admit=True)
+
+    # 1. Missing provenance_scope MUST fail-closed as 'unknown' (NOT default to 'operational')
+    rec_missing = store.record_from_session(miss_ses, make_msgs(miss_ses), session_title=f"Missing {rnd}")
+    assert rec_missing["candidate"]["provenance_scope"] == "unknown", rec_missing
+    assert rec_missing["candidate"]["admission_status"] != "ADMITTED", rec_missing
+
+    # 2. Invalid evaluation_scope (path traversal / empty) MUST fail-closed
+    rec_bad = store.record_from_session(
+        bad_ev_ses, make_msgs(bad_ev_ses), session_title=f"BadEval {rnd}", provenance_scope="evaluation", evaluation_scope="../escape"
+    )
+    assert rec_bad["candidate"]["provenance_scope"] == "unknown", rec_bad
+    assert rec_bad["candidate"]["admission_status"] != "ADMITTED", rec_bad
+
+    # 3. Valid evaluation_scope works and evaluation_scope=None MUST NOT wildcard-match it
+    rec_ev = store.record_from_session(
+        ev_ses, make_msgs(ev_ses), session_title=f"Eval {rnd}", provenance_scope="evaluation", evaluation_scope=ev_scope
+    )
+    assert rec_ev["ok"] and rec_ev["candidate"]["admission_status"] == "ADMITTED"
+    ev_cid = rec_ev["candidate"]["candidate_id"]
+    wildcard_cat, _ = _collect_verified_experience_catalog(tmp_path, auto_learning_store=store, scope="evaluation", evaluation_scope=None)
+    assert ev_cid not in {r["id"] for r in wildcard_cat}
+
+    # 4. Non-operational script in portal_live/scratch/ MUST NOT leak into operational AGENTS.md scratch_lines
+    scratch_dir = tmp_path / "workspace" / "portal_live" / "scratch"
+    scratch_dir.mkdir(parents=True, exist_ok=True)
+    eval_script = scratch_dir / f"eval_only_{rnd}.py"
+    eval_script.write_text(f"# Eval helper {rnd}\nprint('{rnd}')\n", encoding="utf-8")
+    eval_sha = hashlib.sha256(eval_script.read_bytes()).hexdigest()
+    reg_s = register_validated_script(
+        tmp_path,
+        eval_script,
+        cue=f"Eval script {rnd}",
+        source_session_id=ev_ses,
+        test_command=f"python {eval_script.name}",
+        test_passed=True,
+        exit_code=0,
+        executed_artifact_sha256=eval_sha,
+        raw_stdout=f"{rnd}\n",
+        provenance_scope="evaluation",
+        evaluation_scope=ev_scope,
+    )
+    assert reg_s["ok"]
+    eval_sid = reg_s["script"]["script_id"]
+    op_agents = merge_managed_agents_md("# Op\n", tmp_path, auto_learning_store=store)
+    assert eval_script.name not in op_agents
+
+    # 5. Full lossless migration (candidate + script + research + AGENTS.md) + missing-ID abort + rollback
+    rec_op = store.record_from_session(
+        op_ses, make_msgs(op_ses), session_title=f"Op {rnd}", provenance_scope="operational"
+    )
+    assert rec_op["ok"] and rec_op["candidate"]["admission_status"] == "ADMITTED"
+    op_cid = rec_op["candidate"]["candidate_id"]
+    op_res = register_research_note(
+        tmp_path,
+        topic=f"OpRes {rnd}",
+        cue=f"OpResCue {rnd}",
+        sources=["https://example.org/r"],
+        verified_claims=[f"Claim {rnd}"],
+        applicability_conditions=["Linux"],
+        claim_bindings=[{"claim": f"Claim {rnd}", "source": "https://example.org/r", "supported": True, "evidence_excerpt": f"Claim {rnd}"}],
+        verified_by_model=True,
+        provenance_scope="operational",
+    )
+    assert op_res["ok"]
+    op_rid = op_res["research"]["research_id"]
+
+    live_agents_path = tmp_path / "workspace" / "portal_live" / "AGENTS.md"
+    live_agents_path.write_text(merge_managed_agents_md("# Op\n", tmp_path, auto_learning_store=store), encoding="utf-8")
+    assert op_cid in live_agents_path.read_text(encoding="utf-8")
+
+    # Missing ID must fail without mutating anything
+    bad_mig = store.reclassify_candidate_provenance(
+        {"auto_nonexistent_000": {"provenance_scope": "evaluation", "evaluation_scope": ev_scope}},
+        dry_run=True,
+    )
+    assert not bad_mig["ok"] and bad_mig.get("error_code") == "INVALID_MIGRATION_INPUT"
+
+    # Full migration dry-run & apply across candidate + research + AGENTS.md
+    mig_dry = store.reclassify_candidate_provenance(
+        {op_cid: {"provenance_scope": "evaluation", "evaluation_scope": ev_scope}},
+        research_updates={op_rid: {"provenance_scope": "evaluation", "evaluation_scope": ev_scope}},
+        target_workspace=tmp_path / "workspace" / "portal_live",
+        dry_run=True,
+    )
+    assert mig_dry["ok"] and mig_dry["dry_run"] and mig_dry["changes_count"] == 1, mig_dry
+
+    # Rollback test on injected failure
+    rb_res = store.reclassify_candidate_provenance(
+        {op_cid: {"provenance_scope": "evaluation", "evaluation_scope": ev_scope}},
+        research_updates={op_rid: {"provenance_scope": "evaluation", "evaluation_scope": ev_scope}},
+        target_workspace=tmp_path / "workspace" / "portal_live",
+        dry_run=False,
+        expected_db_sha256=mig_dry["db_sha256_before"],
+        _inject_failure=True,
+    )
+    assert not rb_res["ok"] and rb_res.get("rolled_back") is True
+    assert op_cid in (tmp_path / "harness_library" / "aiops" / "INDEX.md").read_text(encoding="utf-8")
+    assert op_cid in live_agents_path.read_text(encoding="utf-8")
+
+    # Successful apply updates candidate, research, INDEX.md, and AGENTS.md
+    mig_ok = store.reclassify_candidate_provenance(
+        {op_cid: {"provenance_scope": "evaluation", "evaluation_scope": ev_scope}},
+        research_updates={op_rid: {"provenance_scope": "evaluation", "evaluation_scope": ev_scope}},
+        target_workspace=tmp_path / "workspace" / "portal_live",
+        dry_run=False,
+        expected_db_sha256=mig_dry["db_sha256_before"],
+    )
+    assert mig_ok["ok"] and mig_ok["applied"] is True
+    assert op_cid not in (tmp_path / "harness_library" / "aiops" / "INDEX.md").read_text(encoding="utf-8")
+    assert op_cid not in live_agents_path.read_text(encoding="utf-8")
+    assert {n["research_id"] for n in discover_research_notes(tmp_path, scope="operational")} == set()
+    assert op_rid in {n["research_id"] for n in discover_research_notes(tmp_path, scope="evaluation", evaluation_scope=ev_scope)}
+    assert eval_sid not in {s["script_id"] for s in discover_validated_scripts(tmp_path, scope="operational")}
+
+    # 6. Watcher cycle must pass provenance_scope='unknown' when session_scopes has no entry for sid
+    seen_scopes: list[tuple[str, str | None]] = []
+    orig_rec = web_server.AUTO_LEARNING_STORE.record_from_session if web_server.AUTO_LEARNING_STORE else None
+    assert callable(web_server._resolve_session_scope)
+    assert web_server._resolve_session_scope({}, f"unregistered_{rnd}") == ("unknown", None)
+    assert web_server._resolve_session_scope({f"reg_{rnd}": {"provenance_scope": "operational"}}, f"reg_{rnd}") == ("operational", None)
+
 

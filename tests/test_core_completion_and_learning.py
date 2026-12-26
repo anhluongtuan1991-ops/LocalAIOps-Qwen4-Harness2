@@ -142,7 +142,7 @@ def test_b04_automatic_admission_policy_verified_vs_unverified(tmp_path: Path) -
         {"info": {"id": "m1", "role": "user"}, "parts": [{"id": "p1", "type": "text", "text": "Check health"}]},
         {"info": {"id": "m2", "role": "assistant", "finish": "stop"}, "parts": [{"id": "p2", "type": "text", "text": "ok"}]},
     ]
-    r_good = store.record_from_session("ses_good", good_msgs)
+    r_good = store.record_from_session("ses_good", good_msgs, provenance_scope="operational")
     assert r_good["candidate"]["admission_status"] == "ADMITTED"
     assert r_good["candidate"]["lifecycle_state"] == "ADMITTED"
     assert (lib_root / "harnesses" / r_good["candidate"]["candidate_id"] / "EXPERIENCE.md").is_file()
@@ -152,7 +152,7 @@ def test_b04_automatic_admission_policy_verified_vs_unverified(tmp_path: Path) -
         {"info": {"id": "m1", "role": "user"}, "parts": [{"id": "p1", "type": "text", "text": "BAD_SESSION"}]},
         {"info": {"id": "m2", "role": "assistant", "finish": "stop"}, "parts": [{"id": "p2", "type": "text", "text": "fail"}]},
     ]
-    r_bad = store.record_from_session("ses_bad", bad_msgs)
+    r_bad = store.record_from_session("ses_bad", bad_msgs, provenance_scope="operational")
     assert r_bad["candidate"]["admission_status"] == "VALIDATION_FAILED"
     assert not (lib_root / "harnesses" / r_bad["candidate"]["candidate_id"]).exists()
 
