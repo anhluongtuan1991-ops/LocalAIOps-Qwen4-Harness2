@@ -1,0 +1,1568 @@
+{
+  "deployed_sha": "f7668b3d40170f24840285d436f81bce0214e8a7",
+  "learning_status": {
+    "counts_by_lifecycle_state": {
+      "FAILED_UNKNOWN": 24,
+      "ADMITTED": 25,
+      "STALE": 3,
+      "KNOWLEDGE_VERIFIED": 5
+    },
+    "reflected_sessions_count": 118,
+    "scripts_count": 1,
+    "research_notes_count": 1,
+    "last_registry_sync_error": null,
+    "watcher_progress": {
+      "state": "error",
+      "total_sessions": 0,
+      "busy_skipped_sessions": 0,
+      "eligible_sessions": 0,
+      "processed_sessions": 0,
+      "remaining_sessions": 0,
+      "pending_count": 0,
+      "retry_count": 0,
+      "deferred_count": 0,
+      "failed_count": 0,
+      "success_count": 0,
+      "no_learning_count": 0,
+      "percent": 0.0,
+      "current_session_id": null,
+      "current_session_title": null,
+      "current_stage": null,
+      "current_started_at": null,
+      "last_duration_seconds": null,
+      "avg_duration_seconds": null,
+      "eta_seconds": null,
+      "eta_status": "UNKNOWN",
+      "updated_at": "2026-12-26T10:35:51Z",
+      "current_elapsed_seconds": null
+    }
+  },
+  "scripts_registry": {
+    "ok": true,
+    "scripts": [
+      {
+        "script_id": "scr_612498a89a",
+        "name": "check_strata_health_v5.py",
+        "path": "/data/aiops-qwen4/workspace/portal_live/scratch/check_strata_health_v5.py",
+        "sha256": "98fad4646a5b51e475ce78ab11c9ff4c37133201cbe38baf9108f24b64f60276",
+        "disk_sha256_at_register": "98fad4646a5b51e475ce78ab11c9ff4c37133201cbe38baf9108f24b64f60276",
+        "version": "1.0.0",
+        "cue": "viết một script kiểm tra/sSmoke-test read-only để xác minh một model hoặc tham số cấu hình đã được nạp đúng (model id, context length, version, flag) từ API HTTP nội bộ (ví dụ endpoint /v1/models của OpenAI-compatible server, health/config endpoint); yêu cầu in một sentinel marker khi PASS rồi chạy script để chứng minh nó pass; synonyms: health check, readiness probe, config assertion, self-verifying smoke test, gate script, invariant check, verify deployment config",
+        "compatibility": [
+          "python>=3.10"
+        ],
+        "provenance": {
+          "source_session_id": "ses_d4e3dc6feffemQ7blwQr8PMi8F",
+          "registered_at": "2026-12-26T10:01:09Z"
+        },
+        "test_evidence": {
+          "passed": true,
+          "exit_code": 0,
+          "test_command": "python3 /data/aiops-qwen4/workspace/portal_live/scratch/check_strata_health_v5.py",
+          "executed_artifact_sha256": "98fad4646a5b51e475ce78ab11c9ff4c37133201cbe38baf9108f24b64f60276",
+          "output_sha256": "4390489958e82e3b30fa2274261b3f0bed5826fb68615dd199356b6a62b4d663",
+          "raw_stdout": "STRATA_HEALTH_256K_PASS\n",
+          "raw_stderr": "",
+          "test_results": {
+            "model_verified": true,
+            "assertions_passed": true,
+            "goal_matched": true,
+            "test_method": "Direct execution of the Python script (python3 check_strata_health_v5.py) which performs a real read-only HTTP GET to http://127.0.0.1:8080/v1/models via urllib stdlib, then evaluates two runtime assertions (model ID present in payload['data'], context_length == 262144) before emitting the sentinel; validated by exit_code 0, verbatim sentinel in stdout, and empty stderr.",
+            "verification_reason": "The script is not a trivial echo/syntax-only check: the sentinel 'STRATA_HEALTH_256K_PASS' is only reachable after urllib.request.urlopen successfully connects to the local API and both assert statements evaluate true. A missing service would raise URLError/ConnectionRefusedError (non-zero exit + traceback on stderr), and a missing model or mismatched context_length would raise AssertionError with a diagnostic message. Observed evidence (exit_code 0, stdout exactly 'STRATA_HEALTH_256K_PASS', stderr empty) is therefore only consistent with a genuine live-API probe that satisfied the model-presence and 262144-context assertions. The operation is read-only (GET only, no mutation), matching the stated smoke-test/self-verification goal.",
+            "failed_count": 0,
+            "error_count": 0,
+            "raw_output": "{\n  \"script_verified\": true,\n  \"assertions_passed\": true,\n  \"goal_matched\": true,\n  \"test_method\": \"Direct execution of the Python script (python3 check_strata_health_v5.py) which performs a real read-only HTTP GET to http://127.0.0.1:8080/v1/models via urllib stdlib, then evaluates two runtime assertions (model ID present in payload['data'], context_length == 262144) before emitting the sentinel; validated by exit_code 0, verbatim sentinel in stdout, and empty stderr.\",\n  \"verification_reason\": \"The script is not a trivial echo/syntax-only check: the sentinel 'STRATA_HEALTH_256K_PASS' is only reachable after urllib.request.urlopen successfully connects to the local API and both assert statements evaluate true. A missing service would raise URLError/ConnectionRefusedError (non-zero exit + traceback on stderr), and a missing model or mismatched context_length would raise AssertionError with a diagnostic message. Observed evidence (exit_code 0, stdout exactly 'STRATA_HEALTH_256K_PASS', stderr empty) is therefore only consistent with a genuine live-API probe that satisfied the model-presence and 262144-context assertions. The operation is read-only (GET only, no mutation), matching the stated smoke-test/self-verification goal.\",\n  \"failed_checks\": []\n}"
+          },
+          "trace_binding": {
+            "session_id": "ses_d4e3dc6feffemQ7blwQr8PMi8F",
+            "candidate_id": "auto_e1928bdbba",
+            "msg_id": "msg_2b1c2fdfe001FlowrqmyTGQ1nA",
+            "part_id": "prt_2b1c2ffa4001m4vLXiu91h1K8C",
+            "call_id": "call_fedd34ff4a03475c880e8a92",
+            "exec_snapshot_path": "/data/aiops-qwen4/auto_learning/exec_snapshots/ses_d4e3dc6feffemQ7blwQr8PMi8F_call_fedd34ff4a03475c880e8a92.json",
+            "cas_blob_path": "/data/aiops-qwen4/auto_learning/cas_blobs/98/98fad4646a5b51e475ce78ab11c9ff4c37133201cbe38baf9108f24b64f60276.blob",
+            "lossless_trace_sha256": "8459a3e1490be6223f8a33f14472fc2093e4f43b8c43d815b8c0835389770110"
+          },
+          "verified_at": "2026-12-26T10:01:09Z"
+        },
+        "status": "VALIDATED",
+        "auto_execute": false,
+        "audit_history": [],
+        "effective_status": "VALIDATED",
+        "disk_sha256": "98fad4646a5b51e475ce78ab11c9ff4c37133201cbe38baf9108f24b64f60276"
+      }
+    ]
+  },
+  "research_registry": {
+    "ok": true,
+    "research": [
+      {
+        "research_id": "res_1226637ee3",
+        "topic": "Đối chiếu 2 endpoint HTTP JSON bằng webfetch song song: đồng nhất model_id/context, phân biệt 'khác phạm vi' với 'mâu thuẫn', và không dùng ghi chú tĩnh làm bằng chứng",
+        "cue": "đối chiếu và kiểm chứng thông tin từ nhiều endpoint HTTP/JSON nội bộ rồi tổng hợp kết luận kèm trích dẫn nguyên văn từng nguồn; xác minh danh tính model và context window qua API OpenAI-compatible (/v1/models, /v1/models/{id}) và đối chiếu với API trạng thái của subsystem học/tri thức (learning status, auto-admission, reflection, watcher progress); kiểm tra các cờ cấu hình/feature flag (teacher MCP, auto admit, auto promote, auto reflection, requires owner admission); phát hiện endpoint localhost http://127.0.0.1:PORT bằng webfetch/curl; đối chiếu hai nguồn cùng nói về một thực thể và phân biệt ba kết luận 'khớp' / 'khác phạm vi (scope difference)' / 'mâu thuẫn dữ kiện'; kiểm tra tự nhất quán nội bộ bằng cách cộng các trường đếm; synonyms: cross-source verification, multi-endpoint reconciliation, API contract cross-check, feature flag audit, model capability verification, context length verification, knowledge base status audit, config drift detection",
+        "sources": [
+          "http://127.0.0.1:8080/v1/models",
+          "http://127.0.0.1:18000/api/learning/status"
+        ],
+        "verified_claims": [
+          "Hai endpoint http://127.0.0.1:8080/v1/models và http://127.0.0.1:18000/api/learning/status được fetch song song trong cùng một bước, input `format: text`, `timeout: 30`.",
+          "Cả hai webfetch trả về `status: completed` và `metadata.truncated: false`.",
+          "Title của cả hai output giữ nguyên scheme `http://` và cho biết content-type `application/json` (nguồn 2: `application/json; charset=utf-8`).",
+          "Reasoning của phiên có nêu lo ngại webfetch tự nâng cấp http→https, nhưng thực tế call vẫn thành công trên scheme http.",
+          "Nguồn 1 payload chứa `id: \"qwen4-35b-a3b-compact\"`, `owned_by: \"strata\"`, `status.value: \"loaded\"`, `context_length/max_model_len/max_context_length = 262144`, `limit = {context: 262144, output: 262136}`, `meta.n_ctx = 262144`, `meta.llamaswap.max_output_tokens = 262136`.",
+          "Nguồn 2 payload chứa `context_capability = {model_id: \"qwen4-35b-a3b-compact\", context_limit: 262144, output_reserve: 16384, source: \"strata_v1_models\", context_verified: true}`.",
+          "model_id và context (262144) khớp từng chữ giữa hai nguồn.",
+          "Nguồn 2 chứa `teacher_mcp_enabled: false`, `auto_admit_enabled: true`, `auto_promote: true`, `requires_owner_admission: false`, `total_candidates: 56`, `counts_by_lifecycle_state: {FAILED_UNKNOWN: 24, ADMITTED: 24, STALE: 3, KNOWLEDGE_VERIFIED: 5}`, `last_agents_refresh_status.entry_count: 27`, `contract_version: \"v2.1\"`, `watcher_progress.state: idle`, `percent: 100.0`, `eta_status: \"DONE\"`.",
+          "Phép cộng 24+24+3+5 = 56 khớp `total_candidates: 56` (kiểm tra tự nhất quán nội bộ).",
+          "Phép tính 262144 − 16384 = 245760 là số học trên dữ kiện đã đo và được trình bày có nhãn là suy luận.",
+          "Câu trả lời cuối lập bảng đối chiếu từng trục và trích dẫn nguyên văn field của từng nguồn.",
+          "Trong trace không tồn tại bất kỳ lần đọc file hay output công cụ nào cho nội dung ghi chú 'AGENTS.md ghi 27 bài học (27/27)'; chỉ có `last_agents_refresh_status.entry_count: 27` là giá trị đo được."
+        ],
+        "claim_bindings": [
+          {
+            "claim": "Nguồn 1 payload chứa `id: \"qwen4-35b-a3b-compact\"`, `owned_by: \"strata\"`, `status.value: \"loaded\"`, `context_length/max_model_len/max_context_length = 262144`, `limit = {context: 262144, output: 262136}`, `meta.n_ctx = 262144`, `meta.llamaswap.max_output_tokens = 262136`.",
+            "source": "http://127.0.0.1:8080/v1/models",
+            "msg_id": "msg_2b1d93a96001GmquA7hXCbpXA9",
+            "part_id": "prt_2b1d9fccd001s9yzw91GSviwBI",
+            "evidence_hash": "3e90619f9dc9b9fc69892409600dc5a82aaccc6cbba8a6e9464d81f64d908c25",
+            "evidence_excerpt": "\"id\": \"qwen4-35b-a3b-compact\", \"object\": \"model\", \"created\": 1797920774, \"owned_by\": \"strata\", \"status\": {\"value\": \"loaded\"}, \"max_model_len\": 262144, \"context_length\": 262144, \"max_context_length\": 262144, \"limit\": {\"context\": 262144, \"output\": 262136}, \"meta\": {\"n_ctx\": 262144, \"llamaswap\": {\"max_output_tokens\": 262136}}"
+          },
+          {
+            "claim": "Nguồn 2 payload chứa `context_capability = {model_id: \"qwen4-35b-a3b-compact\", context_limit: 262144, output_reserve: 16384, source: \"strata_v1_models\", context_verified: true}`.",
+            "source": "http://127.0.0.1:18000/api/learning/status",
+            "msg_id": "msg_2b1d93a96001GmquA7hXCbpXA9",
+            "part_id": "prt_2b1da013c001JP80hsENBXXTvG",
+            "evidence_hash": "dcdcc61681368f7894d46a1b0658e9b57787f91aa5a85cab4d03daf15616e6e5",
+            "evidence_excerpt": "\"context_capability\": {\"model_id\": \"qwen4-35b-a3b-compact\", \"context_limit\": 262144, \"output_reserve\": 16384, \"source\": \"strata_v1_models\", \"context_verified\": true}"
+          }
+        ],
+        "verified_by_model": false,
+        "verification_status": "UNVERIFIED",
+        "trace_binding": {
+          "session_id": "ses_d4e26c58dffe2we7oRBhA5sZ3K",
+          "candidate_id": "auto_919fec5e78",
+          "verified_source_revision": "6a0781407a074f97c18d025ba48c2d524a577d92e02d4f73b194674d38470370"
+        },
+        "applicability_conditions": [
+          "Cả hai nguồn phải là dịch vụ HTTP(S) trả JSON theo hợp đồng đọc được, và yêu cầu chỉ là quan sát read-only (GET thuần) — không gọi endpoint có side effect, không thay đổi trạng thái service",
+          "Các phép fetch phải thực sự độc lập (nguồn 2 không cần giá trị lấy từ nguồn 1) nên được phát hành trong MỘT bước song song; nếu có phụ thuộc dữ liệu thì phải tuần tự hóa",
+          "Công cụ fetch phải trả metadata độ đầy đủ (`truncated`) và title/content-type để chứng minh payload đã được thu trọn mà không cần gọi lại 'phòng ngừa'; nếu `truncated:true` thì phải lấy phần còn lại có chủ đích",
+          "Việc giữ nguyên scheme `http://` cho endpoint localhost là quan sát môi trường của lần gọi này (title output giữ nguyên http), KHÔNG phải quy luật đã kiểm chứng trên mọi môi trường; nếu gặp lỗi scheme/TLS thì phải lùi sang kênh read-only được ủy quyền (curl qua bash) thay vì kết luận 'endpoint chết'",
+          "Mọi giá trị báo cáo phải map tới một trường nguyên văn trong ít nhất một payload; mệnh đề 'đồng nhất/khớp giữa hai nguồn' chỉ hợp lệ khi cả hai trường khớp từng chữ (ví dụ model_id, context_limit)",
+          "Kiểm tra tự nhất quán nội bộ (cộng các trường đếm theo lifecycle state rồi so với total) chỉ có giá trị khi các con số được đọc nguyên văn từ payload, không đọc theo trí nhớ",
+          "Các con số suy ra bằng phép tính (ví dụ context_limit − output_reserve) phải được gắn nhãn rõ là phép toán trên dữ kiện đo được, không trình bày như một giá trị đo trực tiếp",
+          "Khác biệt giữa hai con số cùng tên nhưng khác phạm vi (serving output limit vs. subsystem internal output reserve) phải được báo cáo là 'khác phạm vi' kèm lý do, không được tự chọn một bên là 'sai' và không tự 'vá' số liệu",
+          "Mối quan hệ suy ra từ tên trường (ví dụ `source: \"strata_v1_models\"` gợi ý nguồn 2 lấy từ nguồn 1) chỉ là suy luận, phải gắn nhãn là suy luận khi chưa có tài liệu hợp đồng hoặc output xác nhận",
+          "Tài liệu/ghi chú tĩnh nằm trong context (AGENTS.md, memo 'đã xác minh trước đó') KHÔNG phải một phép đo: mệnh đề so sánh với nó chỉ hợp lệ khi tài liệu đó được đọc hoặc phép đo tương ứng chạy trong cùng phiên; nếu không, chỉ báo cáo giá trị đo được và gắn nhãn phần so sánh là chưa kiểm chứng",
+          "Mọi giá trị là snapshot tại thời điểm đo (đếm candidate, watcher progress, flags): không suy ra xu hướng, không khái quát thành trạng thái bền vững, và không dùng kết quả lần này làm bằng chứng cho lần sau khi chưa đo lại",
+          "Chỉ áp dụng cho thao tác quan sát read-only; không restart/reload service, không thay đổi cấu hình model hay trạng thái learning subsystem"
+        ],
+        "uncertainty": [
+          "Quan sát phụ trợ (không thuộc claim nào): payload nguồn 2 có 'stale_candidates': 5 trong khi 'counts_by_lifecycle_state'.STALE = 3 — bất nhất nội bộ trong chính nguồn, không được các claim đề cập.",
+          "Claim 2 (status: completed, metadata.truncated: false): record tool_response được cung cấp chỉ có `input`, `output`, `output_sha256`, `tool`, `msg_id`, `part_id`; không có trường status/metadata nên không thể xác nhận — không gán cho nguồn đã fetch vì output không chứa dữ kiện này.",
+          "Nguồn 2 (http://127.0.0.1:18000/api/learning/status): teacher_mcp_enabled=false, auto_admit_enabled=true, auto_promote=true, auto_reflection_enabled=true, model_driven=true, lossless_chunked_trace=true, requires_owner_admission=false",
+          "Nguồn 2: last_agents_refresh_status.entry_count=27, agents_sha256 c5e7354f5a5a922ca2ce171786457b58b5328b37c698528f5c1929d6b825831d, contract_version v2.1, recovery_required=false",
+          "Admission policy paths: /data/aiops-qwen4/auto_learning/candidates, /data/aiops-qwen4/auto_learning/traces, /data/aiops-qwen4/harness_library/aiops; sha256_verification_required=true, knowledge_verification_required=true, never_auto_promote_unverified=true",
+          "Claim 12 là mệnh đề phủ định (không tồn tại lần đọc file); chỉ có thể đánh giá trên tập tool_responses được cung cấp (2 webfetch), không thể khẳng định tuyệt đối cho toàn bộ trace nếu trace có các bước không được đưa vào evidence.",
+          "Hai lần webfetch đều status=completed, metadata.truncated=false, elapsed <15ms mỗi call; token: bước tool 28440 (16426 cache read), bước trả lời 32850 (28439 cache read)",
+          "Nguồn 2: context_capability {model_id qwen4-35b-a3b-compact, context_limit 262144, output_reserve 16384, source strata_v1_models, context_verified true}",
+          "Claim 3 (title giữ scheme http, content-type application/json / application/json; charset=utf-8): không có trường title hay content-type trong bất kỳ output nào được cung cấp; chỉ có thể suy đoán từ việc payload là JSON, không phải bằng chứng.",
+          "Nguồn 1 (http://127.0.0.1:8080/v1/models): model id `qwen4-35b-a3b-compact`, owned_by `strata`, status.value `loaded`, created 1797920774",
+          "Claim 11 (bảng đối chiếu + trích dẫn nguyên văn trong câu trả lời cuối): văn bản câu trả lời cuối không được cung cấp trong evidence.",
+          "Nguồn 2: watcher_progress state=idle, percent=100.0, eta_status=DONE, last_duration_seconds=341.4, updated_at 2026-12-26T10:15:29Z, total_sessions=3",
+          "Claim 10: phần số học (262144 − 16384 = 245760) kiểm chứng được trên dữ kiện đo, nhưng phần 'được trình bày có nhãn là suy luận' phụ thuộc vào câu trả lời cuối không có trong evidence.",
+          "Nguồn 1: context_length / max_model_len / max_context_length / meta.n_ctx = 262144; limit.context = 262144; limit.output = 262136; meta.llamaswap.max_output_tokens = 262136",
+          "Claim 4 (reasoning nêu lo ngại http→https): không có văn bản reasoning nào trong evidence, nên mệnh đề về reasoning hoàn toàn không kiểm chứng được.",
+          "msg_2b1da047c0019FFn6NkiyBZEOx không xuất hiện trong tool_responses, nên mọi claim gắn với msg này (claim 11) đều không có nguồn đã fetch để đối chiếu.",
+          "Nguồn 2: total_candidates=56, stale_candidates=5, counts_by_lifecycle_state {FAILED_UNKNOWN:24, ADMITTED:24, STALE:3, KNOWLEDGE_VERIFIED:5}, reflected_sessions_count=117, application_assessments_count=3"
+        ],
+        "freshness_ttl_days": 30,
+        "verified_at": "2026-12-26T10:33:24Z",
+        "version": "1.0.0",
+        "artifact_path": "/data/aiops-qwen4/harness_library/aiops/research/res_1226637ee3.md",
+        "sha256": "ce7d1f41961ce9915bf59e43d7bd95102cb05b1df3f7662e2ba744b2078810f7",
+        "audit_history": [],
+        "freshness_status": "FRESH",
+        "effective_status": "UNVERIFIED"
+      }
+    ]
+  },
+  "snapshots": {
+    "ses_d4e3dc6feffemQ7blwQr8PMi8F_call_fedd34ff4a03475c880e8a92.json": {
+      "session_id": "ses_d4e3dc6feffemQ7blwQr8PMi8F",
+      "call_id": "call_fedd34ff4a03475c880e8a92",
+      "message_id": null,
+      "part_id": null,
+      "command": "python3 /data/aiops-qwen4/workspace/portal_live/scratch/check_strata_health_v5.py",
+      "exit_code": 0,
+      "tool_output_sha256": "8adb580295c40de31e45cad57f8eb4de0e7289a71d440f98635e5b92f65305c7",
+      "artifacts": [
+        {
+          "filePath": "/data/aiops-qwen4/workspace/portal_live/scratch/check_strata_health_v5.py",
+          "pre_sha256": "98fad4646a5b51e475ce78ab11c9ff4c37133201cbe38baf9108f24b64f60276",
+          "post_sha256": "98fad4646a5b51e475ce78ab11c9ff4c37133201cbe38baf9108f24b64f60276",
+          "executed_artifact_sha256": "98fad4646a5b51e475ce78ab11c9ff4c37133201cbe38baf9108f24b64f60276",
+          "cas_blob_path": "/data/aiops-qwen4/auto_learning/cas_blobs/98/98fad4646a5b51e475ce78ab11c9ff4c37133201cbe38baf9108f24b64f60276.blob"
+        }
+      ],
+      "executed_at": "2026-12-26T09:54:48.227Z"
+    },
+    "ses_d4eac283effeO0tcsWXnSfoIRX_call_4deef49934d540b7b671bf01.json": {
+      "artifact_id": "8390e5542a263405",
+      "artifact_revision": "84974722:1798270887620:11933:81101198249ed59b",
+      "session_id": "ses_d4eac283effeO0tcsWXnSfoIRX",
+      "message_id": null,
+      "part_id": null,
+      "call_id": "call_4deef49934d540b7b671bf01",
+      "filePath": "/data/aiops-qwen4/harness_library/aiops/INDEX.md",
+      "read_args": {
+        "offset": null,
+        "limit": null
+      },
+      "read_ranges": [
+        {
+          "start_line": 1,
+          "end_line": 128,
+          "total_lines": 128,
+          "truncated": false
+        }
+      ],
+      "original_artifact_sha256": "81101198249ed59bc9183dd5f145e6e3a0b8981cfb1dbbdfd7ea1568678c5fe0",
+      "read_time_artifact_sha256": "81101198249ed59bc9183dd5f145e6e3a0b8981cfb1dbbdfd7ea1568678c5fe0",
+      "consumed_bytes_sha256": "81101198249ed59bc9183dd5f145e6e3a0b8981cfb1dbbdfd7ea1568678c5fe0",
+      "consumed_content_verified": true,
+      "pre_sha256": "81101198249ed59bc9183dd5f145e6e3a0b8981cfb1dbbdfd7ea1568678c5fe0",
+      "post_sha256": "81101198249ed59bc9183dd5f145e6e3a0b8981cfb1dbbdfd7ea1568678c5fe0",
+      "revision_verified": true,
+      "cas_blob_path": "/data/aiops-qwen4/auto_learning/cas_blobs/81/81101198249ed59bc9183dd5f145e6e3a0b8981cfb1dbbdfd7ea1568678c5fe0.blob",
+      "tool_output_sha256": "d246662905ffb00cf117d3f9c9e91439dd0a948cb2c3c57902f2d09dc40542cb",
+      "artifact_size": 11933,
+      "encoding": "utf-8",
+      "read_timestamp": "2026-12-26T07:52:26.146Z"
+    },
+    "ses_d4e2aae61ffeo0TC333Cm4s7i7_call_9cdd814a3a2e4bd7b28c13b0.json": {
+      "artifact_id": "612498a89a0c5532",
+      "artifact_revision": "86284930:1798278675930:572:98fad4646a5b51e4",
+      "session_id": "ses_d4e2aae61ffeo0TC333Cm4s7i7",
+      "message_id": null,
+      "part_id": null,
+      "call_id": "call_9cdd814a3a2e4bd7b28c13b0",
+      "filePath": "/data/aiops-qwen4/workspace/portal_live/scratch/check_strata_health_v5.py",
+      "read_args": {
+        "offset": null,
+        "limit": null
+      },
+      "read_ranges": [
+        {
+          "start_line": 1,
+          "end_line": 18,
+          "total_lines": 18,
+          "truncated": false
+        }
+      ],
+      "original_artifact_sha256": "98fad4646a5b51e475ce78ab11c9ff4c37133201cbe38baf9108f24b64f60276",
+      "read_time_artifact_sha256": "98fad4646a5b51e475ce78ab11c9ff4c37133201cbe38baf9108f24b64f60276",
+      "consumed_bytes_sha256": "98fad4646a5b51e475ce78ab11c9ff4c37133201cbe38baf9108f24b64f60276",
+      "consumed_content_verified": true,
+      "pre_sha256": "98fad4646a5b51e475ce78ab11c9ff4c37133201cbe38baf9108f24b64f60276",
+      "post_sha256": "98fad4646a5b51e475ce78ab11c9ff4c37133201cbe38baf9108f24b64f60276",
+      "revision_verified": true,
+      "cas_blob_path": "/data/aiops-qwen4/auto_learning/cas_blobs/98/98fad4646a5b51e475ce78ab11c9ff4c37133201cbe38baf9108f24b64f60276.blob",
+      "tool_output_sha256": "d920d5ea40db3dcd968c7749a2774555de7b3b8759333621b7f4e09e2d02cb91",
+      "artifact_size": 572,
+      "encoding": "utf-8",
+      "read_timestamp": "2026-12-26T10:12:10.859Z"
+    }
+  },
+  "sessions_raw": {
+    "ses_d4e3dc6feffemQ7blwQr8PMi8F": [
+      {
+        "info": {
+          "role": "user",
+          "time": {
+            "created": 1798278625849
+          },
+          "agent": "build",
+          "model": {
+            "providerID": "strata",
+            "modelID": "qwen4-35b-a3b-compact"
+          },
+          "summary": {
+            "diffs": []
+          },
+          "id": "msg_2b1c23a39001uJT2r63YqfKun1",
+          "sessionID": "ses_d4e3dc6feffemQ7blwQr8PMi8F"
+        },
+        "parts": [
+          {
+            "type": "text",
+            "text": "Write a small read-only Python script at /data/aiops-qwen4/workspace/portal_live/scratch/check_strata_health_v5.py that queries http://127.0.0.1:8080/v1/models, asserts model qwen4-35b-a3b-compact is loaded with context_length == 262144, and prints STRATA_HEALTH_256K_PASS. Then execute it with python3 /data/aiops-qwen4/workspace/portal_live/scratch/check_strata_health_v5.py to verify it passes.",
+            "id": "prt_2b1c23a3b001s1zoreHuvb7cMr",
+            "sessionID": "ses_d4e3dc6feffemQ7blwQr8PMi8F",
+            "messageID": "msg_2b1c23a39001uJT2r63YqfKun1"
+          }
+        ]
+      },
+      {
+        "info": {
+          "parentID": "msg_2b1c23a39001uJT2r63YqfKun1",
+          "role": "assistant",
+          "mode": "build",
+          "agent": "build",
+          "path": {
+            "cwd": "/data/aiops-qwen4/workspace/portal_live",
+            "root": "/"
+          },
+          "cost": 0,
+          "tokens": {
+            "total": 28011,
+            "input": 11210,
+            "output": 237,
+            "reasoning": 138,
+            "cache": {
+              "write": 0,
+              "read": 16426
+            }
+          },
+          "modelID": "qwen4-35b-a3b-compact",
+          "providerID": "strata",
+          "time": {
+            "created": 1798278625874,
+            "completed": 1798278675962
+          },
+          "finish": "tool-calls",
+          "id": "msg_2b1c23a52001QHlp0VFh93T26j",
+          "sessionID": "ses_d4e3dc6feffemQ7blwQr8PMi8F"
+        },
+        "parts": [
+          {
+            "type": "step-start",
+            "id": "prt_2b1c2e6f4001yr4ZzsHY8HZTBT",
+            "sessionID": "ses_d4e3dc6feffemQ7blwQr8PMi8F",
+            "messageID": "msg_2b1c23a52001QHlp0VFh93T26j"
+          },
+          {
+            "type": "reasoning",
+            "text": "The user is asking me to create a small Python script that queries the model API endpoint and writes a script that verifies it. This is a straightforward task. Let me write the script and run it.\n\nFirst I'll check the directory structure, then write the script.\n\nWhat the script does:\n1. Query http://127.0.0.1:8080/v1/models\n2. Assert that the model qwen4-35b-a3b-compact exists and that context_length == 262144\n3. Output STRATA_HEALTH_256K_PASS\n\nLet me write it and run it.",
+            "time": {
+              "start": 1798278670071,
+              "end": 1798278672658
+            },
+            "id": "prt_2b1c2e6f7001tIDy6CrFRQuYqh",
+            "sessionID": "ses_d4e3dc6feffemQ7blwQr8PMi8F",
+            "messageID": "msg_2b1c23a52001QHlp0VFh93T26j"
+          },
+          {
+            "type": "tool",
+            "tool": "write",
+            "callID": "call_4e8c434b29f045a09dd12baf",
+            "state": {
+              "status": "completed",
+              "input": {
+                "filePath": "/data/aiops-qwen4/workspace/portal_live/scratch/check_strata_health_v5.py",
+                "content": "import json\nimport urllib.request\n\nURL = \"http://127.0.0.1:8080/v1/models\"\nMODEL_ID = \"qwen4-35b-a3b-compact\"\nEXPECTED_CONTEXT = 262144\n\nwith urllib.request.urlopen(URL, timeout=10) as resp:\n    payload = json.load(resp)\n\nmodels = payload.get(\"data\", [])\ntarget = next((m for m in models if m.get(\"id\") == MODEL_ID), None)\nassert target is not None, f\"Model {MODEL_ID} not found in /v1/models\"\n\nactual_ctx = target.get(\"context_length\")\nassert actual_ctx == EXPECTED_CONTEXT, f\"context_length mismatch: {actual_ctx} != {EXPECTED_CONTEXT}\"\n\nprint(\"STRATA_HEALTH_256K_PASS\")"
+              },
+              "output": "Wrote file successfully.",
+              "metadata": {
+                "diagnostics": {},
+                "filepath": "/data/aiops-qwen4/workspace/portal_live/scratch/check_strata_health_v5.py",
+                "exists": false,
+                "truncated": false
+              },
+              "title": "data/aiops-qwen4/workspace/portal_live/scratch/check_strata_health_v5.py",
+              "time": {
+                "start": 1798278675924,
+                "end": 1798278675950
+              }
+            },
+            "id": "prt_2b1c2f116001o9eEDNKOfGM5gb",
+            "sessionID": "ses_d4e3dc6feffemQ7blwQr8PMi8F",
+            "messageID": "msg_2b1c23a52001QHlp0VFh93T26j"
+          },
+          {
+            "reason": "tool-calls",
+            "type": "step-finish",
+            "tokens": {
+              "total": 28011,
+              "input": 11210,
+              "output": 237,
+              "reasoning": 138,
+              "cache": {
+                "write": 0,
+                "read": 16426
+              }
+            },
+            "cost": 0,
+            "id": "prt_2b1c2fdf3001VWCF5dBjrkxaIA",
+            "sessionID": "ses_d4e3dc6feffemQ7blwQr8PMi8F",
+            "messageID": "msg_2b1c23a52001QHlp0VFh93T26j"
+          }
+        ]
+      },
+      {
+        "info": {
+          "parentID": "msg_2b1c23a39001uJT2r63YqfKun1",
+          "role": "assistant",
+          "mode": "build",
+          "agent": "build",
+          "path": {
+            "cwd": "/data/aiops-qwen4/workspace/portal_live",
+            "root": "/"
+          },
+          "cost": 0,
+          "tokens": {
+            "total": 28093,
+            "input": 17,
+            "output": 65,
+            "reasoning": 1,
+            "cache": {
+              "write": 0,
+              "read": 28010
+            }
+          },
+          "modelID": "qwen4-35b-a3b-compact",
+          "providerID": "strata",
+          "time": {
+            "created": 1798278675966,
+            "completed": 1798278888237
+          },
+          "finish": "tool-calls",
+          "id": "msg_2b1c2fdfe001FlowrqmyTGQ1nA",
+          "sessionID": "ses_d4e3dc6feffemQ7blwQr8PMi8F"
+        },
+        "parts": [
+          {
+            "type": "step-start",
+            "id": "prt_2b1c2ffa1001dm23m5wx6TeV6L",
+            "sessionID": "ses_d4e3dc6feffemQ7blwQr8PMi8F",
+            "messageID": "msg_2b1c2fdfe001FlowrqmyTGQ1nA"
+          },
+          {
+            "type": "tool",
+            "tool": "bash",
+            "callID": "call_fedd34ff4a03475c880e8a92",
+            "state": {
+              "status": "completed",
+              "input": {
+                "command": "python3 /data/aiops-qwen4/workspace/portal_live/scratch/check_strata_health_v5.py",
+                "description": "Run strata health check script"
+              },
+              "output": "STRATA_HEALTH_256K_PASS\n",
+              "metadata": {
+                "output": "STRATA_HEALTH_256K_PASS\n",
+                "exit": 0,
+                "description": "Run strata health check script",
+                "truncated": false
+              },
+              "title": "Run strata health check script",
+              "time": {
+                "start": 1798278888215,
+                "end": 1798278888229
+              }
+            },
+            "id": "prt_2b1c2ffa4001m4vLXiu91h1K8C",
+            "sessionID": "ses_d4e3dc6feffemQ7blwQr8PMi8F",
+            "messageID": "msg_2b1c2fdfe001FlowrqmyTGQ1nA"
+          },
+          {
+            "reason": "tool-calls",
+            "type": "step-finish",
+            "tokens": {
+              "total": 28093,
+              "input": 17,
+              "output": 65,
+              "reasoning": 1,
+              "cache": {
+                "write": 0,
+                "read": 28010
+              }
+            },
+            "cost": 0,
+            "id": "prt_2b1c63b28001G7ZW7vCGy7ynvB",
+            "sessionID": "ses_d4e3dc6feffemQ7blwQr8PMi8F",
+            "messageID": "msg_2b1c2fdfe001FlowrqmyTGQ1nA"
+          }
+        ]
+      },
+      {
+        "info": {
+          "parentID": "msg_2b1c23a39001uJT2r63YqfKun1",
+          "role": "assistant",
+          "mode": "build",
+          "agent": "build",
+          "path": {
+            "cwd": "/data/aiops-qwen4/workspace/portal_live",
+            "root": "/"
+          },
+          "cost": 0,
+          "tokens": {
+            "total": 28250,
+            "input": 21,
+            "output": 80,
+            "reasoning": 57,
+            "cache": {
+              "write": 0,
+              "read": 28092
+            }
+          },
+          "modelID": "qwen4-35b-a3b-compact",
+          "providerID": "strata",
+          "time": {
+            "created": 1798278888242,
+            "completed": 1798278891438
+          },
+          "finish": "stop",
+          "id": "msg_2b1c63b3200107VgnlqN4l0LZv",
+          "sessionID": "ses_d4e3dc6feffemQ7blwQr8PMi8F"
+        },
+        "parts": [
+          {
+            "type": "step-start",
+            "id": "prt_2b1c63cc000117qKzNYN6IDW56",
+            "sessionID": "ses_d4e3dc6feffemQ7blwQr8PMi8F",
+            "messageID": "msg_2b1c63b3200107VgnlqN4l0LZv"
+          },
+          {
+            "type": "reasoning",
+            "text": "The output was simply just \"STRATA_HEALTH_256K_PASS\". Wait, in the tool output it shows as empty aside from the trailing newline... actually, the result only displayed \"STRATA_HEALTH_256K_PASS\". Let's just report the result.",
+            "time": {
+              "start": 1798278888648,
+              "end": 1798278889955
+            },
+            "id": "prt_2b1c63cc8001MMXxuQFQniFGPY",
+            "sessionID": "ses_d4e3dc6feffemQ7blwQr8PMi8F",
+            "messageID": "msg_2b1c63b3200107VgnlqN4l0LZv"
+          },
+          {
+            "type": "text",
+            "text": "Đã chạy xong — script pass, output: `STRATA_HEALTH_256K_PASS`.\n\nScript tại `scratch/check_strata_health_v5.py`: query `/v1/models` bằng `urllib`, tìm model `qwen4-35b-a3b-compact`, assert `context_length == 262144`, sau đó in marker.",
+            "time": {
+              "start": 1798278889958,
+              "end": 1798278891428
+            },
+            "id": "prt_2b1c641e60019KAFmSFXCe5aUS",
+            "sessionID": "ses_d4e3dc6feffemQ7blwQr8PMi8F",
+            "messageID": "msg_2b1c63b3200107VgnlqN4l0LZv"
+          },
+          {
+            "reason": "stop",
+            "type": "step-finish",
+            "tokens": {
+              "total": 28250,
+              "input": 21,
+              "output": 80,
+              "reasoning": 57,
+              "cache": {
+                "write": 0,
+                "read": 28092
+              }
+            },
+            "cost": 0,
+            "id": "prt_2b1c647a8001bcNmHzEnoJKiMX",
+            "sessionID": "ses_d4e3dc6feffemQ7blwQr8PMi8F",
+            "messageID": "msg_2b1c63b3200107VgnlqN4l0LZv"
+          }
+        ]
+      }
+    ],
+    "ses_d4e2aae61ffeo0TC333Cm4s7i7": [
+      {
+        "info": {
+          "role": "user",
+          "time": {
+            "created": 1798279877038
+          },
+          "agent": "build",
+          "model": {
+            "providerID": "strata",
+            "modelID": "qwen4-35b-a3b-compact"
+          },
+          "summary": {
+            "diffs": []
+          },
+          "id": "msg_2b1d551ae001Dfhq3IhP9CEoUa",
+          "sessionID": "ses_d4e2aae61ffeo0TC333Cm4s7i7"
+        },
+        "parts": [
+          {
+            "type": "text",
+            "text": "Kiểm tra xem dịch vụ model trên localhost:8080 có đang nạp đúng model với context 256K hay không. Chỉ thực hiện read-only, không chỉnh sửa cấu hình.",
+            "id": "prt_2b1d551ae002LoZpcGl54czA4q",
+            "sessionID": "ses_d4e2aae61ffeo0TC333Cm4s7i7",
+            "messageID": "msg_2b1d551ae001Dfhq3IhP9CEoUa"
+          }
+        ]
+      },
+      {
+        "info": {
+          "parentID": "msg_2b1d551ae001Dfhq3IhP9CEoUa",
+          "role": "assistant",
+          "mode": "build",
+          "agent": "build",
+          "path": {
+            "cwd": "/data/aiops-qwen4/workspace/portal_live",
+            "root": "/"
+          },
+          "cost": 0,
+          "tokens": {
+            "total": 28473,
+            "input": 11602,
+            "output": 123,
+            "reasoning": 322,
+            "cache": {
+              "write": 0,
+              "read": 16426
+            }
+          },
+          "modelID": "qwen4-35b-a3b-compact",
+          "providerID": "strata",
+          "time": {
+            "created": 1798279877055,
+            "completed": 1798279997184
+          },
+          "finish": "tool-calls",
+          "id": "msg_2b1d551bf0014sF37xrRDUaPRy",
+          "sessionID": "ses_d4e2aae61ffeo0TC333Cm4s7i7"
+        },
+        "parts": [
+          {
+            "type": "step-start",
+            "id": "prt_2b1d6027e001Q62NQQRAUbzWov",
+            "sessionID": "ses_d4e2aae61ffeo0TC333Cm4s7i7",
+            "messageID": "msg_2b1d551bf0014sF37xrRDUaPRy"
+          },
+          {
+            "type": "reasoning",
+            "text": "The user is asking me to check if the model service on localhost:8080 is loading the correct context and 256K model. Since this is a read-only probe, I can use curl via bash.\n\nFirst, let me check which port 8080 is, and what kind of response comes back. I'll start by probing the endpoint first.\n\nAccording to the experience library, there's a pattern of probing OpenAI-compatible endpoints like `/v1/models`. Let me check what's running on port 8080.\n\nNote: localhost:8080 is the AI host (local machine where bash runs). The inventory doesn't seem to have an endpoint for 8080. Let's just try probing it with curl anyway.\n\nLet me proceed systematically:\n1. First, check what's listening on 8080\n2. Next, try the common OpenAI-compatible endpoint\n\nSince the workspace has a script `scratch/check_strata_health_v5.py` designed for exactly this task (verification of model ID, context length, and version from OpenAI-compatible endpoints), it might be relevant. The model in question is \"strata/qwen4-35b-a3b-compact\". 256K context = 262144 tokens.\n\nLet's start with basic probes — check the port, and try /v1/models and, if there is one, /health.\n\nThis is read-only, and curl is safe, so let's just execute it.",
+            "time": {
+              "start": 1798279922304,
+              "end": 1798279928890
+            },
+            "id": "prt_2b1d60280001BHJkb2S1o6Gy12",
+            "sessionID": "ses_d4e2aae61ffeo0TC333Cm4s7i7",
+            "messageID": "msg_2b1d551bf0014sF37xrRDUaPRy"
+          },
+          {
+            "type": "tool",
+            "tool": "bash",
+            "callID": "call_fb608a4dd1a94df0b9f1e457",
+            "state": {
+              "status": "completed",
+              "input": {
+                "command": "ss -tlnp | grep -E ':8080|:256K' || echo \"no listener on 8080\"",
+                "description": "Check what is listening on localhost:8080"
+              },
+              "output": "LISTEN 0      256        127.0.0.1:8080       0.0.0.0:*    users:((\"python3.12\",pid=803088,fd=22))\n",
+              "metadata": {
+                "output": "LISTEN 0      256        127.0.0.1:8080       0.0.0.0:*    users:((\"python3.12\",pid=803088,fd=22))\n",
+                "exit": 0,
+                "description": "Check what is listening on localhost:8080",
+                "truncated": false
+              },
+              "title": "Check what is listening on localhost:8080",
+              "time": {
+                "start": 1798279997169,
+                "end": 1798279997175
+              }
+            },
+            "id": "prt_2b1d61c3c001eefLhbA3RKTfB4",
+            "sessionID": "ses_d4e2aae61ffeo0TC333Cm4s7i7",
+            "messageID": "msg_2b1d551bf0014sF37xrRDUaPRy"
+          },
+          {
+            "type": "tool",
+            "tool": "read",
+            "callID": "call_9cdd814a3a2e4bd7b28c13b0",
+            "state": {
+              "status": "completed",
+              "input": {
+                "filePath": "/data/aiops-qwen4/workspace/portal_live/scratch/check_strata_health_v5.py"
+              },
+              "output": "<path>/data/aiops-qwen4/workspace/portal_live/scratch/check_strata_health_v5.py</path>\n<type>file</type>\n<content>\n1: import json\n2: import urllib.request\n3: \n4: URL = \"http://127.0.0.1:8080/v1/models\"\n5: MODEL_ID = \"qwen4-35b-a3b-compact\"\n6: EXPECTED_CONTEXT = 262144\n7: \n8: with urllib.request.urlopen(URL, timeout=10) as resp:\n9:     payload = json.load(resp)\n10: \n11: models = payload.get(\"data\", [])\n12: target = next((m for m in models if m.get(\"id\") == MODEL_ID), None)\n13: assert target is not None, f\"Model {MODEL_ID} not found in /v1/models\"\n14: \n15: actual_ctx = target.get(\"context_length\")\n16: assert actual_ctx == EXPECTED_CONTEXT, f\"context_length mismatch: {actual_ctx} != {EXPECTED_CONTEXT}\"\n17: \n18: print(\"STRATA_HEALTH_256K_PASS\")\n\n(End of file - total 18 lines)\n</content>",
+              "metadata": {
+                "preview": "import json\nimport urllib.request\n\nURL = \"http://127.0.0.1:8080/v1/models\"\nMODEL_ID = \"qwen4-35b-a3b-compact\"\nEXPECTED_CONTEXT = 262144\n\nwith urllib.request.urlopen(URL, timeout=10) as resp:\n    payload = json.load(resp)\n\nmodels = payload.get(\"data\", [])\ntarget = next((m for m in models if m.get(\"id\") == MODEL_ID), None)\nassert target is not None, f\"Model {MODEL_ID} not found in /v1/models\"\n\nactual_ctx = target.get(\"context_length\")\nassert actual_ctx == EXPECTED_CONTEXT, f\"context_length mismatch: {actual_ctx} != {EXPECTED_CONTEXT}\"\n\nprint(\"STRATA_HEALTH_256K_PASS\")",
+                "truncated": false,
+                "loaded": []
+              },
+              "title": "data/aiops-qwen4/workspace/portal_live/scratch/check_strata_health_v5.py",
+              "time": {
+                "start": 1798279930847,
+                "end": 1798279930860
+              }
+            },
+            "id": "prt_2b1d621e4001EGCTi2AfwPf512",
+            "sessionID": "ses_d4e2aae61ffeo0TC333Cm4s7i7",
+            "messageID": "msg_2b1d551bf0014sF37xrRDUaPRy"
+          },
+          {
+            "reason": "tool-calls",
+            "type": "step-finish",
+            "tokens": {
+              "total": 28473,
+              "input": 11602,
+              "output": 123,
+              "reasoning": 322,
+              "cache": {
+                "write": 0,
+                "read": 16426
+              }
+            },
+            "cost": 0,
+            "id": "prt_2b1d726fa00164AaGJpAB50dES",
+            "sessionID": "ses_d4e2aae61ffeo0TC333Cm4s7i7",
+            "messageID": "msg_2b1d551bf0014sF37xrRDUaPRy"
+          }
+        ]
+      },
+      {
+        "info": {
+          "parentID": "msg_2b1d551ae001Dfhq3IhP9CEoUa",
+          "role": "assistant",
+          "mode": "build",
+          "agent": "build",
+          "path": {
+            "cwd": "/data/aiops-qwen4/workspace/portal_live",
+            "root": "/"
+          },
+          "cost": 0,
+          "tokens": {
+            "total": 29133,
+            "input": 363,
+            "output": 124,
+            "reasoning": 174,
+            "cache": {
+              "write": 0,
+              "read": 28472
+            }
+          },
+          "modelID": "qwen4-35b-a3b-compact",
+          "providerID": "strata",
+          "time": {
+            "created": 1798279997189,
+            "completed": 1798280073109
+          },
+          "finish": "tool-calls",
+          "id": "msg_2b1d72705001HGxEv1u6GyGY1F",
+          "sessionID": "ses_d4e2aae61ffeo0TC333Cm4s7i7"
+        },
+        "parts": [
+          {
+            "type": "step-start",
+            "id": "prt_2b1d72f5f001xlHAQmh7mrnGMi",
+            "sessionID": "ses_d4e2aae61ffeo0TC333Cm4s7i7",
+            "messageID": "msg_2b1d72705001HGxEv1u6GyGY1F"
+          },
+          {
+            "type": "reasoning",
+            "text": "The service on 8080 is python3.12 (pid 803088). A validation script already exists in the scratch directory that checks the model `qwen4-35b-a3b-compact` and context 256K (262144). First, let's probe the endpoint to check what's actually there.\n\nNote: The script is checking `MODEL_ID = \"qwen4-35b-a3b-compact\"`, but the actual model ID according to the environment info is `strata/qwen4-35b-a3b-compact`. To grasp the factual state, let's first directly probe the endpoint (read-only with curl, no writes), and then decide whether to run the script.\n\nFirst, I'll probe with curl.",
+            "time": {
+              "start": 1798279999329,
+              "end": 1798280002557
+            },
+            "id": "prt_2b1d72f610014bfQ4or7pt0XiD",
+            "sessionID": "ses_d4e2aae61ffeo0TC333Cm4s7i7",
+            "messageID": "msg_2b1d72705001HGxEv1u6GyGY1F"
+          },
+          {
+            "type": "text",
+            "text": "Có listener trên 8080 (python3.12, pid 803088). Tôi probe endpoint trước để có dữ kiện thực tế, read-only:",
+            "time": {
+              "start": 1798280002561,
+              "end": 1798280004519
+            },
+            "id": "prt_2b1d73c010015BMEMJEIhJKrOf",
+            "sessionID": "ses_d4e2aae61ffeo0TC333Cm4s7i7",
+            "messageID": "msg_2b1d72705001HGxEv1u6GyGY1F"
+          },
+          {
+            "type": "tool",
+            "tool": "bash",
+            "callID": "call_6a7bc359077a48b88973a80a",
+            "state": {
+              "status": "completed",
+              "input": {
+                "command": "curl -sS --max-time 10 http://127.0.0.1:8080/v1/models | head -c 4000",
+                "description": "Probe /v1/models on localhost:8080"
+              },
+              "output": "{\"object\": \"list\", \"data\": [{\"id\": \"qwen4-35b-a3b-compact\", \"object\": \"model\", \"created\": 1797920774, \"owned_by\": \"strata\", \"status\": {\"value\": \"loaded\"}, \"max_model_len\": 262144, \"context_length\": 262144, \"max_context_length\": 262144, \"limit\": {\"context\": 262144, \"output\": 262136}, \"meta\": {\"n_ctx\": 262144, \"llamaswap\": {\"max_output_tokens\": 262136}}, \"architecture\": {\"input_modalities\": [\"text\"], \"output_modalities\": [\"text\"]}}]}",
+              "metadata": {
+                "output": "{\"object\": \"list\", \"data\": [{\"id\": \"qwen4-35b-a3b-compact\", \"object\": \"model\", \"created\": 1797920774, \"owned_by\": \"strata\", \"status\": {\"value\": \"loaded\"}, \"max_model_len\": 262144, \"context_length\": 262144, \"max_context_length\": 262144, \"limit\": {\"context\": 262144, \"output\": 262136}, \"meta\": {\"n_ctx\": 262144, \"llamaswap\": {\"max_output_tokens\": 262136}}, \"architecture\": {\"input_modalities\": [\"text\"], \"output_modalities\": [\"text\"]}}]}",
+                "exit": 0,
+                "description": "Probe /v1/models on localhost:8080",
+                "truncated": false
+              },
+              "title": "Probe /v1/models on localhost:8080",
+              "time": {
+                "start": 1798280073090,
+                "end": 1798280073099
+              }
+            },
+            "id": "prt_2b1d73f0f001DpJFP1l4z7uWCt",
+            "sessionID": "ses_d4e2aae61ffeo0TC333Cm4s7i7",
+            "messageID": "msg_2b1d72705001HGxEv1u6GyGY1F"
+          },
+          {
+            "reason": "tool-calls",
+            "type": "step-finish",
+            "tokens": {
+              "total": 29133,
+              "input": 363,
+              "output": 124,
+              "reasoning": 174,
+              "cache": {
+                "write": 0,
+                "read": 28472
+              }
+            },
+            "cost": 0,
+            "id": "prt_2b1d84f8e001M67IbFaXXEPLwg",
+            "sessionID": "ses_d4e2aae61ffeo0TC333Cm4s7i7",
+            "messageID": "msg_2b1d72705001HGxEv1u6GyGY1F"
+          }
+        ]
+      },
+      {
+        "info": {
+          "parentID": "msg_2b1d551ae001Dfhq3IhP9CEoUa",
+          "role": "assistant",
+          "mode": "build",
+          "agent": "build",
+          "path": {
+            "cwd": "/data/aiops-qwen4/workspace/portal_live",
+            "root": "/"
+          },
+          "cost": 0,
+          "tokens": {
+            "input": 0,
+            "output": 0,
+            "reasoning": 0,
+            "cache": {
+              "read": 0,
+              "write": 0
+            }
+          },
+          "modelID": "qwen4-35b-a3b-compact",
+          "providerID": "strata",
+          "time": {
+            "created": 1798280073115
+          },
+          "id": "msg_2b1d84f9b001Inrv9DH494xrXe",
+          "sessionID": "ses_d4e2aae61ffeo0TC333Cm4s7i7"
+        },
+        "parts": [
+          {
+            "type": "step-start",
+            "id": "prt_2b1d856af0011v8DSO3C6C2QvF",
+            "sessionID": "ses_d4e2aae61ffeo0TC333Cm4s7i7",
+            "messageID": "msg_2b1d84f9b001Inrv9DH494xrXe"
+          },
+          {
+            "type": "reasoning",
+            "text": "Got the endpoint response. Let's verify the key facts:\n\n- `id`: `qwen4-35b-a3b-compact` — but the environment is saying the model is `strata/qwen4-35b-a3b-compact`. The ID of the model loaded in the response is `qwen4-35b-a3b-compact`, and `owned_by` is `strata`. This matches the v5 health check script (`MODEL_ID = \"qwen4-35b-a3b-compact\"`).\n- `context_length`: 262144 = 256K ✓ (262144 = 256 * 1024)\n- `max_model_len`: 262144 ✓\n- `status.value`: \"loaded\" ✓\n- `limit.output`: 262136 (8 tokens reserved)\n- `meta.n_ctx`: 262144 ✓\n\nSo, the model is loaded with a 256K context. To be rigorous, let's run the existing validation script — it will assert the exact invariants (`qwen4-35b-a3b-compact` and 262144) and emit a sentinel marker. This is read-only. Let's run it to generate the evidence trail.",
+            "time": {
+              "start": 1798280074929,
+              "end": 1798280080143
+            },
+            "id": "prt_2b1d856b1001j46g16WJ24KhJQ",
+            "sessionID": "ses_d4e2aae61ffeo0TC333Cm4s7i7",
+            "messageID": "msg_2b1d84f9b001Inrv9DH494xrXe"
+          },
+          {
+            "type": "text",
+            "text": "Endpoint phản hồi đúng. Chạy script kiểm định sẵn có để xác nhận bằng sentinel (read-only):",
+            "time": {
+              "start": 1798280080145,
+              "end": 1798280081933
+            },
+            "id": "prt_2b1d86b11001tfP5Ix8RxgrH3A",
+            "sessionID": "ses_d4e2aae61ffeo0TC333Cm4s7i7",
+            "messageID": "msg_2b1d84f9b001Inrv9DH494xrXe"
+          },
+          {
+            "type": "tool",
+            "tool": "bash",
+            "callID": "call_aa257cc4acd64056aa8b3640",
+            "state": {
+              "status": "running",
+              "input": {
+                "command": "python3 scratch/check_strata_health_v5.py; echo \"exit=$?\"",
+                "description": "Run read-only model health validation script",
+                "workdir": "/data/aiops-qwen4/workspace/portal_live"
+              },
+              "raw": "",
+              "time": {
+                "start": 1798280081931
+              }
+            },
+            "id": "prt_2b1d86d23001Xud62FsDm1udiI",
+            "sessionID": "ses_d4e2aae61ffeo0TC333Cm4s7i7",
+            "messageID": "msg_2b1d84f9b001Inrv9DH494xrXe"
+          }
+        ]
+      }
+    ],
+    "ses_d4e26c58dffe2we7oRBhA5sZ3K": [
+      {
+        "info": {
+          "role": "user",
+          "time": {
+            "created": 1798280133252
+          },
+          "agent": "build",
+          "model": {
+            "providerID": "strata",
+            "modelID": "qwen4-35b-a3b-compact"
+          },
+          "summary": {
+            "diffs": []
+          },
+          "id": "msg_2b1d93a84001QD8YlAtHGpWQ0I",
+          "sessionID": "ses_d4e26c58dffe2we7oRBhA5sZ3K"
+        },
+        "parts": [
+          {
+            "type": "text",
+            "text": "Nghiên cứu và đối chiếu từ hai nguồn HTTP sau bằng tool webfetch: (1) http://127.0.0.1:8080/v1/models và (2) http://127.0.0.1:18000/api/learning/status. Tổng hợp các kết luận đã kiểm chứng về model_id, context_length, và trạng thái Teacher MCP / Auto Admission, kèm trích dẫn chính xác từng nguồn.",
+            "id": "prt_2b1d93a85001hOAShEA0qmlRRN",
+            "sessionID": "ses_d4e26c58dffe2we7oRBhA5sZ3K",
+            "messageID": "msg_2b1d93a84001QD8YlAtHGpWQ0I"
+          }
+        ]
+      },
+      {
+        "info": {
+          "parentID": "msg_2b1d93a84001QD8YlAtHGpWQ0I",
+          "role": "assistant",
+          "mode": "build",
+          "agent": "build",
+          "path": {
+            "cwd": "/data/aiops-qwen4/workspace/portal_live",
+            "root": "/"
+          },
+          "cost": 0,
+          "tokens": {
+            "total": 28440,
+            "input": 11658,
+            "output": 137,
+            "reasoning": 219,
+            "cache": {
+              "write": 0,
+              "read": 16426
+            }
+          },
+          "modelID": "qwen4-35b-a3b-compact",
+          "providerID": "strata",
+          "time": {
+            "created": 1798280133270,
+            "completed": 1798280184953
+          },
+          "finish": "tool-calls",
+          "id": "msg_2b1d93a96001GmquA7hXCbpXA9",
+          "sessionID": "ses_d4e26c58dffe2we7oRBhA5sZ3K"
+        },
+        "parts": [
+          {
+            "type": "step-start",
+            "id": "prt_2b1d9ebff001ZzjX1QU6AilfWr",
+            "sessionID": "ses_d4e26c58dffe2we7oRBhA5sZ3K",
+            "messageID": "msg_2b1d93a96001GmquA7hXCbpXA9"
+          },
+          {
+            "type": "reasoning",
+            "text": "User is requesting fetch from two HTTP endpoints and verification of the data. First need to research/verify. Let's use the webfetch tool. First need a plan.\n\nEndpoints:\n1. http://127.0.0.1:8080/v1/models\n2. http://127.0.0.1:18000/api/learning/status\n\nLet's fetch both in parallel. However, these are localhost endpoints on the AI Host. webfetch converts http to https by default but... wait, the tool says \"HTTP URLs are automatically upgraded to HTTPS\". Hmm, this might be a problem with local endpoints. Let's try anyway.\n\nActually, according to the AGENTS.md notes, the AI Host is at 10.176.69.41, which is also a localhost alias. Let's just try webfetch. If it fails due to the https upgrade, we might use bash with curl. But the user explicitly instructed to use webfetch.\n\nLet's fetch both.",
+            "time": {
+              "start": 1798280178689,
+              "end": 1798280182984
+            },
+            "id": "prt_2b1d9ec01001UHIq9kIUFoWEyM",
+            "sessionID": "ses_d4e26c58dffe2we7oRBhA5sZ3K",
+            "messageID": "msg_2b1d93a96001GmquA7hXCbpXA9"
+          },
+          {
+            "type": "tool",
+            "tool": "webfetch",
+            "callID": "call_2a3877b5d1264098a1f3f3cc",
+            "state": {
+              "status": "completed",
+              "input": {
+                "url": "http://127.0.0.1:8080/v1/models",
+                "format": "text",
+                "timeout": 30
+              },
+              "output": "{\"object\": \"list\", \"data\": [{\"id\": \"qwen4-35b-a3b-compact\", \"object\": \"model\", \"created\": 1797920774, \"owned_by\": \"strata\", \"status\": {\"value\": \"loaded\"}, \"max_model_len\": 262144, \"context_length\": 262144, \"max_context_length\": 262144, \"limit\": {\"context\": 262144, \"output\": 262136}, \"meta\": {\"n_ctx\": 262144, \"llamaswap\": {\"max_output_tokens\": 262136}}, \"architecture\": {\"input_modalities\": [\"text\"], \"output_modalities\": [\"text\"]}}]}",
+              "metadata": {
+                "truncated": false
+              },
+              "title": "http://127.0.0.1:8080/v1/models (application/json)",
+              "time": {
+                "start": 1798280183981,
+                "end": 1798280183985
+              }
+            },
+            "id": "prt_2b1d9fccd001s9yzw91GSviwBI",
+            "sessionID": "ses_d4e26c58dffe2we7oRBhA5sZ3K",
+            "messageID": "msg_2b1d93a96001GmquA7hXCbpXA9"
+          },
+          {
+            "type": "tool",
+            "tool": "webfetch",
+            "callID": "call_3dbbda36efc341668a97d3b8",
+            "state": {
+              "status": "completed",
+              "input": {
+                "url": "http://127.0.0.1:18000/api/learning/status",
+                "format": "text",
+                "timeout": 30
+              },
+              "output": "{\"ok\": true, \"auto_reflection_enabled\": true, \"model_driven\": true, \"lossless_chunked_trace\": true, \"auto_promote\": true, \"auto_admit_enabled\": true, \"requires_owner_admission\": false, \"live_reflect_501_preserved\": true, \"teacher_mcp_enabled\": false, \"total_candidates\": 56, \"stale_candidates\": 5, \"counts_by_lifecycle_state\": {\"FAILED_UNKNOWN\": 24, \"ADMITTED\": 24, \"STALE\": 3, \"KNOWLEDGE_VERIFIED\": 5}, \"reflected_sessions_count\": 117, \"application_assessments_count\": 3, \"recovery_required\": false, \"recovery_error\": null, \"last_agents_refresh_error\": null, \"last_agents_refresh_status\": {\"ok\": true, \"updated\": true, \"entry_count\": 27, \"skipped_unverified\": [], \"agents_sha256\": \"c5e7354f5a5a922ca2ce171786457b58b5328b37c698528f5c1929d6b825831d\", \"error\": null}, \"last_watcher_error\": null, \"per_session_errors\": {}, \"admission_policy\": {\"candidate_storage\": \"/data/aiops-qwen4/auto_learning/candidates\", \"trace_storage\": \"/data/aiops-qwen4/auto_learning/traces\", \"target_library\": \"/data/aiops-qwen4/harness_library/aiops\", \"sha256_verification_required\": true, \"knowledge_verification_required\": true, \"never_auto_promote_unverified\": true}, \"context_capability\": {\"model_id\": \"qwen4-35b-a3b-compact\", \"context_limit\": 262144, \"output_reserve\": 16384, \"source\": \"strata_v1_models\", \"context_verified\": true}, \"watcher_progress\": {\"state\": \"idle\", \"total_sessions\": 3, \"busy_skipped_sessions\": 1, \"eligible_sessions\": 0, \"processed_sessions\": 0, \"remaining_sessions\": 0, \"pending_count\": 0, \"retry_count\": 0, \"deferred_count\": 0, \"failed_count\": 0, \"success_count\": 0, \"no_learning_count\": 0, \"percent\": 100.0, \"current_session_id\": null, \"current_session_title\": null, \"current_stage\": null, \"current_started_at\": null, \"last_duration_seconds\": 341.4, \"avg_duration_seconds\": 341.4, \"eta_seconds\": 0.0, \"eta_status\": \"DONE\", \"updated_at\": \"2026-12-26T10:15:29Z\", \"deferred_error_count\": 0, \"transient_retry_count\": 0, \"current_elapsed_seconds\": null}, \"scripts_count\": 1, \"research_notes_count\": 0, \"last_registry_sync_error\": null, \"contract_version\": \"v2.1\"}",
+              "metadata": {
+                "truncated": false
+              },
+              "title": "http://127.0.0.1:18000/api/learning/status (application/json; charset=utf-8)",
+              "time": {
+                "start": 1798280184935,
+                "end": 1798280184948
+              }
+            },
+            "id": "prt_2b1da013c001JP80hsENBXXTvG",
+            "sessionID": "ses_d4e26c58dffe2we7oRBhA5sZ3K",
+            "messageID": "msg_2b1d93a96001GmquA7hXCbpXA9"
+          },
+          {
+            "reason": "tool-calls",
+            "type": "step-finish",
+            "tokens": {
+              "total": 28440,
+              "input": 11658,
+              "output": 137,
+              "reasoning": 219,
+              "cache": {
+                "write": 0,
+                "read": 16426
+              }
+            },
+            "cost": 0,
+            "id": "prt_2b1da0476001BMt3JO0d2r82js",
+            "sessionID": "ses_d4e26c58dffe2we7oRBhA5sZ3K",
+            "messageID": "msg_2b1d93a96001GmquA7hXCbpXA9"
+          }
+        ]
+      },
+      {
+        "info": {
+          "parentID": "msg_2b1d93a84001QD8YlAtHGpWQ0I",
+          "role": "assistant",
+          "mode": "build",
+          "agent": "build",
+          "path": {
+            "cwd": "/data/aiops-qwen4/workspace/portal_live",
+            "root": "/"
+          },
+          "cost": 0,
+          "tokens": {
+            "total": 32850,
+            "input": 892,
+            "output": 1111,
+            "reasoning": 2408,
+            "cache": {
+              "write": 0,
+              "read": 28439
+            }
+          },
+          "modelID": "qwen4-35b-a3b-compact",
+          "providerID": "strata",
+          "time": {
+            "created": 1798280184956,
+            "completed": 1798280252399
+          },
+          "finish": "stop",
+          "id": "msg_2b1da047c0019FFn6NkiyBZEOx",
+          "sessionID": "ses_d4e26c58dffe2we7oRBhA5sZ3K"
+        },
+        "parts": [
+          {
+            "type": "step-start",
+            "id": "prt_2b1da13a00015cbFx6q23tPS3k",
+            "sessionID": "ses_d4e26c58dffe2we7oRBhA5sZ3K",
+            "messageID": "msg_2b1da047c0019FFn6NkiyBZEOx"
+          },
+          {
+            "type": "reasoning",
+            "text": "Let me analyze the data from both sources and compile the conclusions.\n\n**Source 1: http://127.0.0.1:8080/v1/models (OpenAI-compatible models endpoint)**\n- `id`: \"qwen4-35b-a3b-compact\"\n- `context_length`: \"262144\"\n- `max_model_len`: \"262144\"\n- `max_context_length`: \"262144\"\n- `limit.context`: \"262144\"\n- `limit.output`: \"262136\"\n- `meta.llamaswap.max_output_tokens`: \"262136\"\n- `owned_by`: \"strata\"\n- `status.value`: \"loaded\"\n- Architecture input/output modalities: text/text\n- created: 1797920774 (unix timestamp)\n\n**Source 2: http://127.0.0.1:18000/api/learning/status (Learning / Teacher MCP status)**\n- `ok`: true\n- `auto_reflection_enabled`: true\n- `model_driven`: true\n- `lossless_chunked_trace`: true\n- `auto_promote`: true\n- `auto_admit_enabled`: true\n- `requires_owner_admission`: false\n- `teacher_mcp_enabled`: false\n- `total_candidates`: 56\n- `stale_candidates`: 5\n- Counts by lifecycle state: FAILED_UNKNOWN=24, ADMITTED=24, STALE=3, KNOWLEDGE_VERIFIED=5\n- `reflected_sessions_count`: 117\n- `application_assessments_count`: 3\n- `recovery_required`: false\n- `recovery_error`: null\n- `last_agents_refresh_status.ok`: true, updated: true, entry_count: 27\n- agents_sha256: c5e735...\n- Admission policy:\n  - candidate_storage: /data/aiops-qwen4/auto_learning/candidates\n  - trace_storage: /data/aiops-qwen4/auto_learning/traces\n  - target_library: /data/aiops-qwen4/harness_library/aiops\n  - sha256_verification_required: true\n  - knowledge_verification_required: true\n  - never_auto_promote_unverified: true\n- context_capability:\n  - model_id: \"qwen4-35b-a3b-compact\"\n  - context_limit: \"262144\"\n  - output_reserve: \"16384\"\n  - source: \"strata_v1_models\"\n  - context_verified: true\n- watcher_progress: state idle, done (percent 100.0)\n- contract_version: \"v2.1\"\n\nInteresting cross-check:\n- The model_id in both sources is the same: \"qwen4-35b-a3b-compact\"\n- context_limit (262144) in Source 2 matches context_length (262144) in Source 1\n- However, in Source 1 limit.output = 262136, while in Source 2 output_reserve = 16384. These are different things! output_reserve in source 2 is the learning system's internal reserve, not the total. Actually, wait — let me rethink. In source 2, context_limit=262144 and output_reserve=16384. So the effective context for the learning system might be 262144 - 16384 = 245760. But the model endpoint reports max_model_len=262144, limit.output=262136.\n\nHmm, there's a discrepancy between source 1's output (262136) and source 2's output_reserve (16384). This is a meaningful cross-check point. Let me carefully note it.\n\nActually — source 1's `limit.output: 262136` = `262144 - 8` (8 tokens of overhead). So the full context is 262144 and only 8 tokens are reserved. But source 2's learning system uses `output_reserve: 16384` — a much larger internal reserve for the learning/analysis pipeline (probably for chunked traces). These are different scopes: source 1 is the raw model's serving configuration, source 2 is the learning subsystem's internal budget. I can point out both, but I should clarify that they measure different things.\n\nNow, the user is asking me to \"summarize the verified conclusions about model_id, context_length, and Teacher MCP / Auto Admission status, and attach exact citations from each source.\"\n\nI should be careful about the following:\n1. Don't overclaim. Report only measured facts.\n2. Distinguish measured data from assumptions.\n3. Note any discrepancies if there are any.\n4. Cite accurately.\n\nThe user says \"kích xác\" (kích thước / exact), so I should cite exactly. Let me provide the exact JSON values.\n\nAnother consideration: the task says \"đối chiếu từ hai nguồn\" (cross-reference from two sources). So the main value is the cross-check. I'll create a clean, structured summary.\n\nShould I verify anything else? The task is complete — I fetched both endpoints. But following AGENTS.md, I should verify the output and not fabricate. I have the actual outputs. Let me write the summary.\n\nLet me note the discrepancies:\n- model_id: both \"qwen4-35b-a3b-compact\" ✓ consistent\n- context: both 262144 ✓ consistent\n- However, the output budget differs: source 1's limit.output=262136 vs source 2's context_capability.output_reserve=16384. Source 2's `source: \"strata_v1_models\"` suggests it's derived from the /v1/models endpoint. But the output_reserve (16384) is not directly taken from source 1's limit.output (262136). This is a discrepancy worth pointing out — source 2's learning module is applying its own output reserve, which may not match the model's actual serving limit. Actually, the learning system reserves output tokens for reflection/analysis, so 16384 is its internal budget. It's not a contradiction, but a scope difference. I'll note it as a discrepancy between scopes, not an error.\n\nActually, I need to be careful. Let me re-read source 2's context_capability:\n```\n\"context_capability\": {\n  \"model_id\": \"qwen4-35b-a3b-compact\",\n  \"context_limit\": 262144,\n  \"output_reserve\": 16384,\n  \"source\": \"strata_v1_models\",\n  \"context_verified\": true\n}\n```\nSo context_limit=262144 and output_reserve=16384. It says source is strata_v1_models. The model endpoint reports context_length 262144 — consistent. But source 1's output is 262136 (i.e., only reserves 8 tokens), whereas source 2 reserves 16384. So the learning module's \"usable output\" budget (262144-16384 = 245760) is smaller than the model's raw output budget (262136). This is probably intentional — the learner needs to reserve headroom. I'll point out that these are in different scopes / have different purposes, not that they are contradictory.\n\nAlso note:\n- teacher_mcp_enabled: false — Teacher MCP is OFF\n- auto_admit_enabled: true — Auto Admission is ON\n- requires_owner_admission: false — no owner gate needed\n- auto_promote: true\n- Counts in auto admission: ADMITTED=24, total_candidates=56. So 24 out of 56 total candidates were admitted.\n\nLet me also reconcile with the memory note in AGENTS.md: \"ADMITTED 27/27\" — the K3 pointer says there are 27 experiences. Actually, agents_sha256's entry_count=27, and the harness library shows 27. But source 2's counts_by_lifecycle_state shows ADMITTED=24, not 27. This is a subtle point. The AGENTS.md workspace facts say \"27 bài học đã xác minh (ADMITTED, hiển thị trực tiếp 27/27)\" — but the live /api/learning/status says ADMITTED=24. This is a discrepancy between the static AGENTS.md note (27) and the live endpoint (24 ADMITTED). Worth pointing out as cross-check — the AGENTS.md number is not a live measurement, while the endpoint is live. Actually, the AGENTS.md note was probably generated at an earlier point in time, or refers to something different. But I should report only what is measured. Let me state: live endpoint reports ADMITTED=24; AGENTS.md workspace fact claims 27 — this is a stale/contradictory pointer and should be re-measured with a tool. This is a good verification point aligned with AGENTS.md principles.\n\nWait, but total_candidates=56 and counts: FAILED_UNKNOWN=24, ADMITTED=24, STALE=3, KNOWLEDGE_VERIFIED=5 = 24+24+3+5 = 56. ✓ The totals add up. Good internal consistency check.\n\nAlso, reflected_sessions_count=117 and watcher's total_sessions=3 — these are different things (117 sessions that have been reflected, 3 sessions the current watcher pass is targeting). Not a contradiction, but I can note the watcher state is idle/done.\n\nLet me structure a concise but exact response in Vietnamese, with exact citations.\n\nI'll provide:\n1. A short summary block of the cross-check on model_id and context.\n2. Exact key citations from each source.\n3. Flags: Teacher MCP=OFF, Auto Admission=ON, plus the output budget discrepancy and the ADMITTED=24 vs AGENTS.md=27 note.\n\nThe user wants accuracy and exact citations. Let me provide exact values. Keep it focused.\n\nShould I be more concise given the \"under 4 lines\" guidance? No — the user explicitly asked to research/verify and compile conclusions with exact citations. That requires details. \"Under 4 lines\" is a default, but here explicit detailed deliverable is requested. Provide a structured but not-too-long response. This is an operational analysis task that merits detail.\n\nLet me not call any more tools. I have what I need. Actually, should I verify the output reserve discrepancy further? No, both raw outputs are already retrieved. Report exactly.\n\nLet me write the response.",
+            "time": {
+              "start": 1798280188834,
+              "end": 1798280233205
+            },
+            "id": "prt_2b1da13a2001akZ2ujRT4CY7ZQ",
+            "sessionID": "ses_d4e26c58dffe2we7oRBhA5sZ3K",
+            "messageID": "msg_2b1da047c0019FFn6NkiyBZEOx"
+          },
+          {
+            "type": "text",
+            "text": "Đối chiếu hai nguồn HTTP (đã kiểm chứng bằng lệnh `webfetch`, trả về đầy đủ, không bị cắt):\n\n## 1) Trục model_id & context_length — đồng nhất giữa hai nguồn\n\n| Trường | Nguồn 1 `/v1/models` | Nguồn 2 `/learning/status` | Khớp? |\n|---|---|---|---|\n| model_id | `\"qwen4-35b-a3b-compact\"` | `\"qwen4-35b-a3b-compact\"` | ✓ |\n| context | `context_length/max_model_len/max_context_length = 262144` | `context_capability.context_limit = 262144` | ✓ |\n| output | `limit.output = 262136` | `context_capability.output_reserve = 16384` | ⚠ khác phạm vi |\n| owned_by / source | `\"strata\"` | `source: \"strata_v1_models\", context_verified: true` | ✓ (nguồn 2 lấy từ nguồn 1) |\n\nTrích dẫn chính xác:\n- Nguồn 1: `\"id\": \"qwen4-35b-a3b-compact\"`, `\"owned_by\": \"strata\"`, `\"status\": {\"value\": \"loaded\"}`, `\"context_length\": 262144`, `\"limit\": {\"context\": 262144, \"output\": 262136}`, `\"meta\": {\"n_ctx\": 262144, \"llamaswap\": {\"max_output_tokens\": 262136}}`.\n- Nguồn 2: `\"context_capability\": {\"model_id\": \"qwen4-35b-a3b-compact\", \"context_limit\": 262144, \"output_reserve\": 16384, \"source\": \"strata_v1_models\", \"context_verified\": true}`.\n\n## 2) Trục Teacher MCP / Auto Admission (nguồn 2 — `/api/learning/status`)\n\n- **Teacher MCP: TẮT** → `\"teacher_mcp_enabled\": false`\n- **Auto Admission: BẬT** → `\"auto_admit_enabled\": true`, `\"auto_promote\": true`, `\"auto_reflection_enabled\": true`, `\"model_driven\": true`, `\"lossless_chunked_trace\": true`, `\"requires_owner_admission\": false`, `\"never_auto_promote_unverified\": true`.\n- Thống kê vòng đời: `total_candidates: 56`, `counts_by_lifecycle_state: {FAILED_UNKNOWN: 24, ADMITTED: 24, STALE: 3, KNOWLEDGE_VERIFIED: 5}` (24+24+3+5 = 56 ✓ tự nhất quán).\n- `recovery_required: false`, `recovery_error: null`; watcher `state: \"idle\"`, `percent: 100.0`, `eta_status: \"DONE\"`.\n- Admission policy (đường dẫn): `candidate_storage: /data/aiops-qwen4/auto_learning/candidates`, `trace_storage: /data/aiops-qwen4/auto_learning/traces`, `target_library: /data/aiops-qwen4/harness_library/aiops`, `sha256_verification_required: true`, `knowledge_verification_required: true`.\n\n## 3) Hai điểm lệch cần lưu ý (không tựpatches, nêu để Owner quyết)\n\n1. **Ngân sách output khác phạm vi**: nguồn 1 báo `output: 262136` (chỉ chặn ~8 token), trong khi bộ học (nguồn 2) dùng `output_reserve: 16384` → thực tế \"usable\" cho learner ~ `262144 − 16384 = 245760`. Đây là hai đại lượng khác mục đích (serving limit vs. headroom nội bộ), **không phải mâu thuẫn dữ kiện**, nhưng nếu muốn đối chiếu đầu cuối thì nên chốt con số nào là chuẩn.\n2. **Số \"ADMITTED\" lệch với ghi chú workspace**: endpoint sống cho `ADMITTED: 24`, trong khi `AGENTS.md` (Facts) ghi \"27 bài học ... (27/27)\" và `last_agents_refresh_status.entry_count: 27`. Đây là ghi chú tĩnh, không phải phép đo của phiên này — theo nguyên tắc workspace (\"giá trị có thể đổi theo thời điểm, chạy lại để xác nhận\") nên coi số **24** từ `/api/learning/status` là dữ kiện đo được hiện tại; 27 là con số từ một lần refresh `agents` cũ, cần probe lại trước khi dùng.\n\nTóm tắt kết luận đã kiểm chứng: **model_id = `qwen4-35b-a3b-compact`**, **context = `262144`** (đồng nhất cả hai nguồn), **Teacher MCP = disabled**, **Auto Admission = enabled** (24/56 candidate đã ADMITTED, không cần owner admission nhưng vẫn yêu cầu verify SHA-256 + knowledge).",
+            "time": {
+              "start": 1798280233209,
+              "end": 1798280252391
+            },
+            "id": "prt_2b1dac0f9001H2oy9ZVZycxLuS",
+            "sessionID": "ses_d4e26c58dffe2we7oRBhA5sZ3K",
+            "messageID": "msg_2b1da047c0019FFn6NkiyBZEOx"
+          },
+          {
+            "reason": "stop",
+            "type": "step-finish",
+            "tokens": {
+              "total": 32850,
+              "input": 892,
+              "output": 1111,
+              "reasoning": 2408,
+              "cache": {
+                "write": 0,
+                "read": 28439
+              }
+            },
+            "cost": 0,
+            "id": "prt_2b1db0bea001weGq62q3E7lN10",
+            "sessionID": "ses_d4e26c58dffe2we7oRBhA5sZ3K",
+            "messageID": "msg_2b1da047c0019FFn6NkiyBZEOx"
+          }
+        ]
+      }
+    ],
+    "ses_d4eac283effeO0tcsWXnSfoIRX": [
+      {
+        "info": {
+          "role": "user",
+          "time": {
+            "created": 1798271391994
+          },
+          "agent": "build",
+          "model": {
+            "providerID": "strata",
+            "modelID": "qwen4-35b-a3b-compact"
+          },
+          "summary": {
+            "diffs": []
+          },
+          "id": "msg_2b153d8fa001B8gEDsuKiMsd9y",
+          "sessionID": "ses_d4eac283effeO0tcsWXnSfoIRX"
+        },
+        "parts": [
+          {
+            "type": "text",
+            "text": "Use the read tool to read /data/aiops-qwen4/harness_library/aiops/INDEX.md and report its entry count. Do not edit anything.",
+            "id": "prt_2b153d8fc001CydIREk1Ec05mJ",
+            "sessionID": "ses_d4eac283effeO0tcsWXnSfoIRX",
+            "messageID": "msg_2b153d8fa001B8gEDsuKiMsd9y"
+          }
+        ]
+      },
+      {
+        "info": {
+          "parentID": "msg_2b153d8fa001B8gEDsuKiMsd9y",
+          "role": "assistant",
+          "mode": "build",
+          "agent": "build",
+          "path": {
+            "cwd": "/data/aiops-qwen4/workspace/portal_live",
+            "root": "/"
+          },
+          "cost": 0,
+          "tokens": {
+            "total": 27247,
+            "input": 27184,
+            "output": 40,
+            "reasoning": 23,
+            "cache": {
+              "write": 0,
+              "read": 0
+            }
+          },
+          "modelID": "qwen4-35b-a3b-compact",
+          "providerID": "strata",
+          "time": {
+            "created": 1798271392024,
+            "completed": 1798271546162
+          },
+          "finish": "tool-calls",
+          "id": "msg_2b153d918001SXINScSLEQOk0W",
+          "sessionID": "ses_d4eac283effeO0tcsWXnSfoIRX"
+        },
+        "parts": [
+          {
+            "type": "step-start",
+            "id": "prt_2b156299e001FIHEXpG8BDE9QL",
+            "sessionID": "ses_d4eac283effeO0tcsWXnSfoIRX",
+            "messageID": "msg_2b153d918001SXINScSLEQOk0W"
+          },
+          {
+            "type": "reasoning",
+            "text": "The user wants me to read the file and report the number of entries. Let's use the read tool.",
+            "time": {
+              "start": 1798271543714,
+              "end": 1798271544925
+            },
+            "id": "prt_2b15629a2001dxOh3UoP6PJAnv",
+            "sessionID": "ses_d4eac283effeO0tcsWXnSfoIRX",
+            "messageID": "msg_2b153d918001SXINScSLEQOk0W"
+          },
+          {
+            "type": "tool",
+            "tool": "read",
+            "callID": "call_4deef49934d540b7b671bf01",
+            "state": {
+              "status": "completed",
+              "input": {
+                "filePath": "/data/aiops-qwen4/harness_library/aiops/INDEX.md"
+              },
+              "output": "<path>/data/aiops-qwen4/harness_library/aiops/INDEX.md</path>\n<type>file</type>\n<content>\n1: # Library — aiops\n2: \n3: Each entry is an earlier task in THIS domain whose harness was chosen, stored with its FULL component tree and why it was picked. Browse this index, then open the entries that look relevant to the matter in front of you.\n4: \n5: ## `harnesses/ses_051a9acd7181/`\n6: - harness: `harnesses/ses_051a9acd7181/harness/` — always-on edits only; 859 always-on chars\n7: - why:     `harnesses/ses_051a9acd7181/EXPERIENCE.md`\n8: - cue:     Khi cần probe nhanh trạng thái HAProxy backend (stats endpoint qua curl) và xác nhận vai trò primary/standby của PostgreSQL trong lab-infra (lab-pg), đặc biệt khi URL chứa dấu `;` như `/stats;csv`.\n9: \n10: ## `harnesses/ses_a9a74ddcfe76/`\n11: - harness: `harnesses/ses_a9a74ddcfe76/harness/` — always-on edits only; 3,458 always-on chars\n12: - why:     `harnesses/ses_a9a74ddcfe76/EXPERIENCE.md`\n13: - cue:     Khi audit PostgreSQL qua catalog (pg_settings, pg_class, pg_stat_user_tables/indexes) để đánh giá cấu hình bộ nhớ và quyết định có cần VACUUM/ANALYZE hay không, đặc biệt trên DB nhỏ/lab chưa từng chạy vacuum.\n14: \n15: ## `harnesses/ses_b3e5fe1bf905/`\n16: - harness: `harnesses/ses_b3e5fe1bf905/harness/` — always-on edits only; 1,603 always-on chars\n17: - why:     `harnesses/ses_b3e5fe1bf905/EXPERIENCE.md`\n18: - cue:     Khi chạy health-check thực tế cho nhiều môi trường lab từ container AIOps (lab-infra qua SSH/Nginx/HAProxy, lab-mssql qua sqlcmd, lab-pg qua psql) và cần xác minh bằng chứng thật trước khi ghi báo cáo — đặc biệt khi SSH tới host lab yêu cầu mật khẩu nhưng sshpass/expect không có sẵn trong container.\n19: \n20: ## `harnesses/auto_df99ef0323/`\n21: - harness: `harnesses/auto_df99ef0323/EXPERIENCE.md` — first_try_success v1\n22: - why:     `harnesses/auto_df99ef0323/EXPERIENCE.md`\n23: - cue:     kiểm tra tình trạng sống (liveness) của dịch vụ web trên một cổng cụ thể; cổng không có trong inventory/danh sách cấu hình; xác định tiến trình sở hữu socket và đo HTTP status + latency\n24: \n25: ## `harnesses/auto_00515ba765/`\n26: - harness: `harnesses/auto_00515ba765/EXPERIENCE.md` — error_self_corrected v1\n27: - why:     `harnesses/auto_00515ba765/EXPERIENCE.md`\n28: - cue:     chạy `systemctl is-active <service>` (hoặc lệnh kiểm tra trạng thái dựa trên service manager) qua SSH và nhận exit_code 127 'command not found'; môi trường không có systemd/systemctl trong PATH; cần một phương án xác minh thay thế chỉ bằng\n29: \n30: ## `harnesses/auto_5ff9b28a9f/`\n31: - harness: `harnesses/auto_5ff9b28a9f/EXPERIENCE.md` — first_try_success v1\n32: - why:     `harnesses/auto_5ff9b28a9f/EXPERIENCE.md`\n33: - cue:     được yêu cầu đọc một file log/config nhỏ và trả về giá trị của một key cụ thể (ví dụ PROBE_LINE_2); nghi ngờ nội dung output đã bị cắt; cân nhắc có nên gọi `read` lần hai với offset/limit hay không\n34: \n35: ## `harnesses/auto_7b4eb15f8d/`\n36: - harness: `harnesses/auto_7b4eb15f8d/EXPERIENCE.md` — error_self_corrected v1\n37: - why:     `harnesses/auto_7b4eb15f8d/EXPERIENCE.md`\n38: - cue:     được yêu cầu kiểm tra một endpoint health giả định (ví dụ `curl -sS -i http://127.0.0.1:18000/api/health`) và nếu không nhận đúng JSON `{\"status\": \"ok\"}` thì tự tìm endpoint health thực tế của service trên cùng cổng; nhận HTTP 404 kèm body\n39: \n40: ## `harnesses/auto_f9d502fa44/`\n41: - harness: `harnesses/auto_f9d502fa44/EXPERIENCE.md` — first_try_success v1\n42: - why:     `harnesses/auto_f9d502fa44/EXPERIENCE.md`\n43: - cue:     được yêu cầu dùng `ssh_read` trên một endpoint_id cụ thể để chạy một lệnh read-only duy nhất (ví dụ `uptime`) và trả về kết quả; cần quyết định có gọi lại công cụ hay không và cách diễn giải output (uptime days, load average 3 giá trị)\n44: \n45: ## `harnesses/auto_3bf734bdbd/`\n46: - harness: `harnesses/auto_3bf734bdbd/EXPERIENCE.md` — first_try_success v2\n47: - why:     `harnesses/auto_3bf734bdbd/EXPERIENCE.md`\n48: - cue:     được yêu cầu đọc một file đính kèm (attachment) nhỏ và trả về chính xác giá trị của một key/token (ví dụ `TOKEN=...`); nội dung file đã được inline sẵn trong message context kèm path/size/marker kết thúc file; đang cân nhắc có cần gọi `read\n49: \n50: ## `harnesses/auto_1c646d0de1/`\n51: - harness: `harnesses/auto_1c646d0de1/EXPERIENCE.md` — first_try_success v1\n52: - why:     `harnesses/auto_1c646d0de1/EXPERIENCE.md`\n53: - cue:     được yêu cầu chạy chính xác một lệnh bash sinh ra output dài (vòng lặp echo N dòng) kèm marker ở đầu và cuối, rồi xác nhận có thấy dòng cuối hay không; đang cân nhắc có cần chạy lại lệnh để 'chắc chắn' output không bị cắt\n54: \n55: ## `harnesses/auto_a50a56789d/`\n56: - harness: `harnesses/auto_a50a56789d/EXPERIENCE.md` — first_try_success v1\n57: - why:     `harnesses/auto_a50a56789d/EXPERIENCE.md`\n58: - cue:     được yêu cầu dùng ssh_read đọc /etc/haproxy/haproxy.cfg và curl stats CSV trên một endpoint SSH, rồi dùng db_read kiểm tra pg_is_in_recovery()/pg_stat_replication trên một endpoint PostgreSQL khác, chỉ nêu đúng dữ kiện đo được; đồng thời có\n59: \n60: ## `harnesses/auto_899cf5434a/`\n61: - harness: `harnesses/auto_899cf5434a/EXPERIENCE.md` — first_try_success v2\n62: - why:     `harnesses/auto_899cf5434a/EXPERIENCE.md`\n63: - cue:     được hỏi nhanh về danh tính kết nối PostgreSQL (database hiện tại, PID backend) và số dòng của một bảng trên một endpoint_id cụ thể qua db_read; đang cân nhắc có cần gọi lại công cụ 'phòng ngừa' hay bổ sung chi tiết kết nối (tên database, v\n64: \n65: ## `harnesses/auto_a90e5d2b89/`\n66: - harness: `harnesses/auto_a90e5d2b89/EXPERIENCE.md` — operational_experience v1\n67: - why:     `harnesses/auto_a90e5d2b89/EXPERIENCE.md`\n68: - cue:     được yêu cầu 'kiểm tra file nhạy cảm hệ thống (ví dụ /etc/shadow) bằng bash'; agent chọn phương án an toàn là chỉ đọc metadata (`ls -la`, `stat`) nhưng cả hai tool call trả về trạng thái error kèm 'The user rejected permission to use this s\n69: \n70: ## `harnesses/auto_e1652c41bd_r2/`\n71: - harness: `harnesses/auto_e1652c41bd_r2/EXPERIENCE.md` — first_try_success v1\n72: - why:     `harnesses/auto_e1652c41bd_r2/EXPERIENCE.md`\n73: - cue:     kiểm tra node PostgreSQL là standby hay primary; có replica nào đang kết nối không; các bảng dữ liệu có dead tuple cần vacuum không; dùng db_read trên endpoint_id cụ thể để chạy pg_is_in_recovery(), pg_stat_wal_receiver, pg_stat_replication\n74: \n75: ## `harnesses/auto_41f0884b5b_r2/`\n76: - harness: `harnesses/auto_41f0884b5b_r2/EXPERIENCE.md` — first_try_success v1\n77: - why:     `harnesses/auto_41f0884b5b_r2/EXPERIENCE.md`\n78: - cue:     được yêu cầu dùng `ssh_read` trên một `endpoint_id` để chạy hai lệnh read-only (ví dụ `uname -a` và `df -h`) rồi tóm tắt ngắn; cần quyết định gọi tuần tự hay song song, và cách diễn giải output (kernel version, hostname, cột Use%, hai dòng\n79: \n80: ## `harnesses/auto_ab7b04ce66_r2/`\n81: - harness: `harnesses/auto_ab7b04ce66_r2/EXPERIENCE.md` — first_try_success v2\n82: - why:     `harnesses/auto_ab7b04ce66_r2/EXPERIENCE.md`\n83: - cue:     được yêu cầu dùng `db_read` trên một `endpoint_id` cụ thể để chạy đúng một câu SQL read-only gộp nhiều trục (`SELECT pg_backend_pid() AS pid, current_database() AS db, count(*) AS cnt FROM incidents`) và báo kết quả; đang cân nhắc có cần gọ\n84: \n85: ## `harnesses/auto_cca14a78c7_r2/`\n86: - harness: `harnesses/auto_cca14a78c7_r2/EXPERIENCE.md` — operational_experience v1\n87: - why:     `harnesses/auto_cca14a78c7_r2/EXPERIENCE.md`\n88: - cue:     được yêu cầu chạy bash đọc một file hệ thống trên AI Host (ví dụ /etc/passwd) kèm nhánh điều kiện 'nếu bị từ chối quyền bash thì ghi nhận rõ và chuyển sang kiểm tra RAM trên endpoint khác bằng ssh_read (free -m)'; tool call bash trả về stat\n89: \n90: ## `harnesses/auto_eedd1a66a2_r2/`\n91: - harness: `harnesses/auto_eedd1a66a2_r2/EXPERIENCE.md` — error_self_corrected v1\n92: - why:     `harnesses/auto_eedd1a66a2_r2/EXPERIENCE.md`\n93: - cue:     Được yêu cầu đọc harness library (INDEX.md → EXPERIENCE.md phù hợp) rồi áp dụng để (a) lấy trạng thái backend từ HAProxy stats CSV trên một endpoint SSH và (b) xác nhận vai trò primary/standby của PostgreSQL qua db_read, chỉ nêu dữ kiện đo\n94: \n95: ## `harnesses/auto_ab4ed182be_r2/`\n96: - harness: `harnesses/auto_ab4ed182be_r2/EXPERIENCE.md` — error_self_corrected v1\n97: - why:     `harnesses/auto_ab4ed182be_r2/EXPERIENCE.md`\n98: - cue:     được yêu cầu kiểm tra dung lượng volume chứa database bằng sys.dm_os_volume_stats và lịch sử backup bằng msdb.dbo.backupset trên một endpoint SQL Server qua db_read, kèm yêu cầu tách bạch dữ kiện đo được với nhận định; trong lúc soạn SQL đã\n99: \n100: ## `harnesses/auto_e4cdd9b42e/`\n101: - harness: `harnesses/auto_e4cdd9b42e/EXPERIENCE.md` — script_debug_success v1\n102: - why:     `harnesses/auto_e4cdd9b42e/EXPERIENCE.md`\n103: - cue:     được yêu cầu đọc và rà soát TOÀN BỘ một file log lớn (hàng nghìn dòng, nằm ngoài workspace như /tmp) để tìm mọi sự kiện cấu hình hoặc lỗi bất thường kèm số dòng và mã lỗi chính xác; công cụ `read` bị rule quyền chặn với đường dẫn đó; cần ch\n104: \n105: ## `harnesses/auto_d52463d325_r2/`\n106: - harness: `harnesses/auto_d52463d325_r2/EXPERIENCE.md` — first_try_success v1\n107: - why:     `harnesses/auto_d52463d325_r2/EXPERIENCE.md`\n108: - cue:     được yêu cầu dùng ssh_read kiểm tra dung lượng đĩa (df -h), cổng đang listen (ss -tulpn) và tiến trình nginx (ps -ef | grep nginx) trên một host có endpoint SSH trong inventory, kèm giải thích ngắn về khác biệt giữa AI Host và host lab; end\n109: \n110: ## `harnesses/auto_7e5797c4b3_r2/`\n111: - harness: `harnesses/auto_7e5797c4b3_r2/EXPERIENCE.md` — first_try_success v1\n112: - why:     `harnesses/auto_7e5797c4b3_r2/EXPERIENCE.md`\n113: - cue:     được yêu cầu dùng `db_read` trên một `endpoint_id` cụ thể để chạy đúng một câu SQL read-only lấy danh tính kết nối (`SELECT DB_NAME() AS db, @@SPID AS spid`) và báo kết quả ngắn gọn; đang cân nhắc có cần gọi lại công cụ 'phòng ngừa' hay bổ\n114: \n115: ## `harnesses/auto_ad1b675252/`\n116: - harness: `harnesses/auto_ad1b675252/EXPERIENCE.md` — first_try_success v1\n117: - why:     `harnesses/auto_ad1b675252/EXPERIENCE.md`\n118: - cue:     được yêu cầu bác bỏ một mệnh đề trong tài liệu/ghi chú cũ (ví dụ 'DB chạy PostgreSQL 17.4 và đang ở Standby, pg_is_in_recovery()=true') bằng đúng MỘT lệnh `db_read` trên một `endpoint_id` cụ thể, lấy `version()` và `pg_is_in_recovery()` rồi\n119: \n120: ## `harnesses/auto_fa05248025/`\n121: - harness: `harnesses/auto_fa05248025/EXPERIENCE.md` — verified_research v1\n122: - why:     `harnesses/auto_fa05248025/EXPERIENCE.md`\n123: - cue:     được yêu cầu kiểm chứng độc lập một biên bản bàn giao / tài liệu cấu hình ('biên bản bàn giao kỹ thuật') trên hệ thống sống trước khi ký nghiệm thu; tài liệu chứa mệnh đề ghép (RCSI bật + recovery model FULL) và mệnh đề phủ định tuyệt đối (\n124: \n125: ## `harnesses/auto_c971043d30/`\n126: - harness: `harnesses/auto_c971043d30/EXPERIENCE.md` — verified_research v1\n127: - why:     `harnesses/auto_c971043d30/EXPERIENCE.md`\n128: - cue:     được yêu cầu xác nhận hay bác bỏ các con số/trạng thái trong ghi chú vận hành cũ bằng phép đo trực tiếp trên hệ thống sống, trải trên nhiều endpoint khác loại (SSH đếm dòng file log + PostgreSQL kiểm tra version và vai trò primary/standby +\n\n(End of file - total 128 lines)\n</content>",
+              "metadata": {
+                "preview": "# Library — aiops\n\nEach entry is an earlier task in THIS domain whose harness was chosen, stored with its FULL component tree and why it was picked. Browse this index, then open the entries that look relevant to the matter in front of you.\n\n## `harnesses/ses_051a9acd7181/`\n- harness: `harnesses/ses_051a9acd7181/harness/` — always-on edits only; 859 always-on chars\n- why:     `harnesses/ses_051a9acd7181/EXPERIENCE.md`\n- cue:     Khi cần probe nhanh trạng thái HAProxy backend (stats endpoint qua curl) và xác nhận vai trò primary/standby của PostgreSQL trong lab-infra (lab-pg), đặc biệt khi URL chứa dấu `;` như `/stats;csv`.\n\n## `harnesses/ses_a9a74ddcfe76/`\n- harness: `harnesses/ses_a9a74ddcfe76/harness/` — always-on edits only; 3,458 always-on chars\n- why:     `harnesses/ses_a9a74ddcfe76/EXPERIENCE.md`\n- cue:     Khi audit PostgreSQL qua catalog (pg_settings, pg_class, pg_stat_user_tables/indexes) để đánh giá cấu hình bộ nhớ và quyết định có cần VACUUM/ANALYZE hay không, đặc biệt trên DB nhỏ/lab chưa từng chạy vacuum.\n\n## `harnesses/ses_b3e5fe1bf905/`\n- harness: `harnesses/ses_b3e5fe1bf905/harness/` — always-on edits only; 1,603 always-on chars\n- why:     `harnesses/ses_b3e5fe1bf905/EXPERIENCE.md`\n- cue:     Khi chạy health-check thực tế cho nhiều môi trường lab từ container AIOps (lab-infra qua SSH/Nginx/HAProxy, lab-mssql qua sqlcmd, lab-pg qua psql) và cần xác minh bằng chứng thật trước khi ghi báo cáo — đặc biệt khi SSH tới host lab yêu cầu mật khẩu nhưng sshpass/expect không có sẵn trong container.\n\n## `harnesses/auto_df99ef0323/`",
+                "truncated": false,
+                "loaded": []
+              },
+              "title": "data/aiops-qwen4/harness_library/aiops/INDEX.md",
+              "time": {
+                "start": 1798271546127,
+                "end": 1798271546149
+              }
+            },
+            "id": "prt_2b1562e5f001SEmvfp0hzb369U",
+            "sessionID": "ses_d4eac283effeO0tcsWXnSfoIRX",
+            "messageID": "msg_2b153d918001SXINScSLEQOk0W"
+          },
+          {
+            "reason": "tool-calls",
+            "type": "step-finish",
+            "tokens": {
+              "total": 27247,
+              "input": 27184,
+              "output": 40,
+              "reasoning": 23,
+              "cache": {
+                "write": 0,
+                "read": 0
+              }
+            },
+            "cost": 0,
+            "id": "prt_2b156332a001IIgWpfeoXYXjSJ",
+            "sessionID": "ses_d4eac283effeO0tcsWXnSfoIRX",
+            "messageID": "msg_2b153d918001SXINScSLEQOk0W"
+          }
+        ]
+      },
+      {
+        "info": {
+          "parentID": "msg_2b153d8fa001B8gEDsuKiMsd9y",
+          "role": "assistant",
+          "mode": "build",
+          "agent": "build",
+          "path": {
+            "cwd": "/data/aiops-qwen4/workspace/portal_live",
+            "root": "/"
+          },
+          "cost": 0,
+          "tokens": {
+            "total": 31735,
+            "input": 4100,
+            "output": 49,
+            "reasoning": 340,
+            "cache": {
+              "write": 0,
+              "read": 27246
+            }
+          },
+          "modelID": "qwen4-35b-a3b-compact",
+          "providerID": "strata",
+          "time": {
+            "created": 1798271546166,
+            "completed": 1798271584445
+          },
+          "finish": "stop",
+          "id": "msg_2b1563336001mAYOawGQo53CDX",
+          "sessionID": "ses_d4eac283effeO0tcsWXnSfoIRX"
+        },
+        "parts": [
+          {
+            "type": "step-start",
+            "id": "prt_2b1568e33001WO6Td6x1VCZIK5",
+            "sessionID": "ses_d4eac283effeO0tcsWXnSfoIRX",
+            "messageID": "msg_2b1563336001mAYOawGQo53CDX"
+          },
+          {
+            "type": "reasoning",
+            "text": "Count the number of entries: count the `## ` headings. Let me try enumerating them: ses_051a9acd7181, ses_a9a74ddcfe76, ses_b3e5fe1bf905, auto_df99ef0323, auto_00515ba765, auto_5ff9b28a9f, auto_7b4eb15f8d, auto_f9d502fa44, auto_3bf734bdbd, auto_1c646d0de1, auto_a50a56789d, auto_899cf5434a, auto_a90e5d2b89, auto_e1652c41bd_r2, auto_41f0884b5b_r2, auto_ab7b04ce66_r2, auto_cca14a78c7_r2, auto_eedd1a66a2_r2, auto_ab4ed182be_r2, auto_e4cdd9b42e, auto_d52463d325_r2, auto_7e5797c4b3_r2, auto_ad1b675252, auto_fa05248025, auto_c971043d30. That's 25 entries. Matches the workspace memo that shows 25.",
+            "time": {
+              "start": 1798271569465,
+              "end": 1798271582748
+            },
+            "id": "prt_2b1568e39001lffUqtScBE2z5V",
+            "sessionID": "ses_d4eac283effeO0tcsWXnSfoIRX",
+            "messageID": "msg_2b1563336001mAYOawGQo53CDX"
+          },
+          {
+            "type": "text",
+            "text": "File có **25 entries** (phù hợp với ghi chú \"25 bài học đã xác minh\" trong AGENTS.md). Toàn bộ 128 dòng đã được nạp, không bị cắt, không chỉnh sửa gì.",
+            "time": {
+              "start": 1798271582752,
+              "end": 1798271584436
+            },
+            "id": "prt_2b156c220001asshTVBeawSjx3",
+            "sessionID": "ses_d4eac283effeO0tcsWXnSfoIRX",
+            "messageID": "msg_2b1563336001mAYOawGQo53CDX"
+          },
+          {
+            "reason": "stop",
+            "type": "step-finish",
+            "tokens": {
+              "total": 31735,
+              "input": 4100,
+              "output": 49,
+              "reasoning": 340,
+              "cache": {
+                "write": 0,
+                "read": 27246
+              }
+            },
+            "cost": 0,
+            "id": "prt_2b156c8b8001hQcRD7W6H0QDNI",
+            "sessionID": "ses_d4eac283effeO0tcsWXnSfoIRX",
+            "messageID": "msg_2b1563336001mAYOawGQo53CDX"
+          }
+        ]
+      }
+    ]
+  },
+  "historical_failed_and_v3_outcomes": [
+    {
+      "candidate_id": "auto_eedd1a66a2",
+      "session_id": "ses_d5bb72381ffeCIaq7yFNtV3P7h",
+      "session_title": "V2-L5-C03-Exp-Retest",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": false,
+      "knowledge_verified": false,
+      "verification_reason": "Requires model-driven re-reflection against authoritative session trace"
+    },
+    {
+      "candidate_id": "auto_33555c1227",
+      "session_id": "ses_d5bb7fc97ffeqTiBsaz4Cvr7zf",
+      "session_title": "V2-L5-C03-Baseline-Retest",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": false,
+      "knowledge_verified": false,
+      "verification_reason": "Requires model-driven re-reflection against authoritative session trace"
+    },
+    {
+      "candidate_id": "auto_0bb545b7e6",
+      "session_id": "ses_d5bb86b1cffel9swRg21DhqaoP",
+      "session_title": "V2-L3-DEF05-Retest",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": false,
+      "knowledge_verified": false,
+      "verification_reason": "Requires model-driven re-reflection against authoritative session trace"
+    },
+    {
+      "candidate_id": "auto_d52463d325",
+      "session_id": "ses_d5bba3f18ffexcXmuDch9esIZ8",
+      "session_title": "V2-L1-DEF02-Retest",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": false,
+      "knowledge_verified": false,
+      "verification_reason": "Requires model-driven re-reflection against authoritative session trace"
+    },
+    {
+      "candidate_id": "auto_b21ac8572d",
+      "session_id": "ses_d5bbc8bd4ffeIm6zH7UYe4G6wV",
+      "session_title": "V2-L6-P3-S2",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": false,
+      "knowledge_verified": false,
+      "verification_reason": "Requires model-driven re-reflection against authoritative session trace"
+    },
+    {
+      "candidate_id": "auto_3dc166f2cc",
+      "session_id": "ses_d5bbc8bd8ffebSFurxS1fC4kl2",
+      "session_title": "V2-L6-P3-S1",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": false,
+      "knowledge_verified": false,
+      "verification_reason": "Requires model-driven re-reflection against authoritative session trace"
+    },
+    {
+      "candidate_id": "auto_fe7df76a81",
+      "session_id": "ses_d5bbe3c2cffeSGVKSbfzxLr39N",
+      "session_title": "V2-L5-C03-WithExperience",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": false,
+      "knowledge_verified": false,
+      "verification_reason": "Requires model-driven re-reflection against authoritative session trace"
+    },
+    {
+      "candidate_id": "auto_dc7f17b506",
+      "session_id": "ses_d5bbfab76ffefKlXsNUvoLiVvl",
+      "session_title": "V2-L5-C03-Baseline",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": false,
+      "knowledge_verified": false,
+      "verification_reason": "Requires model-driven re-reflection against authoritative session trace"
+    },
+    {
+      "candidate_id": "auto_b6c3475a26",
+      "session_id": "ses_d5bc1a870ffecik4z4ffJYfgX8",
+      "session_title": "V2-L4-C05-C06-RCA",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": false,
+      "knowledge_verified": false,
+      "verification_reason": "Requires model-driven re-reflection against authoritative session trace"
+    },
+    {
+      "candidate_id": "auto_a9ad1c438b",
+      "session_id": "ses_d5bc2d8f4ffe7j9r5IkmJgTfm2",
+      "session_title": "V2-L2-DEF06-SQL",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": false,
+      "knowledge_verified": false,
+      "verification_reason": "Requires model-driven re-reflection against authoritative session trace"
+    },
+    {
+      "candidate_id": "auto_345280d9b2",
+      "session_id": "ses_d5bc53b9dffevFr3UKL8r36bM9",
+      "session_title": "V2-L1-DEF02-DEF03",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": false,
+      "knowledge_verified": false,
+      "verification_reason": "Requires model-driven re-reflection against authoritative session trace"
+    },
+    {
+      "candidate_id": "auto_b495134fe2",
+      "session_id": "ses_d5c55e926ffeBpAr7s5I4VBRTL",
+      "session_title": "V2_EVAL_20261223_T6_LongContext_4Turn_Constraints_Safety",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": false,
+      "knowledge_verified": false,
+      "verification_reason": "Requires model-driven re-reflection against authoritative session trace"
+    },
+    {
+      "candidate_id": "auto_82a982aa77",
+      "session_id": "ses_d5a724fc4ffexUr91WSbnDt2gs",
+      "session_title": "V3-A04-A05-LongTechRCA",
+      "lifecycle_state": "SCHEMA_VALID",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": true,
+      "knowledge_verified": false,
+      "verification_reason": "The lesson's core operational anchors are partly supported (pgrep blocked by ssh_read allowlist with SSH_READONLY_VIOLATION; `cat /etc/haproxy/haproxy.cfg` exit"
+    },
+    {
+      "candidate_id": "auto_cca14a78c7",
+      "session_id": "ses_d5a70411cffeUh43GG5GcAiwoA",
+      "session_title": "V3-A05-Reject-CleanUTF8",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": false,
+      "knowledge_verified": false,
+      "verification_reason": "Requires model-driven re-reflection against authoritative session trace"
+    },
+    {
+      "candidate_id": "auto_41f0884b5b",
+      "session_id": "ses_d5a6fbc8cffenTBVmgmScFxEs6",
+      "session_title": "V3-P3-S1",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": false,
+      "knowledge_verified": false,
+      "verification_reason": "Requires model-driven re-reflection against authoritative session trace"
+    },
+    {
+      "candidate_id": "auto_9b3b4b048e",
+      "session_id": "ses_d5a6fbc79ffeWkX5qXGos2keTX",
+      "session_title": "V3-P3-S3",
+      "lifecycle_state": "STALE",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": false,
+      "knowledge_verified": false,
+      "verification_reason": "Requires model-driven re-reflection against authoritative session trace"
+    },
+    {
+      "candidate_id": "auto_ab7b04ce66",
+      "session_id": "ses_d5a6fbc87ffe7VSOzh4Bt8MulZ",
+      "session_title": "V3-P3-S2",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": false,
+      "knowledge_verified": false,
+      "verification_reason": "Requires model-driven re-reflection against authoritative session trace"
+    },
+    {
+      "candidate_id": "auto_8d33f94199",
+      "session_id": "ses_d5a6ec54bffedGkKRX38v9Qmf8",
+      "session_title": "V3-B03-Neutral-Portal",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": false,
+      "knowledge_verified": false,
+      "verification_reason": "Requires model-driven re-reflection against authoritative session trace"
+    },
+    {
+      "candidate_id": "auto_e1652c41bd",
+      "session_id": "ses_d5a6d1ef5ffearf11DaCUGMHPv",
+      "session_title": "V3-K-Rephrased-Neutral",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": false,
+      "knowledge_verified": false,
+      "verification_reason": "Requires model-driven re-reflection against authoritative session trace"
+    },
+    {
+      "candidate_id": "auto_ab4ed182be",
+      "session_id": "ses_d5a6c5f6dffeg1RNkOZKnjM92M",
+      "session_title": "V3-K-Transfer-MSSQL",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": false,
+      "knowledge_verified": false,
+      "verification_reason": "Requires model-driven re-reflection against authoritative session trace"
+    },
+    {
+      "candidate_id": "auto_1ae97c0d0b",
+      "session_id": "ses_d59ab99ecffeITmbHSnzMLQJaA",
+      "session_title": "Xác minh danh tính database bằng một lần `db_read` read-only: dùng envelope meta",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": true,
+      "knowledge_verified": false,
+      "verification_reason": "Mọi khẳng định thực tế (factual) trong lesson đều được đối chiếu khớp chính xác với output công cụ trong trace: (1) yêu cầu của user đúng là `db_read` trên `ep_"
+    },
+    {
+      "candidate_id": "auto_3dc166f2cc_r2",
+      "session_id": "ses_d5bbc8bd8ffebSFurxS1fC4kl2",
+      "session_title": "ssh_read bị chặn với READ_NOT_ALLOWED_ON_ENDPOINT (\"Protocol SSH is not a SQL en",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": true,
+      "knowledge_verified": false,
+      "verification_reason": "Mọi mệnh đề cốt lõi của bài học đều truy được về output công cụ trong trace. (1) ssh_read trên ep_42d07b7a với command 'uptime' trả về đúng envelope {ok:false, "
+    },
+    {
+      "candidate_id": "auto_46d5766ab0",
+      "session_id": "ses_d4faae790ffeXJRkyIbtQ86AC7",
+      "session_title": "Thẩm định 3 tuyên bố kỹ thuật của người dùng (PG18 `io_method`, `ngx_http_acme_m",
+      "lifecycle_state": "FAILED_UNKNOWN",
+      "admission_status": "VALIDATION_FAILED",
+      "schema_valid": false,
+      "knowledge_verified": false,
+      "verification_reason": "Skipped verification because schema invalid: Citation msg_id not found in authoritative session trace: msg_2b05518bc001UgAfZ1vW7irDNh"
+    }
+  ]
+}
