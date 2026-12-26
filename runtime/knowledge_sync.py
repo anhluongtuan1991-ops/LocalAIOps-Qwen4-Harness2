@@ -239,14 +239,17 @@ def _collect_verified_experience_catalog(
                 continue
             cue_full = str(c.get("cue") or item["cue"]).strip()
             cat = str(c.get("category") or item["category"]).strip() or "general"
+            app_conds = [str(x).strip() for x in (c.get("applicability_conditions") or []) if str(x).strip()]
         else:
             cue_full = item["cue"]
             cat = item["category"] or "general"
+            app_conds = []
         verified.append(
             {
                 "id": eid,
                 "category": cat,
                 "cue": cue_full,
+                "applicability": "; ".join(app_conds[:3]),
                 "path": exp_path.as_posix(),
                 "sha256": art_sha,
             }
@@ -292,13 +295,28 @@ def merge_managed_agents_md(
         shard_meta = _write_catalog_shards(data_dir, verified_entries)
 
     exp_lines = [
-        f"  - `{e['id']}` (`{e['path']}`, sha256={e['sha256'][:12]}): {e['cue']}"
+        f"  - `{e['id']}` [{e['category']}] (`{e['path']}`, sha256={e['sha256'][:12]}): {e['cue']}"
+        + (f" | Áp dụng: {e['applicability']}" if e.get("applicability") else "")
         for e in inline_entries
     ]
     shard_lines = [
         f"  - Shard `{s['category']}` ({s['count']} mục): `{s['path']}`"
         for s in shard_meta
     ]
+    scratch_dir = data_dir / "workspace" / "portal_live" / "scratch"
+    scratch_lines: list[str] = []
+    if scratch_dir.is_dir():
+        for sp in sorted(scratch_dir.glob("*.py"), key=lambda p: p.stat().st_mtime, reverse=True)[:12]:
+            try:
+                first_doc = ""
+                for ln in sp.read_text(encoding="utf-8", errors="replace").splitlines()[:8]:
+                    s_ln = ln.strip().strip('"\'# ')
+                    if s_ln and not s_ln.startswith("!/") and not s_ln.startswith("import "):
+                        first_doc = s_ln[:140]
+                        break
+                scratch_lines.append(f"  - `scratch/{sp.name}`" + (f": {first_doc}" if first_doc else ""))
+            except Exception:
+                continue
     pointers = [
         MANAGED_AGENTS_BEGIN,
         "## KNOWLEDGE SOURCES & ADMITTED EXPERIENCES (ON-DEMAND)",
@@ -307,6 +325,7 @@ def merge_managed_agents_md(
         f"- **Native Local Library (`{(data_dir / 'harness_library' / 'aiops' / 'INDEX.md').as_posix()}`):** {len(verified_entries)} bài học đã xác minh (`ADMITTED`, hiển thị trực tiếp {len(inline_entries)}/{len(verified_entries)}):",
         *exp_lines,
         *(["- **Danh mục phân mảnh đầy đủ (Catalog Shards — đọc thêm khi cần tìm bài học cũ hơn):**", *shard_lines] if shard_lines else []),
+        *(["- **Script tái sử dụng trong `scratch/` (kiểm tra & đọc trước khi viết lại từ đầu):**", *scratch_lines] if scratch_lines else []),
         "- **Native Skills (`.opencode/skills/`):** OpenCode nạp danh sách skill tự động; chỉ đọc chi tiết bằng `skill` tool khi tác vụ cần.",
         "- **On-Demand Memory (`memory/`):** Các module quy tắc chi tiết (`universal_*.md`, `scoped_enterprise_ha_patterns.md`) chỉ đọc khi cần.",
         f"- **Teacher Candidate Experiences (`{(data_dir / 'knowledge_teacher' / 'candidate_experiences' / 'INDEX.md').as_posix()}`):** Hồ sơ thực chiến tham khảo (`provenance=teacher_candidate`).",
@@ -1135,13 +1154,17 @@ def _verify_experience_library(
         else:
             status = "MATCH"
 
+        stale_archived_ids = sorted(e["id"] for e in entries if e.get("status") == "STALE_ARCHIVED")
         return {
             "status": status,
             "library_root": str(lib_root),
             "index_path": str(idx_path),
             "index_sha256": idx_sha,
             "index_entry_count": len(index_ids),
+            "active_artifact_count": len(disk_artifacts) - len(stale_archived_ids),
             "artifact_count": len(disk_artifacts),
+            "stale_archived_count": len(stale_archived_ids),
+            "stale_archived_ids": stale_archived_ids,
             "admitted_count": admitted_count,
             "verified_count": verified_count,
             "missing_files": missing_files,

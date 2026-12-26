@@ -1,0 +1,31 @@
+{
+  "schema": "v5_remediation_manifest_v1",
+  "branch": "fix/automatic-learning-v5-full-remediation",
+  "base_commit": "46aca771d71e98b709fe637694568f0a3fa937fc",
+  "status": "READY_FOR_INDEPENDENT_QA",
+  "production_modified": false,
+  "harness2_diff_empty": true,
+  "modified_files": [
+    "runtime/web_server.py",
+    "runtime/auto_learning.py",
+    "runtime/artifact_provenance.py",
+    "runtime/opencode_plugins/artifact-provenance.ts",
+    "runtime/knowledge_sync.py",
+    "tests/test_v5_automatic_learning.py"
+  ],
+  "regression_suite": {
+    "command": "python -m pytest tests/test_v5_automatic_learning.py tests/test_v3_remediation.py tests/test_harness_integrity_sync.py tests/test_r01_output_validator.py tests/test_core_completion_and_learning.py -v",
+    "total": 35,
+    "passed": 35,
+    "failed": 0,
+    "duration_seconds": 182.30,
+    "mode": "unit_and_isolated_integration_with_stub_callers"
+  },
+  "evidence_documents": [
+    "docs/qa/automatic_learning/v5_remediation/RCA_AND_DEFECT_REGISTER.md",
+    "docs/qa/automatic_learning/v5_remediation/GATE_VERIFICATION_AND_REGRESSION.md",
+    "docs/qa/automatic_learning/v5_remediation/CAS_AND_CONTENT_INTEGRITY.md",
+    "docs/qa/automatic_learning/v5_remediation/SAFE_DEPLOYMENT_AND_ROLLBACK.md",
+    "docs/qa/automatic_learning/v5_remediation/HANDOVER_V5_REMEDIATION.md"
+  ]
+}

@@ -146,8 +146,10 @@ def _require_str_list(obj: dict[str, Any], key: str) -> list[str]:
 
 
 def _extract_json_object(raw_text: str) -> dict[str, Any]:
-    """Parse a JSON object from model output (handles optional ```json fences)."""
+    """Parse a JSON object from model output (handles <think> blocks, ```json fences, trailing commas, and prose)."""
     txt = (raw_text or "").strip()
+    # Strip <think>...</think> blocks emitted by reasoning models before JSON
+    txt = re.sub(r"<think>.*?</think>", "", txt, flags=re.DOTALL).strip()
     if txt.startswith("```"):
         lines = txt.splitlines()
         if lines and lines[0].startswith("```"):
@@ -155,18 +157,32 @@ def _extract_json_object(raw_text: str) -> dict[str, Any]:
         if lines and lines[-1].strip() == "```":
             lines = lines[:-1]
         txt = "\n".join(lines).strip()
-    try:
-        obj = json.loads(txt)
-        if isinstance(obj, dict):
-            return obj
-    except Exception:
-        pass
+    for candidate in (txt, re.sub(r",\s*([}\]])", r"\1", txt)):
+        try:
+            obj = json.loads(candidate)
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            pass
+    decoder = json.JSONDecoder()
+    for idx, ch in enumerate(txt):
+        if ch == "{":
+            try:
+                obj, _ = decoder.raw_decode(txt[idx:])
+                if isinstance(obj, dict):
+                    return obj
+            except Exception:
+                continue
     start = txt.find("{")
     end = txt.rfind("}")
     if start != -1 and end > start:
-        obj = json.loads(txt[start : end + 1])
-        if isinstance(obj, dict):
-            return obj
+        cleaned = re.sub(r",\s*([}\]])", r"\1", txt[start : end + 1])
+        try:
+            obj = json.loads(cleaned)
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            pass
     raise ValueError("Model output did not contain a valid JSON object")
 
 
@@ -763,14 +779,15 @@ def model_reflect_session(
         "Strict types required: "
         "`should_learn` (boolean true/false, NEVER string), "
         "`category` (one of: " + ", ".join(LEARNING_CATEGORIES) + "), "
-        "`title` (string), `cue` (string), "
+        "`title` (string), "
+        "`cue` (string: write as generalized semantic problem-domain triggers, symptoms, tools, and synonyms so future paraphrased or cross-host tasks match — NEVER phrase as 'được yêu cầu...' or tie to one test prompt), "
         "`applicability_conditions` (array of strings), "
         "`generalized_lesson` (string), "
         "`ephemeral_observations` (array of strings for volatile PIDs/timestamps/counts), "
-        "`evidence_citations` (array of {\"msg_id\": string, \"tool\": string, \"claim\": string, \"verified_by_output\": boolean}), "
+        "`evidence_citations` (array of {\"msg_id\": string (MUST be an exact msg_id from trace_chunk), \"tool\": string, \"claim\": string, \"verified_by_output\": boolean}), "
         "`semantic_relation` (\"unique\"|\"duplicate\"|\"supersedes\"|\"contradicts\"), "
         "`target_id` (string or null), `relation_reason` (string). "
-        "If `correction_feedback` is provided, revise the lesson to remove or fix any unsupported claims using ONLY facts proven in the trace."
+        "If `correction_feedback` is provided, revise the lesson to fix any schema/citation/verification issues using ONLY exact msg_ids and facts proven in the trace."
     )
     catalog_view = _build_full_catalog_view(existing_catalog)
     eff_chunk_chars = _compute_effective_chunk_chars(
@@ -867,7 +884,38 @@ def model_reflect_session(
                     "elapsed_s": inv.get("elapsed_s", 0.0),
                 }
             )
-            final_parsed = _validate_model_invocation_output(inv)
+            try:
+                final_parsed = _validate_model_invocation_output(inv)
+            except ValueError as parse_err:
+                if isinstance(parse_err, OutputLengthExceededError):
+                    raise
+                repair_sys = (
+                    "Repair the malformed JSON output below into a SINGLE valid JSON object matching the exact schema. "
+                    "Return ONLY valid JSON without markdown or commentary."
+                )
+                repair_inv, rep_b = _invoke_model_with_budget(
+                    model_caller,
+                    [
+                        {"role": "system", "content": repair_sys},
+                        {"role": "user", "content": json.dumps({"error": str(parse_err), "raw_output": inv.get("content") or ""}, ensure_ascii=False)},
+                    ],
+                    stage="reflection_json_repair",
+                )
+                invocations.append(
+                    {
+                        "stage": "reflection_json_repair",
+                        "request_id": repair_inv.get("request_id"),
+                        "model": repair_inv.get("model"),
+                        "input_sha256": _sha256_text(str(inv.get("content") or "")),
+                        "preflight_tokens": rep_b.get("tokens"),
+                        "token_count_mode": rep_b.get("mode"),
+                        "prompt_tokens": repair_inv.get("prompt_tokens", 0),
+                        "completion_tokens": repair_inv.get("completion_tokens", 0),
+                        "elapsed_s": repair_inv.get("elapsed_s", 0.0),
+                    }
+                )
+                inv = repair_inv
+                final_parsed = _validate_model_invocation_output(repair_inv)
             succeeded_chunks.append(chunk)
             viewed_chars += len(chunk_str)
             chunks_viewed += 1
@@ -980,9 +1028,9 @@ def model_reflect_session(
     return {
         "eligible": True,
         "session_id": session_id,
-        "session_title": title[:200],
+        "session_title": title,
         "category": category,
-        "cue": cue[:240],
+        "cue": cue,
         "applicability_conditions": applicability,
         "generalized_lesson": generalized_lesson,
         "ephemeral_observations": ephemeral_obs,
@@ -1781,18 +1829,27 @@ class AutoLearningStore:
 
             self_correction_attempted = False
             initial_verification = None
-            if schema_ok and not ver_res["knowledge_verified"]:
+            if (not schema_ok) or (schema_ok and not ver_res["knowledge_verified"]):
                 self_correction_attempted = True
                 initial_verification = ver_res
+                fb = (
+                    {
+                        "schema_error": schema_reason,
+                        "valid_msg_ids": sorted(valid_msg_ids),
+                        "note": "Fix schema or citation msg_id using ONLY exact msg_ids from valid_msg_ids.",
+                    }
+                    if not schema_ok
+                    else {
+                        "verification_reason": ver_res["verification_reason"],
+                        "unsupported_claims": ver_res["unsupported_claims"],
+                    }
+                )
                 revised = model_reflect_session(
                     session_id,
                     messages,
                     session_title=session_title,
                     existing_catalog=existing_catalog,
-                    correction_feedback={
-                        "verification_reason": ver_res["verification_reason"],
-                        "unsupported_claims": ver_res["unsupported_claims"],
-                    },
+                    correction_feedback=fb,
                     max_chunk_chars=self.max_chunk_chars,
                     model_caller=self.model_caller,
                 )

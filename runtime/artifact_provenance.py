@@ -535,13 +535,13 @@ def compare_artifact_read_to_disk(
             snap_valid = False
         snap_msg_id = snapshot.get("message_id")
         snap_part_id = snapshot.get("part_id")
-        if not isinstance(snap_msg_id, str) or not snap_msg_id.strip():
+        if snap_msg_id is not None and not isinstance(snap_msg_id, str):
             snap_valid = False
-        if not isinstance(snap_part_id, str) or not snap_part_id.strip():
+        if snap_part_id is not None and not isinstance(snap_part_id, str):
             snap_valid = False
-        if msg_id and snap_msg_id and snap_msg_id != msg_id:
+        if msg_id and isinstance(snap_msg_id, str) and snap_msg_id.strip() and snap_msg_id != msg_id:
             snap_valid = False
-        if part_id and snap_part_id and snap_part_id != part_id:
+        if part_id and isinstance(snap_part_id, str) and snap_part_id.strip() and snap_part_id != part_id:
             snap_valid = False
         if session_id and snapshot.get("session_id") != session_id:
             snap_valid = False

@@ -242,6 +242,14 @@ export const ArtifactProvenancePlugin = async () => {
         const toolOutSha = createHash("sha256").update(outStr, "utf-8").digest("hex")
         const artId = createHash("sha256").update(fp, "utf-8").digest("hex").slice(0, 16)
         const verifiedSha = revisionVerified && pre ? pre.sha256 : "UNKNOWN"
+        const isFullFileVerified = Boolean(
+          revisionVerified &&
+            pre &&
+            parsed.ranges.length === 1 &&
+            !parsed.ranges[0].truncated &&
+            parsed.ranges[0].start_line === 1 &&
+            parsed.ranges[0].end_line === parsed.ranges[0].total_lines,
+        )
 
         mkdirSync(snapDir, { recursive: true })
         const rec = {
@@ -256,6 +264,7 @@ export const ArtifactProvenancePlugin = async () => {
           read_ranges: parsed.ranges,
           original_artifact_sha256: verifiedSha,
           read_time_artifact_sha256: verifiedSha,
+          consumed_bytes_sha256: isFullFileVerified && pre ? pre.sha256 : null,
           pre_sha256: pre?.sha256 ?? "UNKNOWN",
           post_sha256: post.sha256,
           revision_verified: revisionVerified,
