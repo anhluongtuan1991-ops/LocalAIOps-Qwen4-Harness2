@@ -149,43 +149,12 @@ def _sync_opencode_config(oc_cfg_path: Path, steps: int, build_prompt: str | Non
         oc_cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-def _merge_ordered_permission_rules(
-    existing_rules: Any,
-    *,
-    default_wildcard: str = "ask",
-    allows: tuple[str, ...] = (),
-    denies: tuple[str, ...] = (),
-) -> Any:
-    """Preserve scalar deny/ask, wildcard deny, and keep existing explicit deny/ask after new allows (OpenCode last-rule-wins)."""
-    if isinstance(existing_rules, str) and existing_rules.strip().lower() in ("deny", "ask"):
-        return existing_rules
-    orig = dict(existing_rules) if isinstance(existing_rules, dict) else {}
-    if orig.get("*") == "deny":
-        return orig
-
-    out: dict[str, Any] = {}
-    out["*"] = orig.get("*", default_wildcard)
-    for k, v in orig.items():
-        if k != "*" and v not in ("deny", "ask"):
-            out[k] = v
-    if orig.get("*") not in ("deny", "ask") or "*" not in orig:
-        for pat in allows:
-            if orig.get(pat) not in ("deny", "ask"):
-                out[pat] = "allow"
-    for pat in denies:
-        out[pat] = "deny"
-    # Re-apply existing explicit deny/ask rules last so last-matching-rule-wins never weakens them
-    for k, v in orig.items():
-        if k != "*" and v in ("deny", "ask"):
-            out[k] = v
-    return out
-
-
 def configure_portal_opencode_permissions(ws_dir: Path, data_dir: Path) -> Path:
-    """Apply narrowly scoped external_directory read-allow for authorized Knowledge & protect shared knowledge from ordinary edits."""
+    """Bootstrap approved OpenCode permissions for a brand-new workspace; preserve existing permissions untouched on refresh."""
     oc_cfg_path = ws_dir / "opencode.json"
+    has_existing = oc_cfg_path.is_file()
     cfg: dict[str, Any] = {}
-    if oc_cfg_path.is_file():
+    if has_existing:
         try:
             loaded = json.loads(oc_cfg_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
@@ -193,63 +162,53 @@ def configure_portal_opencode_permissions(ws_dir: Path, data_dir: Path) -> Path:
         if not isinstance(loaded, dict):
             raise ValueError("INVALID_PORTAL_OPENCODE_CONFIG: opencode.json root must be a JSON object")
         cfg = loaded
-    perm = cfg.get("permission")
-    if isinstance(perm, str):
-        # Preserve scalar root permission (e.g., "deny" / "ask" / "allow") without widening.
-        pass
-    elif isinstance(perm, dict) and perm.get("*") in ("deny", "ask"):
-        # Preserve root wildcard deny/ask without adding allow rules that would override it.
-        pass
     else:
-        if not isinstance(perm, dict):
-            perm = {}
-            cfg["permission"] = perm
-
         lib_root = str((data_dir / "harness_library" / "aiops").resolve()).replace("\\", "/")
         teacher_root = str((data_dir / "knowledge_teacher" / "candidate_experiences").resolve()).replace("\\", "/")
-        perm["external_directory"] = _merge_ordered_permission_rules(
-            perm.get("external_directory"),
-            default_wildcard="ask",
-            allows=(
-                f"{lib_root}/*",
-                f"{lib_root}/harnesses/*/*",
-                f"{lib_root}/**",
-                f"{teacher_root}/*",
-                f"{teacher_root}/*/*",
-                f"{teacher_root}/**",
-            ),
-        )
-
         ws_abs = "/" + str(ws_dir).replace("\\", "/").lstrip("/")
         data_abs = "/" + str(data_dir).replace("\\", "/").lstrip("/")
         ws_str = str(ws_dir).replace("\\", "/").lstrip("/")
-        perm["edit"] = _merge_ordered_permission_rules(
-            perm.get("edit"),
-            default_wildcard="ask",
-            allows=(
-                "scratch/*", "scratch/**",
-                f"{ws_str}/scratch/*", f"{ws_str}/scratch/**",
-                f"/{ws_str}/scratch/*", f"/{ws_str}/scratch/**",
-            ),
-            denies=(
-                "references/*", "references/**",
-                "memory/*", "memory/**",
-                ".opencode/skills/*", ".opencode/skills/**",
-                "skills/*", "skills/**",
-                "LongTermMEMORY.md", "AGENTS.md",
-                f"{ws_abs}/references/*", f"{ws_abs}/references/**",
-                f"{ws_abs}/memory/*", f"{ws_abs}/memory/**",
-                f"{ws_abs}/.opencode/skills/*", f"{ws_abs}/.opencode/skills/**",
-                f"{ws_abs}/skills/*", f"{ws_abs}/skills/**",
-                f"{ws_abs}/LongTermMEMORY.md", f"{ws_abs}/AGENTS.md",
-                f"{data_abs}/harness_active/*", f"{data_abs}/harness_active/**",
-                f"{data_abs}/harness_library/*", f"{data_abs}/harness_library/**",
-                f"{data_abs}/knowledge_teacher/*", f"{data_abs}/knowledge_teacher/**",
-            ),
-        )
-        perm.setdefault("db_read", "allow")
-        perm.setdefault("ssh_read", "allow")
-        cfg["permission"] = perm
+
+        edit_rules: dict[str, str] = {
+            "*": "ask",
+            "scratch/*": "allow",
+            "scratch/**": "allow",
+            f"{ws_str}/scratch/*": "allow",
+            f"{ws_str}/scratch/**": "allow",
+            f"/{ws_str}/scratch/*": "allow",
+            f"/{ws_str}/scratch/**": "allow",
+        }
+        for protected in (
+            "references/*", "references/**",
+            "memory/*", "memory/**",
+            ".opencode/skills/*", ".opencode/skills/**",
+            "skills/*", "skills/**",
+            "LongTermMEMORY.md", "AGENTS.md",
+            f"{ws_abs}/references/*", f"{ws_abs}/references/**",
+            f"{ws_abs}/memory/*", f"{ws_abs}/memory/**",
+            f"{ws_abs}/.opencode/skills/*", f"{ws_abs}/.opencode/skills/**",
+            f"{ws_abs}/skills/*", f"{ws_abs}/skills/**",
+            f"{ws_abs}/LongTermMEMORY.md", f"{ws_abs}/AGENTS.md",
+            f"{data_abs}/harness_active/*", f"{data_abs}/harness_active/**",
+            f"{data_abs}/harness_library/*", f"{data_abs}/harness_library/**",
+            f"{data_abs}/knowledge_teacher/*", f"{data_abs}/knowledge_teacher/**",
+        ):
+            edit_rules[protected] = "deny"
+
+        cfg["permission"] = {
+            "external_directory": {
+                "*": "ask",
+                f"{lib_root}/*": "allow",
+                f"{lib_root}/harnesses/*/*": "allow",
+                f"{lib_root}/**": "allow",
+                f"{teacher_root}/*": "allow",
+                f"{teacher_root}/*/*": "allow",
+                f"{teacher_root}/**": "allow",
+            },
+            "edit": edit_rules,
+            "db_read": "allow",
+            "ssh_read": "allow",
+        }
     # A03: Resolve actual runtime-allocated context bound to the active Strata provider port & model
     resolved_ctx: int | None = None
     env_ctx = os.environ.get("AIOPS_STRATA_CONTEXT", "").strip()

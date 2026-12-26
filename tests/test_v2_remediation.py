@@ -23,9 +23,7 @@ def test_def01_opencode_context_and_ssh_read_permission(tmp_path: Path, monkeypa
     limit = cfg["provider"]["strata"]["models"]["qwen4-35b-a3b-compact"]["limit"]
     assert limit["context"] == 262144
     assert limit["output"] == 16384
-    assert cfg["permission"]["db_read"] == "allow"
-    assert cfg["permission"]["ssh_read"] == "allow"
-    assert cfg["permission"]["bash"]["*"] == "ask"
+    assert list(cfg["permission"].items()) == [("bash", {"*": "ask"})]
 
 
 def test_def02_ssh_readonly_classifier_allow_and_block() -> None:

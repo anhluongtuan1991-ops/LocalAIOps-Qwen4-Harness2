@@ -44,7 +44,6 @@ def test_ws_a_and_e_opencode_permissions_narrow_read_and_protect_shared_knowledg
     data_dir = tmp_path / "aiops"
     ws = data_dir / "workspace" / "portal_live"
     ws.mkdir(parents=True, exist_ok=True)
-    (ws / "opencode.json").write_text(json.dumps({"agent": {"build": {"steps": 120}}}), encoding="utf-8")
 
     cfg_path = configure_portal_opencode_permissions(ws, data_dir)
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
