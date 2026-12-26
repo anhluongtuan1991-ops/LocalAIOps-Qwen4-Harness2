@@ -1599,6 +1599,10 @@ class Handler(BaseHTTPRequestHandler):
                         _sh.copytree(h_dir, eval_ws, dirs_exist_ok=True)
                     else:
                         eval_ws.mkdir(parents=True, exist_ok=True)
+                    portal_oc_cfg = DEFAULT_DATA_DIR / "workspace" / "portal_live" / "opencode.json"
+                    eval_oc_cfg = eval_ws / "opencode.json"
+                    if portal_oc_cfg.is_file() and not eval_oc_cfg.is_file():
+                        eval_oc_cfg.write_bytes(portal_oc_cfg.read_bytes())
                     if not (eval_ws / "AGENTS.md").is_file():
                         portal_agents = DEFAULT_DATA_DIR / "workspace" / "portal_live" / "AGENTS.md"
                         (eval_ws / "AGENTS.md").write_text(

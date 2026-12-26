@@ -876,7 +876,7 @@ def merge_managed_agents_md(
 ) -> str:
     """Preserve all unmanaged Owner/operational AGENTS.md content and idempotently update only the managed Knowledge pointer block."""
     if inline_limit is None:
-        inline_limit = int(os.environ.get("AIOPS_AGENTS_INLINE_EXP_LIMIT", "80"))
+        inline_limit = int(os.environ.get("AIOPS_AGENTS_INLINE_EXP_LIMIT", "10"))
     eff_scope = str(scope or "operational").strip().lower()
     eff_eval_scope = validate_evaluation_scope(evaluation_scope) if eff_scope in ("evaluation", "evaluation/test", "test") else None
     verified_entries, _ = _collect_verified_experience_catalog(
@@ -955,16 +955,16 @@ def merge_managed_agents_md(
     pointers = [
         MANAGED_AGENTS_BEGIN,
         "## KNOWLEDGE SOURCES & ADMITTED EXPERIENCES (ON-DEMAND)",
-        "- **Quy tắc tra cứu kinh nghiệm:** Trước khi điều tra lỗi phức tạp, chạy lệnh hệ thống hoặc truy vấn SQL đa bước, hãy rà nhanh danh mục kinh nghiệm đã kiểm chứng dưới đây. Nếu có mục liên quan đến hệ thống/lỗi/công cụ đang gặp, hãy chủ động gọi tool `read` đọc file `EXPERIENCE.md` tương ứng trước khi thực thi để tránh lặp lại lỗi cũ.",
-        "- **Phạm vi điều tra chỉ đọc (read-only):** Trong các tác vụ kiểm tra sức khỏe/điều tra read-only, KHÔNG tự gửi HTTP `POST`/`PUT`/`DELETE`/`PATCH` hoặc tạo bản ghi test ngoài phạm vi yêu cầu; các thao tác ghi đã được cấp phép (`exec-rw`, `bash` được duyệt) vẫn thực thi bình thường.",
-        f"- **Native Local Library (`{lib_index_path.as_posix()}`):** {len(verified_entries)} bài học đã xác minh (`ADMITTED`, hiển thị trực tiếp {len(inline_entries)}/{len(verified_entries)}):",
+        "- **Tra cứu kinh nghiệm:** Khi gặp sự cố phức tạp, lệnh hệ thống hoặc SQL đa bước, rà danh mục dưới đây/INDEX.md và gọi `read` đọc `EXPERIENCE.md` liên quan trước khi thực thi.",
+        "- **Read-only:** Trong kiểm tra sức khỏe/điều tra read-only, KHÔNG tự gửi HTTP `POST`/`PUT`/`DELETE`/`PATCH` hoặc tạo bản ghi test ngoài phạm vi yêu cầu.",
+        f"- **Local Library (`{lib_index_path.as_posix()}`):** {len(verified_entries)} bài học `ADMITTED` (hiển thị {len(inline_entries)}/{len(verified_entries)}):",
         *exp_lines,
-        *(["- **Danh mục phân mảnh đầy đủ (Catalog Shards — đọc thêm khi cần tìm bài học cũ hơn):**", *shard_lines] if shard_lines else []),
-        *(["- **Script tái sử dụng (đọc & kiểm tra tương thích/test_evidence trước khi chạy, không auto-exec):**", *scratch_lines] if scratch_lines else []),
-        *(["- **Research Notes tái sử dụng (kiểm tra freshness_status trước khi dùng):**", *research_lines] if research_lines else []),
-        "- **Native Skills (`.opencode/skills/`):** OpenCode nạp danh sách skill tự động; chỉ đọc chi tiết bằng `skill` tool khi tác vụ cần.",
-        "- **On-Demand Memory (`memory/`):** Các module quy tắc chi tiết (`universal_*.md`, `scoped_enterprise_ha_patterns.md`) chỉ đọc khi cần.",
-        f"- **Teacher Candidate Experiences (`{(data_dir / 'knowledge_teacher' / 'candidate_experiences' / 'INDEX.md').as_posix()}`):** Hồ sơ thực chiến tham khảo (`provenance=teacher_candidate`).",
+        *(["- **Catalog Shards:**", *shard_lines] if shard_lines else []),
+        *(["- **Scripts (đọc & kiểm tra trước khi chạy):**", *scratch_lines] if scratch_lines else []),
+        *(["- **Research Notes (kiểm tra freshness_status):**", *research_lines] if research_lines else []),
+        "- **Skills (`.opencode/skills/`):** Nạp danh sách tự động; gọi `skill` tool khi tác vụ cần.",
+        "- **Memory (`memory/`):** Quy tắc chi tiết (`universal_*.md`, `scoped_enterprise_ha_patterns.md`) — chỉ đọc khi cần.",
+        f"- **Teacher Experiences (`{(data_dir / 'knowledge_teacher' / 'candidate_experiences' / 'INDEX.md').as_posix()}`):** Hồ sơ tham khảo (`provenance=teacher_candidate`).",
         MANAGED_AGENTS_END,
     ]
     block = "\n".join(pointers)
@@ -1758,6 +1758,7 @@ def _verify_experience_library(
 
         admitted_ids: set[str] = set()
         stale_or_rejected_ids: set[str] = set()
+        archived_by_provenance_ids: set[str] = set()
         admitted_count = 0
         candidates_map: dict[str, Any] = {}
         if auto_learning_store is not None and hasattr(auto_learning_store, "_load"):
@@ -1779,6 +1780,22 @@ def _verify_experience_library(
                 continue
             if adm_status == "ADMITTED" or lc_state == "ADMITTED":
                 admitted_count += 1
+                is_op_prov = _is_operational_provenance(c)
+                if not is_op_prov:
+                    if cand_eid:
+                        archived_by_provenance_ids.add(cand_eid)
+                        exp_sha = c.get("verified_artifact_sha256") or c.get("admitted_sha256")
+                        if exp_sha and cand_eid in disk_artifacts:
+                            actual_art_sha = _sha256_file(disk_artifacts[cand_eid])
+                            if actual_art_sha != exp_sha:
+                                mismatched_files.append(
+                                    {
+                                        "path": f"harnesses/{cand_eid}/EXPERIENCE.md",
+                                        "expected_sha256": exp_sha,
+                                        "actual_sha256": actual_art_sha,
+                                    }
+                                )
+                    continue
                 if cand_eid:
                     admitted_ids.add(cand_eid)
                     if cand_eid not in disk_artifacts:
@@ -1828,6 +1845,18 @@ def _verify_experience_library(
                             "bytes": art_bytes,
                             "in_index": False,
                             "status": "STALE_ARCHIVED",
+                        }
+                    )
+                    continue
+                if eid in archived_by_provenance_ids:
+                    entries.append(
+                        {
+                            "id": eid,
+                            "path": f"harnesses/{eid}/EXPERIENCE.md",
+                            "sha256": art_sha,
+                            "bytes": art_bytes,
+                            "in_index": False,
+                            "status": "ARCHIVED_BY_PROVENANCE",
                         }
                     )
                     continue

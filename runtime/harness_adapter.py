@@ -81,8 +81,7 @@ def extract_opencode_errors(trajectory_path: Path) -> list[str]:
 
 
 def build_opencode_agents_md(staging_dir: Path, inventory: InventoryStore | None = None) -> str:
-    """Compose AGENTS.md from staged Harness² always-on files and secret-free inventory metadata."""
-    meta = inventory.prompt_metadata_summary().strip() if inventory is not None else ""
+    """Compose AGENTS.md from staged Harness² always-on files and compact on-demand inventory pointers."""
     ws_hint = str(staging_dir.parent / "workspace")
     parts: list[str] = []
     for rel in OPENCODE_SURFACE.always_on:
@@ -93,39 +92,22 @@ def build_opencode_agents_md(staging_dir: Path, inventory: InventoryStore | None
                 txt = txt.replace("{env_summary}", "").replace("{workspace}", ws_hint).strip()
                 if txt:
                     parts.append(txt)
-    lib_idx = staging_dir.parent / "harness_library" / "aiops" / "INDEX.md"
-    if lib_idx.is_file():
-        parts.append(
-            "# EXPERIENCE LIBRARY (ON-DEMAND)\n"
-            f"Khi gặp tác vụ mới hoặc sự cố phức tạp, có thể chủ động đọc `{lib_idx}` "
-            "(và các file `EXPERIENCE.md` liên quan) bằng công cụ `read` trước khi thực thi."
-        )
-    teacher_idx = staging_dir.parent / "knowledge_teacher" / "candidate_experiences" / "INDEX.md"
-    if teacher_idx.is_file():
-        parts.append(
-            "# TEACHER CANDIDATE EXPERIENCES (ON-DEMAND, PROVENANCE=teacher_candidate)\n"
-            f"Tham khảo thêm hồ sơ thực chiến ứng viên tại `{teacher_idx}` bằng công cụ `read` khi cần đối chiếu sự cố phức tạp."
-        )
-    if (staging_dir / "memory").is_dir():
-        parts.append(
-            "# ON-DEMAND MEMORY MODULES\n"
-            "Các module quy tắc chi tiết nằm trong thư mục `memory/` (`universal_*.md`, `scoped_enterprise_ha_patterns.md`) — chỉ đọc bằng `read` khi tác vụ liên quan."
-        )
-    if meta:
+    if inventory is not None:
+        sys_count = len(inventory.list_systems()) if hasattr(inventory, "list_systems") else 0
         cli_hint = (
-            "Truy cập danh mục và kết nối qua tài khoản mã hóa (không lộ mật khẩu):\n"
-            "- Đọc SQL an toàn (SELECT/CTE/DMV, không popup): dùng native tool `db_read(endpoint_id, sql)` hoặc CLI `python3 -m runtime.inventory exec-ro <endpoint_id> \"<SQL>\"` (LƯU Ý: `db_read` KHÔNG phải subcommand của `runtime.inventory`)\n"
-            "- Ghi/DDL SQL (cần Owner duyệt): `python3 -m runtime.inventory exec-rw <endpoint_id> \"<SQL>\"`\n"
-            "- Danh mục / kiểm tra / SSH / HTTP: `python3 -m runtime.inventory list|get|test|exec`"
+            f"Danh mục hệ thống nội bộ ({sys_count} systems) được tra cứu theo nhu cầu (on-demand, không nhúng toàn bộ vào prompt):\n"
+            "- Liệt kê / chi tiết endpoint: `python3 -m runtime.inventory list|get|test|exec`\n"
+            "- Đọc SQL an toàn (SELECT/CTE/DMV, không popup): `db_read(endpoint_id, sql)` hoặc `python3 -m runtime.inventory exec-ro <endpoint_id> \"<SQL>\"`\n"
+            "- Ghi/DDL SQL (cần Owner duyệt): `python3 -m runtime.inventory exec-rw <endpoint_id> \"<SQL>\"`"
         )
-        parts.append(f"# CONFIGURED INVENTORY\n{meta}\n\n{cli_hint}")
+        parts.append(f"# CONFIGURED INVENTORY (ON-DEMAND)\n{cli_hint}")
     return "\n\n---\n\n".join(parts)
 
 
 DEFAULT_OPENCODE_BUILD_PROMPT = (
     "Bạn là trợ lý tương tác sử dụng OpenCode cho vận hành CNTT nội bộ. AGENTS.md chứa định hướng AIOps và nguồn tri thức của workspace; "
-    "áp dụng cùng hướng dẫn hệ thống, quyền runtime và yêu cầu Owner. Trả lời ngắn khi câu hỏi đơn giản; điều tra chuyên sâu và trình bày bằng chứng đủ khi nhiệm vụ cần. "
-    "Không giới hạn câu trả lời theo số dòng.\n\n"
+    "áp dụng cùng hướng dẫn hệ thống, quyền runtime và yêu cầu Owner. Tự đánh giá yêu cầu: với chào hỏi, giao tiếp thông thường hoặc câu hỏi kiến thức đủ căn cứ thì trả lời trực tiếp, ngắn gọn và không gọi tool hay lập kế hoạch không cần thiết; "
+    "với nhiệm vụ kỹ thuật hoặc điều tra sự cố thì chủ động suy luận, kiểm tra bằng chứng và trình bày đầy đủ. Không giới hạn câu trả lời theo số dòng.\n\n"
     "Dùng công cụ native đúng ngữ nghĩa. Tìm hiểu môi trường và file liên quan trước khi thực thi hoặc sửa; đọc, tìm kiếm, viết và kiểm thử trong phạm vi đã cấp. "
     "Khi có nhiều nguồn độc lập, có thể kiểm tra đồng thời nếu không gây xung đột hoặc tải quá mức; không bắt buộc song song. Chọn công cụ hoạt động thực tế, không giả định tiện ích hay thư viện đã cài. "
     "Phân tích lỗi, xác minh kết quả trước/sau. Khi viết script, giữ quy ước phù hợp, tự kiểm thử và sửa lỗi; không thay đổi dữ liệu, cấu hình hệ thống đích hoặc commit ngoài chỉ đạo/quyền Owner.\n\n"

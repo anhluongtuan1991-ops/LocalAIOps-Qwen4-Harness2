@@ -2124,6 +2124,59 @@ def test_f1_f3_watcher_live_scope_legacy_migration_and_eval_directory(tmp_path, 
         oc_srv.shutdown()
 
 
+def test_integrity_archived_by_provenance_and_compact_agents(tmp_path):
+    """Verify _verify_experience_library distinguishes ARCHIVED_BY_PROVENANCE from MISMATCH, and AGENTS.md stays compact."""
+    import hashlib
+    import uuid
+    from runtime.harness_adapter import build_opencode_agents_md
+    from runtime.knowledge_sync import _verify_experience_library, merge_managed_agents_md
+
+    rnd = uuid.uuid4().hex[:8]
+    lib = tmp_path / "harness_library" / "aiops"
+    (lib / "harnesses" / f"ev_{rnd}").mkdir(parents=True, exist_ok=True)
+    ev_art = lib / "harnesses" / f"ev_{rnd}" / "EXPERIENCE.md"
+    ev_bytes = b"# Eval archived\n"
+    ev_art.write_bytes(ev_bytes)
+    ev_sha = hashlib.sha256(ev_bytes).hexdigest()
+    (lib / "INDEX.md").write_text("# Library\n\n", encoding="utf-8")
+
+    store = AutoLearningStore(tmp_path, auto_admit=True)
+    st = store._load()
+    st["candidates"][f"ev_{rnd}"] = {
+        "candidate_id": f"ev_{rnd}",
+        "admission_status": "ADMITTED",
+        "lifecycle_state": "ADMITTED",
+        "stale_flag": False,
+        "provenance_scope": "evaluation",
+        "evaluation_scope": f"s_{rnd}",
+        "verified_artifact_sha256": ev_sha,
+    }
+    store._save(st)
+
+    res = _verify_experience_library(tmp_path, None, auto_learning_store=store)
+    assert res["status"] == "MATCH", res
+    assert res["entries"][0]["status"] == "ARCHIVED_BY_PROVENANCE"
+    assert res["index_inconsistencies"] == []
+
+    # Compact AGENTS.md check: no duplicate headers, compact on-demand pointers
+    staging = tmp_path / "harness_active"
+    staging.mkdir(parents=True, exist_ok=True)
+    (staging / "systemprompt.md").write_text("## Mục tiêu\nAIOps\n", encoding="utf-8")
+    (staging / "memory").mkdir(exist_ok=True)
+
+    class _DummyInv:
+        def list_systems(self):
+            return [{"id": f"sys_{i}"} for i in range(30)]
+
+    base_agents = build_opencode_agents_md(staging, inventory=_DummyInv())
+    assert "# EXPERIENCE LIBRARY (ON-DEMAND)" not in base_agents
+    assert "30 systems" in base_agents
+    merged = merge_managed_agents_md(base_agents, tmp_path, auto_learning_store=store)
+    assert "KNOWLEDGE SOURCES & ADMITTED EXPERIENCES (ON-DEMAND)" in merged
+    assert len(merged.encode("utf-8")) < 4096
+
+
+
 
 
 
