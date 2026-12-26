@@ -17,4 +17,4 @@ SCOPE: Teacher tổng hợp môi trường bệnh viện/doanh nghiệp đã ẩ
 - Dữ kiện case là historical; đối chiếu version/topology, RPO/RTO, policy, workload, quyền. Chi tiết xem Skills chuyên biệt.
 
 ---
-Nguồn: [Memory production 26/12/2026](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/memory/scoped_enterprise_ha_patterns.md). Bản gốc còn nguyên tại Git; bản này là research candidate, dùng on-demand, chưa kiểm chứng trực tiếp trên runtime.
+Nguồn: [Memory production 26/12/2026](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/memory/scoped_enterprise_ha_patterns.md). Bản gốc giữ nguyên tại Git.

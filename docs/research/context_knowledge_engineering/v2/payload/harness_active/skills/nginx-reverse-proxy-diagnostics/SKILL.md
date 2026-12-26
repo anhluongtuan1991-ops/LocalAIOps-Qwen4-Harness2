@@ -11,7 +11,7 @@ Tự chọn phép đo phù hợp với triệu chứng và phiên bản; không 
 - **Timeout, chậm, retry:** so sánh request time, connect/header/response time theo từng upstream attempt; không cộng/trộn các attempt khi có nhiều giá trị. Đối chiếu với backend và tải; bỏ qua giá trị thiếu/không hợp lệ, không ép quan hệ thời gian tuyệt đối.
 - **URL/WebView/maintenance:** kiểm tra `$request_uri` (URI gốc có args), `$uri` (URI chuẩn hóa, có thể đổi do internal redirect), rewrite, Referer, status/content-type/cache thực tế của HTML, JS, CSS, API. Tránh nhầm lỗi parse do HTML trả cho tài nguyên với lỗi ứng dụng.
 - **421/TLS/DNS:** so sánh SNI, Host/:authority, vhost, certificate, HTTP/2 coalescing; probe một domain riêng không loại trừ lỗi đa domain. `curl --resolve` kiểm tra đích có chủ đích; probe Host khác tên TLS chỉ là một phần, không chứng minh browser tái dùng connection thật.
-- **Keepalive/socket:** xem phiên bản, effective config, inheritance `proxy_set_header`, upstream reuse, `Connection`/Upgrade và socket. Từ Nginx 1.29.7 mặc định upstream HTTP/1.1 + keepalive đã thay đổi. Không áp quy tắc cấu hình phiên bản cũ cho mọi máy.
+- **Keepalive/socket:** xem phiên bản, effective config, inheritance `proxy_set_header`, upstream reuse, `Connection`/Upgrade và socket. Xem default theo version tại `memory/universal_infra_invariants.md`.
 - **SPA/cache:** xem HTML/asset version, hashed filenames, response headers, CDN/service worker/client và hành vi sau deploy. Không dùng TTL 7 ngày hay Clear-Site-Data như quyết định phổ quát; cần kiểm tra cache policy và rollback phù hợp.
 
 ## Kiểm chứng và hành động

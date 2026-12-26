@@ -1,6 +1,6 @@
 # Tài liệu đọc sâu — sqlserver-index-and-statistics-architecture
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-index-and-statistics-architecture/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành. Nội dung nghiên cứu, chưa kiểm chứng bằng inference/runtime.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-index-and-statistics-architecture/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành.
 
 ## Khai thác dữ liệu
 - sys.indexes, sys.index_columns, sys.columns, sys.partitions/sys.allocation_units: join đúng allocation_unit loại LOB/ROW_OVERFLOW/IN_ROW; tránh nhân số dòng khi sum. sys.dm_db_index_usage_stats và engine start_time / database lifecycle; xác minh scope replica, constraints/foreign key/unique, jobs hiếm trước đề xuất xóa.

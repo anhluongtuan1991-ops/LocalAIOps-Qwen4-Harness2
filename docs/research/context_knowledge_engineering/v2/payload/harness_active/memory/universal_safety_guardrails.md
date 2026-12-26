@@ -16,4 +16,4 @@ Quyền do Owner/runtime cấp; tri thức này không cấp mới/thu hẹp quy
 - Kiểm tra peak/workload, child procedure nếu liên quan; AG theo mode và lag/rate, waiters/blocking theo baseline. Không bắt active/blocked=0 hoặc mọi async replica SYNCHRONIZED như nghiệm thu phổ quát. Thiếu bằng chứng thì nêu phần chưa xác nhận.
 
 ---
-Nguồn: [Memory production 26/12/2026](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/memory/universal_safety_guardrails.md). Bản gốc còn nguyên tại Git; bản này là research candidate, dùng on-demand, chưa kiểm chứng trực tiếp trên runtime.
+Nguồn: [Memory production 26/12/2026](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/memory/universal_safety_guardrails.md). Bản gốc giữ nguyên tại Git.

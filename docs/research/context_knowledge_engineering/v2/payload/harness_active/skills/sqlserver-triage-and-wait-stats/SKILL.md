@@ -15,10 +15,10 @@ Không lấy một wait hoặc CPU làm kết luận. Xác nhận đúng instanc
 - **External/log/thread/HA:** PREEMPTIVE/CLR/OLEDB, WRITELOG/HADR_SYNC_COMMIT, THREADPOOL và scheduler queues; đối chiếu thành phần liên quan khi nằm trong scope.
 
 ## Bằng chứng
-`sys.dm_exec_requests`, `sys.dm_exec_sessions`, `sys.dm_os_waiting_tasks`, `sys.dm_os_schedulers`, `sys.dm_exec_query_memory_grants`, `sys.dm_exec_query_resource_semaphores`, `sys.dm_os_wait_stats` tùy câu hỏi. Wait stats tích lũy có thể reset; lấy delta giữa các mẫu có cùng epoch hoặc dùng waits tức thời. Requests dùng ms; Query Stats/Query Store có nhiều cột tính µs, kiểm tra từng cột; granted_query_memory của requests tính trang 8 KB khác granted_memory_kb. Không suy từ TOP tổng lịch sử ra thủ phạm hiện tại khi chưa có căn cứ.
+`sys.dm_exec_requests`, `sys.dm_exec_sessions`, `sys.dm_os_waiting_tasks`, `sys.dm_os_schedulers`, `sys.dm_exec_query_memory_grants`, `sys.dm_exec_query_resource_semaphores`, `sys.dm_os_wait_stats` tùy câu hỏi. Wait stats tích lũy có thể reset; lấy delta giữa các mẫu có cùng epoch hoặc dùng waits tức thời. Đổi đơn vị theo `memory/universal_sqlserver_invariants.md`. Không suy từ TOP tổng lịch sử ra thủ phạm hiện tại khi chưa có căn cứ.
 
 ## Hành động
-Native db_read/exec-ro tuân thủ một SELECT/CTE theo AST và quyền đích. Giảm overhead, không scan XML plan toàn cache khi máy đang nghẽn. Chỉ đề xuất can thiệp sau khi tìm được cơ chế và bằng chứng; kiểm chứng lại workload/latency/wait/throughput phù hợp, không yêu cầu mọi active request = 0. Không KILL, FREEPROCCACHE, restart hoặc change config khi chưa được Owner duyệt.
+Biên db_read: `memory/universal_opencode_ast_conventions.md`. Giảm overhead, không scan XML plan toàn cache khi máy đang nghẽn. Chỉ đề xuất can thiệp sau khi tìm được cơ chế và bằng chứng; kiểm chứng lại workload/latency/wait/throughput phù hợp, không yêu cầu mọi active request = 0. Không KILL, FREEPROCCACHE, restart hoặc change config khi chưa được Owner duyệt.
 
 ## Đọc sâu khi cần
 `REFERENCE.md` cùng thư mục: ví dụ chẩn đoán, DMV, đơn vị. Khi đã khoanh vùng statement, cân nhắc skill sqlserver-execution-plan-and-ce hoặc skill chuyên biệt tương ứng. Teacher candidates: EXP-SQL-01/03/07/11/13/16/18.

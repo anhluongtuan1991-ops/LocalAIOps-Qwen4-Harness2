@@ -1,6 +1,6 @@
 # Tài liệu đọc sâu — ha-failover-and-double-proxy-migration
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/ha-failover-and-double-proxy-migration/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới. Nghiên cứu nội dung, chưa chạy thử Qwen4.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/ha-failover-and-double-proxy-migration/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới.
 
 ## Suy luận chi tiết
 - PA1/PA2 là một chiến lược case: tối ưu trên tuyến hiện tại, chuẩn bị route trực tiếp, giữ HAProxy nếu tính năng/kiến trúc bắt buộc. Nginx OSS/Plus/module và HAProxy có sự khác biệt theo version; đối chiếu active health check và session persistence thực. Không ép loại bỏ hop.

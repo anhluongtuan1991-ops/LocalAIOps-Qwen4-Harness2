@@ -1,6 +1,6 @@
 # Tài liệu chi tiết: sqlserver-execution-plan-and-ce
 
-Tài liệu nghiên cứu chi tiết chuyển thể từ Skill production (snapshot 26/12/2026). Các ngưỡng, số liệu, hostname và workload minh họa là case cũ; không phải quy tắc chẩn đoán bắt buộc hay trạng thái hiện tại. SKILL.md là lớp hướng dẫn tóm tắt đã hiệu chỉnh; đối chiếu tài liệu hãng theo phiên bản. Không sao chép giải pháp hay lệnh có tác động ngoài quyền.
+Tài liệu chi tiết chuyển thể từ Skill production (snapshot 26/12/2026). Các ngưỡng, số liệu, hostname và workload minh họa là case cũ; không phải quy tắc chẩn đoán bắt buộc hay trạng thái hiện tại. SKILL.md là lớp hướng dẫn tóm tắt đã hiệu chỉnh; đối chiếu tài liệu hãng theo phiên bản. Không sao chép giải pháp hay lệnh có tác động ngoài quyền.
 
 # sqlserver-execution-plan-and-ce — Phân tích Execution Plan, Statistics & Cardinality Estimation
 

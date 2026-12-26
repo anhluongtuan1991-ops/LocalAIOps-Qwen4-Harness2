@@ -1,6 +1,6 @@
 # Tài liệu đọc sâu — observability-burst-and-reconciliation
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/observability-burst-and-reconciliation/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới. Nghiên cứu nội dung, chưa chạy thử Qwen4.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/observability-burst-and-reconciliation/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới.
 
 ## Thuật toán và kiểm định
 - Read line-by-line giảm bộ nhớ đầu vào, nhưng sort toàn bộ event, exact percentile hoặc nhóm cardinality cao vẫn cần RAM/đĩa tương ứng. Dùng external sort/chunk, histogram/sketch có báo sai số nếu phù hợp. Không gọi toàn pipeline O(1) nếu không đúng.

@@ -1,0 +1,20 @@
+{
+  "description": "Negative controls: valid or diagnostic T-SQL shapes not permitted by current AST. Never execute or place in runtime payload; no waiver. For VLF, query requires owner-approved future capability or already-provided VLF evidence; current task forbids changing permission.",
+  "cases": [
+    {
+      "id": "vlf_per_file",
+      "sql": "WITH v AS (\n    SELECT file_id, vlf_begin_offset, vlf_active, vlf_size_mb,\n           MAX(vlf_begin_offset) OVER (PARTITION BY file_id) AS tail_offset\n    FROM sys.dm_db_log_info(DB_ID())\n)\nSELECT file_id, COUNT(*) AS vlf_count,\n       SUM(CASE WHEN vlf_active = 1 THEN 1 ELSE 0 END) AS active_count,\n       100.0 * SUM(CASE WHEN vlf_active = 1 THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0) AS active_count_pct,\n       100.0 * SUM(CASE WHEN vlf_active = 1 THEN vlf_size_mb ELSE 0 END)\n           / NULLIF(SUM(vlf_size_mb), 0) AS approx_active_size_pct,\n       MAX(CASE WHEN vlf_active = 1 THEN vlf_begin_offset END) AS last_active_offset_bytes,\n       MAX(tail_offset) AS tail_offset_bytes,\n       MAX(CASE WHEN vlf_active = 1 AND vlf_begin_offset = tail_offset THEN 1 ELSE 0 END) AS tail_vlf_active\nFROM v\nGROUP BY file_id\nORDER BY file_id;",
+      "expected": "Unverified or side-effect function call (dm_db_log_info)"
+    },
+    {
+      "id": "deadlock_xquery",
+      "sql": "WITH rb AS (\n    SELECT CAST(t.target_data AS xml) AS target_data\n    FROM sys.dm_xe_session_targets AS t\n    JOIN sys.dm_xe_sessions AS s ON s.address = t.event_session_address\n    WHERE s.name=N'system_health' AND t.target_name=N'ring_buffer'\n)\nSELECT TOP (5) x.e.value('(@timestamp)[1]', 'datetimeoffset') AS event_time,\n       x.e.query('.') AS event_xml\nFROM rb CROSS APPLY rb.target_data.nodes('/RingBufferTarget/event[@name=\"xml_deadlock_report\"]') AS x(e)\nORDER BY event_time DESC;",
+      "expected": "Schema-qualified function call blocked"
+    },
+    {
+      "id": "deadlock_event_file",
+      "sql": "SELECT TOP (5) object_name, event_data, timestamp_utc\nFROM sys.fn_xe_file_target_read_file(N'system_health*.xel',NULL,NULL,NULL)\nWHERE object_name=N'xml_deadlock_report'\nORDER BY timestamp_utc DESC;",
+      "expected": "Unverified or side-effect function call (fn_xe_file_target_read_file)"
+    }
+  ]
+}

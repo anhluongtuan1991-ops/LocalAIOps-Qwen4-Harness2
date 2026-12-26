@@ -1,6 +1,6 @@
 # Tài liệu đọc sâu — operational-change-and-scope-guardrails
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/operational-change-and-scope-guardrails/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới. Nghiên cứu nội dung, chưa chạy thử Qwen4.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/operational-change-and-scope-guardrails/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới.
 
 ## Ví dụ và nguyên tắc
 - Nếu báo đầy đĩa và yêu cầu xóa log, kiểm tra df, inode, log size, FD, mount; nếu tiền đề sai, nêu bằng chứng và giải pháp đúng. Nếu cần cleanup, đánh giá retention, audit/backup, scope, service, hậu kiểm. Không gọi tool thừa cho câu hỏi lý thuyết.

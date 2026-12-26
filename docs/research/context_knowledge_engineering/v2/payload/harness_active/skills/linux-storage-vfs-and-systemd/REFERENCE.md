@@ -1,6 +1,6 @@
 # Tài liệu đọc sâu — linux-storage-vfs-and-systemd
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/linux-storage-vfs-and-systemd/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới. Nghiên cứu nội dung, chưa chạy thử Qwen4.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/linux-storage-vfs-and-systemd/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới.
 
 ## Kiểm tra sâu
 - `du -xhd1 <mount>` chọn phạm vi; `lsof +L1` hoặc đọc /proc/<pid>/fd khi quyền cho phép. Unlinked file còn open refs giữ block, mount che dữ liệu và filesystem accounting khác cũng có thể chênh. Bind mount thay đổi namespace không phải read-only operation, cần duyệt nếu dùng.

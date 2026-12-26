@@ -1,0 +1,202 @@
+{
+  "sqlglot_version": "30.41.0",
+  "validator_sha256": "cfc9995c6b09e949f466f94fd6f3178e80fc5f2d5a483148debc203d9dd9946d",
+  "read_pass_count": 7,
+  "read_total": 7,
+  "samples": [
+    {
+      "id": "blocking_chain",
+      "path": "harness_active/skills/sqlserver-blocking-deadlock-and-transactions/REFERENCE.md",
+      "sql_sha256": "bd2fa23622ea64ce2660a52ba4b7db2fdfc1a55f57540075e3f357889035fe44",
+      "classification": {
+        "is_safe_read": true,
+        "operation_category": "READ_SELECT",
+        "reason": "Single verified read-only SELECT/CTE/DMV query",
+        "risk": "None (read-only query verified by AST)",
+        "dialect": "tsql"
+      },
+      "scope": {
+        "ok": true,
+        "allowed_databases": [
+          "qa_db"
+        ],
+        "dialect": "tsql"
+      }
+    },
+    {
+      "id": "deadlock_ring",
+      "path": "harness_active/skills/sqlserver-blocking-deadlock-and-transactions/REFERENCE.md",
+      "sql_sha256": "e98debb50fb0693fef3eb32d892938cfa15f9000fa960bb3662c68c87413b935",
+      "classification": {
+        "is_safe_read": true,
+        "operation_category": "READ_SELECT",
+        "reason": "Single verified read-only SELECT/CTE/DMV query",
+        "risk": "None (read-only query verified by AST)",
+        "dialect": "tsql"
+      },
+      "scope": {
+        "ok": true,
+        "allowed_databases": [
+          "qa_db"
+        ],
+        "dialect": "tsql"
+      }
+    },
+    {
+      "id": "memory_grant",
+      "path": "harness_active/skills/sqlserver-memory-grant-and-buffer-pool/REFERENCE.md",
+      "sql_sha256": "76fbc6a64211a8f00b15a01b1cdd1263fd459059a15701f71d412fdcec1e5503",
+      "classification": {
+        "is_safe_read": true,
+        "operation_category": "READ_SELECT",
+        "reason": "Single verified read-only SELECT/CTE/DMV query",
+        "risk": "None (read-only query verified by AST)",
+        "dialect": "tsql"
+      },
+      "scope": {
+        "ok": true,
+        "allowed_databases": [
+          "qa_db"
+        ],
+        "dialect": "tsql"
+      }
+    },
+    {
+      "id": "log_space",
+      "path": "harness_active/skills/sqlserver-tempdb-and-transaction-log/REFERENCE.md",
+      "sql_sha256": "3a9b97347fb1edca0f446c83f1a87cacaa6c2b9bc5b3ce51741630eb35bc1025",
+      "classification": {
+        "is_safe_read": true,
+        "operation_category": "READ_SELECT",
+        "reason": "Single verified read-only SELECT/CTE/DMV query",
+        "risk": "None (read-only query verified by AST)",
+        "dialect": "tsql"
+      },
+      "scope": {
+        "ok": true,
+        "allowed_databases": [
+          "qa_db"
+        ],
+        "dialect": "tsql"
+      }
+    },
+    {
+      "id": "log_files",
+      "path": "harness_active/skills/sqlserver-tempdb-and-transaction-log/REFERENCE.md",
+      "sql_sha256": "10a3de2c3078318f0b6062e2174fe882229dc5649a67fa41985248f445491de2",
+      "classification": {
+        "is_safe_read": true,
+        "operation_category": "READ_SELECT",
+        "reason": "Single verified read-only SELECT/CTE/DMV query",
+        "risk": "None (read-only query verified by AST)",
+        "dialect": "tsql"
+      },
+      "scope": {
+        "ok": true,
+        "allowed_databases": [
+          "qa_db"
+        ],
+        "dialect": "tsql"
+      }
+    },
+    {
+      "id": "tempdb_space",
+      "path": "harness_active/skills/sqlserver-tempdb-and-transaction-log/REFERENCE.md",
+      "sql_sha256": "5892ee575a939d3aa73a9916b02d9a5753dc1fbfcd669cfc2f44f39ca4d15b95",
+      "classification": {
+        "is_safe_read": true,
+        "operation_category": "READ_SELECT",
+        "reason": "Single verified read-only SELECT/CTE/DMV query",
+        "risk": "None (read-only query verified by AST)",
+        "dialect": "tsql"
+      },
+      "scope": {
+        "ok": true,
+        "allowed_databases": [
+          "tempdb"
+        ],
+        "dialect": "tsql"
+      }
+    },
+    {
+      "id": "query_store_weighted",
+      "path": "harness_active/skills/sqlserver-query-store-dmv-and-xevents/REFERENCE.md",
+      "sql_sha256": "af73899d3442c7b3fecf079135fd1829787b52002328b53d6e3884ae1fd484c4",
+      "classification": {
+        "is_safe_read": true,
+        "operation_category": "READ_SELECT",
+        "reason": "Single verified read-only SELECT/CTE/DMV query",
+        "risk": "None (read-only query verified by AST)",
+        "dialect": "tsql"
+      },
+      "scope": {
+        "ok": true,
+        "allowed_databases": [
+          "qa_db"
+        ],
+        "dialect": "tsql"
+      }
+    }
+  ],
+  "negative_controls": [
+    {
+      "id": "vlf_per_file",
+      "result": {
+        "is_safe_read": false,
+        "operation_category": "EXEC_OR_ADMIN",
+        "reason": "Unverified or side-effect function call (dm_db_log_info)",
+        "risk": "Unknown or external function may trigger side effects or command execution.",
+        "dialect": "tsql"
+      }
+    },
+    {
+      "id": "deadlock_xquery",
+      "result": {
+        "is_safe_read": false,
+        "operation_category": "EXEC_OR_ADMIN",
+        "reason": "Schema-qualified function call blocked (x.e.value)",
+        "risk": "User-schema qualified functions may execute arbitrary or side-effect code.",
+        "dialect": "tsql"
+      }
+    },
+    {
+      "id": "deadlock_event_file",
+      "result": {
+        "is_safe_read": false,
+        "operation_category": "EXEC_OR_ADMIN",
+        "reason": "Unverified or side-effect function call (fn_xe_file_target_read_file)",
+        "risk": "Unknown or external function may trigger side effects or command execution.",
+        "dialect": "tsql"
+      }
+    },
+    {
+      "id": "write",
+      "result": {
+        "is_safe_read": false,
+        "operation_category": "WRITE_DML",
+        "reason": "Data modification statement detected (Delete)",
+        "risk": "INSERT/UPDATE/DELETE/MERGE modifies database rows.",
+        "dialect": "tsql"
+      }
+    },
+    {
+      "id": "cross_database",
+      "result": {
+        "is_safe_read": false,
+        "operation_category": "EXEC_OR_ADMIN",
+        "reason": "Cross-database reference blocked (outside_db); allowed=['qa_db']",
+        "risk": "Query targets a database outside the endpoint's approved database scope.",
+        "dialect": "tsql"
+      }
+    }
+  ],
+  "haproxy_fixture": {
+    "status": "PASS",
+    "stdout": "PH rows 1 partial_Ta 0 {'Tw': {'n': 1, 'avg_ms': 3.0}, 'Tc': {'n': 1, 'avg_ms': 4.0}, 'Tr': {'n': 1, 'avg_ms': 5.0}, 'Ta': {'n': 1, 'avg_ms': 12.0}}\nSC rows 1 partial_Ta 0 {'Tw': {'n': 1, 'avg_ms': 4.0}, 'Ta': {'n': 1, 'avg_ms': 4.0}}\nSH rows 1 partial_Ta 0 {'Tw': {'n': 1, 'avg_ms': 2.0}, 'Tc': {'n': 1, 'avg_ms': 3.0}, 'Ta': {'n': 1, 'avg_ms': 5.0}}\nsH rows 1 partial_Ta 1 {'Tw': {'n': 1, 'avg_ms': 1.0}, 'Tc': {'n': 1, 'avg_ms': 2.0}, 'Tr': {'n': 1, 'avg_ms': 50.0}}\nsQ rows 1 partial_Ta 0 {'Tw': {'n': 1, 'avg_ms': 5000.0}, 'Ta': {'n': 1, 'avg_ms': 5000.0}}\nunparsed_lines 1\n"
+  },
+  "deadlock_fixture": {
+    "status": "PASS",
+    "stdout": "retained_deadlocks= 6 ring_truncated= 0\n2026-12-26T00:00:06Z <event name=\"xml_deadlock_report\" timestamp=\"2026-12-26T00:00:06Z\" />\n2026-12-26T00:00:05Z <event name=\"xml_deadlock_report\" timestamp=\"2026-12-26T00:00:05Z\" />\n2026-12-26T00:00:04Z <event name=\"xml_deadlock_report\" timestamp=\"2026-12-26T00:00:04Z\" />\n2026-12-26T00:00:03Z <event name=\"xml_deadlock_report\" timestamp=\"2026-12-26T00:00:03Z\" />\n2026-12-26T00:00:02Z <event name=\"xml_deadlock_report\" timestamp=\"2026-12-26T00:00:02Z\" />\n"
+  },
+  "live_sql_and_qwen": "NOT_RUN"
+}

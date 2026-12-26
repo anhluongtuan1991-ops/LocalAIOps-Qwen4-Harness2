@@ -5,7 +5,7 @@ description: "Điều tra dung lượng IN_ROW/LOB/ROW_OVERFLOW, nén dữ liệ
 
 # SQL Server storage: giải thích dung lượng trước khi can thiệp
 
-Phân biệt allocated file, used pages, free-inside, OS free, LOB/filegroup và log. Chọn metadata/DMV nhẹ theo đối tượng; không mặc định tỷ lệ LOB hoặc số log sinh ra. Không dùng DBCC PAGE như db_read mặc định.
+Phân biệt allocated file, used pages, free-inside, OS free, LOB/filegroup và log. Chọn metadata/DMV nhẹ theo đối tượng; không mặc định tỷ lệ LOB hoặc số log sinh ra. Biên AST xem `memory/universal_opencode_ast_conventions.md`.
 
 - **LOB:** xác định kiểu cột, access pattern, retention, compression. COMPRESS có thể giảm text/JSON, đổi kiểu sang VARBINARY cần bảo toàn giá trị/encoding/API/index/search và CPU giải nén; PAGE compression không tự nén off-row LOB.
 - **Di trú:** thiết kế bảo toàn schema, dữ liệu và writer/reader, concurrency, transaction, dependencies/permissions/HA, fallback và restore; view không đồng nghĩa trong suốt cho ghi/trigger/constraints; không đưa NOLOCK mặc định.

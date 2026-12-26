@@ -1,6 +1,6 @@
 # Tài liệu chi tiết: nginx-reverse-proxy-diagnostics
 
-Tài liệu nghiên cứu chi tiết chuyển thể từ Skill production (snapshot 26/12/2026). Các ngưỡng, số liệu, hostname và workload minh họa là case cũ; không phải quy tắc chẩn đoán bắt buộc hay trạng thái hiện tại. SKILL.md là lớp hướng dẫn tóm tắt đã hiệu chỉnh; đối chiếu tài liệu hãng theo phiên bản. Không sao chép giải pháp hay lệnh có tác động ngoài quyền.
+Tài liệu chi tiết chuyển thể từ Skill production (snapshot 26/12/2026). Các ngưỡng, số liệu, hostname và workload minh họa là case cũ; không phải quy tắc chẩn đoán bắt buộc hay trạng thái hiện tại. SKILL.md là lớp hướng dẫn tóm tắt đã hiệu chỉnh; đối chiếu tài liệu hãng theo phiên bản. Không sao chép giải pháp hay lệnh có tác động ngoài quyền.
 
 # nginx-reverse-proxy-diagnostics — Điều Tra & Tối Ưu Nginx Reverse Proxy
 
@@ -29,8 +29,8 @@ Không phỏng đoán từ một tệp `.conf` rời rạc. Thực hiện theo c
   - Trình duyệt áp mặc định `strict-origin-when-cross-origin` hoặc WebWorker gọi XHR có thể cắt `Referer` chỉ còn origin (`https://app.example.org/`), làm gãy các rule mở quyền cho `.js`/`/api/*` chỉ dựa vào path của `$http_referer`.
   - Trả `error_page 503 =200 @maintenance` (HTML) cho cả request `.js` hoặc `/api/*` khiến SPA nhận mã `200` nhưng lỗi parse (`Unexpected token '<'`) và lưu vào cache nếu thiếu `Cache-Control: no-store`.
 - **H3 — Đứt `upstream keepalive` do ghi đè kế thừa `proxy_set_header`**:
-  - Keepalive phụ thuộc phiên bản, protocol, header và effective config. Giới hạn file descriptor/worker connections là yếu tố capacity, không phải điều kiện bật keepalive. Trước 1.29.7 thường cần cấu hình pool, HTTP/1.1 và Connection phù hợp; từ 1.29.7 mặc định đã chuyển sang HTTP/1.1 + upstream keepalive (xem tài liệu phiên bản).
-  - **Bẫy kế thừa**: Chỉ cần khai báo **một** dòng `proxy_set_header` bất kỳ trong `location {}`, toàn bộ `proxy_set_header` ở cấp `server {}` bị xóa sạch; hoặc viết `proxy_set_header Connection "upgrade";` vô điều kiện cho mọi route HTTP thường sẽ biến toàn bộ kết nối upstream thành đóng mới sau mỗi request! Dùng `map $http_upgrade $connection_upgrade` (`'' -> ''`, `default -> upgrade`).
+  - Keepalive phụ thuộc phiên bản, protocol, header và effective config; xem bất biến và default theo version trong `memory/universal_infra_invariants.md`.
+  - **Bẫy kế thừa**: Một dòng proxy_set_header ở location có thể làm mất toàn bộ danh sách kế thừa từ server (default headers vẫn có thể được áp tùy version). Đối chiếu effective headers, không áp `Connection: upgrade` vô điều kiện lên HTTP thường. Map Upgrade theo route nếu phù hợp; đo connection reuse/handshake trước/sau.
 - **H4 — Lỗi `HTTP 421 Misdirected Request` do gộp kết nối HTTP/2 (`Connection Coalescing`)**:
   - Khi nhiều sub-domain (`app.example.org`, `app-files.example.org`) dùng chung chứng chỉ Wildcard/SAN trên cùng IP, trình duyệt HTTP/2 tái sử dụng chung 1 phiên TLS. Nếu hai khối `server {}` có cấu hình SSL (`ssl_verify_client`, `ssl_session_tickets`, cipher/protocol) không đồng nhất hoặc thiếu vhost khớp `Host`, Nginx có thể trả `421` dù `curl` đơn lẻ từng domain báo `200 OK`; kiểm chứng server selection và lý do trong error log.
 - **H5 — Đóng ngầm `HTTP 444` hoặc Cache Poisoning trên SPA HTML**:
@@ -41,13 +41,13 @@ Không phỏng đoán từ một tệp `.conf` rời rạc. Thực hiện theo c
 - Kiểm tra cấu hình hiệu lực & kiểm thử cú pháp chỉ đọc:
   - `nginx -T` (đọc toàn bộ `http` & `stream`), `nginx -t` (kiểm tra cú pháp trước mọi đề xuất reload).
 - Kiểm thử cục bộ chính xác từng vhost và gộp kết nối HTTP/2 mà không phụ thuộc DNS ngoài:
-  - `curl -ksS --resolve <vhost>:443:127.0.0.1 -w "http=%{http_code} ver=%{http_version} tls=%{time_appconnect}s ttfb=%{time_starttransfer}s\n" -o /dev/null https://<vhost>/...`
+  - `curl -sS --resolve <vhost>:443:127.0.0.1 -w "http=%{http_code} ver=%{http_version} tls=%{time_appconnect}s ttfb=%{time_starttransfer}s\n" -o /dev/null https://<vhost>/...`
   - Kiểm thử HTTP/2 coalescing: kết nối TLS vào `<domain_A>` nhưng gửi `-H "Host: <domain_B>"` qua `--http2` để kiểm tra lệch Host/SNI; muốn chứng minh coalescing phải tái hiện hoặc quan sát connection được client dùng lại.
 - Kiểm tra trạng thái socket tới upstream:
   - `ss -tan | awk 'NR>1 {print $1, $5}' | sort | uniq -c | sort -nr | head -n 15` (đối chiếu trạng thái socket, lưu lượng và reuse; TIME_WAIT là trạng thái hợp lệ, số lượng riêng lẻ không kết luận cạn port).
 
 ## 5. Điều kiện an toàn và giới hạn
-- Mọi thao tác đọc `nginx -T`, `access.log`, `error.log` và probe `curl` GET/HEAD an toàn được tự chủ thực hiện chỉ đọc.
+- Đọc `nginx -T`, `access.log`, `error.log` và probe GET/HEAD chỉ trong phạm vi quyền đã cấp, đích/route không side effect; bảo vệ secrets, dùng CA tin cậy khi kiểm tra TLS.
 - **Bắt buộc xin Owner phê duyệt** trước khi sửa tệp `.conf`, thêm luật chặn IP/WAF hoặc chạy `nginx -s reload` / `systemctl reload nginx`.
 - Luôn sao lưu tệp cấu hình kèm dấu thời gian trước khi sửa; kiểm tra `nginx -t` sạch lỗi và chuẩn bị lệnh khôi phục tức thì (`cp backup.conf target.conf && nginx -s reload`) nếu hậu kiểm thất bại.
 - Không tin cậy `$http_x_forwarded_for` từ Internet nếu chưa khóa `set_real_ip_from <trusted_proxy_cidr>; real_ip_recursive on;`.
@@ -58,5 +58,11 @@ Không phỏng đoán từ một tệp `.conf` rời rạc. Thực hiện theo c
 - Kinh nghiệm thực chiến liên quan: `EXP-INFRA-01`, `EXP-INFRA-04`, `EXP-INFRA-08`, `EXP-INFRA-10`, `EXP-INFRA-12`.
 
 Nguồn kiểm tra: https://nginx.org/en/docs/http/ngx_http_upstream_module.html ; https://blog.nginx.org/blog/keep-alive-to-upstreams-is-now-default-in-nginx-1-29-7
+
+## Buffering/temporary file và 413
+- Response JSON lớn: proxy_buffering on đọc upstream vào proxy_buffer_size/proxy_buffers; vượt buffer có thể ghi proxy_temp_path (nếu không bị giới hạn bởi proxy_max_temp_file_size; proxy_temp_file_write_size giới hạn lượng ghi từng lần, không phải giới hạn kích thước response). Xem effective config, X-Accel-Buffering, error log temporary file, tốc độ disk/latency, free/inode và client chậm. Buffering off giảm việc spool nhưng giữ upstream gắn với client chậm; không mặc định tắt.
+- Upload: client_max_body_size kiểm soát request body, vượt giới hạn có thể 413 tại Nginx; upstream hoặc gateway khác cũng có thể 413, xem hop phát mã. client_body_buffer_size/client_body_temp_path và proxy_request_buffering mới liên quan dữ liệu upload tạm; khác proxy_buffering response. Xác minh scope server/location, mức concurrent upload và disk/IO trước khi đề xuất tăng limit. Không đặt 0 hay tăng GB tùy ý.
+- Bẫy inheritance: chi tiết version/default Nginx đặt tại memory/universal_infra_invariants.md. Đo socket reuse/handshakes ở route bị lỗi; không kết luận mất keepalive chỉ vì 1 header.
+Nguồn: https://nginx.org/en/docs/http/ngx_http_proxy_module.html ; https://nginx.org/en/docs/http/ngx_http_core_module.html
 
 **Bảo toàn nguồn:** khi tích hợp, bản gốc nguyên văn được lưu cạnh Skill dưới `SOURCE_ORIGINAL.md` (historical reference, đọc on-demand khi cần chi tiết chưa có ở đây; không phải chỉ dẫn mới hoặc quyền mới).

@@ -13,10 +13,10 @@ Tìm đúng statement, database, plan/plan_id, tham số, khoảng thời gian, 
 - **CE/statistics:** đối chiếu Estimate/Actual trên cùng đơn vị (lần thực thi/total), histogram, data skew, parameter, compat level; xem biến bảng, TVF, UDF inlining và version cụ thể. Chênh estimate không tự chứng minh nguyên nhân.
 - **Join/lookup/Sort/Hash:** xem số lần chạy và lượng dòng, memory grant/used, spill warnings, thứ tự/index; scan/hash/parallel có thể là lựa chọn đúng cho workload lớn. Không quyết định dựa riêng vào % cost, tên operator hay DOP.
 - **Regression:** so sánh plan, tham số, mức tải và thời gian tương đương; Query Store nếu được bật và đủ dữ liệu, DMV theo epoch. Đo cả statement con/dynamic SQL/UDF khi liên quan.
-- **Tính đúng:** kiểm tra NULL, duplicate, collation, precision, soft-delete, isolation, ordering và semantics khi đổi truy vấn; `EXCEPT` hai chiều không phát hiện số bản sao trùng, cần đối chiếu multiplicity/schema theo bài toán.
+- **Tính đúng:** giữ schema/semantics/multiset và ordering theo contract; xem `memory/universal_sqlserver_invariants.md`.
 
 ## Cách điều tra và nghiệm chứng
-DMV phù hợp: sys.dm_exec_query_stats (offset statement, lưu ý đơn vị), sys.dm_exec_sql_text, sys.dm_exec_query_plan có lọc/giới hạn, sys.columns/sys.indexes/sys.index_columns, sys.stats/sys.dm_db_stats_properties; đọc Query Store/plan XML hiện có. Đo thực trên SELECT/điều kiện được phép hoặc môi trường kiểm thử; SET STATISTICS IO/TIME là batch/session settings, không nhét vào db_read single statement. Không chạy replay có ghi hay thay đổi index/code trên đích khi chưa được Owner duyệt.
+DMV phù hợp: sys.dm_exec_query_stats (offset statement, lưu ý đơn vị), sys.dm_exec_sql_text, sys.dm_exec_query_plan có lọc/giới hạn, sys.columns/sys.indexes/sys.index_columns, sys.stats/sys.dm_db_stats_properties; đọc Query Store/plan XML hiện có. Đo thực trong phạm vi được phép; đơn vị và biên AST: `memory/universal_sqlserver_invariants.md`, `memory/universal_opencode_ast_conventions.md`. Không chạy replay có ghi hay thay đổi index/code trên đích khi chưa được Owner duyệt.
 
 Đề xuất dựa trên cơ chế quan sát được, không ép tạo index, đổi MAXDOP, recompile hoặc hint. Đánh giá tương đương dữ liệu và hiệu năng cùng workload: logical reads, CPU, elapsed, grant/spill, waits, tail latency và tác dụng phụ phù hợp. Không tuyên bố tối ưu nếu chỉ có estimated cost giảm.
 

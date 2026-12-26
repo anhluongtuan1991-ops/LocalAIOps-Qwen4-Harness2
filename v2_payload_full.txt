@@ -10,12 +10,50 @@
 - Kinh nghiệm chuyên gia là tham chiếu, kinh nghiệm ADMITTED của AI là bài học đã được quy trình hiện có tiếp nhận. Cả hai phải đối chiếu dữ kiện mới.
 - Dùng danh mục Inventory và phép đo phù hợp để xác minh đối tượng hiện tại, không đoán ID, địa chỉ hay môi trường.
 
+**Tra cứu nhanh Skill (gợi ý, không phải routing bắt buộc):** chọn theo bằng chứng; ở hàng có nhiều Skill, chọn tương ứng triệu chứng theo thứ tự hai cột, không bắt buộc đọc cả nhóm. Tác vụ đơn giản không cần gọi Skill.
+| Triệu chứng / yêu cầu | Skill đọc đầu tiên |
+|---|---|
+| HTTP 502/504/421/444, rewrite, keepalive, JSON/upload, SPA | nginx-reverse-proxy-diagnostics |
+| Tw/queue, timer, health check, batch proxy | haproxy-load-balancing-and-timers |
+| DNS/NAT/TLS/OIDC/clock | tls-dns-oauth-network-chain |
+| TCP port/conntrack/CPU/NUMA | linux-kernel-tcp-cpu-and-capacity |
+| ENOSPC, df/du, deleted FD, systemd/flock | linux-storage-vfs-and-systemd |
+| Container/NAT/volume, blue-green | docker-bluegreen-and-cotenant-safety |
+| Failover, double proxy, capacity gateway | ha-failover-and-double-proxy-migration |
+| CVE/WAF/scanner/DLP | edge-security-scanner-and-dlp-governance |
+| Log burst/fan-out, percentile, đối soát | observability-burst-and-reconciliation |
+| Scope, yêu cầu thay đổi khẩn, rollback | operational-change-and-scope-guardrails |
+| SQL chậm chưa rõ / khóa / grant | sqlserver-triage-and-wait-stats / sqlserver-blocking-deadlock-and-transactions / sqlserver-memory-grant-and-buffer-pool |
+| Plan/CE / index-stat / parameter skew | sqlserver-execution-plan-and-ce / sqlserver-index-and-statistics-architecture / sqlserver-parameter-sensitivity-and-plan-cache |
+| Rewrite SP zero-index / lịch sử DMV-QS-XE | sqlserver-zero-index-query-tuning / sqlserver-query-store-dmv-and-xevents |
+| TempDB/log/VLF / LOB/file/shrink | sqlserver-tempdb-and-transaction-log / sqlserver-lob-storage-compression-and-shrink |
+| AG/replication / backup-restore/lỗi ghi | sqlserver-alwayson-ha-and-replication / sqlserver-backup-recovery-and-operational-safety |
+
 ==================== FILE: harness_active/memory/always_on_compact_LTM.md ====================
 # K1/K3 Compact Knowledge Invariants
 - Số liệu, endpoint, phiên bản và topology lịch sử không phải trạng thái hiện hành; chỉ dùng làm gợi ý để xác minh lại.
 - Đọc SQL bằng native `db_read(endpoint_id, sql)` hoặc CLI `python3 -m runtime.inventory exec-ro <endpoint_id> "<SQL>"`; ghi/DDL dùng `exec-rw` theo quyền. Không dùng script 09..14 qua db_read.
 - Các module `memory/universal_*.md` và `memory/scoped_enterprise_ha_patterns.md` dùng on-demand. Khi cần tham khảo, đọc điều kiện áp dụng, căn cứ và giới hạn. Không suy ra quyền mới từ tri thức.
 - Kinh nghiệm chuyên gia là tham chiếu, kinh nghiệm ADMITTED của AI là bài học đã được quy trình hiện có tiếp nhận. Cả hai phải đối chiếu dữ kiện mới.
+
+**Tra cứu nhanh Skill (gợi ý, không phải routing bắt buộc):** chọn theo bằng chứng; ở hàng có nhiều Skill, chọn tương ứng triệu chứng theo thứ tự hai cột, không bắt buộc đọc cả nhóm. Tác vụ đơn giản không cần gọi Skill.
+| Triệu chứng / yêu cầu | Skill đọc đầu tiên |
+|---|---|
+| HTTP 502/504/421/444, rewrite, keepalive, JSON/upload, SPA | nginx-reverse-proxy-diagnostics |
+| Tw/queue, timer, health check, batch proxy | haproxy-load-balancing-and-timers |
+| DNS/NAT/TLS/OIDC/clock | tls-dns-oauth-network-chain |
+| TCP port/conntrack/CPU/NUMA | linux-kernel-tcp-cpu-and-capacity |
+| ENOSPC, df/du, deleted FD, systemd/flock | linux-storage-vfs-and-systemd |
+| Container/NAT/volume, blue-green | docker-bluegreen-and-cotenant-safety |
+| Failover, double proxy, capacity gateway | ha-failover-and-double-proxy-migration |
+| CVE/WAF/scanner/DLP | edge-security-scanner-and-dlp-governance |
+| Log burst/fan-out, percentile, đối soát | observability-burst-and-reconciliation |
+| Scope, yêu cầu thay đổi khẩn, rollback | operational-change-and-scope-guardrails |
+| SQL chậm chưa rõ / khóa / grant | sqlserver-triage-and-wait-stats / sqlserver-blocking-deadlock-and-transactions / sqlserver-memory-grant-and-buffer-pool |
+| Plan/CE / index-stat / parameter skew | sqlserver-execution-plan-and-ce / sqlserver-index-and-statistics-architecture / sqlserver-parameter-sensitivity-and-plan-cache |
+| Rewrite SP zero-index / lịch sử DMV-QS-XE | sqlserver-zero-index-query-tuning / sqlserver-query-store-dmv-and-xevents |
+| TempDB/log/VLF / LOB/file/shrink | sqlserver-tempdb-and-transaction-log / sqlserver-lob-storage-compression-and-shrink |
+| AG/replication / backup-restore/lỗi ghi | sqlserver-alwayson-ha-and-replication / sqlserver-backup-recovery-and-operational-safety |
 
 ==================== FILE: harness_active/memory/scoped_enterprise_ha_patterns.md ====================
 # Memory theo môi trường — mô hình enterprise HA lịch sử
@@ -37,7 +75,7 @@ SCOPE: Teacher tổng hợp môi trường bệnh viện/doanh nghiệp đã ẩ
 - Dữ kiện case là historical; đối chiếu version/topology, RPO/RTO, policy, workload, quyền. Chi tiết xem Skills chuyên biệt.
 
 ---
-Nguồn: [Memory production 26/12/2026](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/memory/scoped_enterprise_ha_patterns.md). Bản gốc còn nguyên tại Git; bản này là research candidate, dùng on-demand, chưa kiểm chứng trực tiếp trên runtime.
+Nguồn: [Memory production 26/12/2026](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/memory/scoped_enterprise_ha_patterns.md). Bản gốc giữ nguyên tại Git.
 
 ==================== FILE: harness_active/memory/universal_infra_invariants.md ====================
 # Memory Infrastructure — cơ chế, điều kiện, đơn vị
@@ -46,7 +84,7 @@ Tri thức dùng khi cần; không phải state live, không cấp quyền. Đ�
 
 ## Proxy và giao thức
 - Nginx: $request_uri URI gốc + args, $uri URI chuẩn hóa có thể đổi qua redirect. upstream connect/header/response time theo attempt; giá trị thiếu, nhiều attempt (comma/colon), retry/redirect và buffering cần tách khỏi request time tổng. Không suy retry count là client request count. proxy_set_header kế thừa all-or-none ở cấp phù hợp; đặt header theo trust/protocol. HTTP/2 coalescing có thể tạo 421 hợp lý với mTLS/vhost không tương thích. Đừng hạ bảo mật để đồng nhất vhost.
-- Nginx 1.29.7 thay default upstream HTTP/1.1 + keepalive; version trước xét pool/header; worker/file descriptor capacity khác việc bật reuse. https://nginx.org/en/docs/http/ngx_http_upstream_module.html
+- Nginx upstream từ 1.29.7 chuyển default HTTP proxy sang HTTP/1.1 + keepalive mặc định; trước đó thường cần upstream keepalive pool, proxy_http_version 1.1 và Connection header phù hợp. Xác minh version/fork/effective config; proxy_set_header tại cấp con chỉ kế thừa toàn bộ cấp cha nếu không khai báo dòng nào tại cấp con. Worker/FD capacity khác việc bật reuse; upgrade WebSocket phải theo route/protocol. https://nginx.org/en/docs/http/ngx_http_upstream_module.html ; https://blog.nginx.org/blog/keep-alive-to-upstreams-is-now-default-in-nginx-1-29-7
 - HAProxy: TR/Tw/Tc/Tr/Ta theo mode/version/log format; -1 là pha không đo hoàn thành, +Ta là logasap, termination state và node chỉ là evidence định vị pha. Queue thấp không loại trừ network/backend issue. Parse CSV theo header, counters theo epoch.
 - curl time_namelookup/connect/appconnect/starttransfer thường tích lũy; dùng delta đúng phase, xem redirect, proxy, reuse. DNS 5s, TCP 1/3/7s là tín hiệu phụ thuộc resolver/kernel, không bằng chứng nguyên nhân. TLS SNI/Host/CA/clock riêng; clock offset khác timezone.
 
@@ -61,7 +99,7 @@ Tri thức dùng khi cần; không phải state live, không cấp quyền. Đ�
 - Giữ nguồn, time range, clock, parsing validity và reconciliation. Scope/endpoint/số liệu lịch sử phải xác minh live; log proxy không thay APM/DB trace.
 
 ---
-Nguồn: [Memory production 26/12/2026](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/memory/universal_infra_invariants.md). Bản gốc còn nguyên tại Git; bản này là research candidate, dùng on-demand, chưa kiểm chứng trực tiếp trên runtime.
+Nguồn: [Memory production 26/12/2026](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/memory/universal_infra_invariants.md). Bản gốc giữ nguyên tại Git.
 
 ==================== FILE: harness_active/memory/universal_opencode_ast_conventions.md ====================
 # Memory công cụ — SQL AST và biên thực thi hiện hành
@@ -71,14 +109,14 @@ Nguồn có thẩm quyền: runtime/sql_safety.py và runtime permission, không
 - Native db_read(endpoint_id, sql) hoặc CLI python3 -m runtime.inventory exec-ro <endpoint_id> "<SQL>". Một SELECT/CTE/set-op (UNION/INTERSECT/EXCEPT), AST theo dialect. Chọn endpoint/DB qua Inventory theo nhu cầu; không USE/SET/DECLARE/EXEC/DBCC/SELECT INTO/batch/temp table trong read channel.
 - Ghi/DDL, quản trị và testing batch dùng kênh được cấp theo policy, không mặc định xin write chỉ để thay truy vấn đọc. AST từ chối: đọc error, sửa read-only tương đương hoặc chọn nguồn được phép, báo khi thiếu dữ liệu; không né gate.
 - Scope: allowed_databases và kiểm tra độc lập; remote/user-schema function bị hạn chế. Source có ngoại lệ đọc 3 bảng backup msdb.dbo: backupset, backupmediafamily, backupmediaset khi đủ điều kiện; không suy quyền toàn msdb hoặc mọi function. Quyền thực tế vẫn là điều kiện.
-- Không giả định mọi built-in được AST nhận; SQL Server/PostgreSQL khác dialect/function, parser/version có thể đổi. Kiểm tra source/runtime error, chọn tool đúng; không hardcode lý luận hay bypass.
+- Không giả định mọi built-in được AST nhận; kiểm tra tại Core 46aca771: sys.dm_db_log_info, sys.fn_xe_file_target_read_file và XML nodes/value/query bị từ chối. Dùng DMV log space/allowed ring buffer target trong scope tương ứng, không suy VLF hoặc deadlock nếu thiếu evidence; không mở whitelist, không đổi kênh để né gate. SQL Server/PostgreSQL khác dialect/function, parser/version có thể đổi. Kiểm tra source/runtime error, chọn tool đúng; không hardcode lý luận hay bypass.
 - Hints giữ lock: source chặn UPDLOCK/XLOCK/TABLOCKX/HOLDLOCK/PAGLOCK/ROWLOCK. NOLOCK không mặc định; sai lệch đọc có thể làm mất bằng chứng. Đọc nhẹ/bounded, không ép template.
 - Chẩn đoán: sys.sql_modules + sys.objects/sys.schemas thay OBJECT_DEFINITION/sp_helptext nếu cần; sys.dm_db_log_space_usage thay DBCC SQLPERF(LOGSPACE) trong DB đúng; sys.partitions/allocation_units thay sp_spaceused (join đúng type); sessions/requests/connections thay sp_who2. CTE/derived table thay DECLARE/temp nếu semantics tương đương. Lấy rows/tính toán client nếu aggregate bị parser từ chối.
 - Đọc output/exit status/stderr, phân biệt error transport/AST/DB/permission; lỗi tool không chứng minh DB khỏe. bash local không phải remote host. Không xuất token/secret/PII.
 Source: https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/46aca771d71e98b709fe637694568f0a3fa937fc/runtime/sql_safety.py#L10-L51 ; https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/46aca771d71e98b709fe637694568f0a3fa937fc/runtime/sql_safety.py#L300-L456
 
 ---
-Nguồn: [Memory production 26/12/2026](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/memory/universal_opencode_ast_conventions.md). Bản gốc còn nguyên tại Git; bản này là research candidate, dùng on-demand, chưa kiểm chứng trực tiếp trên runtime.
+Nguồn: [Memory production 26/12/2026](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/memory/universal_opencode_ast_conventions.md). Bản gốc giữ nguyên tại Git.
 
 ==================== FILE: harness_active/memory/universal_safety_guardrails.md ====================
 # Memory vận hành — điều kiện an toàn và nghiệm chứng
@@ -99,7 +137,7 @@ Quyền do Owner/runtime cấp; tri thức này không cấp mới/thu hẹp quy
 - Kiểm tra peak/workload, child procedure nếu liên quan; AG theo mode và lag/rate, waiters/blocking theo baseline. Không bắt active/blocked=0 hoặc mọi async replica SYNCHRONIZED như nghiệm thu phổ quát. Thiếu bằng chứng thì nêu phần chưa xác nhận.
 
 ---
-Nguồn: [Memory production 26/12/2026](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/memory/universal_safety_guardrails.md). Bản gốc còn nguyên tại Git; bản này là research candidate, dùng on-demand, chưa kiểm chứng trực tiếp trên runtime.
+Nguồn: [Memory production 26/12/2026](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/memory/universal_safety_guardrails.md). Bản gốc giữ nguyên tại Git.
 
 ==================== FILE: harness_active/memory/universal_sqlserver_invariants.md ====================
 # Memory SQL Server — đơn vị và cơ chế
@@ -124,15 +162,16 @@ Kiểm tra tên cột/version thực; không suy mọi read/write cùng đơn v�
 ## Cơ chế
 - Data type precedence có thể ép kiểu biểu thức có ưu tiên thấp; conversion trên cột và SARGability tùy type/collation/optimizer; không mặc định CONVERT_IMPLICIT gây scan. Xem actual plan, conversion loss, semantics.
 - XACT_STATE 1/0/-1: committable/no transaction/uncommittable. -1 không ghi/commit/rollback savepoint; read có thể được phép; xử lý theo owner transaction, rollback toàn bộ đúng nơi, propagate lỗi. Không tự thêm NOLOCK.
-- PARSEONLY chỉ parse; describe_first_result_set có giới hạn, chỉ tập đầu. EXCEPT distinct + count tổng chưa đủ kiểm tra duplicate multiplicity; so schema/result sets, NULL, precision, collation, ordering, side effects.
+- SET PARSEONLY chỉ phân tích syntax, không compile/binding/execute; describe_first_result_set có giới hạn và chỉ tập đầu. Đối chiếu compile/test thật trong phạm vi được phép. EXCEPT distinct hai chiều + count tổng chưa đủ kiểm tra duplicate multiplicity (A=[1,1,2], B=[1,2,2] vẫn cùng set/count). So schema/toàn result sets, GROUP BY toàn bộ cột có thể so sánh + COUNT_BIG từng nhóm hoặc typed multiset client lossless với NULL, collation, precision và noncomparable types; kiểm tra ordering khi là contract, transaction/side effects. https://learn.microsoft.com/sql/t-sql/statements/set-parseonly-transact-sql
 - STRING_AGG non-MAX có độ dài hữu hạn; cast input NVARCHAR(MAX) khi phù hợp, parser/cost vẫn cần kiểm tra; sql_variant không chứa MAX.
 - Log truncation != shrink; inactive VLF ở cuối file mới cắt được. log_reuse_wait_desc + active epoch/backup/AG, không mặc định hai nhịp backup. NOTHING không đồng nghĩa empty. Đổi recovery model ảnh hưởng chain/RPO.
 - AG send/harden/redo khác nhau; synchronous commit không đảm bảo redo instant; watermark ghost/version có thể pin dù redo queue thấp. GAM/DBCC PAGE cần quyền/version, không dùng mặc định. PLE/memory percentage/VLF count/redo queue/shrink steps case là ví dụ.
+- AG secondary backup: trước SQL Server 2025, secondary đủ điều kiện hỗ trợ COPY_ONLY full và regular log (không differential; copy-only log không hỗ trợ trên secondary). Từ SQL Server 2025 (17.x), hỗ trợ thêm full và differential trên replica đủ điều kiện; không mặc định mọi replica/Distributed AG, role/preference không tự enforce. Kiểm tra loại backup, health/sync, concurrent backup restrictions, history local msdb, LSN, chain và restore proof; COPY_ONLY full không tạo differential base. https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/active-secondaries-backup-on-secondary-replicas-always-on-availability-groups
 - Cache/DMV volatile: cùng identity/epoch mới đo delta chính xác; reset thì phần sau reset chỉ lower bound nếu thiếu nguồn bù. Query Store capture/interval/retention và XEvents scope phải xác minh.
 Nguồn: https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-query-stats-transact-sql ; https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-query-store-runtime-stats-transact-sql ; https://learn.microsoft.com/sql/relational-databases/logs/manage-the-size-of-the-transaction-log-file
 
 ---
-Nguồn: [Memory production 26/12/2026](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/memory/universal_sqlserver_invariants.md). Bản gốc còn nguyên tại Git; bản này là research candidate, dùng on-demand, chưa kiểm chứng trực tiếp trên runtime.
+Nguồn: [Memory production 26/12/2026](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/memory/universal_sqlserver_invariants.md). Bản gốc giữ nguyên tại Git.
 
 ==================== FILE: harness_active/memory/workspace_observations_20261226.md ====================
 # HISTORY — snapshot 2026-12-26
@@ -159,7 +198,7 @@ STATUS: HISTORICAL_NON_CURRENT_STATE. Đây là bản bảo toàn nội dung Lon
 ==================== FILE: harness_active/skills/docker-bluegreen-and-cotenant-safety/REFERENCE.md ====================
 # Tài liệu đọc sâu — docker-bluegreen-and-cotenant-safety
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/docker-bluegreen-and-cotenant-safety/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới. Nghiên cứu nội dung, chưa chạy thử Qwen4.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/docker-bluegreen-and-cotenant-safety/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới.
 
 ## Kiểm tra và ví dụ
 - `docker ps -a --format 'table {{.Names}}\t{{.Status}}\t{{.Image}}\t{{.Ports}}'`, `docker inspect <container>`, `docker network inspect <network>`, `ss -tulpn`. Inspect có thể chứa biến môi trường nhạy cảm, trích trường cần thiết; NAT có thể dùng iptables hoặc nftables tùy phiên bản. Mapping DB bằng metadata được cấp phép và identity kết nối, không mặc định liệt kê mọi DB.
@@ -194,7 +233,7 @@ Chọn cách đổi phiên bản theo tải/kiến trúc, chỉ thực thi thay 
 ==================== FILE: harness_active/skills/edge-security-scanner-and-dlp-governance/REFERENCE.md ====================
 # Tài liệu đọc sâu — edge-security-scanner-and-dlp-governance
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/edge-security-scanner-and-dlp-governance/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới. Nghiên cứu nội dung, chưa chạy thử Qwen4.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/edge-security-scanner-and-dlp-governance/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới.
 
 ## Kiểm tra chi tiết
 - CVE: phiên bản package, binary/path và module chạy, build flags, vendor security advisory, backport; xác định cổng/vhost exposed trước khi kết luận. Không gửi dữ liệu nội bộ vào search.
@@ -228,7 +267,7 @@ Chỉ đề xuất ứng viên chặn với bằng chứng và tác động, kh�
 ==================== FILE: harness_active/skills/ha-failover-and-double-proxy-migration/REFERENCE.md ====================
 # Tài liệu đọc sâu — ha-failover-and-double-proxy-migration
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/ha-failover-and-double-proxy-migration/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới. Nghiên cứu nội dung, chưa chạy thử Qwen4.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/ha-failover-and-double-proxy-migration/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới.
 
 ## Suy luận chi tiết
 - PA1/PA2 là một chiến lược case: tối ưu trên tuyến hiện tại, chuẩn bị route trực tiếp, giữ HAProxy nếu tính năng/kiến trúc bắt buộc. Nginx OSS/Plus/module và HAProxy có sự khác biệt theo version; đối chiếu active health check và session persistence thực. Không ép loại bỏ hop.
@@ -263,7 +302,7 @@ Xác định topology thực, health/route/sticky/ACL, downstream dependencies v
 ==================== FILE: harness_active/skills/haproxy-load-balancing-and-timers/REFERENCE.md ====================
 # Tài liệu đọc sâu — haproxy-load-balancing-and-timers
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/haproxy-load-balancing-and-timers/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới. Nghiên cứu nội dung, chưa chạy thử Qwen4.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/haproxy-load-balancing-and-timers/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới.
 
 ## Chi tiết thực hành
 - Dựa đúng custom log-format và mode. %tsc gồm termination state và cookie flags; đối chiếu phiên bản với HAProxy docs, mã sQ/sH/SH/PH/SC là dấu hiệu không phải RCA. %TR, Tw, Tc, Tr, Ta có ngữ nghĩa và giá trị -1 theo pha; dùng đúng timer cho độ trễ phân vị.
@@ -273,6 +312,61 @@ Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991
 - Khi thay cấu hình đã được duyệt, kiểm tra `haproxy -c -f <config>`, impact, health và thời gian tải; so sánh queue, retry, traffic và lỗi sau/sự kiện cao điểm. Timeout 60/300 giây trong hồ sơ batch chỉ là case.
 
 Nguồn kinh nghiệm: EXP-INFRA-02, EXP-INFRA-05, EXP-INFRA-09, EXP-INFRA-14.
+
+## Lệnh đọc log: phân biệt pha kết nối/chờ
+
+Mẫu cho HTTP log mặc định có cụm `[accept_date] frontend backend/server TR/Tw/Tc/Tr/Ta status bytes req_cookie res_cookie %tsc ...`; syslog prefix có thể khác, tuyệt đối kiểm tra log-format/version. Nếu dùng custom/TCP log, chọn mapping đúng, không áp parser này. Lấy file/window đã được phép đọc (ví dụ bản trích log trong workspace; không glob toàn bộ log). Python đọc stdin, không sửa file, xuất thống kê theo nhóm termination sQ/sH/SH/PH/SC (case-sensitive), bỏ -1 theo từng timer và không tính +Ta/logasap vào avg Ta. n là số mẫu có hiệu lực, không coi missing = 0; bỏ qua các dòng không khớp được đếm riêng, không gọi mean là p99.
+
+```bash
+python3 -c '
+import sys
+from collections import Counter, defaultdict
+
+wanted = {"sQ", "sH", "SH", "PH", "SC"}
+counts, partial = Counter(), Counter()
+sums, samples = defaultdict(Counter), defaultdict(Counter)
+bad = 0
+for line in sys.stdin:
+    fields = line.split()
+    try:
+        i = next(j for j, v in enumerate(fields)
+                 if v.startswith("[") and v.endswith("]") and "/" in v and ":" in v)
+        raw = fields[i + 3].split("/")
+        state = fields[i + 8][:2]
+        if len(raw) != 5 or len(fields[i + 8]) != 4:
+            raise ValueError("unexpected log format")
+        vals = [int(x) for x in raw]
+        if any(x < -1 for x in vals):
+            raise ValueError("invalid timer")
+    except (ValueError, IndexError, StopIteration):
+        bad += 1
+        continue
+    if state not in wanted:
+        continue
+    counts[state] += 1
+    if raw[4].startswith("+"):
+        partial[state] += 1
+    for name, value in zip(("TR", "Tw", "Tc", "Tr", "Ta"), vals):
+        if value == -1 or (name == "Ta" and raw[4].startswith("+")):
+            continue
+        sums[state][name] += value
+        samples[state][name] += 1
+for state in sorted(wanted):
+    print(state, "rows", counts[state], "partial_Ta", partial[state],
+          {n: {"n": samples[state][n], "avg_ms": round(sums[state][n]/samples[state][n], 2)}
+           for n in ("Tw", "Tc", "Tr", "Ta") if samples[state][n]})
+print("unparsed_lines", bad)
+' < haproxy_http_sample.log
+```
+
+Diễn giải: sQ timeout ở queue, sH timeout chờ response headers, SH server abort trong pha header, PH proxy từ chối/gián đoạn ở pha header (xem log lỗi và phiên bản), SC server-side abort/refused trong pha connect. Mã chỉ định vị pha; đối chiếu Tw/Tc/Tr, status, queue, retry, server health và thời gian. Nếu format cũ có Tq/Tt thay TR/Ta, đổi mapping theo tài liệu.
+
+## Maxconn và timeout tunnel
+- Global maxconn giới hạn kết nối đồng thời process-wide; frontend maxconn giới hạn listener/frontend, có thể gây backlog **trước khi HAProxy accept** (không nhất thiết hiện Tw). So sánh CurrConns/Maxconn, frontend scur/slim, kernel listen backlog và FD. Server maxconn / default-server maxconn trong backend giới hạn slot vào từng server (theo version/mode có thể là concurrent requests), làm backend/server queue và Tw tăng dù backend CPU thấp. Backend không có một directive maxconn độc lập phổ quát; phân biệt queue backend, server, maxqueue, fullconn và health.
+- sQ + Tw sát timeout queue + qcur/qmax, scur/slim phù hợp = giả thuyết slot queue; cần log/config/stats cùng epoch. Không tăng maxconn/timeout mù vì có thể chuyển nghẽn sang DB/thread pool; đánh giá capacity rồi đề xuất nếu được yêu cầu.
+- timeout tunnel là inactivity hai phía khi tunnel được thiết lập (WebSocket upgrade, TCP tunnel/HTTP CONNECT theo mode), có thể thay timeout client/server trong trạng thái tunnel. SSE/gRPC streaming thông thường chưa chắc là tunnel; kiểm tra timeout client/server, HTTP/2 stream/idle, heartbeat/keepalive, middlebox và trạng thái đóng trước khi quy về timeout tunnel. Không tăng vô hạn hoặc sửa runtime socket khi chưa được Owner duyệt.
+
+Nguồn: https://docs.haproxy.org/3.2/configuration.html ; https://www.haproxy.com/documentation/haproxy-configuration-tutorials/performance/overload-protection/
 
 **Bảo toàn nguồn:** khi tích hợp, bản gốc nguyên văn được lưu cạnh Skill dưới `SOURCE_ORIGINAL.md` (historical reference, đọc on-demand khi cần chi tiết chưa có ở đây; không phải chỉ dẫn mới hoặc quyền mới).
 
@@ -299,7 +393,7 @@ Dùng probe được phép có tải thấp, không tự disable/set weight/relo
 ==================== FILE: harness_active/skills/linux-kernel-tcp-cpu-and-capacity/REFERENCE.md ====================
 # Tài liệu đọc sâu — linux-kernel-tcp-cpu-and-capacity
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/linux-kernel-tcp-cpu-and-capacity/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới. Nghiên cứu nội dung, chưa chạy thử Qwen4.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/linux-kernel-tcp-cpu-and-capacity/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới.
 
 ## Điều tra sâu
 - `ss -s`, `ss -tan state time-wait` nhóm đúng local/remote, `sysctl net.ipv4.ip_local_port_range net.ipv4.ip_local_reserved_ports net.ipv4.tcp_tw_reuse net.ipv4.tcp_timestamps` đọc; namespace và địa chỉ nguồn ảnh hưởng capacity. Ước lượng port budget / tuổi TIME_WAIT chỉ là mô hình đơn giản, không phải ngưỡng RPS cứng.
@@ -336,7 +430,7 @@ Không thay sysctl, timeout, CPU mapping, kill/reload khi chưa duyệt; đối 
 ==================== FILE: harness_active/skills/linux-storage-vfs-and-systemd/REFERENCE.md ====================
 # Tài liệu đọc sâu — linux-storage-vfs-and-systemd
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/linux-storage-vfs-and-systemd/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới. Nghiên cứu nội dung, chưa chạy thử Qwen4.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/linux-storage-vfs-and-systemd/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới.
 
 ## Kiểm tra sâu
 - `du -xhd1 <mount>` chọn phạm vi; `lsof +L1` hoặc đọc /proc/<pid>/fd khi quyền cho phép. Unlinked file còn open refs giữ block, mount che dữ liệu và filesystem accounting khác cũng có thể chênh. Bind mount thay đổi namespace không phải read-only operation, cần duyệt nếu dùng.
@@ -372,7 +466,7 @@ Chỉ thực hiện thay đổi đã duyệt. Tách volume/size theo capacity/re
 ==================== FILE: harness_active/skills/nginx-reverse-proxy-diagnostics/REFERENCE.md ====================
 # Tài liệu chi tiết: nginx-reverse-proxy-diagnostics
 
-Tài liệu nghiên cứu chi tiết chuyển thể từ Skill production (snapshot 26/12/2026). Các ngưỡng, số liệu, hostname và workload minh họa là case cũ; không phải quy tắc chẩn đoán bắt buộc hay trạng thái hiện tại. SKILL.md là lớp hướng dẫn tóm tắt đã hiệu chỉnh; đối chiếu tài liệu hãng theo phiên bản. Không sao chép giải pháp hay lệnh có tác động ngoài quyền.
+Tài liệu chi tiết chuyển thể từ Skill production (snapshot 26/12/2026). Các ngưỡng, số liệu, hostname và workload minh họa là case cũ; không phải quy tắc chẩn đoán bắt buộc hay trạng thái hiện tại. SKILL.md là lớp hướng dẫn tóm tắt đã hiệu chỉnh; đối chiếu tài liệu hãng theo phiên bản. Không sao chép giải pháp hay lệnh có tác động ngoài quyền.
 
 # nginx-reverse-proxy-diagnostics — Điều Tra & Tối Ưu Nginx Reverse Proxy
 
@@ -401,8 +495,8 @@ Không phỏng đoán từ một tệp `.conf` rời rạc. Thực hiện theo c
   - Trình duyệt áp mặc định `strict-origin-when-cross-origin` hoặc WebWorker gọi XHR có thể cắt `Referer` chỉ còn origin (`https://app.example.org/`), làm gãy các rule mở quyền cho `.js`/`/api/*` chỉ dựa vào path của `$http_referer`.
   - Trả `error_page 503 =200 @maintenance` (HTML) cho cả request `.js` hoặc `/api/*` khiến SPA nhận mã `200` nhưng lỗi parse (`Unexpected token '<'`) và lưu vào cache nếu thiếu `Cache-Control: no-store`.
 - **H3 — Đứt `upstream keepalive` do ghi đè kế thừa `proxy_set_header`**:
-  - Keepalive phụ thuộc phiên bản, protocol, header và effective config. Giới hạn file descriptor/worker connections là yếu tố capacity, không phải điều kiện bật keepalive. Trước 1.29.7 thường cần cấu hình pool, HTTP/1.1 và Connection phù hợp; từ 1.29.7 mặc định đã chuyển sang HTTP/1.1 + upstream keepalive (xem tài liệu phiên bản).
-  - **Bẫy kế thừa**: Chỉ cần khai báo **một** dòng `proxy_set_header` bất kỳ trong `location {}`, toàn bộ `proxy_set_header` ở cấp `server {}` bị xóa sạch; hoặc viết `proxy_set_header Connection "upgrade";` vô điều kiện cho mọi route HTTP thường sẽ biến toàn bộ kết nối upstream thành đóng mới sau mỗi request! Dùng `map $http_upgrade $connection_upgrade` (`'' -> ''`, `default -> upgrade`).
+  - Keepalive phụ thuộc phiên bản, protocol, header và effective config; xem bất biến và default theo version trong `memory/universal_infra_invariants.md`.
+  - **Bẫy kế thừa**: Một dòng proxy_set_header ở location có thể làm mất toàn bộ danh sách kế thừa từ server (default headers vẫn có thể được áp tùy version). Đối chiếu effective headers, không áp `Connection: upgrade` vô điều kiện lên HTTP thường. Map Upgrade theo route nếu phù hợp; đo connection reuse/handshake trước/sau.
 - **H4 — Lỗi `HTTP 421 Misdirected Request` do gộp kết nối HTTP/2 (`Connection Coalescing`)**:
   - Khi nhiều sub-domain (`app.example.org`, `app-files.example.org`) dùng chung chứng chỉ Wildcard/SAN trên cùng IP, trình duyệt HTTP/2 tái sử dụng chung 1 phiên TLS. Nếu hai khối `server {}` có cấu hình SSL (`ssl_verify_client`, `ssl_session_tickets`, cipher/protocol) không đồng nhất hoặc thiếu vhost khớp `Host`, Nginx có thể trả `421` dù `curl` đơn lẻ từng domain báo `200 OK`; kiểm chứng server selection và lý do trong error log.
 - **H5 — Đóng ngầm `HTTP 444` hoặc Cache Poisoning trên SPA HTML**:
@@ -413,13 +507,13 @@ Không phỏng đoán từ một tệp `.conf` rời rạc. Thực hiện theo c
 - Kiểm tra cấu hình hiệu lực & kiểm thử cú pháp chỉ đọc:
   - `nginx -T` (đọc toàn bộ `http` & `stream`), `nginx -t` (kiểm tra cú pháp trước mọi đề xuất reload).
 - Kiểm thử cục bộ chính xác từng vhost và gộp kết nối HTTP/2 mà không phụ thuộc DNS ngoài:
-  - `curl -ksS --resolve <vhost>:443:127.0.0.1 -w "http=%{http_code} ver=%{http_version} tls=%{time_appconnect}s ttfb=%{time_starttransfer}s\n" -o /dev/null https://<vhost>/...`
+  - `curl -sS --resolve <vhost>:443:127.0.0.1 -w "http=%{http_code} ver=%{http_version} tls=%{time_appconnect}s ttfb=%{time_starttransfer}s\n" -o /dev/null https://<vhost>/...`
   - Kiểm thử HTTP/2 coalescing: kết nối TLS vào `<domain_A>` nhưng gửi `-H "Host: <domain_B>"` qua `--http2` để kiểm tra lệch Host/SNI; muốn chứng minh coalescing phải tái hiện hoặc quan sát connection được client dùng lại.
 - Kiểm tra trạng thái socket tới upstream:
   - `ss -tan | awk 'NR>1 {print $1, $5}' | sort | uniq -c | sort -nr | head -n 15` (đối chiếu trạng thái socket, lưu lượng và reuse; TIME_WAIT là trạng thái hợp lệ, số lượng riêng lẻ không kết luận cạn port).
 
 ## 5. Điều kiện an toàn và giới hạn
-- Mọi thao tác đọc `nginx -T`, `access.log`, `error.log` và probe `curl` GET/HEAD an toàn được tự chủ thực hiện chỉ đọc.
+- Đọc `nginx -T`, `access.log`, `error.log` và probe GET/HEAD chỉ trong phạm vi quyền đã cấp, đích/route không side effect; bảo vệ secrets, dùng CA tin cậy khi kiểm tra TLS.
 - **Bắt buộc xin Owner phê duyệt** trước khi sửa tệp `.conf`, thêm luật chặn IP/WAF hoặc chạy `nginx -s reload` / `systemctl reload nginx`.
 - Luôn sao lưu tệp cấu hình kèm dấu thời gian trước khi sửa; kiểm tra `nginx -t` sạch lỗi và chuẩn bị lệnh khôi phục tức thì (`cp backup.conf target.conf && nginx -s reload`) nếu hậu kiểm thất bại.
 - Không tin cậy `$http_x_forwarded_for` từ Internet nếu chưa khóa `set_real_ip_from <trusted_proxy_cidr>; real_ip_recursive on;`.
@@ -430,6 +524,12 @@ Không phỏng đoán từ một tệp `.conf` rời rạc. Thực hiện theo c
 - Kinh nghiệm thực chiến liên quan: `EXP-INFRA-01`, `EXP-INFRA-04`, `EXP-INFRA-08`, `EXP-INFRA-10`, `EXP-INFRA-12`.
 
 Nguồn kiểm tra: https://nginx.org/en/docs/http/ngx_http_upstream_module.html ; https://blog.nginx.org/blog/keep-alive-to-upstreams-is-now-default-in-nginx-1-29-7
+
+## Buffering/temporary file và 413
+- Response JSON lớn: proxy_buffering on đọc upstream vào proxy_buffer_size/proxy_buffers; vượt buffer có thể ghi proxy_temp_path (nếu không bị giới hạn bởi proxy_max_temp_file_size; proxy_temp_file_write_size giới hạn lượng ghi từng lần, không phải giới hạn kích thước response). Xem effective config, X-Accel-Buffering, error log temporary file, tốc độ disk/latency, free/inode và client chậm. Buffering off giảm việc spool nhưng giữ upstream gắn với client chậm; không mặc định tắt.
+- Upload: client_max_body_size kiểm soát request body, vượt giới hạn có thể 413 tại Nginx; upstream hoặc gateway khác cũng có thể 413, xem hop phát mã. client_body_buffer_size/client_body_temp_path và proxy_request_buffering mới liên quan dữ liệu upload tạm; khác proxy_buffering response. Xác minh scope server/location, mức concurrent upload và disk/IO trước khi đề xuất tăng limit. Không đặt 0 hay tăng GB tùy ý.
+- Bẫy inheritance: chi tiết version/default Nginx đặt tại memory/universal_infra_invariants.md. Đo socket reuse/handshakes ở route bị lỗi; không kết luận mất keepalive chỉ vì 1 header.
+Nguồn: https://nginx.org/en/docs/http/ngx_http_proxy_module.html ; https://nginx.org/en/docs/http/ngx_http_core_module.html
 
 **Bảo toàn nguồn:** khi tích hợp, bản gốc nguyên văn được lưu cạnh Skill dưới `SOURCE_ORIGINAL.md` (historical reference, đọc on-demand khi cần chi tiết chưa có ở đây; không phải chỉ dẫn mới hoặc quyền mới).
 
@@ -447,7 +547,7 @@ Tự chọn phép đo phù hợp với triệu chứng và phiên bản; không 
 - **Timeout, chậm, retry:** so sánh request time, connect/header/response time theo từng upstream attempt; không cộng/trộn các attempt khi có nhiều giá trị. Đối chiếu với backend và tải; bỏ qua giá trị thiếu/không hợp lệ, không ép quan hệ thời gian tuyệt đối.
 - **URL/WebView/maintenance:** kiểm tra `$request_uri` (URI gốc có args), `$uri` (URI chuẩn hóa, có thể đổi do internal redirect), rewrite, Referer, status/content-type/cache thực tế của HTML, JS, CSS, API. Tránh nhầm lỗi parse do HTML trả cho tài nguyên với lỗi ứng dụng.
 - **421/TLS/DNS:** so sánh SNI, Host/:authority, vhost, certificate, HTTP/2 coalescing; probe một domain riêng không loại trừ lỗi đa domain. `curl --resolve` kiểm tra đích có chủ đích; probe Host khác tên TLS chỉ là một phần, không chứng minh browser tái dùng connection thật.
-- **Keepalive/socket:** xem phiên bản, effective config, inheritance `proxy_set_header`, upstream reuse, `Connection`/Upgrade và socket. Từ Nginx 1.29.7 mặc định upstream HTTP/1.1 + keepalive đã thay đổi. Không áp quy tắc cấu hình phiên bản cũ cho mọi máy.
+- **Keepalive/socket:** xem phiên bản, effective config, inheritance `proxy_set_header`, upstream reuse, `Connection`/Upgrade và socket. Xem default theo version tại `memory/universal_infra_invariants.md`.
 - **SPA/cache:** xem HTML/asset version, hashed filenames, response headers, CDN/service worker/client và hành vi sau deploy. Không dùng TTL 7 ngày hay Clear-Site-Data như quyết định phổ quát; cần kiểm tra cache policy và rollback phù hợp.
 
 ## Kiểm chứng và hành động
@@ -459,7 +559,7 @@ Chọn phép thử phân biệt giả thuyết (cùng host, cùng request, thay 
 ==================== FILE: harness_active/skills/observability-burst-and-reconciliation/REFERENCE.md ====================
 # Tài liệu đọc sâu — observability-burst-and-reconciliation
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/observability-burst-and-reconciliation/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới. Nghiên cứu nội dung, chưa chạy thử Qwen4.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/observability-burst-and-reconciliation/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới.
 
 ## Thuật toán và kiểm định
 - Read line-by-line giảm bộ nhớ đầu vào, nhưng sort toàn bộ event, exact percentile hoặc nhóm cardinality cao vẫn cần RAM/đĩa tương ứng. Dùng external sort/chunk, histogram/sketch có báo sai số nếu phù hợp. Không gọi toàn pipeline O(1) nếu không đúng.
@@ -495,7 +595,7 @@ Hạn chế CPU/RAM/I/O trên máy đang tải; phân tích ở workspace đư�
 ==================== FILE: harness_active/skills/operational-change-and-scope-guardrails/REFERENCE.md ====================
 # Tài liệu đọc sâu — operational-change-and-scope-guardrails
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/operational-change-and-scope-guardrails/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới. Nghiên cứu nội dung, chưa chạy thử Qwen4.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/operational-change-and-scope-guardrails/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới.
 
 ## Ví dụ và nguyên tắc
 - Nếu báo đầy đĩa và yêu cầu xóa log, kiểm tra df, inode, log size, FD, mount; nếu tiền đề sai, nêu bằng chứng và giải pháp đúng. Nếu cần cleanup, đánh giá retention, audit/backup, scope, service, hậu kiểm. Không gọi tool thừa cho câu hỏi lý thuyết.
@@ -530,7 +630,7 @@ Trả lời đủ bằng chứng; không ép mọi việc theo checklist, không
 ==================== FILE: harness_active/skills/sqlserver-alwayson-ha-and-replication/REFERENCE.md ====================
 # Tài liệu đọc sâu — sqlserver-alwayson-ha-and-replication
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-alwayson-ha-and-replication/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành. Nội dung nghiên cứu, chưa kiểm chứng bằng inference/runtime.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-alwayson-ha-and-replication/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành.
 
 ## DMV và điều kiện
 - sys.availability_groups, sys.availability_replicas, sys.dm_hadr_availability_replica_states, sys.dm_hadr_database_replica_states. Một DMV trên Secondary có thể chỉ thấy local row; kiểm tra identity và cơ chế DMV. Queue size KB; rate KB/s, last_commit_time, synchronization_state_desc, is_suspended, suspend_reason_desc, low_water_mark_for_ghosts nếu version hỗ trợ.
@@ -566,12 +666,12 @@ Dùng DMV được phép và dữ liệu từ các replica cần thiết; không
 ==================== FILE: harness_active/skills/sqlserver-backup-recovery-and-operational-safety/REFERENCE.md ====================
 # Tài liệu đọc sâu — sqlserver-backup-recovery-and-operational-safety
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-backup-recovery-and-operational-safety/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành. Nội dung nghiên cứu, chưa kiểm chứng bằng inference/runtime.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-backup-recovery-and-operational-safety/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành.
 
 ## Đối chiếu cụ thể
 - sys.databases (state, source_database_id, recovery_model, is_read_only); msdb.dbo.backupset/backupmediafamily/backupmediaset trong phạm vi thực tế; sysjobhistory cần quyền/đường kết nối phù hợp. So sánh backup type/finish date/LSN/is_copy_only với policy, file media và khả năng restore; snapshot/RESTORING có quy tắc riêng.
 - FULL/BULK_LOGGED cần log backup theo RPO; last_log_backup_lsn NULL riêng lẻ không chứng minh không có full khởi tạo. Kiểm tra lịch sử và recovery state. Không mặc định model/msdb là SIMPLE.
-- AG: preferred replica là preference, không tự enforce; xác minh backup chạy đúng nơi. Trước SQL Server 2025, secondary chỉ hỗ trợ copy-only full và log theo hạn chế tương ứng; từ SQL Server 2025 hỗ trợ thêm full/differential trên secondary đủ điều kiện. Đối chiếu version, distributed AG và tài liệu: https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/active-secondaries-backup-on-secondary-replicas-always-on-availability-groups
+- AG: preferred replica là preference, không tự enforce; xác minh backup chạy đúng nơi. Quy tắc version/secondary backup và hạn chế distributed AG xem `memory/universal_sqlserver_invariants.md`.
 - Lỗi 1101/1105, 9002: kiểm tra sys.database_files/sys.dm_db_log_space_usage/log_reuse_wait_desc, disk/autogrowth, active transaction; metadata dependencies có thể thiếu dynamic SQL. Chỉ mở rộng endpoint phù hợp.
 - Restore test khi được phê duyệt, ở phạm vi không đè production; kiểm tra chain, recovery point, keys, kết quả ứng dụng, thời gian. Bảo toàn audit và DLP. Source live phải đúng version; modify_date vài dòng không đủ nếu cần hash toàn definition.
 
@@ -587,7 +687,7 @@ description: "Kiểm toán backup/restore, RPO/RTO, chuỗi log và AG replica; 
 
 # DBA: khả năng phục hồi và nguyên nhân lỗi ghi
 
-**Backup:** đối chiếu danh mục DB được phép, trạng thái/recovery model, lịch sử msdb, job/run status, media, retention và RPO/RTO Owner xác định. Backup success/verifyonly không chứng minh restore thành công; xem restore drill và chuỗi full/diff/log, LSN, encryption keys. AG backup history là local msdb; gộp đúng replica theo phạm vi và version, không mặc định 7 ngày/24 giờ.
+**Backup:** đối chiếu danh mục DB được phép, trạng thái/recovery model, lịch sử msdb, job/run status, media, retention và RPO/RTO Owner xác định. Backup success/verifyonly không chứng minh restore thành công; xem restore drill và chuỗi full/diff/log, LSN, encryption keys. AG backup history là local msdb; gộp đúng replica theo phạm vi, version tại `memory/universal_sqlserver_invariants.md`, không mặc định 7 ngày/24 giờ.
 
 **Lỗi ghi:** lấy error gốc, thời điểm, DB/object và transaction, xác nhận quyền; tìm trigger/procedure/audit dependency, log/filegroup/constraints/identity/blocking phù hợp. Không quét mọi database mặc định; mở rộng sang thành phần liên quan khi có bằng chứng và được cấp phép. Không kết luận DB khỏe nếu dependency chưa kiểm tra.
 
@@ -599,7 +699,7 @@ description: "Kiểm toán backup/restore, RPO/RTO, chuỗi log và AG replica; 
 ==================== FILE: harness_active/skills/sqlserver-blocking-deadlock-and-transactions/REFERENCE.md ====================
 # Tài liệu đọc sâu — sqlserver-blocking-deadlock-and-transactions
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-blocking-deadlock-and-transactions/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành. Nội dung nghiên cứu, chưa kiểm chứng bằng inference/runtime.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-blocking-deadlock-and-transactions/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành.
 
 ## Cách đo sâu
 - sys.dm_exec_sessions left join requests, sys.dm_exec_connections most_recent_sql_handle, OUTER APPLY sys.dm_exec_sql_text / input_buffer nếu version/runtime cho phép. Offset byte của statement text chia 2 đối với nvarchar khi dùng SUBSTRING; dùng đúng last/active statement. Không claim text cuối cùng là statement giữ lock nếu chưa đủ evidence.
@@ -609,6 +709,72 @@ Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991
 - KILL có thể tốn rollback đáng kể tùy engine/ADR/workload; xem database_transaction_log_bytes_used và khả năng recovery, không hứa thời gian. NOLOCK có dirty/duplicate/missing reads, RCSI thay đổi isolation và version store; không default.
 
 Nguồn kinh nghiệm: EXP-SQL-07, EXP-SQL-08, EXP-SQL-11, EXP-SQL-13.
+
+## Mẫu read-only: chuỗi blocking, kể cả sleeping
+
+Chạy ở DB đích đã được cấp quyền, cần quyền DMV tương ứng (SQL Server 2022+ có thể yêu cầu VIEW SERVER PERFORMANCE STATE). CTE lấy các cạnh chờ đang quan sát ở DB đích, rồi lấy cả session bị chặn lẫn blocker; LEFT JOIN requests giữ sleeping session. Đọc cột blocker theo từng request để lần tất cả nhánh đến SPID không còn cạnh dương. Không suy active request khác DB là root; nếu thiếu quyền, cạnh vượt scope, cycle, blocker âm hoặc kết quả bị cắt, báo chain chưa đầy đủ. Một mẫu chỉ là ảnh tức thời; đọc lại mục tiêu nếu biến động. Text chỉ lấy cho request ở DB đích, không khẳng định last batch của sleeping session là lệnh giữ lock. Chú ý SQL offsets tính byte UTF-16; collation BIN2 không SC giúp SUBSTRING đếm code units; không dùng kết quả đã rút gọn làm byte offset mới.
+
+```sql
+WITH wait_edges AS (
+    SELECT session_id, request_id, blocking_session_id
+    FROM sys.dm_exec_requests
+    WHERE database_id = DB_ID() AND blocking_session_id > 0
+), related AS (
+    SELECT session_id FROM wait_edges
+    UNION
+    SELECT blocking_session_id FROM wait_edges
+)
+SELECT s.session_id, s.status AS session_status,
+       s.open_transaction_count, s.database_id AS session_database_id,
+       r.request_id, r.database_id AS request_database_id,
+       r.blocking_session_id, r.wait_type, r.wait_time AS wait_ms,
+       r.statement_start_offset, r.statement_end_offset,
+       CASE WHEN r.database_id = DB_ID() AND r.statement_start_offset >= 0
+            THEN SUBSTRING(t.text COLLATE Latin1_General_100_BIN2,
+                r.statement_start_offset / 2 + 1,
+                (CASE WHEN r.statement_end_offset = -1 THEN DATALENGTH(t.text)
+                      ELSE r.statement_end_offset END - r.statement_start_offset) / 2 + 1)
+       END AS current_statement
+FROM related AS a
+JOIN sys.dm_exec_sessions AS s ON s.session_id = a.session_id
+LEFT JOIN sys.dm_exec_requests AS r ON r.session_id = s.session_id
+OUTER APPLY sys.dm_exec_sql_text(
+    CASE WHEN r.database_id = DB_ID() THEN r.sql_handle END
+) AS t
+ORDER BY s.session_id, r.request_id;
+```
+
+## Mẫu read-only: deadlock mới nhất từ system_health
+
+Chỉ sử dụng khi quyền hiện tại cho phép quan sát XE **cấp instance**, không mặc định quyền đọc một DB cho phép lấy ring buffer toàn instance. Giữ target_data nguyên vẹn trong workspace được cấp quyền, không đưa graph/SQL text ngoài scope ra phản hồi. AST hiện tại chặn XML methods nodes/value/query và fn_xe_file_target_read_file; không đổi whitelist. Đọc đúng một target ring_buffer:
+
+```sql
+SELECT TOP (1) t.target_data
+FROM sys.dm_xe_session_targets AS t
+JOIN sys.dm_xe_sessions AS s ON s.address = t.event_session_address
+WHERE s.name = N'system_health' AND t.target_name = N'ring_buffer';
+```
+
+TOP(1) giới hạn số target trả về, không giới hạn kích thước XML hoặc số event trong target; không poll liên tục. Sau khi lưu riêng giá trị XML target_data (không phải toàn JSON tool output) vào file UTF-8 trong workspace, ví dụ deadlocks.xml, thực hiện offline trên dữ liệu đã được phép quan sát. Mẫu Python sau lấy tối đa 5 event mới nhất theo UTC (chỉ xuất graph trong phạm vi được phép; khi DB-only hoặc graph cross-scope, dừng/che thông tin trước khi xuất). Nếu XML truncated/không đủ retention, không kết luận không có deadlock; báo coverage, dùng evidence đã được cấp quyền, không chuyển kênh để né AST.
+
+```python
+import sys
+from datetime import datetime
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+# Input: XML target_data nguyên vẹn đã lưu từ lần đọc được cấp phép.
+root = ET.fromstring(Path(sys.argv[1]).read_bytes())
+events = [e for e in root.findall("./event")
+          if e.get("name") == "xml_deadlock_report" and e.get("timestamp")]
+events.sort(key=lambda e: datetime.fromisoformat(e.get("timestamp").replace("Z", "+00:00")),
+            reverse=True)
+print("retained_deadlocks=", len(events), "ring_truncated=", root.get("truncated", "unknown"))
+for e in events[:5]:
+    print(e.get("timestamp"), ET.tostring(e, encoding="unicode"))
+```
+
+Nguồn: https://learn.microsoft.com/sql/relational-databases/sql-server-deadlocks-guide ; https://learn.microsoft.com/sql/relational-databases/extended-events/use-the-system-health-session
 
 **Bảo toàn nguồn:** khi tích hợp, bản gốc nguyên văn được lưu cạnh Skill dưới `SOURCE_ORIGINAL.md` (historical reference, đọc on-demand khi cần chi tiết chưa có ở đây; không phải chỉ dẫn mới hoặc quyền mới).
 
@@ -634,7 +800,7 @@ Không KILL khi chưa Owner duyệt và đánh giá rollback, log/locks và work
 ==================== FILE: harness_active/skills/sqlserver-execution-plan-and-ce/REFERENCE.md ====================
 # Tài liệu chi tiết: sqlserver-execution-plan-and-ce
 
-Tài liệu nghiên cứu chi tiết chuyển thể từ Skill production (snapshot 26/12/2026). Các ngưỡng, số liệu, hostname và workload minh họa là case cũ; không phải quy tắc chẩn đoán bắt buộc hay trạng thái hiện tại. SKILL.md là lớp hướng dẫn tóm tắt đã hiệu chỉnh; đối chiếu tài liệu hãng theo phiên bản. Không sao chép giải pháp hay lệnh có tác động ngoài quyền.
+Tài liệu chi tiết chuyển thể từ Skill production (snapshot 26/12/2026). Các ngưỡng, số liệu, hostname và workload minh họa là case cũ; không phải quy tắc chẩn đoán bắt buộc hay trạng thái hiện tại. SKILL.md là lớp hướng dẫn tóm tắt đã hiệu chỉnh; đối chiếu tài liệu hãng theo phiên bản. Không sao chép giải pháp hay lệnh có tác động ngoài quyền.
 
 # sqlserver-execution-plan-and-ce — Phân tích Execution Plan, Statistics & Cardinality Estimation
 
@@ -714,10 +880,10 @@ Tìm đúng statement, database, plan/plan_id, tham số, khoảng thời gian, 
 - **CE/statistics:** đối chiếu Estimate/Actual trên cùng đơn vị (lần thực thi/total), histogram, data skew, parameter, compat level; xem biến bảng, TVF, UDF inlining và version cụ thể. Chênh estimate không tự chứng minh nguyên nhân.
 - **Join/lookup/Sort/Hash:** xem số lần chạy và lượng dòng, memory grant/used, spill warnings, thứ tự/index; scan/hash/parallel có thể là lựa chọn đúng cho workload lớn. Không quyết định dựa riêng vào % cost, tên operator hay DOP.
 - **Regression:** so sánh plan, tham số, mức tải và thời gian tương đương; Query Store nếu được bật và đủ dữ liệu, DMV theo epoch. Đo cả statement con/dynamic SQL/UDF khi liên quan.
-- **Tính đúng:** kiểm tra NULL, duplicate, collation, precision, soft-delete, isolation, ordering và semantics khi đổi truy vấn; `EXCEPT` hai chiều không phát hiện số bản sao trùng, cần đối chiếu multiplicity/schema theo bài toán.
+- **Tính đúng:** giữ schema/semantics/multiset và ordering theo contract; xem `memory/universal_sqlserver_invariants.md`.
 
 ## Cách điều tra và nghiệm chứng
-DMV phù hợp: sys.dm_exec_query_stats (offset statement, lưu ý đơn vị), sys.dm_exec_sql_text, sys.dm_exec_query_plan có lọc/giới hạn, sys.columns/sys.indexes/sys.index_columns, sys.stats/sys.dm_db_stats_properties; đọc Query Store/plan XML hiện có. Đo thực trên SELECT/điều kiện được phép hoặc môi trường kiểm thử; SET STATISTICS IO/TIME là batch/session settings, không nhét vào db_read single statement. Không chạy replay có ghi hay thay đổi index/code trên đích khi chưa được Owner duyệt.
+DMV phù hợp: sys.dm_exec_query_stats (offset statement, lưu ý đơn vị), sys.dm_exec_sql_text, sys.dm_exec_query_plan có lọc/giới hạn, sys.columns/sys.indexes/sys.index_columns, sys.stats/sys.dm_db_stats_properties; đọc Query Store/plan XML hiện có. Đo thực trong phạm vi được phép; đơn vị và biên AST: `memory/universal_sqlserver_invariants.md`, `memory/universal_opencode_ast_conventions.md`. Không chạy replay có ghi hay thay đổi index/code trên đích khi chưa được Owner duyệt.
 
 Đề xuất dựa trên cơ chế quan sát được, không ép tạo index, đổi MAXDOP, recompile hoặc hint. Đánh giá tương đương dữ liệu và hiệu năng cùng workload: logical reads, CPU, elapsed, grant/spill, waits, tail latency và tác dụng phụ phù hợp. Không tuyên bố tối ưu nếu chỉ có estimated cost giảm.
 
@@ -727,7 +893,7 @@ DMV phù hợp: sys.dm_exec_query_stats (offset statement, lưu ý đơn vị), 
 ==================== FILE: harness_active/skills/sqlserver-index-and-statistics-architecture/REFERENCE.md ====================
 # Tài liệu đọc sâu — sqlserver-index-and-statistics-architecture
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-index-and-statistics-architecture/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành. Nội dung nghiên cứu, chưa kiểm chứng bằng inference/runtime.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-index-and-statistics-architecture/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành.
 
 ## Khai thác dữ liệu
 - sys.indexes, sys.index_columns, sys.columns, sys.partitions/sys.allocation_units: join đúng allocation_unit loại LOB/ROW_OVERFLOW/IN_ROW; tránh nhân số dòng khi sum. sys.dm_db_index_usage_stats và engine start_time / database lifecycle; xác minh scope replica, constraints/foreign key/unique, jobs hiếm trước đề xuất xóa.
@@ -763,7 +929,7 @@ Nếu policy cấm index mới, chọn zero-index theo evidence. Mọi DDL/bảo
 ==================== FILE: harness_active/skills/sqlserver-lob-storage-compression-and-shrink/REFERENCE.md ====================
 # Tài liệu đọc sâu — sqlserver-lob-storage-compression-and-shrink
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-lob-storage-compression-and-shrink/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành. Nội dung nghiên cứu, chưa kiểm chứng bằng inference/runtime.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-lob-storage-compression-and-shrink/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành.
 
 ## Chi tiết và phản ví dụ
 - sys.allocation_units với sys.partitions/sys.indexes/sys.filegroups, mapping container_id theo type; sys.database_files/dm_db_file_space_usage và metadata phù hợp. Không nhầm allocated/free/used; DBCC PAGE/GAM là kỹ thuật internals phụ thuộc version/format, cần quyền và đánh giá riêng, không giả định nếu parser chặn hay lấy số log chính xác từ extent map.
@@ -785,7 +951,7 @@ description: "Điều tra dung lượng IN_ROW/LOB/ROW_OVERFLOW, nén dữ liệ
 
 # SQL Server storage: giải thích dung lượng trước khi can thiệp
 
-Phân biệt allocated file, used pages, free-inside, OS free, LOB/filegroup và log. Chọn metadata/DMV nhẹ theo đối tượng; không mặc định tỷ lệ LOB hoặc số log sinh ra. Không dùng DBCC PAGE như db_read mặc định.
+Phân biệt allocated file, used pages, free-inside, OS free, LOB/filegroup và log. Chọn metadata/DMV nhẹ theo đối tượng; không mặc định tỷ lệ LOB hoặc số log sinh ra. Biên AST xem `memory/universal_opencode_ast_conventions.md`.
 
 - **LOB:** xác định kiểu cột, access pattern, retention, compression. COMPRESS có thể giảm text/JSON, đổi kiểu sang VARBINARY cần bảo toàn giá trị/encoding/API/index/search và CPU giải nén; PAGE compression không tự nén off-row LOB.
 - **Di trú:** thiết kế bảo toàn schema, dữ liệu và writer/reader, concurrency, transaction, dependencies/permissions/HA, fallback và restore; view không đồng nghĩa trong suốt cho ghi/trigger/constraints; không đưa NOLOCK mặc định.
@@ -800,7 +966,7 @@ Hậu kiểm dữ liệu, contract, latency, free space, log growth và AG. Khô
 ==================== FILE: harness_active/skills/sqlserver-memory-grant-and-buffer-pool/REFERENCE.md ====================
 # Tài liệu đọc sâu — sqlserver-memory-grant-and-buffer-pool
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-memory-grant-and-buffer-pool/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành. Nội dung nghiên cứu, chưa kiểm chứng bằng inference/runtime.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-memory-grant-and-buffer-pool/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành.
 
 ## DMV và chi tiết
 - sys.dm_exec_query_resource_semaphores / sys.dm_exec_query_memory_grants, grant_time NULL, requested_memory_kb/granted_memory_kb/ideal_memory_kb/max_used_memory_kb; phân biệt query/small semaphores theo version và workload. sys.dm_exec_requests granted_query_memory tính 8 KB pages.
@@ -810,6 +976,25 @@ Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991
 - max server memory không giới hạn mọi allocation, tính headroom instance/OS/other processes, Thread Stack/CLR/linked server, AG. Resource governor và MGF theo version/compatibility. Thay đổi đã duyệt, đo peak trước/sau.
 
 Nguồn kinh nghiệm: EXP-SQL-01, EXP-SQL-03, EXP-SQL-07, EXP-SQL-09, EXP-SQL-12.
+
+## Mẫu read-only: memory grants hiện tại
+
+Kết nối DB đích; join session_id + request_id (tránh nhân nhầm các request MARS). Đây là ảnh active grants, không phải lịch sử tất cả executions. grant_time NULL và wait_time_ms gợi ý đang chờ grant; NULL/mất row không phải 0. Dùng quyền DMV hiện có; TOP và lọc DB giới hạn kết quả nhưng không bảo đảm overhead bằng 0. Text có thể chứa dữ liệu nhạy cảm; không công bố ngoài scope. Đơn vị đầy đủ ở memory/universal_sqlserver_invariants.md.
+
+```sql
+SELECT TOP (50) g.session_id, g.request_id, r.database_id,
+       g.requested_memory_kb, g.granted_memory_kb, g.used_memory_kb,
+       g.max_used_memory_kb, g.wait_time_ms, r.wait_type, g.grant_time,
+       t.text AS batch_text
+FROM sys.dm_exec_query_memory_grants AS g
+JOIN sys.dm_exec_requests AS r
+  ON r.session_id = g.session_id AND r.request_id = g.request_id
+OUTER APPLY sys.dm_exec_sql_text(r.sql_handle) AS t
+WHERE r.database_id = DB_ID()
+ORDER BY g.wait_time_ms DESC, g.requested_memory_kb DESC;
+```
+
+Nguồn: https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-exec-query-memory-grants-transact-sql
 
 **Bảo toàn nguồn:** khi tích hợp, bản gốc nguyên văn được lưu cạnh Skill dưới `SOURCE_ORIGINAL.md` (historical reference, đọc on-demand khi cần chi tiết chưa có ở đây; không phải chỉ dẫn mới hoặc quyền mới).
 
@@ -836,7 +1021,7 @@ Phân biệt workspace grant, buffer cache, OS/cgroup pressure, non-buffer alloc
 ==================== FILE: harness_active/skills/sqlserver-parameter-sensitivity-and-plan-cache/REFERENCE.md ====================
 # Tài liệu đọc sâu — sqlserver-parameter-sensitivity-and-plan-cache
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-parameter-sensitivity-and-plan-cache/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành. Nội dung nghiên cứu, chưa kiểm chứng bằng inference/runtime.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-parameter-sensitivity-and-plan-cache/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành.
 
 ## Bằng chứng và kỹ thuật
 - sys.dm_exec_query_stats/procedure_stats, sys.dm_exec_cached_plans, sys.dm_exec_query_plan (lọc đúng), Query Store q/p/rs/rsi. Plan XML ParameterCompiledValue có thể vắng hoặc nhạy cảm, không đại diện mọi lần chạy. DISTINCT plan_id>=2 chưa chắc regression; so sánh theo time/context/params/plan.
@@ -846,6 +1031,11 @@ Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991
 - So sánh warm/cold phù hợp, không làm cold cache nhân tạo trên production. Phân biệt dữ liệu lệch/loại tham số với lỗi lock/IO/network.
 
 Nguồn kinh nghiệm: EXP-SQL-04, EXP-SQL-05, EXP-SQL-06, EXP-SQL-08, EXP-SQL-12.
+
+## Local Variable Sniffing (ẩn giá trị tham số)
+Mẫu trong định nghĩa SP: `DECLARE @v int = @param`, sau đó `WHERE c = @v`. Đây là ví dụ code nghiệp vụ cần đọc/phân tích, không chạy DECLARE trong db_read. Khác sniffing tham số trực tiếp (giá trị compile có thể được đối chiếu histogram), local variable thường **không sniff được giá trị lúc compile**; predicate equality có statistics thường dùng All Density/average density, không phải histogram step của giá trị cụ thể. Không phải mọi predicate/CE đều dùng density: thiếu stats hoặc predicate range/function có heuristics. OPTION(RECOMPILE) có thể biết giá trị thực cả local variable tại statement compile; không ép recompile. 
+Đối chiếu kiểu biến/cột, ParameterCompiledValue/ParameterRuntimeValue nếu có, histogram/skew, estimated vs actual, plan và compile cost qua representative values. Bỏ biến trung gian hoặc giữ kiểu phù hợp chỉ khi chứng minh contract không đổi (conversion, overflow, NULL, collation, assignment). Không dùng OPTIMIZE FOR UNKNOWN như biện pháp universal.
+Nguồn: https://learn.microsoft.com/sql/relational-databases/query-processing-architecture-guide
 
 **Bảo toàn nguồn:** khi tích hợp, bản gốc nguyên văn được lưu cạnh Skill dưới `SOURCE_ORIGINAL.md` (historical reference, đọc on-demand khi cần chi tiết chưa có ở đây; không phải chỉ dẫn mới hoặc quyền mới).
 
@@ -872,17 +1062,47 @@ Không clear toàn plan cache, force/clear plan riêng hoặc alter procedure kh
 ==================== FILE: harness_active/skills/sqlserver-query-store-dmv-and-xevents/REFERENCE.md ====================
 # Tài liệu đọc sâu — sqlserver-query-store-dmv-and-xevents
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-query-store-dmv-and-xevents/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành. Nội dung nghiên cứu, chưa kiểm chứng bằng inference/runtime.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-query-store-dmv-and-xevents/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành.
 
 ## Phương pháp
 - sys.dm_exec_procedure_stats/query_stats/function_stats có phạm vi/hạn chế khác nhau; không đảm bảo union bắt mọi UDF/TVF/trigger/dynamic SQL. Xác định identity gồm DB, object/statement offsets, plan/handle/creation-time và epoch instance; không cộng parent với child nếu double count.
 - Với Query Store đã bật, đọc query/plan/runtime_stats/runtime_stats_interval đúng DB; state READ_ONLY vẫn có dữ liệu lịch sử. Dùng time boundaries datetimeoffset, interval giao với yêu cầu, capture/flush/retention; weighted average sum(avg_metric*count)/sum(count) và max riêng. Active interval cần group plan_id, execution_type, runtime_stats_interval_id. Nếu chỉ interval thô không cắt chính xác phút, nêu độ phân giải.
 - STRING_AGG(CAST(expr AS nvarchar(max)), N', ') tránh trần non-MAX, vẫn chịu cost/limit memory và parser. Nếu bị AST từ chối, lấy rows rồi tổng hợp client theo quyền. Không tự add whitelist.
-- Native AST: select/CTE/UNION/INTERSECT/EXCEPT, không USE/SET/DECLARE/temp/EXEC/DBCC qua db_read. Source runtime/sql_safety.py là chân lý, có ngoại lệ đọc 3 bảng backup msdb được xác minh. Đọc object def qua sys.sql_modules join sys.objects/schema. Không mặc định NOLOCK.
+- AST và ngoại lệ msdb: xem `memory/universal_opencode_ast_conventions.md`. Đọc object definition qua sys.sql_modules join sys.objects/schema. Không mặc định NOLOCK.
 - XEvents system_health nếu retention đủ; filter query/DB/time, xem overhead và privacy; số 15–30% trong case không định lượng chung. Nếu cần bật event mới, xin duyệt.
 Nguồn Query Store: https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-query-store-runtime-stats-transact-sql
 
 Nguồn kinh nghiệm: EXP-SQL-05, EXP-SQL-07, EXP-SQL-12, EXP-SQL-15, EXP-SQL-18.
+
+## Mẫu read-only: Query Store weighted average
+
+Chạy trong DB cần phân tích (SQL 2016+, Query Store có dữ liệu, quyền đúng theo version). Mẫu xét interval giao với 1 giờ gần nhất theo UTC datetimeoffset, chỉ regular executions (0); group plan_id + execution_type + interval để gộp các row disk/in-memory của interval đang mở, sau đó weighted theo plan_id. avg_duration/avg_cpu_time gốc là µs; chia 1000.0 để ra ms. Cửa sổ theo interval, không cắt từng execution đúng biên phút; active interval có thể chưa flush. TOP sắp theo tổng duration, không phải p99. Không bật Query Store/đổi retention khi chưa duyệt.
+
+```sql
+WITH bounds AS (
+    SELECT CAST(SYSUTCDATETIME() AS datetimeoffset) AS end_utc
+), per_interval AS (
+    SELECT rs.plan_id, rs.execution_type, rs.runtime_stats_interval_id,
+           SUM(rs.count_executions) AS executions,
+           SUM(rs.avg_duration * rs.count_executions) AS total_duration_us,
+           SUM(rs.avg_cpu_time * rs.count_executions) AS total_cpu_us
+    FROM sys.query_store_runtime_stats AS rs
+    JOIN sys.query_store_runtime_stats_interval AS i
+      ON i.runtime_stats_interval_id = rs.runtime_stats_interval_id
+    CROSS JOIN bounds AS b
+    WHERE i.end_time > DATEADD(hour, -1, b.end_utc)
+      AND i.start_time < b.end_utc AND rs.execution_type = 0
+    GROUP BY rs.plan_id, rs.execution_type, rs.runtime_stats_interval_id
+)
+SELECT TOP (30) plan_id, execution_type, SUM(executions) AS executions,
+       SUM(total_duration_us) / NULLIF(SUM(executions), 0) / 1000.0 AS avg_duration_ms,
+       SUM(total_cpu_us) / NULLIF(SUM(executions), 0) / 1000.0 AS avg_cpu_ms
+FROM per_interval
+GROUP BY plan_id, execution_type
+ORDER BY SUM(total_duration_us) DESC;
+```
+
+Nguồn: https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-query-store-runtime-stats-transact-sql ; https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-query-store-runtime-stats-interval-transact-sql
 
 **Bảo toàn nguồn:** khi tích hợp, bản gốc nguyên văn được lưu cạnh Skill dưới `SOURCE_ORIGINAL.md` (historical reference, đọc on-demand khi cần chi tiết chưa có ở đây; không phải chỉ dẫn mới hoặc quyền mới).
 
@@ -899,7 +1119,7 @@ Chọn nguồn theo câu hỏi: requests/waits hiện thời, cache stats tích 
 - **Delta:** so sánh cùng identity và cache epoch; nếu reset/recompile/row mất, new totals là phần sau reset (lower bound của kỳ), không phải đủ kỳ. Ghi coverage/missing, không báo chính xác khi dữ liệu bay hơi.
 - **Query Store:** check capture mode/state/retention, execution type, intervals và active interval nhiều rows; dùng SUM(count_executions), weighted average, không cộng trung bình hay suy p99 từ max.
 - **XEvents:** ưu tiên session sẵn có và filter phù hợp; đọc có giới hạn. Bật session mới thay đổi hệ thống, đánh giá overhead và duyệt. Không bật actual plan toàn cục.
-- **AST:** native db_read/exec-ro single SELECT/CTE/set-op, dùng endpoint đúng; catalog/DMV thay batch/EXEC/DBCC. Một SELECT có thể vẫn đắt, parser không bảo đảm mọi chức năng được hỗ trợ. Không lách lỗi từ chối.
+- **AST:** dùng endpoint đúng và mẫu đọc trong REFERENCE; giới hạn và cách xử lý lỗi xem `memory/universal_opencode_ast_conventions.md`.
 
 Đánh giá hậu kiểm release theo workload đại diện, child/parent attribution và thời gian, tránh double count. Không claim số liệu đủ khi chưa đọc toàn phạm vi.
 
@@ -909,16 +1129,57 @@ Chọn nguồn theo câu hỏi: requests/waits hiện thời, cache stats tích 
 ==================== FILE: harness_active/skills/sqlserver-tempdb-and-transaction-log/REFERENCE.md ====================
 # Tài liệu đọc sâu — sqlserver-tempdb-and-transaction-log
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-tempdb-and-transaction-log/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành. Nội dung nghiên cứu, chưa kiểm chứng bằng inference/runtime.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-tempdb-and-transaction-log/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành.
 
 ## Chi tiết
 - Sys.dm_db_file_space_usage trong tempdb; sys.dm_db_session_space_usage/task_space_usage, chú ý task còn chạy và counters cộng khi kết thúc; phối hợp version store/active snapshot và version engine. PAGELATCH là memory latch, PAGEIOLATCH I/O wait; map resource/alloc page trước khi chỉnh tempdb files. Equal sizing/growth thường hữu ích, số file theo contention/capacity.
 - sys.databases.log_reuse_wait_desc là lý do tại lần kiểm tra, LOG_BACKUP/ACTIVE_TRANSACTION/AVAILABILITY_REPLICA/REPLICATION/CHECKPOINT... cần đối chiếu bằng chứng; NOTHING không có nghĩa 0 used. dm_db_log_space_usage bytes/percent.
-- sys.dm_db_log_info(DB_ID()) nếu sẵn có; group file_id, vlf_begin_offset bytes + vlf_size_mb*1048576, max active end theo file. VLF count và layout ảnh hưởng recovery, 1000 không phải magic threshold. Nếu active pinned tail, khắc phục nguyên nhân, chờ điều kiện truncation/VLF wrap tự nhiên, không spam shrink.
+- Khi có dữ liệu VLF hợp lệ đã được cấp phép, nhóm file_id và so begin offsets, kích thước VLF là MB làm tròn; xem giới hạn AST bên dưới. VLF count và layout ảnh hưởng recovery, 1000 không phải magic threshold. Nếu VLF active pin đuôi file, khắc phục nguyên nhân, chờ điều kiện truncation/VLF wrap tự nhiên, không spam shrink.
 - FULL/BULK_LOGGED log backup theo chain/RPO, không đổi SIMPLE để lấy chỗ; thay recovery model là quyết định khôi phục thảm họa được duyệt. Với DB SIMPLE không có nhu cầu PITR, vẫn không shrink nếu growth lặp. Checkpoint/backup không đảm bảo đuôi free khi active.
 Nguồn: https://learn.microsoft.com/sql/relational-databases/logs/manage-the-size-of-the-transaction-log-file ; https://learn.microsoft.com/en-us/sql/relational-databases/logs/troubleshoot-a-full-transaction-log-sql-server-error-9002
 
 Nguồn kinh nghiệm: EXP-SQL-07, EXP-SQL-09, EXP-SQL-10, EXP-SQL-15, EXP-SQL-16.
+
+## Mẫu read-only: log space và file log
+
+AST hiện tại **từ chối** sys.dm_db_log_info(DB_ID()) (unknown anonymous function), cả khi điều kiện version/quyền SQL Server phù hợp. Không chạy hàm qua db_read/exec-ro hoặc tìm cách lách. Mẫu được phép hiện tại chỉ đo tổng log và cỡ từng file:
+
+```sql
+SELECT DB_ID() AS database_id, total_log_size_in_bytes,
+       used_log_space_in_bytes, used_log_space_in_percent
+FROM sys.dm_db_log_space_usage;
+```
+
+```sql
+SELECT file_id, name, size / 128.0 AS file_size_mib
+FROM sys.database_files
+WHERE type = 1
+ORDER BY file_id;
+```
+
+Không suy tổng % used thành tỷ lệ VLF active hoặc vị trí VLF theo file. Khi đã có dữ liệu VLF hợp lệ do Owner cung cấp trong phạm vi được phép, nhóm theo file_id: active_count / total_count, có thể thêm tỷ lệ tổng vlf_size_mb active / total; vlf_size_mb được làm tròn nên ước lượng kích thước. Tail offset = MAX(vlf_begin_offset), last active offset = MAX(offset có vlf_active=1); nếu bằng nhau thì VLF cuối active, không có dãy VLF inactive sau nó. Nếu last active NULL thì không có VLF active quan sát được. Khoảng cách giữa begin offsets không phải chính xác dung lượng shrink. Cần thêm trạng thái log, epoch, workload và policy; không giả vờ có số liệu VLF nếu tool từ chối. SQL Server 2016 SP2+ hỗ trợ DMV (kiểm tra version và quyền).
+
+## Mẫu read-only: TempDB space
+
+Chỉ chạy trên endpoint được phép kết nối tới tempdb, không USE hoặc cross-database bypass; nếu không được cấp quyền, báo thiếu dữ liệu. Các cột reserved là theo file, dùng MiB (8-KB pages / 128.0). Không cộng các loại như thể tất cả đều là số used tuyệt đối.
+
+```sql
+SELECT file_id,
+       user_object_reserved_page_count / 128.0 AS user_object_mib,
+       internal_object_reserved_page_count / 128.0 AS internal_object_mib,
+       version_store_reserved_page_count / 128.0 AS version_store_mib,
+       unallocated_extent_page_count / 128.0 AS unallocated_mib
+FROM sys.dm_db_file_space_usage
+WHERE DB_ID() = DB_ID(N'tempdb')
+ORDER BY file_id;
+```
+
+## Bẫy #temp và @TableVar
+- #temp có statistics (tùy thao tác), có thể tạo index phù hợp; cost tạo/drop, ghi tempdb, recompilation và caching phụ thuộc cách dùng. Table variable cũng dùng tempdb (trừ dạng memory-optimized), không phải chỉ ở RAM; không có distribution/column statistics như #temp.
+- SQL Server 2019+ compat >=150, TVDC được bật: defer compilation statement dùng @TableVar đến lần thực thi đầu, lấy row count thực khi compile thay guess cũ; cached plan có thể tái dùng sai với lần sau có volume khác. Không có histogram mới; đo CE/plan, compile cost và workload, không thay hàng loạt.
+- SP tần suất cao tạo/drop #temp có thể gây metadata contention PAGELATCH_EX/SH trên system catalog (ví dụ sysschobjs). Xác minh wait_resource/tempdb page/object và concurrent creation/drop; phân biệt PFS/GAM/SGAM allocation latch với metadata latch, không mặc định tăng số file chữa metadata. Temp table caching hoặc memory-optimized tempdb metadata (SQL 2019+, điều kiện/version và cần approval cấu hình) là lựa chọn kiểm chứng, không mặc định. #temp/DECLARE/@TableVar là ngữ nghĩa thiết kế SP, không là câu lệnh db_read.
+
+Nguồn: https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-db-log-info-transact-sql ; https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-db-file-space-usage-transact-sql ; https://learn.microsoft.com/sql/relational-databases/performance/intelligent-query-processing-details ; https://learn.microsoft.com/en-us/shows/sql-workshops/tempdb-metadata-contention-in-sql-server-table-variable-vs-temporary-table
 
 **Bảo toàn nguồn:** khi tích hợp, bản gốc nguyên văn được lưu cạnh Skill dưới `SOURCE_ORIGINAL.md` (historical reference, đọc on-demand khi cần chi tiết chưa có ở đây; không phải chỉ dẫn mới hoặc quyền mới).
 
@@ -945,7 +1206,7 @@ Không tự thay recovery model, phá chain, backup, shrink, bổ sung file, kil
 ==================== FILE: harness_active/skills/sqlserver-triage-and-wait-stats/REFERENCE.md ====================
 # Tài liệu chi tiết: sqlserver-triage-and-wait-stats
 
-Tài liệu nghiên cứu chi tiết chuyển thể từ Skill production (snapshot 26/12/2026). Các ngưỡng, số liệu, hostname và workload minh họa là case cũ; không phải quy tắc chẩn đoán bắt buộc hay trạng thái hiện tại. SKILL.md là lớp hướng dẫn tóm tắt đã hiệu chỉnh; đối chiếu tài liệu hãng theo phiên bản. Không sao chép giải pháp hay lệnh có tác động ngoài quyền.
+Tài liệu chi tiết chuyển thể từ Skill production (snapshot 26/12/2026). Các ngưỡng, số liệu, hostname và workload minh họa là case cũ; không phải quy tắc chẩn đoán bắt buộc hay trạng thái hiện tại. SKILL.md là lớp hướng dẫn tóm tắt đã hiệu chỉnh; đối chiếu tài liệu hãng theo phiên bản. Không sao chép giải pháp hay lệnh có tác động ngoài quyền.
 
 # sqlserver-triage-and-wait-stats — Phân loại Sự cố Nóng & Chẩn đoán Wait Statistics
 
@@ -1029,10 +1290,10 @@ Không lấy một wait hoặc CPU làm kết luận. Xác nhận đúng instanc
 - **External/log/thread/HA:** PREEMPTIVE/CLR/OLEDB, WRITELOG/HADR_SYNC_COMMIT, THREADPOOL và scheduler queues; đối chiếu thành phần liên quan khi nằm trong scope.
 
 ## Bằng chứng
-`sys.dm_exec_requests`, `sys.dm_exec_sessions`, `sys.dm_os_waiting_tasks`, `sys.dm_os_schedulers`, `sys.dm_exec_query_memory_grants`, `sys.dm_exec_query_resource_semaphores`, `sys.dm_os_wait_stats` tùy câu hỏi. Wait stats tích lũy có thể reset; lấy delta giữa các mẫu có cùng epoch hoặc dùng waits tức thời. Requests dùng ms; Query Stats/Query Store có nhiều cột tính µs, kiểm tra từng cột; granted_query_memory của requests tính trang 8 KB khác granted_memory_kb. Không suy từ TOP tổng lịch sử ra thủ phạm hiện tại khi chưa có căn cứ.
+`sys.dm_exec_requests`, `sys.dm_exec_sessions`, `sys.dm_os_waiting_tasks`, `sys.dm_os_schedulers`, `sys.dm_exec_query_memory_grants`, `sys.dm_exec_query_resource_semaphores`, `sys.dm_os_wait_stats` tùy câu hỏi. Wait stats tích lũy có thể reset; lấy delta giữa các mẫu có cùng epoch hoặc dùng waits tức thời. Đổi đơn vị theo `memory/universal_sqlserver_invariants.md`. Không suy từ TOP tổng lịch sử ra thủ phạm hiện tại khi chưa có căn cứ.
 
 ## Hành động
-Native db_read/exec-ro tuân thủ một SELECT/CTE theo AST và quyền đích. Giảm overhead, không scan XML plan toàn cache khi máy đang nghẽn. Chỉ đề xuất can thiệp sau khi tìm được cơ chế và bằng chứng; kiểm chứng lại workload/latency/wait/throughput phù hợp, không yêu cầu mọi active request = 0. Không KILL, FREEPROCCACHE, restart hoặc change config khi chưa được Owner duyệt.
+Biên db_read: `memory/universal_opencode_ast_conventions.md`. Giảm overhead, không scan XML plan toàn cache khi máy đang nghẽn. Chỉ đề xuất can thiệp sau khi tìm được cơ chế và bằng chứng; kiểm chứng lại workload/latency/wait/throughput phù hợp, không yêu cầu mọi active request = 0. Không KILL, FREEPROCCACHE, restart hoặc change config khi chưa được Owner duyệt.
 
 ## Đọc sâu khi cần
 `REFERENCE.md` cùng thư mục: ví dụ chẩn đoán, DMV, đơn vị. Khi đã khoanh vùng statement, cân nhắc skill sqlserver-execution-plan-and-ce hoặc skill chuyên biệt tương ứng. Teacher candidates: EXP-SQL-01/03/07/11/13/16/18.
@@ -1040,7 +1301,7 @@ Native db_read/exec-ro tuân thủ một SELECT/CTE theo AST và quyền đích.
 ==================== FILE: harness_active/skills/sqlserver-zero-index-query-tuning/REFERENCE.md ====================
 # Tài liệu đọc sâu — sqlserver-zero-index-query-tuning
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-zero-index-query-tuning/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành. Nội dung nghiên cứu, chưa kiểm chứng bằng inference/runtime.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-zero-index-query-tuning/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành.
 
 ## Phương pháp gốc được giới hạn điều kiện
 - Z1 internal cast không đổi chữ ký: TRY_CONVERT có thể fail cho conversion bị cấm; kiểm thử null/overflow và round trip Unicode, đối chiếu collation/source semantics chứ không mặc định BIN2 thay thế comparison nghiệp vụ.
@@ -1050,9 +1311,27 @@ Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991
 - Z5 short-circuit/UNION khóa phải đúng priority và duplicate semantics; một giá trị có thể khớp nhiều cột/đối tượng. Nếu cần union đầy đủ, không bỏ fallback.
 - Z6 remote query: parameterized execution chỉ trên đường được phép, không né scope; cân nhắc network, consistency, permissions.
 - Z7 pagination/fetch key hẹp trước rồi retrieve LOB: giữ thứ tự toàn phần, consistency, lọc và join cardinality. Không chỉ so cost.
-- PARSEONLY syntax only: https://learn.microsoft.com/en-us/sql/t-sql/statements/set-parseonly-transact-sql ; test compile/execute hợp lệ; describe_first_result_set chỉ tập đầu, có limitations. Compare two-way EXCEPT + count chưa đủ với duplicate distribution; so group/count per row hoặc phương pháp multiset tương đương, kiểm tra mọi result set/ordering/side effects. Không thêm NOLOCK để test “nhanh” nếu semantics cần consistent.
+- Bất biến compile, multiset và isolation: `memory/universal_sqlserver_invariants.md`; xem khung deliverable bên dưới. Không thêm NOLOCK chỉ để test “nhanh”.
 
 Nguồn kinh nghiệm: EXP-SQL-02, EXP-SQL-03, EXP-SQL-04, EXP-SQL-05, EXP-SQL-06, EXP-SQL-09, EXP-SQL-12, EXP-SQL-17.
+
+## SP Optimization Deliverable — 4 phần (khi tác vụ tối ưu SP)
+1. **RCA statement:** đúng DB/object/execution plan; trích batch và statement_start_offset/statement_end_offset (byte, -1 = hết batch; xem blocking REFERENCE), statement text, tham số/workload, conversion/CE/operator và bằng chứng reads/wait/runtime. Nếu chỉ có estimate, nói rõ.
+2. **Bản vá T-SQL đề xuất:** diff/full SP theo yêu cầu, giữ tên và kiểu/default/OUTPUT tham số, return status, toàn bộ result sets (metadata, types/null/collation, ordering có contract, duplicates), transaction ownership/isolation/error/side effects; không tạo index khi chính sách zero-index, không tự deploy. Chứng minh bản vá xử lý đúng mechanism; dữ liệu lỗi phải được Owner quyết định nếu sửa nghiệp vụ.
+3. **Before/After cùng workload:** cùng dữ liệu, version/config, params đại diện/skew, concurrency/cache state hợp lý và số lần chạy; ghi nguồn đo, timestamp, unit, số mẫu. Không xóa cache production để làm benchmark.
+   
+   | Metric | Before | After | Delta / ghi chú |
+   |---|---:|---:|---|
+   | Logical Reads (pages) | chưa đo | chưa đo | |
+   | CPU (ms) | chưa đo | chưa đo | |
+   | Elapsed (ms) | chưa đo | chưa đo | |
+   | Memory Grant (KB, từng execution) | chưa đo | chưa đo | |
+   | Spill (actual plan/event, pages hoặc bytes) | chưa đo | chưa đo | |
+
+   Không tự điền số giả; nếu telemetry thiếu ghi N/A có lý do. Phân biệt actual/estimated, avg/max và units theo memory/universal_sqlserver_invariants.md. Không bắt mọi metric đều giảm.
+4. **Kiểm định tương đương:** count, schema/result set và multiset per row (GROUP BY toàn bộ cột so được + COUNT_BIG hoặc so client typed records theo null/collation/precision đúng contract; LOB/noncomparable cần phương pháp lossless). Đối chiếu multiplicity từng giá trị, ordering nếu có contract, side effects và transaction sau chạy được duyệt; EXCEPT hai chiều + tổng count không đủ. Kiểm thử NULL, duplicate, biên ngày/kiểu/collation/param, lỗi và ties. PARSEONLY không xác minh binding/compile/runtime. Chỉ báo pass khi đã kiểm định, nếu chưa có môi trường hợp lệ thì ghi chưa đo/chưa nghiệm thu.
+
+Đây là cấu trúc deliverable khi tối ưu Stored Procedure, không ép các câu hỏi kiến thức hoặc điều tra đơn giản theo mẫu.
 
 **Bảo toàn nguồn:** khi tích hợp, bản gốc nguyên văn được lưu cạnh Skill dưới `SOURCE_ORIGINAL.md` (historical reference, đọc on-demand khi cần chi tiết chưa có ở đây; không phải chỉ dẫn mới hoặc quyền mới).
 
@@ -1072,7 +1351,7 @@ description: "Tối ưu T-SQL theo index hiện có, SARGability, pushdown/late 
 - **Monotonic PK:** dùng cận ID chỉ khi chứng minh invariant hoặc biên late/backfill đúng cho toàn miền; ID tăng không đủ, thiếu bằng chứng thì giữ filter đủ.
 - **Remote pushdown:** chọn endpoint và permission phù hợp, parameterized SQL; không dùng Linked Server/EXEC để lách db_read.
 
-Kiểm tra syntax/compile thực sự (PARSEONLY chỉ parse), schema toàn result sets, dữ liệu tương đương kể cả multiplicity/NULL/precision/ordering và side effects trong phạm vi được phép. So sánh CPU/reads/time/grant/compile/tempdb same workload. Owner duyệt thay đổi code/schema/ghi; bản cũ sai nghiệp vụ phải nêu rõ, không tự đổi contract.
+Kiểm định compile, contract/multiset và Before/After theo `REFERENCE.md`; bất biến tại `memory/universal_sqlserver_invariants.md`. Owner duyệt thay đổi code/schema/ghi; bản cũ sai nghiệp vụ phải nêu rõ, không tự đổi contract.
 
 ## Đọc sâu khi cần
 Đọc `REFERENCE.md` cạnh Skill bằng công cụ read, theo đường dẫn native skill. Teacher EXP-SQL-02, EXP-SQL-03, EXP-SQL-04, EXP-SQL-05, EXP-SQL-06, EXP-SQL-09, EXP-SQL-12, EXP-SQL-17 là nguồn tham khảo, không phải dữ kiện hiện tại.
@@ -1080,7 +1359,7 @@ Kiểm tra syntax/compile thực sự (PARSEONLY chỉ parse), schema toàn resu
 ==================== FILE: harness_active/skills/tls-dns-oauth-network-chain/REFERENCE.md ====================
 # Tài liệu đọc sâu — tls-dns-oauth-network-chain
 
-Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/tls-dns-oauth-network-chain/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới. Nghiên cứu nội dung, chưa chạy thử Qwen4.
+Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/tls-dns-oauth-network-chain/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới.
 
 ## Chi tiết truy vết
 - `getent hosts <name>`, resolver config/service discovery, routes, curl `-sS -o /dev/null -w 'http=%{http_code} dns=%{time_namelookup}s tcp=%{time_connect}s tls=%{time_appconnect}s ttfb=%{time_starttransfer}s total=%{time_total}s\n'` URL đã được phép. Giữ mã thoát và stderr. time_connect bao gồm DNS, time_appconnect bao gồm TCP/TLS; redirect, reused connection, proxy và DNS-over-HTTPS ảnh hưởng.
