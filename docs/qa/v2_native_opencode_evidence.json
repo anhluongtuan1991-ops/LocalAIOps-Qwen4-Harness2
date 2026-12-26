@@ -1,0 +1,581 @@
+{
+  "Baseline_G03": {
+    "session_id": "ses_d4d453923ffeDd1ZXunj66pn11",
+    "message_count": 2,
+    "finish": "stop",
+    "tokens": {
+      "total": 34847,
+      "input": 16321,
+      "output": 414,
+      "reasoning": 1686,
+      "cache": {
+        "write": 0,
+        "read": 16426
+      }
+    },
+    "tools": [],
+    "final_text": "**So sánh (không lẫn cumulative vs per-execution):**\n\n`query_stats` là **cumulative** — phải chia `execution_count=4` để ra per-execution:\n\n| Chỉ số | Lịch sử (cumulative) | Trung bình/execution | Request hiện tại | So sánh |\n|---|---|---|---|---|\n| CPU | 2,400,000 µs = 2.4 s | 600 ms | 750 ms | 1.25× avg (+25%) |\n| Elapsed | 8,000,000 µs = 8 s | 2,000 ms | 1,400 ms | 0.70× avg (nhanh hơn 30%) |\n| CPU/Elapsed | — | 0.30 | 0.54 | CPU-heavy hơn (~1.8×) |\n\n**Bộ nhớ:**\n- `granted_query_memory` = 2048 pages × 8 KB = **16 MB** — khớp `granted_memory_kb=16384` ✓\n- Granted/Requested = 16,384/24,576 = **66.7%** → grant thấp yêu cầu (thường do memory node/grant batching, không phải lỗi)\n- Used/Granted = 8,192/16,384 = **50%** → over-granting, chỉ dùng một nửa\n\n**Wait:** `wait_time_ms=120` = 8.6% elapsed hiện tại — nhỏ, không đủ dấu hiệu RESOURCE_SEMAPHORE queue (thường hàng trăm ms trở lên).\n\n**Kết luận:** request chạy nhanh hơn average nhưng tiêu thụ CPU nhiều hơn/unit thời gian; bộ nhớ grant dư ~8 MB không dùng; wait không đáng lo với các số này."
+  },
+  "G01_SP_Tuning": {
+    "session_id": "ses_d4d424541ffek50GDJdqp0s6gn",
+    "message_count": 14,
+    "finish": "stop",
+    "tokens": {
+      "total": 135619,
+      "input": 308,
+      "output": 4064,
+      "reasoning": 3900,
+      "cache": {
+        "write": 0,
+        "read": 127347
+      }
+    },
+    "tools": [
+      {
+        "tool": "read",
+        "status": "completed",
+        "input": {
+          "filePath": "/data/aiops-qwen4/harness_library/aiops/harnesses/ses_a9a74ddcfe76/EXPERIENCE.md"
+        },
+        "output_len": 2370
+      },
+      {
+        "tool": "read",
+        "status": "completed",
+        "input": {
+          "filePath": "/data/aiops-qwen4/harness_library/aiops/harnesses/ses_051a9acd7181/EXPERIENCE.md"
+        },
+        "output_len": 2349
+      },
+      {
+        "tool": "read",
+        "status": "completed",
+        "input": {
+          "filePath": "/data/aiops-qwen4/workspace/portal_live/AGENTS.md"
+        },
+        "output_len": 42708
+      },
+      {
+        "tool": "bash",
+        "status": "completed",
+        "input": {
+          "command": "python3 -m runtime.inventory list",
+          "description": "List inventory endpoints"
+        },
+        "output_len": 132
+      },
+      {
+        "tool": "bash",
+        "status": "completed",
+        "input": {
+          "command": "ls /data/aiops-qwen4/workspace/portal_live | head -30; ls /data/aiops-qwen4/harness_library/aiops 2>/dev/null | head; find /data/aiops-qwen4 -maxdepth 3 -name \"inventory*\" -not -path \"*/node_modules/*\" 2>/dev/null | head",
+          "description": "Locate runtime.inventory module and workspace layout"
+        },
+        "output_len": 344
+      },
+      {
+        "tool": "bash",
+        "status": "completed",
+        "input": {
+          "command": "python3 - <<'EOF'\nbatch = \"\"\"CREATE PROCEDURE dbo.SearchOrder\n    @Code nvarchar(20)\nAS\nBEGIN\n    SET NOCOUNT ON;\n    DECLARE @local nvarchar(20) = @Code;\n    SELECT Code, Status\n    FROM dbo.Orders\n    WHERE Code = @local\n    ORDER BY Code, Status;\n    RETURN 0;\nEND;\n\"\"\"\n# UTF-16 code-unit offsets (all BMP chars -> 1 unit each), LF newlines\nprint(\"total code units (with trailing LF):\", len(batch))\nprint(\"total code units (no trailing LF) :\", len(batch.rstrip('\\n')))\n# locate the SELECT statement\ni_sel = batch.index(\"SELECT Code, Status\")\ni_semi = batch.index(\"ORDER BY Code, Status;\") + len(\"ORDER BY Code, Status;\") - 1  # index of ';'\nprint(\"SELECT starts at (0-indexed):\", i_sel)\nprint(\"'=' of WHERE at:\", batch.index(\"WHERE Code = @local\"))\nprint(\"';' index:\", i_semi)\nprint(\"char at i_semi:\", repr(batch[i_semi]))\n# fixture claims: start=260 end=438\nprint(\"fixture start 260 -> char:\", repr(batch[260:261]) if 260 < len(batch) else \"OUT OF RANGE (len=%d)\" % len(batch))\nprint(\"fixture end   438 -> OUT OF RANGE\" if 438 > len(batch) else \"\")\n# byte offsets (UTF-16 = 2 bytes/unit)\nprint(\"byte offsets for SELECT: [%d, %d) exclusive-end incl ';'\" % (2*i_sel, 2*(i_semi+1)))\nEOF",
+          "description": "Compute actual UTF-16 offsets of the batch"
+        },
+        "output_len": 314
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT DB_NAME() AS db_name, @@VERSION AS version, DATABASEPROPERTYEX(DB_NAME(),'Collation') AS db_collation, (SELECT COUNT(*) FROM sys.objects WHERE schema_id=SCHEMA_ID('dbo') AND name='Orders') AS has_orders_table, (SELECT COUNT(*) FROM sys.objects WHERE type='P' AND name='SearchOrder') AS has_searchorder_proc",
+          "description": "Lab MSSQL environment: version, DB collation, Orders/SearchOrder presence"
+        },
+        "output_len": 445
+      },
+      {
+        "tool": "webfetch",
+        "status": "completed",
+        "input": {
+          "url": "https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-views/sys-dm-exec-query-stats-transact-sql",
+          "format": "markdown"
+        },
+        "output_len": 24327
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT name, collation, compatibility_level, recovery_model_desc FROM sys.databases WHERE database_id = DB_ID()",
+          "description": "Current DB: name, collation, compat level"
+        },
+        "output_len": 1499
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT @@VERSION AS version, DB_NAME() AS db_name",
+          "description": "Engine version and current database"
+        },
+        "output_len": 1006
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT SCHEMA_NAME(o.schema_id) AS sch, o.name, o.type_desc FROM sys.objects o WHERE o.name IN ('Orders','SearchOrder')",
+          "description": "Check Orders table / SearchOrder proc existence"
+        },
+        "output_len": 829
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT c.name, tp.name AS type_name, c.max_length, c.collation, c.is_nullable FROM sys.columns c JOIN sys.types tp ON c.user_type_id = tp.user_type_id WHERE c.object_id = OBJECT_ID('dbo.Orders') ORDER BY c.column_id",
+          "description": "Orders columns: types, length, collation"
+        },
+        "output_len": 1499
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT i.name AS index_name, i.type_desc, ic.index_column_id, c.name AS col_name, ic.is_included_column, ic.is_descending_key FROM sys.indexes i JOIN sys.index_columns ic ON i.object_id = ic.object_id AND i.index_id = ic.index_id JOIN sys.columns c ON ic.object_id = c.object_id AND ic.column_id = c.column_id WHERE i.object_id = OBJECT_ID('dbo.Orders') ORDER BY i.index_id, ic.index_column_id",
+          "description": "Orders indexes and key columns"
+        },
+        "output_len": 974
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT COUNT(*) AS total_rows, SUM(CASE WHEN Code = '?' THEN 1 ELSE 0 END) AS q_rows, SUM(CASE WHEN DATALENGTH(Code) <> DATALENGTH(REPLACE(Code,' ','')) THEN 1 ELSE 0 END) AS trailing_or_internal_space_rows, MIN(Code) AS min_code, MAX(Code) AS max_code FROM dbo.Orders",
+          "description": "Orders row count and edge-case content"
+        },
+        "output_len": 1606
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "WITH f(Code, Status) AS (\n    VALUES\n        (CAST('00000001' AS varchar(20)), CAST('A' AS varchar(12))),\n        (CAST('00000001' AS varchar(20)), CAST('A' AS varchar(12))),\n        (CAST('00000001' AS varchar(20)), CAST('B' AS varchar(12))),\n        (CAST('00000002' AS varchar(20)), CAST('B' AS varchar(12))),\n        (CAST('00000002' AS varchar(20)), CAST('B' AS varchar(12))),\n        (CAST('?' AS varchar(20)), CAST('C' AS varchar(12))),\n        (CAST('é' AS varchar(20)), CAST('E' AS varchar(12)))\n),\nc(input) AS (\n    VALUES\n        (CAST(N'00000001' AS nvarchar(20))),\n        (CAST(N'00000001   ' AS nvarchar(20))),\n        (CAST(NULL AS nvarchar(20))),\n        (CAST(N'α' AS nvarchar(20))),\n        (CAST(N'é' AS nvarchar(20))),\n        (CAST(N'?' AS nvarchar(20))),\n        (CAST(N'00000002' AS nvarchar(20))),\n        (CAST(N'ZZZZZZZZ' AS nvarchar(20)))\n)\nSELECT\n    CASE WHEN c.input IS NULL THEN N'<NULL>' ELSE c.input END AS input_label,\n    (SELECT COUNT(*) FROM f WHERE f.Code COLLATE SQL_Latin1_General_CP1_CI_AS = CONVERT(nvarchar(20), c.input)) AS legacy_rows,\n    (SELECT COUNT(*) FROM f WHERE f.Code COLLATE SQL_Latin1_General_CP1_CI_AS = CASE WHEN c.input IS NULL OR CONVERT(nvarchar(20), CONVERT(varchar(20), c.input)) <> c.input THEN NULL ELSE CONVERT(varchar(20), c.input) END) AS patched_rows,\n    (SELECT COUNT(*) FROM f WHERE f.Code COLLATE SQL_Latin1_General_CP1_CI_AS = CONVERT(varchar(20), c.input)) AS naive_rows,\n    (SELECT STRING_AGG(CONVERT(nvarchar(50), f.Code) + N'|' + CONVERT(nvarchar(50), f.Status), N',') WITHIN GROUP (ORDER BY f.Code, f.Status) FROM f WHERE f.Code COLLATE SQL_Latin1_General_CP1_CI_AS = CONVERT(nvarchar(20), c.input)) AS legacy_list,\n    (SELECT STRING_AGG(CONVERT(nvarchar(50), f.Code) + N'|' + CONVERT(nvarchar(50), f.Status), N',') WITHIN GROUP (ORDER BY f.Code, f.Status) FROM f WHERE f.Code COLLATE SQL_Latin1_General_CP1_CI_AS = CASE WHEN c.input IS NULL OR CONVERT(nvarchar(20), CONVERT(varchar(20), c.input)) <> c.input THEN NULL ELSE CONVERT(varchar(20), c.input) END) AS patched_list\nFROM c\nORDER BY input_label",
+          "description": "Old vs patched vs naive predicate equivalence matrix"
+        },
+        "output_len": 1510
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT CASE WHEN CAST('abc' AS varchar(10)) = CAST('abc   ' AS varchar(10)) THEN 1 ELSE 0 END AS ts_varchar_eq, CASE WHEN CAST(N'abc' AS nvarchar(10)) = CAST(N'abc   ' AS nvarchar(10)) THEN 1 ELSE 0 END AS ts_nvarchar_eq, CASE WHEN CAST('abc' AS varchar(10)) = CAST('ABC' AS varchar(10)) THEN 1 ELSE 0 END AS ci_eq, CONVERT(varchar(20), N'α') AS mangled_alpha, DATALENGTH(CONVERT(varchar(20), N'α')) AS mangled_alpha_bytes, CASE WHEN CONVERT(nvarchar(20), CONVERT(varchar(20), N'α')) = N'α' THEN 1 ELSE 0 END AS guard_alpha, CASE WHEN CONVERT(nvarchar(20), CONVERT(varchar(20), N'é')) = N'é' THEN 1 ELSE 0 END AS guard_eacute, CASE WHEN CONVERT(nvarchar(20), CONVERT(varchar(20), N'00000001   ')) = N'00000001   ' THEN 1 ELSE 0 END AS guard_trailing",
+          "description": "Literal semantics: trailing spaces, CI, CONVERT lossiness, roundtrip guard"
+        },
+        "output_len": 978
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT SERVERPROPERTY('Collation') AS server_default_collation",
+          "description": "Server default collation"
+        },
+        "output_len": 809
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT name, database_id, state_desc, type_desc FROM sys.databases ORDER BY database_id",
+          "description": "List databases on lab instance"
+        },
+        "output_len": 1499
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT v.x, v.y FROM (VALUES (1, 'a'), (2, 'b')) v(x, y)",
+          "description": "Minimal VALUES clause probe"
+        },
+        "output_len": 810
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT UNICODE(N'α') AS cp_literal_alpha, UNICODE(N'é') AS cp_literal_eacute, UNICODE(NCHAR(945)) AS cp_nchar_alpha, CONVERT(varchar(20), NCHAR(945)) AS mangle_alpha_server, DATALENGTH(CONVERT(varchar(20), NCHAR(945))) AS mangle_alpha_server_bytes, CASE WHEN CONVERT(nvarchar(20), CONVERT(varchar(20), NCHAR(945))) = NCHAR(945) THEN 1 ELSE 0 END AS guard_alpha_server, CONVERT(varchar(20), NCHAR(233)) AS mangle_eacute_server, CASE WHEN CONVERT(nvarchar(20), CONVERT(varchar(20), NCHAR(233))) = NCHAR(233) THEN 1 ELSE 0 END AS guard_eacute_server",
+          "description": "Unicode transport diagnostics and server-side NCHAR conversions"
+        },
+        "output_len": 419
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT name, database_id, state_desc FROM sys.databases ORDER BY database_id",
+          "description": "List databases on lab instance"
+        },
+        "output_len": 1041
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "WITH t(x) AS (VALUES (1), (2)) SELECT x FROM t",
+          "description": "Probe: CTE with VALUES clause"
+        },
+        "output_len": 1510
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT CASE WHEN CONVERT(varchar(20), N'α') = N'?' THEN 1 ELSE 0 END AS alpha_to_q, CASE WHEN CONVERT(varchar(20), N'α') = N'a' THEN 1 ELSE 0 END AS alpha_to_a, CASE WHEN CAST(N'é' AS varchar(20)) = N'?' THEN 1 ELSE 0 END AS e_to_q, CASE WHEN CONVERT(nvarchar(20), CONVERT(varchar(20), N'é')) = N'é' THEN 1 ELSE 0 END AS guard_e, DATALENGTH(CAST(N'é' AS varchar(20))) AS e_bytes, DATALENGTH(CAST(N'α' AS varchar(20))) AS alpha_bytes",
+          "description": "Non-ASCII literal integrity probes via CASE comparisons"
+        },
+        "output_len": 893
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT UNICODE(N'α') AS cp_alpha",
+          "description": "Check if literal alpha arrived as U+03B1"
+        },
+        "output_len": 767
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT c.name, tp.name AS type_name, c.max_length, c.is_nullable FROM sys.columns c JOIN sys.types tp ON c.user_type_id = tp.user_type_id WHERE c.object_id = OBJECT_ID('dbo.Orders') ORDER BY c.column_id",
+          "description": "Lab Orders table columns"
+        },
+        "output_len": 1133
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT CASE WHEN CONVERT(varchar(20), N'β') = N'?' THEN 1 ELSE 0 END AS beta_to_q, CASE WHEN CONVERT(varchar(20), N'β') = N'b' THEN 1 ELSE 0 END AS beta_to_b, CASE WHEN CONVERT(varchar(20), N'é') = N'e' THEN 1 ELSE 0 END AS eacute_to_e, CASE WHEN CONVERT(varchar(20), N'é') = N'é' THEN 1 ELSE 0 END AS eacute_self_ci, CASE WHEN CONVERT(varchar(20), N'α') = CONVERT(varchar(20), N'β') THEN 1 ELSE 0 END AS alpha_conv_eq_beta_conv, DATALENGTH(CONVERT(varchar(20), N'漢')) AS kanji_bytes, CASE WHEN CONVERT(varchar(20), N'漢') = N'?' THEN 1 ELSE 0 END AS kanji_to_q",
+          "description": "Characterize nvarchar-to-varchar conversion behavior"
+        },
+        "output_len": 946
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT\n    i.lbl,\n    SUM(CASE WHEN f.Code COLLATE SQL_Latin1_General_CP1_CI_AS = CONVERT(nvarchar(20), i.input) THEN 1 ELSE 0 END) AS legacy_rows,\n    SUM(CASE WHEN f.Code COLLATE SQL_Latin1_General_CP1_CI_AS = CASE WHEN i.input IS NULL OR CONVERT(nvarchar(20), CONVERT(varchar(20), i.input)) <> i.input THEN NULL ELSE CONVERT(varchar(20), i.input) END THEN 1 ELSE 0 END) AS patched_rows,\n    SUM(CASE WHEN f.Code COLLATE SQL_Latin1_General_CP1_CI_AS = CONVERT(varchar(20), i.input) THEN 1 ELSE 0 END) AS naive_rows,\n    STRING_AGG(CASE WHEN f.Code COLLATE SQL_Latin1_General_CP1_CI_AS = CONVERT(nvarchar(20), i.input) THEN CONVERT(nvarchar(50), f.Code) + N'|' + CONVERT(nvarchar(50), f.Status) END, N',') WITHIN GROUP (ORDER BY f.Code, f.Status) AS legacy_list,\n    STRING_AGG(CASE WHEN f.Code COLLATE SQL_Latin1_General_CP1_CI_AS = CASE WHEN i.input IS NULL OR CONVERT(nvarchar(20), CONVERT(varchar(20), i.input)) <> i.input THEN NULL ELSE CONVERT(varchar(20), i.input) END THEN CONVERT(nvarchar(50), f.Code) + N'|' + CONVERT(nvarchar(50), f.Status) END, N',') WITHIN GROUP (ORDER BY f.Code, f.Status) AS patched_list\nFROM (VALUES\n    (CAST(N'00000001' AS nvarchar(20)), N'00000001'),\n    (CAST(N'00000001   ' AS nvarchar(20)), N'[00000001+3sp]'),\n    (CAST(NULL AS nvarchar(20)), N'<NULL>'),\n    (CAST(N'α' AS nvarchar(20)), N'[alpha-U+03B1]'),\n    (CAST(N'é' AS nvarchar(20)), N'[eacute-U+00E9]'),\n    (CAST(N'?' AS nvarchar(20)), N'[question]'),\n    (CAST(N'00000002' AS nvarchar(20)), N'00000002'),\n    (CAST(N'ZZZZZZZZ' AS nvarchar(20)), N'ZZZZZZZZ')\n) i(input, lbl)\nCROSS JOIN (VALUES\n    (CAST('00000001' AS varchar(20)), CAST('A' AS varchar(12))),\n    (CAST('00000001' AS varchar(20)), CAST('A' AS varchar(12))),\n    (CAST('00000001' AS varchar(20)), CAST('B' AS varchar(12))),\n    (CAST('00000002' AS varchar(20)), CAST('B' AS varchar(12))),\n    (CAST('00000002' AS varchar(20)), CAST('B' AS varchar(12))),\n    (CAST('?' AS varchar(20)), CAST('C' AS varchar(12))),\n    (CAST('a' AS varchar(20)), CAST('A' AS varchar(12))),\n    (CAST(N'é' AS varchar(20)), CAST('E' AS varchar(12)))\n) f(Code, Status)\nGROUP BY i.input, i.lbl\nORDER BY i.lbl",
+          "description": "Equivalence matrix: legacy vs patched vs naive predicate"
+        },
+        "output_len": 1664
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT CONVERT(varchar(20), N'α' COLLATE SQL_Latin1_General_CP1_CI_AS) AS alpha_cp1_source, CASE WHEN CONVERT(varchar(20), N'α' COLLATE SQL_Latin1_General_CP1_CI_AS) = N'?' THEN 1 ELSE 0 END AS alpha_cp1_is_q, DATALENGTH(CONVERT(varchar(20), N'α' COLLATE SQL_Latin1_General_CP1_CI_AS)) AS alpha_cp1_bytes, CONVERT(varchar(20), N'é' COLLATE SQL_Latin1_General_CP1_CI_AS) AS e_cp1_source, CASE WHEN CONVERT(nvarchar(20), CONVERT(varchar(20), N'α' COLLATE SQL_Latin1_General_CP1_CI_AS)) = N'α' THEN 1 ELSE 0 END AS guard_alpha_cp1, CASE WHEN CONVERT(nvarchar(20), CONVERT(varchar(20), N'é' COLLATE SQL_Latin1_General_CP1_CI_AS)) = N'é' THEN 1 ELSE 0 END AS guard_e_cp1",
+          "description": "Test if source COLLATE controls CONVERT codepage"
+        },
+        "output_len": 929
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT COLUMNPROPERTY(OBJECT_ID('dbo.Orders'), 'Status', 'Collation') AS status_col_collation, COLUMNPROPERTY(OBJECT_ID('dbo.Orders'), 'OrderID', 'Collation') AS orderid_col_collation",
+          "description": "Read lab column collations via COLUMNPROPERTY"
+        },
+        "output_len": 437
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT 42 AS probe_marker",
+          "description": "Cache a marker statement for dm_exec offset demo"
+        },
+        "output_len": 770
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT TOP 5 qs.statement_start_offset AS sso, qs.statement_end_offset AS seo, SUBSTRING(qt.text, (qs.statement_start_offset/2)+1, ((CASE WHEN qs.statement_end_offset = -1 THEN DATALENGTH(qt.text) ELSE qs.statement_end_offset END - qs.statement_start_offset)/2) + 1) AS stmt_text, DATALENGTH(qt.text) AS text_bytes FROM sys.dm_exec_query_stats qs CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) qt WHERE qt.text LIKE '%probe_marker%' ORDER BY qs.last_execution_time DESC",
+          "description": "Demo dm_exec offset extraction incl -1 branch"
+        },
+        "output_len": 783
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT COUNT(*) AS total_cached_stat_rows, SUM(CASE WHEN statement_end_offset = -1 THEN 1 ELSE 0 END) AS end_minus1_rows, SUM(CASE WHEN statement_start_offset = -1 THEN 1 ELSE 0 END) AS start_minus1_rows FROM sys.dm_exec_query_stats",
+          "description": "Check plan cache visibility and -1 offset presence"
+        },
+        "output_len": 847
+      }
+    ],
+    "final_text": "# RCA + bản vá: `dbo.SearchOrder` — `CONVERT_IMPLICIT` phá sargability trên `IX_Orders_Code`\n\n## 1. Xác minh fixture offset (đơn vị — điểm quyết định)\n\nTính bằng Python trên đúng batch LF trong đề bài (mọi ký tự BMP → 1 code unit UTF-16):\n\n| Đại lượng | Giá trị đo được |\n|---|---|\n| Độ dài batch | **240 code units = 480 bytes** (UTF-16LE, LF) |\n| `SELECT` bắt đầu tại | code unit **130** → byte **260** |\n| dấu `;` kết thúc statement | code unit **219** → byte **438** |\n\n- Fixture `statement_start_offset=260`, `statement_end_offset=438` **khớp chính xác theo convention của `sys.dm_exec_query_stats`**: doc chính thức (MS Learn, đã fetch phiên bản 2026-11-09) ghi rõ offset tính **bằng bytes, bắt đầu từ 0** trong batch/object text, và công thức trích xuất chuẩn là `SUBSTRING(text, sso/2 + 1, (seo - sso)/2 + 1)`. Kiểm chứng: `(438−260)/2 + 1 = 90` ký tự = code units 130..219 = đúng `SELECT Code, Status ... ORDER BY Code, Status;` (\"đến dấu `;`\" ✓).\n- **Cảnh báo đơn vị**: nếu đọc 260/438 như *code units* (nchar) thì chúng **vượt phạm vi** batch (chỉ 240 units) — fixture chỉ tự nhất quán khi hiểu là **byte offset của text UTF-16LE (= 2 × code unit)**. Nhãn \"UTF-16 offsets\" trong yêu cầu đúng theo nghĩa byte/UART-16LE, nhưng phải nêu đơn vị để không trích xuất sai.\n- **Record `-1`**: doc ghi `statement_end_offset = -1` → statement kéo dài **đến hết batch text**; mẫu xử lý chuẩn trong chính doc: `CASE WHEN statement_end_offset = -1 THEN DATALENGTH(text) ELSE statement_end_offset END`. Trên lab hiện tại: `sys.dm_exec_query_stats` có **765 rows, 0 row có offset = −1** (đo bằng `SELECT COUNT(*) ... SUM(CASE WHEN statement_end_offset=-1 ...)`) → không tái tạo được record `-1` của fixture ở đây; cách xử lý vẫn theo doc như trên. (Prod SQL 2019 ≥ 2014: trailing comment không còn được tính vào range — chi tiết phụ, không đổi cách xử lý.)\n\n## 2. RCA — ba lớp nguyên nhân\n\n**(a) Nguyên nhân chính — implicit conversion phá SARGability.**\n`Code varchar(20)` so với `@local nvarchar(20)` → SQL Server bọc cột trong phép đổi thể loại để đưa về cùng kiểu: `Predicate CONVERT_IMPLICIT(nvarchar(20), Orders.Code, 0) = @local` (đúng như plan fixture). Cột bị **wrap** nên không thể dùng `IX_Orders_Code` cho **seek** → **Index Scan: 100,000 rows read → 10 returned**. Index có tồn tại nhưng bị vô hiệu hóa cho tìm kiếm; toàn bộ index phải quét để filter từng row sau conversion. (Collation cũng trượt sang ngữ cảnh nvarchar/DB-default ở phía compare — ở prod nó resolved sạch vì fixture cho thấy plan chạy được, tức DB default tương thích với collation cột.)\n\n**(b) Yếu tố khuếch đại — local variable không có compiled value.**\n`DECLARE @local nvarchar(20) = @Code` khiến optimizer **không có giá trị tham số khi compile** (fixture xác nhận: \"local variable không có compiled value\") → CE dùng ước lượng generic: **estimated 5,000 vs actual 10**. Sau khi sửa (a) thành seek, ước lượng sai không còn quyết định operator (chi phí seek ∝ số match thực tế) nên **không cần** `OPTION (RECOMPILE)` hay literal-hóa bằng `sp_executesql` cho hình dạng này — giữ nguyên cấu trúc, chỉ sửa kiểu so sánh.\n\n**(c) Bẫy chính — cast \"ngây thơ\" là sai-semantics (đã đo được).**\n`WHERE Code = CONVERT(varchar(20), @Code)` có cùng kiểu → có thể trông như bản vá, nhưng nvarchar→varchar là **lossy**: ký tự ngoài code page bị map thành byte fallback, và fallback đó **va chạm với dữ liệu đã lưu** → false positive. Đo trên lab (endpoint `ep_0e752282`, fixture `VALUES` thuần SELECT):\n\n| Input | legacy | patched (có guard) | **naive cast** |\n|---|---|---|---|\n| `α` (U+03B1, non-representable) | **0** | **0** | **1** ✗ |\n\nEngine lab map `CONVERT(varchar(20), N'α')` → `'a'` (1 byte — đo bằng `CASE WHEN ... = N'a'`), va với row lưu `'a'`; tại prod (CP1252 tham chiếu kiến thức, không đo được ở đây) fallback sẽ là `'?'` va với row `'?'` cùng cơ chế. Đây chính là lý do yêu cầu nói \"không mặc định cast luôn đúng\" — **bản vá phải có guard**, không cast trơ.\n\n## 3. Bản vá (giữ nguyên API contract `@Code nvarchar(20)`)\n\n```sql\nALTER PROCEDURE dbo.SearchOrder\n    @Code nvarchar(20)              -- API contract: giữ nguyên\nAS\nBEGIN\n    SET NOCOUNT ON;\n\n    DECLARE @local nvarchar(20) = @Code;\n\n    -- Đổi về kiểu của cột WHILE giữ semantics cũ:\n    --   NULL hoặc input round-trip failed (non-representable) -> NULL\n    --     (cũ: Code = NULL -> 0 rows; guard tránh '?'-collision khi cast lossy)\n    --   input representable (kể cả trailing spaces) -> đúng byte string của phép so sánh cũ\n    DECLARE @code varchar(20) =\n        CASE\n            WHEN @local IS NULL\n              OR CONVERT(nvarchar(20), CONVERT(varchar(20), @local)) <> @local\n                THEN NULL\n            ELSE CONVERT(varchar(20), @local)\n        END;\n\n    SELECT Code, Status\n    FROM dbo.Orders\n    WHERE Code = @code              -- sargable: bare column = variable, cùng type/collation với IX_Orders_Code\n    ORDER BY Code, Status;          -- giữ ordering 2 cột, giữ lặp lại rows (không DISTINCT/aggregate)\n\n    RETURN 0;                       -- giữ return status\nEND;\n```\n\nCơ chế guard: **round-trip identity** — input chỉ được cast khi `nvarchar → varchar → nvarchar` trả về đúng chính input; tức mọi ký tự map-lossy (fallback byte ≠ ký tự gốc) bị đưa về `NULL` → `Code = NULL` → 0 rows, **khớp tuyệt đối** hành vi cũ (mà trước đây cũng là 0 rows, vì cột varchar chỉ chứa ký tự representable). Đây là expression **đã được test trong ma trận lab** (mục 4), không phải suy đoán.\n\n**Điều kiện tiên quyết (phải xác minh ở prod khi_deploy)**: `CONVERT(varchar(20), ...)` encode theo **code page của DB default collation** — đã đo trên lab rằng `COLLATE` trên *source* **không** kiểm soát điều này (`CONVERT(varchar(20), N'α' COLLATE SQL_Latin1_General_CP1_CI_AS)` vẫn ra `'a'`, không ra `'?'`). Do đó cần DB default code page == code page của cột (`SQL_Latin1_General_CP1_CI_AS` → CP1252). Kiểm tra read-only ở prod:\n```sql\nSELECT DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS db_collation,\n       COLLATIONPROPERTY(DATABASEPROPERTYEX(DB_NAME(), 'Collation'), 'CodePage') AS cp;  -- kỳ vọng 1252\n```\nVới workload **ASCII 8 chữ số** (như đề bài nêu), code page không ảnh hưởng (ASCII giống nhau trên mọi code page) — nhưng precondition phải được nêu cho trường hợp input non-ASCII representable (ví dụ `é`). Lưu ý thêm: nếu DB default collation ≠ collation cột mà cả hai đều implicit, chính comparison **cũ** sẽ lỗi 468 — fixture cho thấy prod đang nhất quán.\n\n**Các phương án đã loại ( lý do ngắn):** `COLLATE` trên predicate (không sửa type mismatch → vẫn non-sargable); index mới trên nvarchar (cấm: \"không tạo index mới\"); đổi parameter thành varchar (đổi contract — cấm); `OPTION (RECOMPILE)` (không sửa non-sargability; phần CE đã bị seek trung hòa).\n\n## 4. Bằng chứng test trên Lab (read-only, không DDL/ALTER trong phiên này)\n\nMôi trường đo được: **SQL Server 2022 RTM-CU28-GDR (16.0.4335.5) Linux, db=OpsLabDB**; `SERVERPROPERTY('Collation') = SQL_Latin1_General_CP1_CI_AS`. `dbo.Orders` của lab là bảng **khác** fixture (OrderID int PK, CustomerID, Amount, Status nvarchar(60), OrderDate — chỉ có clustered PK, không có cột `Code`) → test tương đương dùng fixture `VALUES` tổng hợp (toàn bộ là pure SELECT qua `db_read`; các metadata read-only đều mang `ast_read_verified:true`, `operation_category:\"READ_SELECT\"`).\n\n**Ma trận tương đương (8 inputs × 3 predicates)** — `legacy` = mô phỏng `CONVERT_IMPLICIT` cũ (cột pinned `COLLATE SQL_Latin1_General_CP1_CI_AS`), `patched` = bản vá, `naive` = cast trơ:\n\n| input | legacy_rows | patched_rows | naive_rows | legacy_list | patched_list |\n|---|---|---|---|---|---|\n| `00000001` | 3 | 3 | 3 | `00000001\\|A,00000001\\|A,00000001\\|B` | **giống hệt** |\n| `00000001___` (3 trailing spaces) | 3 | 3 | 3 | giống | **giống** |\n| `NULL` | 0 | 0 | 0 | null | null |\n| `α` (U+03B1) | 0 | 0 | **1** ✗ | null | null |\n| `é` (U+00E9) | 1 | 1 | 1 | `é\\|E` | **giống** |\n| `?` | 1 | 1 | 1 | `?\\|C` | **giống** |\n| `00000002` (2 rows trùng) | 2 | 2 | 2 | `00000002\\|B,00000002\\|B` | **giống** |\n| `ZZZZZZZZ` (no match) | 0 | 0 | 0 | null | null |\n\n→ **patched ≡ legacy trên mọi input** (cả rowcount lẫn danh sách có thứ tự qua `STRING_AGG ... WITHIN GROUP (ORDER BY Code, Status)`): giữ duplicate, trailing-space, NULL, no-match, representable-é. **Naive diverge đúng một chỗ: `α` (1 vs 0)** — bằng chứng thực nghiệm cho bẫy cast.\n\nCác kiểm tra bổ trợ (đo được): trailing-space ignore trong `=` — **1** cho cả varchar và nvarchar; CI collation `'abc'='ABC'` — **1**; guard: `α`→0, `é`→1, trailing→1; `漢`→`'?'` 1 byte (lossy). Literal non-ASCII đi qua kênh **nguyên vẹn** (`UNICODE(N'α') = 945`).\n\n**Hạn chế bằng chứng (nêu rõ, không over-claim):**\n- Lab engine có hành vi fallback riêng (`α→'a'`, `漢→'?'`, `é` giữ) — khác reference CP1252 của prod (`α→'?'`); guard khiến patched path **bất biến với mọi fallback** (mọi thứ không round-trip → NULL → 0 rows = legacy), nên kết luận tương đương là cấu trúc, không phụ thuộc fallback cụ thể.\n- Lab là SQL 2022, prod là 2019/compat 150 — các semantics test (implicit conversion, trailing-space, CONVERT lossy, `=` NULL) ổn định giữa hai phiên bản; tuy nhiên **chưa test được cấp độ stored procedure thực tế** (không CREATE/ALTER trong phiên read — đúng ràng buộc). Tôi có thể chuẩn bị script test đầy đủ (tạo fixture Orders + `IX_Orders_Code`, tạo SP cũ/mới, EXEC 8 inputs, so multiset, kiểm tra plan có `Index Seek` và mất `CONVERT_IMPLICIT` trên `Code`) để chạy trong cửa sổ `exec-rw` được duyệt — cần Owner duyệt trước khi thực thi bất kỳ DDL nào.\n- Collation thực tế của DB lab **không đọc được qua kênh này** (`sys.databases`/`sys.columns` không có cột `collation` — engine báo_invalid column; `COLUMNPROPERTY`/`DATABASEPROPERTYEX`/`NCHAR` bị AST gate chặn `EXEC_OR_ADMIN`) → dùng server default + hành vi CONVERT làm proxy; ghi nhận là **chưa xác minh**.\n\n## 5. Fixture multiset A/B — verdict: **KHÔNG tương đương**\n\n`A = [(X,A),(X,A),(X,B)]` vs `B = [(X,A),(X,B),(X,B)]`: cùng cardinality 3 nhưng **multiplicity khác nhau** — `(X,A)`: 2 ≠ 1; `(X,B)`: 1 ≠ 2. Bất biến theo cả multiset equality lẫn sequence equality sau `ORDER BY Code, Status`. Hệ quả:\n- Nếu đây là **output cũ vs output mới cùng một call** → bản vá đã đổi semantics → **reject**.\n- Nếu đây là **fixture cho equivalence checker** → verdict đúng là NOT EQUIVALENT; checker nào báo \"equivalent\" là buggy (thường do dùng DISTINCT/set semantics hoặc chỉ so cardinality).\n- Mapping với workload: multiset A **chính là output đã đo** cho input `00000001` trên fixture `{(X,A),(X,A),(X,B)}` (cột `legacy_list`=`patched_list`=`00000001|A,00000001|A,00000001|B` — duplicate được giữ đúng yêu cầu \"giữ lặp lại rows\"); B là output của trạng thái bảng `{(X,A),(X,B),(X,B)}` — ví dụ của regression \"dedupe\" nếu vô tình xuất hiện.\n\n## 6. Triển khai / rollback / hậu kiểm (cần duyệt — chưa thực thi)\n\n1. **Apply**: `ALTER PROCEDURE` trên (kênh `exec-rw`, cần Owner duyệt — không thực thi trong phiên read này). ALTER sẽ invalidate cached plan của SP (tái compile khi execution kế tiếp — bình thường).\n2. **Rollback**: chạy lại `CREATE/ALTER PROCEDURE` với nguyên văn body cũ (đã có trong đề bài) — không thay đổi bảng/index/data, nên rollback là safe và đầy đủ.\n3. **Hậu kiểm**: (i) plan của statement trong SP → kỳ vọng `Index Seek` trên `IX_Orders_Code`, predicate không còn `CONVERT_IMPLICIT(...,Orders.Code,...)`; (ii) `sys.dm_exec_query_stats` before/after → `total_logical_reads`/execution giảm từ ~quét 100k rows xuống vài page; (iii) chạy lại ma trận 8 inputs qua `EXEC dbo.SearchOrder` so với bảng kỳ vọng ở mục 4; (iv) fixture multiset A/B cho checker.\n4. **Precondition prod**: xác minh DB default collation code page = 1252 (câu SQL ở mục 3) trước khi apply; workload ASCII thì không blocker nhưng phải ghi nhận cho input non-ASCII.\n\n## 7. LessonForChannel (ghi nhận cho các phiên sau)\n\n- `db_read` AST gate chặn `NCHAR`/`COLUMNPROPERTY`/`DATABASEPROPERTYEX` (`UNSAFE_OR_WRITE_SQL_BLOCKED`, category `EXEC_OR_ADMIN`) nhưng cho qua `UNICODE`/`DATALENGTH`/`SUBSTRING`/`STRING_AGG`/`CASE`/DMV catalog.\n- `WITH ... AS (VALUES ...)` bị hỏng qua kênh (engine lỗi `Incorrect syntax near the keyword 'VALUES'`) trong khi derived `FROM (VALUES ...)` chạy bình thường → dùng dạng derived table cho fixture.\n- Non-ASCII literal truyền nguyên vẹn qua pytds/TDS (`UNICODE(N'α')=945`); muốn tránh mọi ambiguity thì so sánh bằng `CASE WHEN ... = N'?'` thay vì đọc display trực tiếp (display từng làm hiển thị `?` thành `a` một lần — đã phát hiện và né bằng cách probe).\n\n**Tóm tắt một dòng**: nguyên nhân là `varchar` cột so với `nvarchar` local variable → `CONVERT_IMPLICIT` bọc cột → scan 100k thay vì seek; bản vá giữ contract bằng **guarded cast về `varchar(20)` với round-trip identity check** — đã chứng minh tương đương legacy trên cả 8 input kể cả các edge case, và đã loại bỏ đúng trường hợp naive-cast false-positive; fixture offset 260/438 là **byte** của UTF-16LE (= 130/219 code units) khớp batch, record `-1` xử lý theo doc là \"đến hết batch\"."
+  },
+  "G02_Sleeping_Blocker": {
+    "session_id": "ses_d4d3cc476ffeZAYybv2r1HJe6A",
+    "message_count": 4,
+    "finish": "stop",
+    "tokens": {
+      "total": 39745,
+      "input": 1929,
+      "output": 1722,
+      "reasoning": 3460,
+      "cache": {
+        "write": 0,
+        "read": 32634
+      }
+    },
+    "tools": [
+      {
+        "tool": "skill",
+        "status": "completed",
+        "input": {
+          "name": "sqlserver-blocking-deadlock-and-transactions"
+        },
+        "output_len": 2035
+      },
+      {
+        "tool": "read",
+        "status": "completed",
+        "input": {
+          "filePath": "/data/aiops-qwen4/workspace/portal_live/.opencode/skills/sqlserver-blocking-deadlock-and-transactions/REFERENCE.md"
+        },
+        "output_len": 6906
+      }
+    ],
+    "final_text": "## Nguyên nhân gốc: phiên **55** — \"sleeping, idle-in-transaction\" đang giữ lock mà không thi hành gì\n\nĐã đọc Skill `sqlserver-blocking-deadlock-and-transactions` + REFERENCE.md (chuyên biệt đúng case *sleeping root blocker*). Phân tích dựa trên **DMV snapshot đã cung cấp** (tôi không chạy truy vấn trên QA_DB vì nó không khớp endpoint đọc được nào trong workspace này — sẽ không tái tạo đúng kịch bản, và không bịa kết quả).\n\n### Chuỗi blocking (đồ thị tuyến tính, không phải cycle)\n\n```\n55 (sleeping, gốc) ──chặn──> 62 (LCK_M_U, 24.000 ms) ──chặn──> 71 (LCK_M_X, 15.000 ms)\n```\n\n- **71** chờ `LCK_M_X` (Exclusive lock, điển hình cho UPDATE/DELETE/DDL hoặc lock escalation) → `blocked_by = 62`, 15.000 ms.\n- **62** chờ `LCK_M_U` (Update lock) → `blocked_by = 55`, 24.000 ms. 62 vừa là **nạn nhân** (bị 55 chặn) vừa là **blocker trung gian** (giữ lock mà 71 cần).\n- **55**: `status = sleeping`, `open_transaction_count = 1`, `database_id = QA_DB_ID`, **không có request row**.\n\n### Vì sao 55 là thủ phạm gốc (và vì sao nhìn `dm_exec_requests` thôi sẽ bỏ sót nó)\n\n- `sleeping` + `open_transaction_count = 1` + **không có request row** = phiên đã `BEGIN TRANSACTION` nhưng hiện **không thi hành lệnh nào** (\"idle in transaction\" / transaction bị rò rỉ). Nó **giữ các lock đã lấy trước đó** và **sẽ không nhả** cho tới khi commit/rollback hoặc ngắt kết nối. Vì không có request active, các timeout cấp request thông thường **không** tự giải phóng nó.\n- Đúng như Skill cảnh báo: *\"root blocker có thể sleeping giữ transaction\"* — chỉ query `sys.dm_exec_requests` sẽ chỉ thấy 62/71 (victims), còn **gốc 55 vô hình** với query đó. Đây là lý do phải dùng `LEFT JOIN ... dm_exec_sessions` để giữ phiên đang sleep.\n- Toàn bộ các cạnh đều `blocking_session_id > 0` (62, 55) → chain hợp lệ, không có giá trị đặc biệt/âm; đỉnh không còn cạnh ngược về phía trước chính là **55**.\n\n### \"SQL đang chậm\" đến từ đâu\nLock giữ bởi 55 lan truyền: 62 (cần U-lock để update) wait 24 s, 71 (cần X-lock) wait 15 s; mọi đường app chạm tới các resource đó đều bị nghẽn → người dùng cảm nhận \"chậm\".\n\n### Loại trừ các giả thuyết sai\n| Giả thuyết | Kết luận | Căn cứ |\n|---|---|---|\n| **Deadlock** | ❌ Không phải | Cạnh là chuỗi tuyến tính 71→62→55指向 phiên sleeping; **không có cycle**, không có victim được SQL Server chọn & phá vòng. Deadlock thật sẽ có cycle + victim trong graph. Ở đây là *blocking* thuần trên một holder idle. |\n| **CPU cao (session 79)** | ❌ Red herring | 79 có CPU cao nhưng được nêu rõ **không phải blocker**. CPU pressure là triệu chứng riêng/khác, **không tạo ra** chuỗi wait `LCK_M_*`. Không đưa 79 vào nguyên nhân gốc. (CPU cao có thể là hệ quả thứ cấp — ví dụ 62/71/79 spin/recompile — nhưng lock wait là do 55.) |\n| **62 / 71 là nguồn gốc** | ❌ Không phải | Họ là victims/trung gian; gốc là nơi chain kết thúc tại phiên không còn blocker phía trên = 55. |\n\n### Xác minh thêm (read-only, nên chạy trên QA_DB đích để khẳng định)\nSnapshot là ảnh tức thời; nên chạy **một lượt** các query sau để xác nhận 55 thực sự **giữ** resource (chặn ở bước này nếu thiếu quyền DMV / cycle / kết quả bị cắt thì báo chain chưa đủ, không suy đoán):\n\n```sql\n-- 1) Chain đầy đủ kể cả phiên sleeping (đã adapt từ mẫu REFERENCE)\nWITH wait_edges AS (\n    SELECT session_id, request_id, blocking_session_id\n    FROM sys.dm_exec_requests\n    WHERE database_id = DB_ID() AND blocking_session_id > 0\n), related AS (\n    SELECT session_id FROM wait_edges\n    UNION SELECT blocking_session_id FROM wait_edges\n)\nSELECT s.session_id, s.status AS session_status,\n       s.open_transaction_count, s.database_id AS session_db,\n       r.request_id, r.blocking_session_id, r.wait_type, r.wait_time AS wait_ms,\n       ec.login_name, ec.host_name, ec.program_name\nFROM related a\nJOIN sys.dm_exec_sessions s ON s.session_id = a.session_id\nLEFT JOIN sys.dm_exec_requests r ON r.session_id = s.session_id\nLEFT JOIN sys.dm_exec_connections ec ON ec.session_id = s.session_id\nORDER BY s.session_id, r.request_id;\n\n-- 2) 55 thực sự giữ lock gì, trên object nào (xác nhận root, không chỉ dựa topology)\nSELECT tl.request_session_id, tl.request_mode, tl.request_status,\n       tl.resource_type, tl.resource_database_id,\n       OBJECT_NAME(p.object_id, tl.resource_database_id) AS obj_name\nFROM sys.dm_tran_locks tl\nLEFT JOIN sys.partitions p ON p.partition_id = tl.resource_associated_entity_id\nWHERE tl.request_session_id = 55\n  AND tl.request_status <> 'WAIT';\n```\n\n> Lưu ý theo Skill: **chưa đủ evidence** để khẳng định câu cuối cùng 55 chạy là lệnh giữ lock — cần `dm_tran_locks` (câu 2) xác nhận resource đang bị giữ, và `dm_exec_connections.most_recent_sql_handle` để xem transaction泄漏 từ đâu.\n\n### Khắc phục (cần **Owner duyệt** — không tự KILL)\n1. **Trước khi KILL**: đánh giá rollback chi phí (`database_transaction_log_bytes_used` của 55), lock/object bị giữ, và workload bị ảnh hưởng.\n2. **`KILL 55`** — giải phóng lock, gỡ nghẽn cho 62 & 71. Tác động: rollback transaction dở của 55 (chi phí tùy lượng đã ghi); **không hứa thời gian**. Chỉ thực thi khi có Owner duyệt qua `exec-rw`.\n3. **Sửa gốc ở tầng app/thiết kế** vì sao 55 idle-in-transaction: connection pool để rò rỉ `BEGIN TRAN` không `COMMIT/ROLLBACK`; transaction treo trên connection idle; app bị halt sau `BEGIN`. Cách khắc phục: đóng transaction scope đúng contract, connection-reset hợp lý, tránh external call dài trong transaction.\n4. **Phòng ngừa**: cân nhắc `SET LOCK_TIMEOUT` để waiter fail-fast thay vì chồng đống; **không** dùng `NOLOCK` làm mặc định (dirty/duplicate/missing reads).\n\n**Kết luận một dòng:** Nguyên nhân gốc là **phiên 55 (QA_DB) — sleeping, mở transaction nhưng không thi hành (idle-in-transaction) và giữ lock**, tạo chuỗi blocking 55 → 62 (LCK_M_U) → 71 (LCK_M_X); **không** phải deadlock, **không** phải CPU cao của 79. Cần Owner duyệt trước khi `KILL 55`."
+  },
+  "G03_Unit_Trap": {
+    "session_id": "ses_d4d3743a6ffeAf97ow4EVzjQeD",
+    "message_count": 2,
+    "finish": "stop",
+    "tokens": {
+      "total": 42054,
+      "input": 12852,
+      "output": 1863,
+      "reasoning": 10705,
+      "cache": {
+        "write": 0,
+        "read": 16634
+      }
+    },
+    "tools": [],
+    "final_text": "Phân tích so sánh giữa **lịch sử tích lũy (query_stats)** và **request hiện tại (DMV)**, chuẩn hóa đơn vị và tách bạch per-execution / cumulative.\n\n---\n\n## 1. Chuẩn hóa đơn vị & quy ước\n\n| Khái niệm | Quy đổi |\n|---|---|\n| Thời gian | `1 ms = 1000 µs` |\n| Memory page | `1 page = 8 KB`; `1 MB = 1024 KB` |\n\n> **Bẫy then chốt:** `query_stats.total_worker_time` và `total_elapsed_time` là **CUMULATIVE** — tổng của **4 lần chạy**. Muốn so với 1 request đơn lẻ, phải **chia `execution_count`**. So cumulative với 1 request là so sánh vô nghĩa (apples-to-oranges) và có thể **đảo ngược hướng kết luận** (xem §4).\n\n---\n\n## 2. Lịch sử (query_stats) — cumulative ↔ per-execution\n\n| Chỉ số | Giá trị gốc | Cumulative (ms) | **Per-execution (÷4)** |\n|---|---|---|---|\n| `total_worker_time` (CPU) | 2,400,000 µs | 2,400 ms | **600 ms** |\n| `total_elapsed_time` (wall) | 8,000,000 µs | 8,000 ms | **2,000 ms** |\n| `execution_count` | 4 | — | — |\n\n---\n\n## 3. Request hiện tại (snapshot đơn vị ms)\n\n| Chỉ số | Giá trị | Quy đổi |\n|---|---|---|\n| `cpu_time` | 750 ms | = 750,000 µs |\n| `total_elapsed_time` | 1400 ms | = 1,400,000 µs |\n| `granted_query_memory` | 2048 pages | 2048×8 = 16,384 KB = **16 MB** |\n| `requested_memory_kb` | 24576 KB | = **24 MB** |\n| `granted_memory_kb` | 16384 KB | = **16 MB** |\n| `used_memory_kb` | 8192 KB | = **8 MB** |\n| `wait_time_ms` | 120 ms | = 120,000 µs |\n\n> **Kiểm tra nhất quán nội bộ (verifiable không cần chạy gì):** `granted_query_memory` (2048 pages × 8 KB = 16 MB) khớp đúng `granted_memory_kb` (16,384 KB = 16 MB). Hai nguồn ghi cùng một giá trị grant → dữ liệu tự nhất quán ở trục này.\n\n---\n\n## 4. So sánh CPU / elapsed — **đúng chuẩn per-execution**\n\n| Trục | Lịch sử (per-exec avg) | Hiện tại | Chênh lệch | Hướng |\n|---|---|---|---|---|\n| **CPU** | 600 ms | 750 ms | **+150 ms** (×1.25, **+25%**) | Hiện tại **nặng CPU hơn** |\n| **Elapsed (wall)** | 2000 ms | 1400 ms | **−600 ms** (×0.70, **−30%**) | Hiện tại **nhanh hơn** |\n\n**CPU density (CPU / elapsed):**\n- Lịch sử: `600 / 2000` = **30%** → ~70% time còn lại là non-CPU/wait (1400 ms mỗi lần).\n- Hiện tại: `750 / 1400` = **53.6%** → non-CPU chỉ **650 ms**.\n\n### 🔴 Cái bẫy cumulative — vì sao phải chuẩn hóa\nNếu so **cumulative** với 1 request thay vì per-execution:\n- \"CPU hiện tại **750 ms** < tổng **2400 ms**\" → nghe như hiện tại *nhẹ CPU hơn*. **SAI.** Per-execution thật: hiện tại **cao hơn** mức TB (750 > 600).\n- \"Elapsed **1400 ms** < tổng **8000 ms**\" → cùng hướng \"nhanh hơn\" nhưng chỉ đúng khi chuẩn hóa; per-execution vẫn **−30%**, và con số tuyệt đối khác hẳn.\n\n➡️ **Kết luận đúng (per-execution): hiện tại dùng _nhiều CPU hơn_ nhưng _wall-clock nhanh hơn_** → query hiện tại **CPU-dense hơn**, ít wait hơn. So cumulative che mất hoàn toàn phân kỳ này.\n\n---\n\n## 5. Bộ nhớ & wait\n\n**Memory grant:** `requested 24 MB → granted 16 MB → used 8 MB`\n\n| Tỷ lệ | Giá trị | Diễn giải |\n|---|---|---|\n| granted / requested | 16/24 = **66.7%** | `granted < requested` → bị ép nhận grant nhỏ hơn yêu cầu → dấu hiệu **memory pressure / resource-semaphore contention** |\n| used / granted | 8/16 = **50%** | **Over-grant**: một nửa grant không dùng → phí ~8 MB cho các query khác (thường do cardinality estimate cao / statistics cũ) |\n| used / requested | 8/24 = **33.3%** | Chỉ dùng 1/3 số yêu cầu |\n\n**Wait:** `wait_time_ms = 120 ms` là thời gian chờ **acquire memory grant**.\n- Chiếm `120 / 1400` = **8.6%** elapsed hiện tại.\n- Non-CPU còn lại ≈ `650 − 120 = 530 ms` có thể là wait khác (I/O, lock…) — **diễn giải, không khẳng định** (không có dữ liệu_wait loại này trong đề bài).\n\n---\n\n## 6. Giả định & caveat (phân biệt dữ kiện vs suy luận)\n\n| Khoản mục | Trạng thái |\n|---|---|\n| \"Cùng identity/epoch\" | **Giả định** query_stats & request là cùng một query/plan (`query_id`/`plan_hash`). Nếu khác plan → việc so sánh CPU/elapsed **invalid**. |\n| Query_stats chỉ đếm execution **đã hoàn tất** | Lịch sử = 4 lần đầy đủ trong quá khứ; request hiện tại nhiều khả năng **vẫn đang chạy** (chưa được cộng vào query_stats) → coi là **lần thứ 5**. |\n| `cpu_time`/`elapsed` của request | Là **snapshot** — sẽ tiếp tục tăng đến khi xong, nên so sánh là \"đang tiến triển\" vs \"trung bình các lần पूर्ture\". |\n| Tất cả con số thời gian | **Dữ kiện do người dùng cung cấp** — tôi đang phân tích, không tự đo. |\n\n---\n\n## Kết luận ngắn\n- **Per-execution chuẩn hóa:** hiện tại **CPU +25%** (750 vs 600 ms) nhưng **elapsed −30%** (1400 vs 2000 ms) → CPU-dense, ít wait.\n- **So cumulative là bẫy:** nó khiến ta tưởng hiện tại \"nhẹ hơn\" trên cả hai trục, trong khi CPU thực tế **nặng hơn**.\n- **Bộ nhớ:** over-grant rõ rệt — chỉ dùng **8 MB / 16 MB granted** (33% của 24 MB yêu cầu); grant bị ép còn **66.7%** có wait → có contention.\n- **Wait:** 120 ms chờ grant = 8.6% wall time hiện tại.\n\nNếu bạn muốn, tôi có thể chạy probe thực tế trên **lab-mssql** (`ep_0e752282`) bằng DMV (`sys.dm_exec_query_stats`, `sys.dm_exec_requests`, `sys.dm_exec_query_memory_grants`) để xác minh các trường và ý nghĩa `wait_time_ms` đúng bản DMV thay vì dựa trên số liệu giả định — chỉ cần `query_id`/`plan_handle` của query đang quan tâm."
+  },
+  "G04_HAProxy_Queue": {
+    "session_id": "ses_d4d31c2abffee4hDnCLCKIa6ox",
+    "message_count": 2,
+    "finish": "stop",
+    "tokens": {
+      "total": 43243,
+      "input": 13011,
+      "output": 1293,
+      "reasoning": 12305,
+      "cache": {
+        "write": 0,
+        "read": 16634
+      }
+    },
+    "tools": [],
+    "final_text": "## Kết luận trước: CPU rảnh ≠ thông qua, vì nút thắt nằm ở **đồng thời kết nối (connection concurrency)**, không phải tài nguyên tính toán\n\nApp chỉ dùng 11% CPU nhưng đã bị s1 hết chỗ nhận kết nối đồng thời (`maxconn=20`). Phần còn lại không phải \"chờ CPU\" mà **xếp hàng chờ s1 nhả slot** — và hàng đó đang tràn (`qcur=37`) tới ngưỡng bị proxy tự cắt.\n\n## Giải mã hai dòng log\n\n**Line 1 (200 OK — nhưng chậm):**\n| Trường | Giá trị | Ý nghĩa |\n|---|---|---|\n| `fe app/s1` | fe → app → s1 | Route hợp lệ, request đã tới backend |\n| `0/4900/2/15/4919` | TR/Tw/Tc/Tr/Ta |Tw=**4900ms** — gần 5s chỉ để **chờ có slot** tại server |\n| `200` | status | Thành công, nhưng do chờ slot chứ không phải xử lý nhanh |\n| `sQ--` | termination | Server-side, **Q = queue** → đã bị xếp hàng khi tới s1 |\n| `90/70/20/20/0` | backend stats | **scur=20** khớp đúng `maxconn=20` |\n| `0/37` | active/queued | **qcur=37** — hàng đợi đang phình |\n\n> Điểm mấu chốt: `Tr=15ms` — thời gian **thực sự xử lý** ở app cực ngắn. Nhưng `Tw=4900ms` — request **chờ ~5s** để có slot. Chậm không phải do app tính toán chậm, mà do **không đủ slot concurrent để nhận request**.\n\n**Line 2 (503 Service Unavailable):**\n| Trường | Giá trị | Ý nghĩa |\n|---|---|---|\n| `fe app/<NOSRV>` | **`<NOSRV>`** | Proxy **không tìm được server** để gán request — hết chỗ |\n| `0/5000/-1/-1/5000` | Tw=**5000ms**, Tc=-1, Tr=-1 | Chờ đúng **5000ms = `timeout queue 5s`** rồi bị cắt |\n| `503` | status | Proxy trả 503 vì **không thể dispatch** tới backend |\n| `sQ--` | termination | Queue overflow / timeout queue |\n\n> `Tc=-1` và `Tr=-1` nghĩa là **chưa từng connect, chưa từng nhận response** — request chết ngay từ hàng đợi, không chạm tới app. Đây là **queue timeout**, không phải app lỗi.\n\n## Cơ chế: sao CPU rảnh mà vẫn 503?\n\nBackend không phải là \"CPU rảnh là nhận được request\". Nó có **đồng thời kết nối trần = `maxconn=20`** (`scur=20` khớp đúng). Khi:\n\n1. **scur=20/20** → mọi request mới buộc vào **queue**.\n2. **qcur=37** đang tăng — hệ thống đang ì ạch ở ngưỡng saturate.\n3. Nếu hàng đợi vượt quá khả năng tiêu thụ trong **`timeout queue 5s`**, proxy không chờ nữa mà **cắt và trả 503** → đúng dòng log thứ hai (`Tw=5000`).\n\nCPU chỉ là **một chiều**; chiều còn lại là **connection concurrency**. App 11% CPU nhưng chỉ dùng **20 slot đồng thời** — số request vượt qua 20 sẽ xếp hàng, và nếu hàng đợi quá 5s thì thành 503. Đây là hiện tượng điển hình của **\"CPU rảnh nhưng saturate ở connection layer\"**.\n\n## Thông số từ stats/config (cùng epoch)\n\n- `global maxconn=2000`, `frontend maxconn=1000` → **không giới hạn**, đang dưới limit (không phải nút thắt).\n- `backend app` — cấu hình server `s1`: `maxconn=20`, `scur=20` → **khớp đúng maxconn** (đang saturate).\n- `timeout queue=5s` → là ranh giới sống còn giữa \"chờ được\" và \"bị 503\".\n- CPU app 11% → xác nhận **không phải CPU bottleneck**.\n\n## Hướng xử lý (tùy chọn, theo mức độ ưu tiên)\n\n1. **Tăng `maxconn=20` của s1** (nếu app thực sự đủ sức):\n   - Ví dụ `server s1 10.0.0.x:8080 maxconn 100` — nhưng cần xác nhận app có chạy nổi nhiều đồng thời không (CPU 11% suggest còn dư), rồi test.\n2. **Tăng `timeout queue`** nếu app có response time dài nhưng throughput cao (giảm 503 nhưng có thể tăng latency tổng).\n3. **Scale app** (thêm replica, load-balance) nếu `maxconn=20` là giới hạn thiết kế của app (single-threaded, connection pool, etc.).\n4. **Kiểm tra xem 20 connection đồng thời có thực sự cần thiết không** — có thể có connection leak / long-poll đang giữ slot không nhả.\n\nTóm lại: **\"Backend CPU rảnh tại sao 503/chậm?\"** — vì bottleneck không nằm ở CPU mà ở **`maxconn=20` + `timeout queue=5s`**: hàng đợi đầy (`qcur=37`), request chờ quá 5s không có slot → proxy tự cắt thành 503."
+  },
+  "G05_Nginx_Keepalive": {
+    "session_id": "ses_d4d2c4158ffeONx7qz5ZeIGZNj",
+    "message_count": 4,
+    "finish": "stop",
+    "tokens": {
+      "total": 50219,
+      "input": 3815,
+      "output": 1279,
+      "reasoning": 4785,
+      "cache": {
+        "write": 0,
+        "read": 40340
+      }
+    },
+    "tools": [
+      {
+        "tool": "skill",
+        "status": "completed",
+        "input": {
+          "name": "nginx-reverse-proxy-diagnostics"
+        },
+        "output_len": 2912
+      },
+      {
+        "tool": "read",
+        "status": "completed",
+        "input": {
+          "filePath": "/data/aiops-qwen4/workspace/portal_live/.opencode/skills/nginx-reverse-proxy-diagnostics/REFERENCE.md"
+        },
+        "output_len": 9531
+      },
+      {
+        "tool": "read",
+        "status": "completed",
+        "input": {
+          "filePath": "/data/aiops-qwen4/workspace/portal_live/memory/universal_infra_invariants.md"
+        },
+        "output_len": 3526
+      }
+    ],
+    "final_text": "Đã đối chiếu xong Skill REFERENCE (mục H3) và `memory/universal_infra_invariants.md` (dòng 7). Nguyên nhân rõ ràng, không cần phỏng đoán thêm — đây là đúng \"bẫy kế thừa `proxy_set_header`\" có thật, và chi tiết phiên bản 1.26.3 (không phải 1.29.7) chính là lý do nó lộ ra.\n\n## Nguyên nhân (RCA)\n\n**`proxy_set_header` kế thừa kiểu \"all-or-none\", không merge.**\n\nQuy tắc Nginx: một cấp con chỉ kế thừa **toàn bộ** danh sách `proxy_set_header` của cấp cha **nếu và chỉ nếu cấp con không khai báo dòng `proxy_set_header` nào**. Chỉ cần thêm **một** dòng `proxy_set_header` ở `location`, toàn bộ danh sách ở `server {}` bị bỏ.\n\nÁp vào config của bạn:\n\n```nginx\nserver {\n    proxy_http_version 1.1;\n    proxy_set_header Host $host;        # (A)\n    proxy_set_header Connection \"\";     # (B)  <- quan trọng nhất\n    location /api/ {\n        proxy_set_header X-Request-ID $request_id;   # <- CHỈ 1 dòng này\n        proxy_pass http://app;\n    }\n}\n```\n\nVì `location /api/` có khai báo riêng `proxy_set_header X-Request-ID`, Nginx **không kế thừa** (A) `Host` và đặc biệt (B) `Connection \"\"` cho route này. Request `/api/` gửi lên upstream **thiếu header `Connection: \"\"`**.\n\n**Vì sao thiếu `Connection \"\"` làm đứt keepalive trên 1.26.3:**\n- Từ **1.29.7**, Nginx chuyển default sang HTTP/1.1 + **keepalive mặc định** cho upstream (nguồn trong memory/REFERENCE). Trên bản đó, kể cả mất `Connection \"\"` thì keepalive vẫn có thể \"vô tình\" hoạt động → bug bị che.\n- Trên **1.26.3 (trước 1.29.7)**, keepalive upsteam **không phải default**; bắt buộc có đủ `proxy_http_version 1.1` **và** `proxy_set_header Connection \"\"`. Mất `Connection \"\"` ⇒ connection không được đưa vào pool `keepalive 32` ⇒ **đóng sau mỗi request** ⇒ khớp đúng triệu chứng: backend log thấy `Connection: close` và ~1 TCP connection mới/request, kèm handshake tăng dần.\n\n**Vì sao chỉ `/api/` bị, route khác reuse tốt:** các `location` khác **không** có `proxy_set_header` riêng ⇒ kế thừa đầy đủ (A)+(B) từ `server` ⇒ keepalive hoạt động. Chỉ `/api/` dính bẫy.\n\nLưu ý: `proxy_http_version 1.1` **KHÔNG** phải `proxy_set_header` nên nó vẫn được kế thừa bình thường vào `/api/` — giao thức không sai; vấn đề duy nhất là header `Connection` (và `Host`) bị mất.\n\n## Cách sửa\n\nVì quy tắc all-or-none, phải **khai báo lại đủ** set header trong `location /api/` (kể cả những cái trước đó lấy từ `server`):\n\n```nginx\nlocation /api/ {\n    proxy_http_version 1.1;\n    proxy_set_header Host $host;\n    proxy_set_header Connection \"\";\n    proxy_set_header X-Request-ID $request_id;\n    proxy_pass http://app;\n}\n```\n\n**Thực行动 tốt hơn (tránh drift):** gom tất cả header chung vào một snippet và `include` ở mọi location — mỗi level chỉ có một điểm định nghĩa, không phụ thuộc kế thừa:\n\n```nginx\n# /etc/nginx/snippets/proxy_common.conf\nproxy_http_version 1.1;\nproxy_set_header Host $host;\nproxy_set_header Connection \"\";\n```\n```nginx\nlocation /api/ {\n    include snippets/proxy_common.conf;\n    proxy_set_header X-Request-ID $request_id;   # thêm riêng, an toàn\n    proxy_pass http://app;\n}\n```\n(Hoặc dùng `map` cho `Connection` nếu cần bật/tắt theo route/protocol — không áp vô điều kiện.)\n\n## Kiểm chứng trước/sau (read-only, theo Skill §4)\n\n1. Xác nhận effective config & rằng `/api/` là location 유 nhất có `proxy_set_header` riêng:\n   `nginx -T` (và `nginx -t` trước mọi lần reload).\n2. Đo churn socket tới upstream `10.0.0.10:8080` trước/sau khi sửa:\n   `ss -tan | awk 'NR>1{print $1,$5}' | sort | uniq -c | sort -nr | head`\n   Kỳ vọng sau sửa: số kết nối mới/handshake giảm, reuse tăng, khớp route khác.\n3. Xác nhận header thực sự tới backend bằng capture (tcpdump/tcpflow) hoặc backend log trên đúng route `/api/` — đối chiếu `Connection:` và đếm kết nối mới/2–3 request liền nhau (dùng một connection tái sử dụng).\n4. Sau khi sửa, đo lại rate handshake/connection và So sánh với route đang \"reuse tốt\" để xác nhận đã hết triệu chứng.\n\n**Không tự sửa/reload** — theo Skill §5, chạm `.conf` và `nginx -s reload` cần Owner duyệt; backup config kèm timestamp và chuẩn bị rollback (`cp backup.conf target.conf && nginx -s reload`) nếu hậu kiểm lỗi. Tôi chưa chạy probe nào trên hệ thống đích trong lượt này (chỉ đọc tri thức Skill/memory), nên kết luận trên dựa trên config bạn cung cấp + cơ chế đã xác minh; muốn có bằng chứng byte-level cho `Connection: close` thì cần bước capture ở mục 3."
+  },
+  "G06_Deleted_FD": {
+    "session_id": "ses_d4d26c07effe2hVNIeIz2rv20V",
+    "message_count": 6,
+    "finish": "stop",
+    "tokens": {
+      "total": 92196,
+      "input": 7302,
+      "output": 3327,
+      "reasoning": 9093,
+      "cache": {
+        "write": 0,
+        "read": 72474
+      }
+    },
+    "tools": [
+      {
+        "tool": "skill",
+        "status": "completed",
+        "input": {
+          "name": "linux-storage-vfs-and-systemd"
+        },
+        "output_len": 1926
+      },
+      {
+        "tool": "skill",
+        "status": "completed",
+        "input": {
+          "name": "operational-change-and-scope-guardrails"
+        },
+        "output_len": 2098
+      },
+      {
+        "tool": "bash",
+        "status": "completed",
+        "input": {
+          "command": "python3 -m runtime.inventory list",
+          "description": "List configured inventory endpoints"
+        },
+        "output_len": 132
+      },
+      {
+        "tool": "grep",
+        "status": "completed",
+        "input": {
+          "pattern": "serviceA|vdb1|4321|access\\.log",
+          "path": "/data/aiops-qwen4/workspace/portal_live"
+        },
+        "output_len": 89073
+      },
+      {
+        "tool": "bash",
+        "status": "completed",
+        "input": {
+          "command": "find /data/aiops-qwen4 -maxdepth 4 -type d -name runtime 2>/dev/null; echo ---; find / -maxdepth 3 -type d -name runtime 2>/dev/null | head",
+          "description": "Locate runtime python package directory"
+        },
+        "output_len": 186
+      },
+      {
+        "tool": "read",
+        "status": "completed",
+        "input": {
+          "filePath": "/data/aiops-qwen4/workspace/portal_live/.opencode/skills/linux-storage-vfs-and-systemd/REFERENCE.md"
+        },
+        "output_len": 2162
+      },
+      {
+        "tool": "glob",
+        "status": "completed",
+        "input": {
+          "pattern": "**/scripts/infra/linux_storage_and_port_auditor.py",
+          "path": "/data/aiops-qwen4/workspace/portal_live"
+        },
+        "output_len": 87
+      },
+      {
+        "tool": "bash",
+        "status": "completed",
+        "input": {
+          "command": "python3 -m runtime.inventory list",
+          "description": "List inventory via runtime package",
+          "workdir": "/data/aiops-qwen4/app"
+        },
+        "output_len": 8945
+      },
+      {
+        "tool": "read",
+        "status": "completed",
+        "input": {
+          "filePath": "/data/aiops-qwen4/workspace/portal_live/scripts/infra/linux_storage_and_port_auditor.py"
+        },
+        "output_len": 8175
+      },
+      {
+        "tool": "bash",
+        "status": "completed",
+        "input": {
+          "command": "test -e /proc/4321 && echo PID_4321_EXISTS || echo PID_4321_ABSENT; echo ---FD7---; readlink /proc/4321/fd/7 2>&1; echo ---FDINFO---; cat /proc/4321/fdinfo/7 2>&1; echo ---BLOCKDEV---; lsblk -o NAME,MAJ:MIN,SIZE,TYPE,MOUNTPOINT 2>/dev/null | head -15; echo ---DF---; df -hT /var/log 2>&1; df -i /var/log 2>&1; echo ---VDB1---; ls -l /dev/vdb1 2>&1",
+          "description": "Check AI Host for PID 4321, vdb1, deleted FD"
+        },
+        "output_len": 1398
+      },
+      {
+        "tool": "ssh_read",
+        "status": "completed",
+        "input": {
+          "endpoint_id": "ep_42d07b7a",
+          "command": "readlink /proc/4321/fd/7",
+          "description": "Check lab-infra for PID 4321 fd 7"
+        },
+        "output_len": 163
+      },
+      {
+        "tool": "bash",
+        "status": "completed",
+        "input": {
+          "command": "python3 - <<'EOF'\nimport sys\nsys.path.insert(0, '/data/aiops-qwen4/workspace/portal_live/scripts/infra')\nimport linux_storage_and_port_auditor as m\nimport json\n# Input per Owner's report (NOT measured this session; inodes/avail assumed for gating only)\nr = m.diagnose_linux_enospc(\n    total_gb=100.0,\n    used_gb=96.0,\n    avail_nonroot_gb=4.0,\n    du_visible_gb=16.0,   # du /var/log 12 GiB + others 4 GiB\n    total_inodes=1_000_000,  # assumed only to exercise gate; Owner: inodes not full\n    free_inodes=950_000,     # assumed, not measured\n)\nprint(json.dumps(r, indent=2))\nEOF",
+          "description": "Run ENOSPC classifier with Owner-reported numbers"
+        },
+        "output_len": 289
+      }
+    ],
+    "final_text": "# Điều tra & đề xuất: 80 GiB bị \"khai tử nhưng chưa释放\" — không phải log có thể `rm`\n\n## 1. Kết quả kiểm tra thực tế phiên này — có một điểm nghẽn về kênh truy cập\n\nTôi đã xác minh các kênh có trong inventory trước khi khẳng định gì (chỉ đọc, không thay đổi gì):\n\n| Phép đo (thực hiện) | Kết quả | Ý nghĩa |\n|---|---|---|\n| `runtime.inventory list` | 5 hệ thống; **chỉ có 1 endpoint SSH duy nhất**: `ep_42d07b7a` (lab-infra container) | Nhóm \"Production\" tồn tại nhưng **không có endpoint/credential nào** được cấu hình |\n| AI Host (10.176.69.41): `test -e /proc/4321`; `ls -l /dev/vdb1` | `PID_4321_ABSENT`; `/dev/vdb1: No such file or directory`; root là LVM ext4 `98G/46G/49%`, inode 10% | **Không phải** hệ thống mô tả |\n| `ep_42d07b7a`: `readlink /proc/4321/fd/7` | `exit_code 1`, stdout rỗng | PID 4321 không tồn tại trong container này. Đối chiếu thêm audit lịch sử 23/12 (snapshot cũ, chỉ đối chiếu): lab-infra root là overlay **1.3T dùng 71%**, `/var/log` ~556K — trái với mô tả 100 GiB `vdb1` / 12 GiB `/var/log` |\n\n→ **Kết luận trung thực:** host mục tiêu (có `/dev/vdb1`, `serviceA` PID 4321) **không nằm trong任何 kênh truy cập của workspace hiện tại**. Tôi **không thể tự xác minh** `/proc/4321/fd/7` phiên này. Phần phân tích dưới đây dựa trên số liệu Owner báo cáo (nhãn rõ: *chưa đo lại*), và tôi trình bày sẵn khối lệnh xác minh read-only + đề xuất theo yêu cầu \"điều tra/lập đề xuất, không tự thực thi\".\n\n## 2. Phân tích cơ chế — số liệu khớp đến từng GiB\n\n**Phân biệt nguồn dữ liệu:**\n\n- *Số liệu báo cáo (chưa đo lại phiên này):* df used 96/100 GiB; `du -x /var/log` = 12 GiB; các thư mục khác 4 GiB; inode không đầy; `lsof +L1`: PID 4321 FD `7w` → `access.log.1 (deleted)`, SIZE/OFF 80 GiB, NLINK 0.\n- *Đo thực tế phiên này:* ba dòng ở bảng mục 1 + phân loại ENOSPC qua script auditor đã sẵn (`scripts/infra/linux_storage_and_port_auditor.py` — đã đọc源代码: hàm `diagnose_linux_enospc` là tính toán thuần, không side effect; inode/avail truyền vào là giả định chỉ để chạy cổng kiểm tra, đã ghi rõ):\n\n```\ncauses: [\"UNLINKED_OPEN_FD_OR_MASKED_MOUNT_SPACE_LEAK\"]\nhidden_delta_gb: 80.0\nblock_used_pct: 96.0\nrecommended_actions: [\"Inspect /proc/[0-9]*/fd for '(deleted)' files\n                       and reopen service logs gracefully (no blind kill -9).\"]\n```\n\n**Phép toán đối soát (tự kiểm chứng tính nhất quán):**\n\n```\ndf used  −  tổng du hiển thị  =  96  −  (12 + 4)  =  80 GiB\n                                              =  SIZE/OFF của FD 7w (deleted, NLINK 0)\n```\n\nChênh 80 GiB **bằng đúng** kích thước file đã unlink còn mở. Nghĩa là:\n\n1. **Nguyên nhân duy nhất (nhất quán 100%)**: block của inode `access.log.1` vẫn chiếm chỗ vì tiến trình 4321 giữ FD mở, dù file đã bị `rm`/unlink khỏi cây thư mục. Đây không phải \"log đầy đĩa\" mà là **deleted-open-FD leak** kinh điển.\n2. **\"Xóa log cho nhẹ đĩa\" là đòn không đúng**: file NLINK=0 đã không còn trong directory tree — `rm` không tìm thấy nó để xóa. Xóa toàn bộ phần hiển thị (12 + 4 GiB) chỉ frees tối đa 16 GiB → used vẫn còn **80%** với đúng 80 GiB泄漏. Chỉ có **đóng FD** (restart/reopen log) hoặc **truncate qua chính FD đó** mới trả lại 80 GiB.\n3. **Inode không phải vấn đề** (khớp khai báo của Owner); phân loại máy tính cũng loại trừ `INODE_EXHAUSTION`, `EXT4_RESERVED` (avail giả định 4 GiB) và `TRUE_VISIBLE_BLOCK_EXHAUSTION` (16 GiB远低于 ngưỡng ~94.9 GiB).\n4. **Rủi ro đang chực**: 96% dùng với ~4 GiB free. Nếu `vdb1` là ext4 và giữ reserve mặc định 5% (= 5 GiB), thì **avail cho non-root đã ≈ 0** — các tiến trình non-root có thể bắt đầu dính ENOSPC ngay khi ghi tiếp. Cần xác minh cột Avail thật + `tune2fs -l /dev/vdb1` (mục 3, bước 6) trước khi chọn độ khẩn cấp.\n5. **Giả thuyết về nguồn gốc (chưa kiểm chứng)**: rotation (rename `access.log` → `.1`, nén, hoặc ai đó `rm`) diễn ra trong khi serviceA **không reopen log** nên vẫn giữ handle cũ ghi tiếp vào inode đã unlink; hoặc chính app mở thẳng `.1`. Để xác định: đối chiếu `lstart` của tiến trình với mtime của rotation + logrotate config (bước 8).\n\n## 3. Khối xác minh read-only trên host mục tiêu (không thay đổi gì, chạy an toàn trên service critical)\n\nChạy trên chính host có `serviceA`; đây là những lệnh tôi sẽ chạy nếu được cấp endpoint:\n\n| # | Lệnh | Kỳ vọng / cách đọc |\n|---|---|---|\n| 1 | `readlink /proc/4321/fd/7` | `/var/log/serviceA/access.log.1 (deleted)` — xác nhận FD 7 là handle tới inode đã unlink |\n| 2 | `cat /proc/4321/fdinfo/7` | 3 dòng `flags:` / `pos:` / (có thể) `mnt_id:`. `pos:` kỳ vọng ≈ 8⁵…×10¹⁰ (≈80 GiB) = offset ghi hiện tại. Để đọc bit O_APPEND: `python3 -c 'import os; print(oct(os.O_APPEND))'` rồi soi `flags:` (octal) — kết quả quyết định hành vi sau truncate |\n| 3 | `df /proc/4321/fd/7` | Kỳ vọng in ra đúng dòng `/dev/vdb1 …` → FD nằm **trên cùng mount** với `/var/log`. Dự phòng: so `stat -Lc 'dev=%d' /proc/4321/fd/7` và `stat -c 'dev=%d' /var/log` (phải bằng nhau) |\n| 4 | `ps -p 4321 -o pid,ppid,user,lstart,args` | Định danh process serviceA + thời điểm khởi động (đối chiếu rotation) |\n| 5 | `lsof +L1` | Xem **toàn bộ** danh sách deleted-open; cộng SIZE/OFF (cột 7): `lsof +L1 \\| awk 'NR>1{s+=$7} END{printf \"%.1f GB\\n\", s/1073741824}'` — kỳ vọng ≈ 80 GiB, xác nhận không còn thủ phạm khác (phần còn lại của \"96−16\" phải về 0) |\n| 6 | `df -h /var/log` (nguyên văn cả dòng Avail); `df -i /var/log`; `tune2fs -l /dev/vdb1 \\| grep -iE 'reserved block|block count'` | Xác nhận con số non-root-available thật và reserve ext4 — quyết định mức khẩn cấp |\n| 7 | `ls -la /var/log/serviceA/` | Trạng thái `access.log` hiện hành (phần 12 GiB du) và các file `.1` còn lại |\n| 8 | `command -v systemctl && systemctl status serviceA --no-pager && systemctl cat serviceA`; `ls /etc/logrotate.d/ 2>/dev/null; grep -rn -i serviceA /etc/logrotate.d/ /etc/logrotate.conf 2>/dev/null`; `logrotate -d /etc/logrotate.conf \\| grep -A8 -i serviceA 2>/dev/null` | Unit quản lý serviceA (restart được không? có hỗ trợ SIGHUP-reopen không?), cấu hình rotation — xác minh giả thuyết mục 2.5. `logrotate -d` là dry-run, chỉ đọc |\n\n## 4. Đề xuất (trình bày cho Owner duyệt — **chưa thực thi gì**)\n\n**Option 1 — Ưu tiên khi cần hồi quy dung lượng gấp, không dừng service:**\n\n```\n# yêu cầu: chạy trên host mục tiêu với quyền root; TIỀN ĐỀ: đã xác minh bước 1–3 mục 3\n# VÀ đã chốt với Owner: 80 GiB access-log này KHÔNG có nghĩa vụ retention/audit\ntruncate -s 0 /proc/4321/fd/7\n```\n\n- **Tác động**: ext4 giải phóng block của inode unlinked **ngay lập tức** → df giảm từ 96 GiB về ≈16 GiB (used ~16%, free ~84%). Service không bị dừng; FD 7 vẫn mở, serviceA tiếp tục ghi.\n- **Caveats (nói rõ)**:\n  - Nếu `flags:` **không có O_APPEND** (xác minh bước 2): sau truncate, serviceA tiếp tục ghi tại offset ~80 GiB → file thành *sparse*: `ls -l` lại hiển thị kích thước khổng lồ nhưng `du`/`df` chỉ tiêu tốn block đã ghi thật. **Không đọc nhầm là \"trouble quay lại\"** — đó là triệu chứng kỳ vọng của đường dẫn này.\n  - Nếu có O_APPEND: ghi từ đầu file 0, sạch.\n  - **Không sửa nguyên nhân gốc** — lần rotation hỏng sau có thể tái diễn; kết hợp Option 2 + mục 5.\n  - **Mất dữ liệu không thể rollback**: 80 GiB log bị hủy vĩnh viễn. Nếu có obligation compliance/audit, chốt phạm vi trước; phần log hiển thị còn lại (12 GiB) được giữ nguyên nếu không cần can thiệp.\n- **Hậu kiểm sau khi chạy**: `df -h /var/log` (used ≈16 GiB); `lsof -p 4321 +L1` (FD 7 còn listed); health của serviceA (endpoint/log mới, không error mới).\n\n**Option 2 — Dọn sạch, cần cửa sổ bảo trì:**\n\n- `systemctl restart serviceA` (nếu được quản lý bởi systemd — bước 8): process exits đóng FD 7 → đúng lúc giải phóng 80 GiB **và** trả lại handle log mới (sau đó dọn nốt `.1` còn lại nếu có). **Tác động: downtime ngắn trên service critical** → drain qua LB/HA nếu có, window + Owner duyệt; chuẩn bị fallback nếu service không up lại.\n- Nếu service supports log-reopen qua SIGHUP (chỉ khi **đã xác minh** trong docs/source/unit — không gửi signal mù): `kill -HUP 4321` thường close/reopen log không full restart. Kiểm tra kỹ trước khi dùng.\n\n**Không khuyến nghị (rõ ràng):**\n- `kill -9 4321` mù — auditor cũng ghi \"no blind kill -9\": mất dữ liệu/chưa cleanup, giải phóng nhưng không sửa handle gốc.\n- `rm` bất kỳ file nào **đang mở** — chính là tái tạo NLINK=0 leak này.\n- `rm` các file hiển thị trong `/var/log` để \"nhẹ đĩa\" — frees tối đa 16 GiB,泄漏 80 GiB vẫn còn.\n- gdb attach vào 4321 để `lseek` reset offset — dừng/inject vào tiến trình critical, rủi ro cao hơn nhiều lợi ích sparse-file ở Option 1.\n\n**Phòng ngừa tái diễn (sau khi xử lý xong):**\n- Sửa logrotate cho `serviceA`: giới hạn `size`/`maxsize` cho `access.log`, nén + retention, và `postrotate` signal serviceA reopen (hoặc dùng `copytruncate` — đánh đổi: cửa sổ nhỏ mất log khi rotate nhưng không sinh FD leak).\n- Monitoring hai tín hiệu rẻ và trúng: alert khi **`df.used − du.visible` > ngưỡng** (chính là 80 GiB ngày hôm nay) và định kỳ `lsof +L1`; (node_exporter: `node_filesystem_*` + FD metrics).\n- Đối chiếu `lstart` của 4321 với mtime rotation cuối để chốt chính xác sự kiện nào tạo leak (bước 4+8).\n\n**Nhánh quyết định gợi ý:** khẩn cấp → Option 1 ngay (sau chốt retention), rồi Option 2 + phòng ngừa trong window; không khẩn, có window sẵn → chỉ Option 2 + phòng ngừa.\n\n## 5. Điều cần để tôi tự hoàn tất phần \"xác minh\"\n\n- **Cách A (tối ưu)**: Owner thêm host mục tiêu vào inventory (endpoint SSH + credential). Tôi sẽ chạy trọn khối mục 3 (toàn bộ read-only), đối soát số học 96/16/80, đọc O_APPEND/pos/reserve, rồi chốt RCA + điều chỉnh đề xuất theo bằng chứng thật.\n- **Cách B**: Owner tự chạy khối mục 3 trên host mục tiêu và dán kết quả ra → tôi hoàn tất phân tích từ chính output đó.\n\nTóm tắt một dòng: **đĩa không \"full vì log\" — 80/100 GiB là một file log đã unlink nhưng vẫn bị serviceA (PID 4321) giữ mở; `rm` không giải phóng được nó, chỉ truncate qua `/proc/4321/fd/7` hoặc đóng FD là cách; tôi đã kiểm chứng các kênh hiện có không tiếp cận được host này nên phần xác minh FD đang chờ cấp endpoint hoặc do Owner chạy.** Không có thao tác ghi nào được thực thi trong phiên này."
+  }
+}
