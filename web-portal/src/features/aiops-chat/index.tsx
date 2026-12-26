@@ -715,13 +715,30 @@ export function AiopsChatPage() {
       }
     }
     if (threadState.messageOrder.length > 0) {
+      const assistantInfo =
+        lastMsg?.info?.role === 'assistant'
+          ? (lastMsg.info as { finish?: string; time?: { completed?: number } })
+          : null
       const isAssistantCompleted =
-        IS_ROUND_A_MOCK ||
-        (lastMsg?.info?.role === 'assistant' &&
-          Boolean(
-            (lastMsg.info as { time?: { completed?: number } }).time?.completed
-          ))
+        IS_ROUND_A_MOCK || Boolean(assistantInfo?.time?.completed)
       if (isAssistantCompleted) {
+        if (!IS_ROUND_A_MOCK && assistantInfo?.finish === 'length') {
+          return {
+            label: 'Chưa hoàn thành (length)',
+            className: 'border-amber-200 bg-amber-50 text-amber-800',
+          }
+        }
+        const hasFinalText =
+          IS_ROUND_A_MOCK ||
+          (lastMsg?.parts ?? []).some(
+            (p) => p.type === 'text' && p.text.trim().length > 0
+          )
+        if (!hasFinalText) {
+          return {
+            label: 'Đã chạy công cụ (chưa có báo cáo cuối)',
+            className: 'border-amber-200 bg-amber-50 text-amber-800',
+          }
+        }
         return {
           label: 'Hoàn tất',
           className: 'border-emerald-200 bg-emerald-50 text-emerald-700',

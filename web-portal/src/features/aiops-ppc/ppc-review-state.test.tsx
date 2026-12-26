@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { adminApi } from '@/lib/admin-api'
 import type { HarnessState } from '@/mocks/admin-fixtures'
-import { AiopsPpcPage } from './index'
+import { AiopsPpcPage, resolveSkillsDiscoveryDisplay } from './index'
 
 const SHA_1 =
   '1b5906093afa52355d11778abcdbf17c89106a7b51f655cd7d0d2f76db969c63'
@@ -410,5 +410,36 @@ describe('AiopsPpcPage K4-FINAL-CLOSURE component gates', () => {
     await screen.getByRole('button', { name: 'Chỉ lệch / thiếu' }).click()
     await expect.element(screen.getByText('ha-failover', { exact: true })).toBeVisible()
     await expect.element(screen.getByText('nginx-diagnostics', { exact: true })).not.toBeInTheDocument()
+  })
+
+  it('resolveSkillsDiscoveryDisplay distinguishes measured zero, measured data, unknown, stale, and unavailable', () => {
+    expect(
+      resolveSkillsDiscoveryDisplay({
+        skills: { runtime_discovery: { status: 'measured', count: 0 } },
+      })
+    ).toEqual({ text: '0 (đã đo)', state: 'measured_zero' })
+
+    expect(
+      resolveSkillsDiscoveryDisplay({
+        skills: { runtime_discovery: { status: 'measured', count: 22 } },
+      })
+    ).toEqual({ text: '22', state: 'measured' })
+
+    expect(
+      resolveSkillsDiscoveryDisplay({
+        skills: { runtime_discovery: { status: 'unknown', count: null } },
+      })
+    ).toEqual({ text: 'Chưa đo (UNKNOWN)', state: 'unknown' })
+
+    expect(
+      resolveSkillsDiscoveryDisplay({
+        skills: { discovered_count: 15 },
+      })
+    ).toEqual({ text: '15 (dữ liệu cũ)', state: 'stale' })
+
+    expect(resolveSkillsDiscoveryDisplay(null)).toEqual({
+      text: 'Không khả dụng',
+      state: 'unavailable',
+    })
   })
 })

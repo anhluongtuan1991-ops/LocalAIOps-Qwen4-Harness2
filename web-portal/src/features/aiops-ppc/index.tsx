@@ -379,6 +379,53 @@ function getLifecycleBadge(state?: string) {
   )
 }
 
+export function resolveSkillsDiscoveryDisplay(data: {
+  skills?: {
+    discovered_count?: number | null
+    discovered?: unknown[]
+    runtime_discovery?: {
+      status?: string
+      count?: number | null
+    } | null
+  } | null
+  integrity?: {
+    skills?: {
+      status?: string
+      runtime_discovered_count?: number | null
+    } | null
+  } | null
+} | null | undefined): {
+  text: string
+  state: 'measured' | 'measured_zero' | 'stale' | 'unknown' | 'unavailable'
+} {
+  if (!data?.skills && !data?.integrity?.skills) {
+    return { text: 'Không khả dụng', state: 'unavailable' }
+  }
+  const rd = data.skills?.runtime_discovery
+  if (rd?.status === 'measured' && typeof rd.count === 'number') {
+    return rd.count === 0
+      ? { text: '0 (đã đo)', state: 'measured_zero' }
+      : { text: String(rd.count), state: 'measured' }
+  }
+  const intCount = data.integrity?.skills?.runtime_discovered_count
+  if (
+    typeof intCount === 'number' &&
+    data.integrity?.skills?.status &&
+    data.integrity.skills.status !== 'UNKNOWN'
+  ) {
+    return intCount === 0
+      ? { text: '0 (đã đo)', state: 'measured_zero' }
+      : { text: String(intCount), state: 'measured' }
+  }
+  if (typeof data.skills?.discovered_count === 'number') {
+    return { text: `${data.skills.discovered_count} (dữ liệu cũ)`, state: 'stale' }
+  }
+  if (rd?.status === 'unknown') {
+    return { text: 'Chưa đo (UNKNOWN)', state: 'unknown' }
+  }
+  return { text: 'Không khả dụng', state: 'unavailable' }
+}
+
 function getIntegrityBadgeClass(status?: string | null) {
   const s = (status ?? 'UNKNOWN').toUpperCase()
   if (s === 'MATCH') return 'border-emerald-200 bg-emerald-50 text-emerald-700'
@@ -830,19 +877,7 @@ export function AiopsPpcPage() {
                     : 'Chưa rõ'}
                 </strong>
                 {' · '}Discovery:{' '}
-                <strong>
-                  {data?.skills?.runtime_discovery?.status === 'measured' &&
-                  typeof data.skills.runtime_discovery.count === 'number'
-                    ? data.skills.runtime_discovery.count
-                    : typeof data?.integrity?.skills?.runtime_discovered_count === 'number'
-                      ? data.integrity.skills.runtime_discovered_count
-                      : typeof data?.skills?.discovered_count === 'number'
-                        ? data.skills.discovered_count
-                        : Array.isArray(data?.skills?.discovered) &&
-                            data.skills.discovered.length > 0
-                          ? data.skills.discovered.length
-                          : 'Chưa đo'}
-                </strong>
+                <strong>{resolveSkillsDiscoveryDisplay(data).text}</strong>
               </div>
               <div>
                 Bộ nhớ dài hạn:{' '}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import {
@@ -77,6 +77,7 @@ export function AiopsFilesPage() {
   const [typeFilter, setTypeFilter] = useState<TypeCategoryFilter>('all')
   const [sessionFilter, setSessionFilter] = useState<string>('all')
   const [groupDuplicates, setGroupDuplicates] = useState(true)
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({})
   const [previewFile, setPreviewFile] = useState<FileAssetRecord | null>(null)
 
   const { data, isLoading, isError, refetch } = useQuery({
@@ -116,23 +117,47 @@ export function AiopsFilesPage() {
 
   const displayedItems = useMemo(() => {
     if (!groupDuplicates) {
-      return filtered.map((item) => ({ item, dupCount: 1 }))
+      return filtered.map((item) => ({
+        key: item.id,
+        item,
+        records: [item],
+        distinctHashes: 1,
+      }))
     }
-    const grouped = new Map<string, { item: FileAssetRecord; dupCount: number }>()
+    const grouped = new Map<
+      string,
+      { key: string; item: FileAssetRecord; records: FileAssetRecord[] }
+    >()
     for (const item of filtered) {
       const key = `${item.direction}:${item.filename}`
       const existing = grouped.get(key)
       if (!existing) {
-        grouped.set(key, { item, dupCount: 1 })
+        grouped.set(key, { key, item, records: [item] })
       } else {
-        existing.dupCount += 1
+        existing.records.push(item)
         if (item.created_at > existing.item.created_at) {
           existing.item = item
         }
       }
     }
-    return Array.from(grouped.values())
+    return Array.from(grouped.values()).map((g) => {
+      const hashes = new Set(g.records.map((r) => r.sha256 || r.id))
+      return {
+        ...g,
+        records: [...g.records].sort((a, b) =>
+          b.created_at.localeCompare(a.created_at)
+        ),
+        distinctHashes: hashes.size,
+      }
+    })
   }, [filtered, groupDuplicates])
+
+  const hasMultiGroups = displayedItems.some((g) => g.records.length > 1)
+  const allGroupsExpanded =
+    hasMultiGroups &&
+    displayedItems
+      .filter((g) => g.records.length > 1)
+      .every((g) => expandedGroups[g.key])
 
   return (
     <>
@@ -151,15 +176,36 @@ export function AiopsFilesPage() {
                 : `${filtered.length} tệp`}
             </Badge>
             {filtered.length > 0 && (
-              <Button
-                type='button'
-                variant='outline'
-                size='sm'
-                className='h-7 px-2.5 text-xs'
-                onClick={() => setGroupDuplicates((prev) => !prev)}
-              >
-                {groupDuplicates ? 'Hiện tất cả bản ghi' : 'Gom tệp trùng tên'}
-              </Button>
+              <>
+                <Button
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  className='h-7 px-2.5 text-xs'
+                  onClick={() => setGroupDuplicates((prev) => !prev)}
+                >
+                  {groupDuplicates ? 'Hiện tất cả bản ghi' : 'Gom tệp trùng tên'}
+                </Button>
+                {groupDuplicates && hasMultiGroups && (
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    className='h-7 px-2.5 text-xs'
+                    onClick={() => {
+                      const next: Record<string, boolean> = {}
+                      if (!allGroupsExpanded) {
+                        for (const g of displayedItems) {
+                          if (g.records.length > 1) next[g.key] = true
+                        }
+                      }
+                      setExpandedGroups(next)
+                    }}
+                  >
+                    {allGroupsExpanded ? 'Thu gọn tất cả' : 'Mở rộng tất cả'}
+                  </Button>
+                )}
+              </>
             )}
           </div>
           {IS_ROUND_A_MOCK && (
@@ -276,23 +322,48 @@ export function AiopsFilesPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {displayedItems.map(({ item, dupCount }) => (
-                  <TableRow key={item.id}>
-                    <TableCell className='font-mono text-xs font-medium text-slate-900'>
-                      <div className='flex items-center gap-2'>
-                        <FileText className='size-3.5 shrink-0 text-slate-400' />
-                        <span>{item.filename}</span>
-                        {dupCount > 1 && (
-                          <Badge
-                            variant='outline'
-                            className='border-slate-200 bg-slate-100 px-1.5 py-0 font-mono text-[10px] text-slate-600'
-                            title={`Có ${dupCount} bản ghi trùng tên (bấm 'Hiện tất cả bản ghi' để xem từng bản ghi)`}
-                          >
-                            ×{dupCount}
-                          </Badge>
-                        )}
-                      </div>
-                    </TableCell>
+                {displayedItems.map(({ key, item, records, distinctHashes }) => {
+                  const dupCount = records.length
+                  const isExpanded = Boolean(expandedGroups[key])
+                  return (
+                    <Fragment key={key}>
+                      <TableRow>
+                        <TableCell className='font-mono text-xs font-medium text-slate-900'>
+                          <div className='flex flex-wrap items-center gap-1.5'>
+                            <FileText className='size-3.5 shrink-0 text-slate-400' />
+                            <span>{item.filename}</span>
+                            {dupCount > 1 && (
+                              <>
+                                <Badge
+                                  variant='outline'
+                                  className='border-slate-200 bg-slate-100 px-1.5 py-0 font-mono text-[10px] text-slate-700'
+                                >
+                                  ×{dupCount}
+                                </Badge>
+                                {distinctHashes > 1 && (
+                                  <Badge
+                                    variant='outline'
+                                    className='border-amber-200 bg-amber-50 px-1.5 py-0 text-[10px] text-amber-800'
+                                  >
+                                    {distinctHashes} nội dung khác nhau
+                                  </Badge>
+                                )}
+                                <button
+                                  type='button'
+                                  onClick={() =>
+                                    setExpandedGroups((prev) => ({
+                                      ...prev,
+                                      [key]: !prev[key],
+                                    }))
+                                  }
+                                  className='rounded border border-slate-200 bg-white px-1.5 py-0.5 font-sans text-[10px] text-slate-600 hover:bg-slate-50'
+                                >
+                                  {isExpanded ? 'Thu gọn' : 'Mở rộng'}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </TableCell>
                     <TableCell>
                       <Badge
                         variant='outline'
@@ -392,7 +463,68 @@ export function AiopsFilesPage() {
                       </div>
                     </TableCell>
                   </TableRow>
-                ))}
+                      {isExpanded &&
+                        records.map((rec) => (
+                          <TableRow key={rec.id} className='bg-slate-50/70'>
+                            <TableCell className='pl-8 font-mono text-[11px] text-slate-700'>
+                              <div>
+                                ID: <span className='font-semibold'>{rec.id}</span>
+                              </div>
+                              <div className='text-[10px] text-slate-500'>
+                                SHA-256:{' '}
+                                {rec.sha256 ? `${rec.sha256.slice(0, 12)}…` : 'UNKNOWN'}
+                              </div>
+                            </TableCell>
+                            <TableCell className='text-[11px] text-slate-600'>
+                              {rec.source}
+                            </TableCell>
+                            <TableCell className='text-[11px] text-slate-600'>
+                              {formatFileSize(rec.size_bytes)}
+                            </TableCell>
+                            <TableCell className='max-w-[180px] truncate text-[11px] text-slate-600'>
+                              <div className='truncate' title={rec.session_id}>
+                                {rec.session_title || rec.session_id}
+                              </div>
+                              <div className='truncate font-mono text-[10px] text-slate-400'>
+                                {rec.session_id}
+                              </div>
+                            </TableCell>
+                            <TableCell className='whitespace-nowrap text-[11px] text-slate-500'>
+                              {new Date(rec.created_at).toLocaleString('vi-VN')}
+                            </TableCell>
+                            <TableCell className='whitespace-nowrap text-right'>
+                              <div className='inline-flex items-center gap-0.5'>
+                                <Button
+                                  type='button'
+                                  size='sm'
+                                  variant='ghost'
+                                  className='h-6 gap-1 px-1.5 text-[11px]'
+                                  onClick={() => setPreviewFile(rec)}
+                                >
+                                  <Eye className='size-3' />
+                                  <span>Xem</span>
+                                </Button>
+                                {(rec.download_url ||
+                                  rec.raw_bytes_base64 ||
+                                  rec.raw_bytes_text) && (
+                                  <Button
+                                    type='button'
+                                    size='icon'
+                                    variant='ghost'
+                                    className='size-6 text-slate-500'
+                                    aria-label={`Tải ${rec.id}`}
+                                    onClick={() => void downloadAssetOriginalBytes(rec)}
+                                  >
+                                    <Download className='size-3' />
+                                  </Button>
+                                )}
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                    </Fragment>
+                  )
+                })}
               </TableBody>
             </Table>
           )}

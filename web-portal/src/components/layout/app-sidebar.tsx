@@ -28,7 +28,20 @@ import { AppTitle } from './app-title'
 import { sidebarData } from './data/sidebar-data'
 import { NavGroup } from './nav-group'
 
-function SidebarThreadItem({ onSelect }: { onSelect: () => void }) {
+function isSmokeSessionTitle(title?: string | null): boolean {
+  if (!title) return false
+  return /^(PROD_E2E_|FP2_|AL_|V[2345][_-]|_Smoke|.*(FP2_|AL_ONCE|AL_REJECT|REJECT_PROOF|ONCE_V[56]|REJECT_V6|CONCURRENT_S[123]|qa_v[56]_attach))/.test(
+    title
+  )
+}
+
+function SidebarThreadItem({
+  onSelect,
+  hideSmoke,
+}: {
+  onSelect: () => void
+  hideSmoke: boolean
+}) {
   useSyncExternalStore(
     subscribeSessionDirectories,
     getSessionDirectoryVersion,
@@ -42,6 +55,9 @@ function SidebarThreadItem({ onSelect }: { onSelect: () => void }) {
   const isLegacyCwd =
     Boolean(dir) && Boolean(OPENCODE_DIRECTORY) && dir !== OPENCODE_DIRECTORY
 
+  const isSmoke = isSmokeSessionTitle(threadTitle)
+  if (hideSmoke && isSmoke) return null
+
   return (
     <ThreadListItemPrimitive.Root className='group flex min-h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-slate-600 transition-colors hover:bg-slate-100/80 data-[active]:bg-slate-200/75 data-[active]:font-medium data-[active]:text-slate-900'>
       <ThreadListItemPrimitive.Trigger
@@ -52,6 +68,14 @@ function SidebarThreadItem({ onSelect }: { onSelect: () => void }) {
         <span className='block min-w-0 flex-1 truncate'>
           <ThreadListItemPrimitive.Title fallback='Phiên chưa đặt tên' />
         </span>
+        {isSmoke && (
+          <span
+            className='shrink-0 rounded border border-amber-200 bg-amber-50 px-1 py-0.5 text-[9px] font-normal text-amber-800'
+            title='Phiên kiểm thử Smoke / E2E'
+          >
+            Test
+          </span>
+        )}
         {isLegacyCwd && (
           <span
             className='shrink-0 rounded border border-slate-200 bg-slate-50 px-1 py-0.5 text-[9px] font-normal text-slate-500'
@@ -81,6 +105,7 @@ export function AppSidebar() {
   const location = useLocation()
   const navigate = useNavigate()
   const [showAllSessions, setShowAllSessions] = useState(false)
+  const [hideSmokeSessions, setHideSmokeSessions] = useState(false)
   const totalThreads = useAuiState((s) => s.threads.threadIds.length)
 
   const ensureChatRoute = () => {
@@ -106,11 +131,24 @@ export function AppSidebar() {
 
         {/* Nửa dưới sidebar: Nút + Phiên mới & danh sách phiên cuộn độc lập, chống dồn chiều cao */}
         <SidebarGroup className='flex min-h-0 flex-1 flex-col overflow-hidden group-data-[collapsible=icon]:hidden'>
-          <div className='mb-1.5 flex shrink-0 items-center justify-between px-2'>
+          <div className='mb-1.5 flex shrink-0 items-center justify-between gap-1 px-2'>
             <SidebarGroupLabel className='h-auto p-0 text-xs font-medium text-slate-500'>
               Phiên gần đây
             </SidebarGroupLabel>
-            <ThreadListPrimitive.New asChild>
+            <div className='flex items-center gap-1'>
+              <button
+                type='button'
+                onClick={() => setHideSmokeSessions((v) => !v)}
+                className={`rounded border px-1.5 py-0.5 text-[10px] ${
+                  hideSmokeSessions
+                    ? 'border-amber-300 bg-amber-50 text-amber-900'
+                    : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50'
+                }`}
+                title='Ẩn/hiện các phiên kiểm thử Smoke / E2E (không xóa dữ liệu)'
+              >
+                {hideSmokeSessions ? 'Hiện test' : 'Ẩn test'}
+              </button>
+              <ThreadListPrimitive.New asChild>
               <Button
                 type='button'
                 size='sm'
@@ -134,6 +172,7 @@ export function AppSidebar() {
                 <span>Phiên mới</span>
               </Button>
             </ThreadListPrimitive.New>
+            </div>
           </div>
 
           <ScrollArea className='min-h-0 flex-1'>
@@ -149,7 +188,10 @@ export function AppSidebar() {
                 <ThreadListPrimitive.Items
                   components={{
                     ThreadListItem: () => (
-                      <SidebarThreadItem onSelect={ensureChatRoute} />
+                      <SidebarThreadItem
+                        onSelect={ensureChatRoute}
+                        hideSmoke={hideSmokeSessions}
+                      />
                     ),
                   }}
                 />

@@ -1,0 +1,378 @@
+{
+  "status": 200,
+  "json": {
+    "groups": [
+      {
+        "id": "grp_34cb53a0",
+        "name": "AI Platform",
+        "parent_id": null,
+        "description": "Máy chủ AI Local",
+        "environment": "Local",
+        "created_at": 1797751772.6853814
+      },
+      {
+        "id": "grp_9132601d",
+        "name": "Database",
+        "parent_id": "grp_94322ccd",
+        "description": "Cơ sở dữ liệu Lab",
+        "environment": "LAB",
+        "created_at": 1797751772.655465
+      },
+      {
+        "id": "grp_7951a6ea",
+        "name": "HINNODEV",
+        "parent_id": null,
+        "description": "",
+        "environment": "Staging",
+        "created_at": 1797827034.0935864
+      },
+      {
+        "id": "grp_03e6cc0f",
+        "name": "Infrastructure",
+        "parent_id": "grp_94322ccd",
+        "description": "Hạ tầng Linux / Web / Proxy",
+        "environment": "LAB",
+        "created_at": 1797751772.6454463
+      },
+      {
+        "id": "grp_94322ccd",
+        "name": "LAB",
+        "parent_id": null,
+        "description": "Môi trường Lab vận hành độc lập",
+        "environment": "LAB",
+        "created_at": 1797751772.6353872
+      },
+      {
+        "id": "grp_1b39f396",
+        "name": "Production",
+        "parent_id": null,
+        "description": "Hệ thống Production (do Owner cấu hình)",
+        "environment": "Production",
+        "created_at": 1797751772.6654727
+      },
+      {
+        "id": "grp_be52b129",
+        "name": "QA_E2E_Group",
+        "parent_id": null,
+        "description": "Live E2E persistence check",
+        "environment": "Lab",
+        "created_at": 1797826953.9740531
+      },
+      {
+        "id": "grp_fb3eb140",
+        "name": "Staging/Test",
+        "parent_id": null,
+        "description": "Hệ thống Staging/Test",
+        "environment": "Staging",
+        "created_at": 1797751772.6754081
+      },
+      {
+        "id": "grp_b7e8b3f4",
+        "name": "_SmokeTestGroup",
+        "parent_id": null,
+        "description": "smoke",
+        "environment": "LAB",
+        "created_at": 1797826628.647039
+      },
+      {
+        "id": "grp_de349532",
+        "name": "_SmokeTestGroup_3ff046",
+        "parent_id": null,
+        "description": "smoke",
+        "environment": "LAB",
+        "created_at": 1797826651.0499258
+      }
+    ],
+    "systems": [
+      {
+        "id": "sys_94178d04",
+        "group_id": "grp_34cb53a0",
+        "display_name": "AI Server",
+        "hostname": "10.176.69.41",
+        "os_type": "Ubuntu 22.04",
+        "notes": "Local AI Server host metadata (no SSH account auto-created).",
+        "enabled": true,
+        "created_at": 1797751772.8175297,
+        "group_name": "AI Platform",
+        "aliases": [
+          "ai-server",
+          "localhost"
+        ],
+        "tags": [
+          "ai-platform",
+          "strata"
+        ],
+        "endpoints": []
+      },
+      {
+        "id": "sys_5f114bdc",
+        "group_id": "grp_9132601d",
+        "display_name": "PostgreSQL Lab",
+        "hostname": "127.0.0.1",
+        "os_type": "PostgreSQL 14",
+        "notes": "",
+        "enabled": true,
+        "created_at": 1797751772.79747,
+        "group_name": "Database",
+        "aliases": [
+          "lab-pg",
+          "pg-lab"
+        ],
+        "tags": [
+          "lab",
+          "postgresql"
+        ],
+        "endpoints": [
+          {
+            "id": "ep_c9ae9c17",
+            "system_id": "sys_5f114bdc",
+            "display_name": "PostgreSQL 14",
+            "protocol": "PostgreSQL",
+            "address": "127.0.0.1",
+            "port": 5432,
+            "database_name": "opslab_pg",
+            "default_path": "",
+            "credential_id": "cred_9b80af1c",
+            "enabled": true,
+            "last_check_status": "ONLINE",
+            "last_check_at": 1797831826.4597962,
+            "last_check_detail": "PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+            "credential_label": "lab-pg-postgres",
+            "credential_username": "postgres"
+          }
+        ]
+      },
+      {
+        "id": "sys_8bee427a",
+        "group_id": "grp_9132601d",
+        "display_name": "SQL Server Lab",
+        "hostname": "127.0.0.1",
+        "os_type": "SQL Server 2022 Developer",
+        "notes": "",
+        "enabled": true,
+        "created_at": 1797751772.7775111,
+        "group_name": "Database",
+        "aliases": [
+          "lab-mssql",
+          "mssql-lab"
+        ],
+        "tags": [
+          "lab",
+          "mssql"
+        ],
+        "endpoints": [
+          {
+            "id": "ep_0e752282",
+            "system_id": "sys_8bee427a",
+            "display_name": "SQL Server 2022",
+            "protocol": "SQL Server",
+            "address": "127.0.0.1",
+            "port": 1433,
+            "database_name": "OpsLabDB",
+            "default_path": "",
+            "credential_id": "cred_e106db02",
+            "enabled": true,
+            "last_check_status": "ONLINE",
+            "last_check_at": 1797812627.377072,
+            "last_check_detail": "Microsoft SQL Server 2022 (RTM-CU28-GDR) (KB5133578) - 16.0.4335.5 (X64) \n\tDec  2 2026 22:26:39 \n\tCo",
+            "credential_label": "lab-mssql-sa",
+            "credential_username": "sa"
+          }
+        ]
+      },
+      {
+        "id": "sys_ab4ceabc",
+        "group_id": "grp_7951a6ea",
+        "display_name": "HINNO-DB-DEV",
+        "hostname": "10.175.133.10",
+        "os_type": "WINDOWS",
+        "notes": "",
+        "enabled": true,
+        "created_at": 1797827596.0883617,
+        "group_name": "HINNODEV",
+        "aliases": [],
+        "tags": [
+          "HINNO-SQL-DEV"
+        ],
+        "endpoints": [
+          {
+            "id": "ep_e0b258d8",
+            "system_id": "sys_ab4ceabc",
+            "display_name": "HINNO-SQL-DEV",
+            "protocol": "SQL Server",
+            "address": "10.175.133.10",
+            "port": 1485,
+            "database_name": "master",
+            "default_path": "",
+            "credential_id": "cred_5b46d39b",
+            "enabled": true,
+            "last_check_status": "ONLINE",
+            "last_check_at": 1798027558.253943,
+            "last_check_detail": "Microsoft SQL Server 2022 (RTM) - 16.0.1000.6 (X64) \n\tOct  8 2022 05:58:25 \n\tCopyright (C) 2022 Micr",
+            "credential_label": "SQL-DEV-HINNO",
+            "credential_username": "sa"
+          }
+        ]
+      },
+      {
+        "id": "sys_763807c9",
+        "group_id": "grp_03e6cc0f",
+        "display_name": "Infrastructure Lab",
+        "hostname": "127.0.0.1",
+        "os_type": "Ubuntu 22.04",
+        "notes": "",
+        "enabled": true,
+        "created_at": 1797751772.72745,
+        "group_name": "Infrastructure",
+        "aliases": [
+          "lab-infra",
+          "infra-lab"
+        ],
+        "tags": [
+          "lab",
+          "nginx",
+          "haproxy",
+          "docker"
+        ],
+        "endpoints": [
+          {
+            "id": "ep_46130481",
+            "system_id": "sys_763807c9",
+            "display_name": "HAProxy HTTP",
+            "protocol": "HTTP",
+            "address": "127.0.0.1",
+            "port": 18081,
+            "database_name": "",
+            "default_path": "/health",
+            "credential_id": null,
+            "enabled": true,
+            "last_check_status": "ONLINE",
+            "last_check_at": 1798031419.5159976,
+            "last_check_detail": "HTTP 200 (http://127.0.0.1:18081/health)",
+            "credential_label": null,
+            "credential_username": null
+          },
+          {
+            "id": "ep_04510ce2",
+            "system_id": "sys_763807c9",
+            "display_name": "HAProxy Stats",
+            "protocol": "HTTP",
+            "address": "127.0.0.1",
+            "port": 18404,
+            "database_name": "",
+            "default_path": "/stats;csv;norefresh",
+            "credential_id": null,
+            "enabled": true,
+            "last_check_status": "ONLINE",
+            "last_check_at": 1798031419.806836,
+            "last_check_detail": "HTTP 200 (http://127.0.0.1:18404/stats;csv;norefresh)",
+            "credential_label": null,
+            "credential_username": null
+          },
+          {
+            "id": "ep_a83c711a",
+            "system_id": "sys_763807c9",
+            "display_name": "Nginx HTTP",
+            "protocol": "HTTP",
+            "address": "127.0.0.1",
+            "port": 18080,
+            "database_name": "",
+            "default_path": "/health",
+            "credential_id": null,
+            "enabled": true,
+            "last_check_status": "ONLINE",
+            "last_check_at": 1798086495.3267088,
+            "last_check_detail": "HTTP 200 (http://127.0.0.1:18080/health)",
+            "credential_label": null,
+            "credential_username": null
+          },
+          {
+            "id": "ep_42d07b7a",
+            "system_id": "sys_763807c9",
+            "display_name": "SSH Root",
+            "protocol": "SSH",
+            "address": "127.0.0.1",
+            "port": 2222,
+            "database_name": "",
+            "default_path": "",
+            "credential_id": "cred_68b7880a",
+            "enabled": true,
+            "last_check_status": "ONLINE",
+            "last_check_at": 1798052184.4018023,
+            "last_check_detail": "Linux lab-infra 5.15.0-181-generic #191-Ubuntu SMP Fri May 22 19:09:02 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+            "credential_label": "lab-infra-root",
+            "credential_username": "root"
+          }
+        ]
+      },
+      {
+        "id": "sys_c87dae5b",
+        "group_id": "grp_b7e8b3f4",
+        "display_name": "_SmokeSys",
+        "hostname": "127.0.0.1",
+        "os_type": "Ubuntu",
+        "notes": "",
+        "enabled": false,
+        "created_at": 1797826628.8525996,
+        "group_name": "_SmokeTestGroup",
+        "aliases": [],
+        "tags": [
+          "smoke"
+        ],
+        "endpoints": [
+          {
+            "id": "ep_5936d167",
+            "system_id": "sys_c87dae5b",
+            "display_name": "_SmokeHTTP",
+            "protocol": "HTTP",
+            "address": "127.0.0.1",
+            "port": 18080,
+            "database_name": "",
+            "default_path": "/health",
+            "credential_id": "cred_75c5af86",
+            "enabled": false,
+            "last_check_status": "ONLINE",
+            "last_check_at": 1797826628.9530077,
+            "last_check_detail": "HTTP 200 (http://127.0.0.1:18080/health)",
+            "credential_label": "_smoke_cred",
+            "credential_username": "smoke_u"
+          }
+        ]
+      },
+      {
+        "id": "sys_b349c76e",
+        "group_id": "grp_de349532",
+        "display_name": "_SmokeSys",
+        "hostname": "127.0.0.1",
+        "os_type": "Ubuntu",
+        "notes": "",
+        "enabled": false,
+        "created_at": 1797826651.1447234,
+        "group_name": "_SmokeTestGroup_3ff046",
+        "aliases": [],
+        "tags": [
+          "smoke"
+        ],
+        "endpoints": [
+          {
+            "id": "ep_e2294e07",
+            "system_id": "sys_b349c76e",
+            "display_name": "_SmokeHTTP",
+            "protocol": "HTTP",
+            "address": "127.0.0.1",
+            "port": 18080,
+            "database_name": "",
+            "default_path": "/health",
+            "credential_id": "cred_594e64c8",
+            "enabled": false,
+            "last_check_status": "ONLINE",
+            "last_check_at": 1797826651.1799052,
+            "last_check_detail": "HTTP 200 (http://127.0.0.1:18080/health)",
+            "credential_label": "_smoke_cred_3ff046",
+            "credential_username": "smoke_u"
+          }
+        ]
+      }
+    ]
+  }
+}

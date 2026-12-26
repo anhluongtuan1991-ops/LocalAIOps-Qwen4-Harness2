@@ -161,6 +161,7 @@ export function AiopsInventoryPage() {
   const queryClient = useQueryClient()
   const [search, setSearch] = useState('')
   const [groupFilter, setGroupFilter] = useState<string>('all')
+  const [hideSmokeEntries, setHideSmokeEntries] = useState(false)
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({
     sys_lab_app_01: true,
   })
@@ -426,9 +427,13 @@ export function AiopsInventoryPage() {
     onError: (e: Error) => toast.error(e.message),
   })
 
+  const isSmokeName = (name?: string | null) =>
+    Boolean(name && /^(_Smoke|QA_E2E_)/i.test(name.trim()))
+
   const filteredSystems = useMemo(() => {
     const q = search.trim().toLowerCase()
     return (data?.systems ?? []).filter((s) => {
+      if (hideSmokeEntries && isSmokeName(s.display_name)) return false
       if (groupFilter !== 'all' && s.group_id !== groupFilter) return false
       if (!q) return true
       return (
@@ -437,7 +442,7 @@ export function AiopsInventoryPage() {
         s.os_type.toLowerCase().includes(q)
       )
     })
-  }, [data?.systems, groupFilter, search])
+  }, [data?.systems, groupFilter, hideSmokeEntries, search])
 
   const credUsageCount = useMemo(() => {
     const counts = new Map<string, number>()
@@ -552,6 +557,15 @@ export function AiopsInventoryPage() {
             Danh mục Hệ thống
           </h1>
           <div className='flex items-center gap-2'>
+            <Button
+              size='sm'
+              variant={hideSmokeEntries ? 'secondary' : 'outline'}
+              className='h-8 border-slate-200 text-xs'
+              onClick={() => setHideSmokeEntries((v) => !v)}
+              title='Ẩn/hiện các mục kiểm thử _Smoke / QA_E2E (không xóa dữ liệu)'
+            >
+              {hideSmokeEntries ? 'Hiện mục Smoke/E2E' : 'Ẩn mục Smoke/E2E'}
+            </Button>
             <Button
               size='sm'
               variant='outline'
