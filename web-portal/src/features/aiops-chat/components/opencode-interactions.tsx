@@ -104,14 +104,57 @@ function formatPermissionCommand(perm: {
 type OpenCodePermissionItem = ReturnType<typeof useOpenCodePermissions>['pending'][number]
 type OpenCodeQuestionItem = ReturnType<typeof useOpenCodeQuestions>[number]
 
+export function mergePermissionItems(
+  existing: OpenCodePermissionItem | undefined,
+  incoming: OpenCodePermissionItem
+): OpenCodePermissionItem {
+  if (!existing) return incoming
+  const mergedMeta: Record<string, unknown> = { ...existing.metadata }
+  for (const [k, val] of Object.entries(incoming.metadata ?? {})) {
+    if (val !== undefined && val !== null && val !== '') {
+      mergedMeta[k] = val
+    }
+  }
+  const existingInput =
+    existing.toolInput && typeof existing.toolInput === 'object'
+      ? (existing.toolInput as Record<string, unknown>)
+      : null
+  const incomingInput =
+    incoming.toolInput && typeof incoming.toolInput === 'object'
+      ? (incoming.toolInput as Record<string, unknown>)
+      : null
+  const mergedToolInput =
+    existingInput || incomingInput
+      ? { ...(existingInput ?? {}), ...(incomingInput ?? {}) }
+      : incoming.toolInput ?? existing.toolInput
+  return {
+    ...existing,
+    ...incoming,
+    metadata: mergedMeta,
+    patterns:
+      incoming.patterns.length > 0 ? incoming.patterns : existing.patterns,
+    always: incoming.always.length > 0 ? incoming.always : existing.always,
+    tool: incoming.tool ?? existing.tool,
+    toolName: incoming.toolName || existing.toolName,
+    toolInput: mergedToolInput,
+    title: incoming.title || existing.title,
+  }
+}
+
 export function normalizePolledPermission(
   value: unknown
 ): OpenCodePermissionItem | null {
   if (!value || typeof value !== 'object') return null
   const v = value as Record<string, unknown>
+  const sessionId =
+    typeof v.sessionID === 'string'
+      ? v.sessionID
+      : typeof v.session_id === 'string'
+        ? v.session_id
+        : null
   if (
     typeof v.id !== 'string' ||
-    typeof v.sessionID !== 'string' ||
+    !sessionId ||
     typeof v.permission !== 'string'
   ) {
     return null
@@ -127,7 +170,7 @@ export function normalizePolledPermission(
     metadata.toolInput ?? metadata.input ?? metadata.args ?? metadata.arguments
   return {
     id: v.id,
-    sessionId: v.sessionID,
+    sessionId,
     permission: v.permission,
     patterns: Array.isArray(v.patterns)
       ? v.patterns.filter((x): x is string => typeof x === 'string')
@@ -262,16 +305,73 @@ export function OpenCodeInteractionsBar({
     const byId = new Map<string, OpenCodePermissionItem>()
     for (const p of allPermissions) {
       if (p.sessionId === activeSessionId && !settledIds[p.id]) {
-        byId.set(p.id, p)
+        byId.set(p.id, mergePermissionItems(byId.get(p.id), p))
       }
     }
     for (const p of polledPermissions) {
-      if (p.sessionId === activeSessionId && !settledIds[p.id] && !byId.has(p.id)) {
-        byId.set(p.id, p)
+      if (p.sessionId === activeSessionId && !settledIds[p.id]) {
+        byId.set(p.id, mergePermissionItems(byId.get(p.id), p))
       }
     }
     return Array.from(byId.values())
   }, [activeSessionId, allPermissions, polledPermissions, settledIds])
+
+  const missingToolLookupKeys = useMemo(() => {
+    const keys: string[] = []
+    for (const p of permissions) {
+      const inp =
+        p.toolInput && typeof p.toolInput === 'object'
+          ? (p.toolInput as Record<string, unknown>)
+          : null
+      const hasDirect = [
+        p.metadata?.description,
+        inp?.description,
+        p.metadata?.reason,
+        inp?.reason,
+        p.title,
+      ].some((v) => typeof v === 'string' && v.trim().length > 0)
+      const toolRef = p.tool as { messageID?: string; callID?: string } | undefined
+      if (!hasDirect && toolRef?.messageID && toolRef?.callID) {
+        keys.push(`${toolRef.messageID}:${toolRef.callID}`)
+      }
+    }
+    return keys.sort().join(',')
+  }, [permissions])
+
+  const { data: toolCallInputByKey = {} } = useQuery({
+    queryKey: ['opencode-perm-tool-lookup', activeSessionId, missingToolLookupKeys],
+    enabled: !IS_ROUND_A_MOCK && Boolean(activeSessionId) && missingToolLookupKeys.length > 0,
+    staleTime: 10000,
+    retry: false,
+    queryFn: async () => {
+      if (!activeSessionId) return {}
+      const res = await opencodeClient.session.messages({
+        sessionID: activeSessionId,
+      })
+      const msgs = Array.isArray(res?.data) ? res.data : []
+      const map: Record<string, Record<string, unknown>> = {}
+      for (const m of msgs as Array<{
+        info?: { id?: string; sessionID?: string }
+        parts?: Array<{
+          type?: string
+          sessionID?: string
+          messageID?: string
+          callID?: string
+          state?: { input?: Record<string, unknown> }
+        }>
+      }>) {
+        const msgId = m.info?.id
+        if (!msgId) continue
+        if (m.info?.sessionID && m.info.sessionID !== activeSessionId) continue
+        for (const pt of m.parts ?? []) {
+          if (pt.type === 'tool' && pt.callID && pt.state?.input) {
+            map[`${msgId}:${pt.callID}`] = pt.state.input
+          }
+        }
+      }
+      return map
+    },
+  })
 
   const questions = useMemo(() => {
     if (!activeSessionId) return []
@@ -468,15 +568,30 @@ export function OpenCodeInteractionsBar({
             : typeof perm.metadata?.operation_category === 'string'
               ? perm.metadata.operation_category
               : null
-        const reasonCandidate = [
-          inspect?.reason,
-          perm.metadata?.reason,
+        const toolRef = perm.tool as { messageID?: string; callID?: string } | undefined
+        const matchedToolInput =
+          toolRef?.messageID && toolRef?.callID
+            ? toolCallInputByKey[`${toolRef.messageID}:${toolRef.callID}`]
+            : undefined
+        // Mục đích của AI: chỉ lấy từ model (metadata.description, toolInput.description, matched tool call), tuyệt đối không lấy từ inspect.reason.
+        const aiPurposeCandidate = [
           perm.metadata?.description,
           toolInputObj?.description,
+          matchedToolInput?.description,
+          perm.metadata?.reason,
           toolInputObj?.reason,
+          matchedToolInput?.reason,
           perm.title,
         ].find((v): v is string => typeof v === 'string' && v.trim().length > 0)
-        const reasonText = reasonCandidate?.trim() ?? 'Chưa có mô tả từ công cụ'
+        const aiPurposeText = aiPurposeCandidate
+          ? redactSecrets(aiPurposeCandidate.trim())
+          : 'Chưa có mô tả mục đích từ AI'
+
+        // Phạm vi / tác động kỹ thuật: tách riêng từ SQL Inspector hoặc metadata kỹ thuật.
+        const technicalImpactText =
+          typeof inspect?.reason === 'string' && inspect.reason.trim().length > 0
+            ? inspect.reason.trim()
+            : null
 
         const rawRisk =
           typeof inspect?.risk === 'string' && inspect.risk
@@ -540,12 +655,17 @@ export function OpenCodeInteractionsBar({
                 <span>
                   Phiên: <code className='font-mono'>{perm.sessionId}</code>
                 </span>
+                <span>
+                  Mục đích của AI: <strong>{aiPurposeText}</strong>
+                </span>
                 {targetText && (
                   <span>
                     Mục tiêu: <strong>{targetText}</strong>
                   </span>
                 )}
-                <span>Lý do: {reasonText}</span>
+                {technicalImpactText && (
+                  <span>Phạm vi / tác động kỹ thuật: {technicalImpactText}</span>
+                )}
                 {riskText && <span>Rủi ro: {riskText}</span>}
               </div>
 

@@ -33,7 +33,11 @@ vi.mock('@assistant-ui/react-opencode', () => ({
   }),
 }))
 
-import { OpenCodeInteractionsBar } from './components/opencode-interactions'
+import {
+  OpenCodeInteractionsBar,
+  mergePermissionItems,
+  normalizePolledPermission,
+} from './components/opencode-interactions'
 import {
   AssistantMessageView,
   isCompactionMessageInfo,
@@ -132,7 +136,12 @@ describe('BLACKBOX-20261223-UI Workstream A & B: OpenCodeInteractionsBar', () =>
       .toBeVisible()
     await expect
       .element(
-        screen.getByText(/Lý do: Kiểm tra kết nối SSH và thông tin kernel trên Lab Linux 01/)
+        screen.getByText(/Mục đích của AI:/)
+      )
+      .toBeVisible()
+    await expect
+      .element(
+        screen.getByText(/Kiểm tra kết nối SSH và thông tin kernel trên Lab Linux 01/)
       )
       .toBeVisible()
     await expect.element(screen.getByText('SSH', { exact: true })).toBeVisible()
@@ -482,5 +491,115 @@ describe('BLACKBOX-20261223-UI Workstream A & B: OpenCodeInteractionsBar', () =>
         },
       })?.label
     ).toBe('Đang thực thi công cụ')
+  })
+
+  it('UI ONE PASS: separates AI purpose from SQL inspect technical scope, merges empty SSE metadata with poll, and falls back to honest missing message', async () => {
+    vi.spyOn(adminApi, 'listInventory').mockResolvedValue({
+      groups: [],
+      systems: [
+        {
+          id: 'sys_db',
+          group_id: 'grp_db',
+          display_name: 'HINNO-DB-DEV',
+          hostname: '10.175.133.10',
+          os_type: 'WINDOWS',
+          tags: [],
+          notes: '',
+          enabled: true,
+          created_at: 0,
+          endpoints: [
+            {
+              id: 'ep_db1',
+              system_id: 'sys_db',
+              display_name: 'SQL Dev 01',
+              protocol: 'SQL Server',
+              address: '10.175.133.10',
+              port: 1433,
+              database_name: 'TestDB',
+              default_path: '',
+              credential_id: null,
+              enabled: true,
+              last_check_status: 'OK',
+              last_check_at: 0,
+              last_check_detail: '',
+            },
+          ],
+        },
+      ],
+      credentials: [],
+    })
+    vi.spyOn(window, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          system_name: 'HINNO-DB-DEV',
+          endpoint_name: 'ep_db1',
+          database: 'TestDB',
+          operation_category: 'SQL_WRITE',
+          reason: 'SQL Inspector: Phát hiện INSERT/UPDATE trên bảng nghiệp vụ',
+          risk: 'Cao',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    )
+    // Verify mergePermissionItems preserves polled description even when SSE entry arrived first with empty metadata
+    const sseEmpty = normalizePolledPermission({
+      id: 'perm_merge_1',
+      sessionID: 'ses_A',
+      permission: 'db_write',
+      patterns: ['ep_db1'],
+      always: [],
+      metadata: {},
+    })!
+    const polledRich = normalizePolledPermission({
+      id: 'perm_merge_1',
+      sessionID: 'ses_A',
+      permission: 'db_write',
+      patterns: ['ep_db1'],
+      always: [],
+      metadata: {
+        description: 'AI muốn ghi bản ghi kiểm thử vào bảng tạm',
+        command: 'python3 -m runtime.inventory exec ep_db1 "INSERT INTO tmp VALUES (1)"',
+      },
+    })!
+    const merged = mergePermissionItems(sseEmpty, polledRich)
+    expect(merged.metadata.description).toBe('AI muốn ghi bản ghi kiểm thử vào bảng tạm')
+    // Reverse order (empty incoming never overwrites existing rich metadata)
+    expect(mergePermissionItems(polledRich, sseEmpty).metadata.description).toBe(
+      'AI muốn ghi bản ghi kiểm thử vào bảng tạm'
+    )
+
+    mockState.permissions = [
+      merged as unknown as Record<string, unknown>,
+      {
+        id: 'perm_missing_2',
+        sessionId: 'ses_A',
+        permission: 'bash',
+        toolName: 'bash',
+        patterns: ['ls /tmp'],
+        metadata: {},
+        always: [],
+      },
+    ]
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <OpenCodeInteractionsBar activeSessionId='ses_A' />
+      </QueryClientProvider>
+    )
+
+    // AI purpose comes from merged metadata.description
+    await expect
+      .element(screen.getByText('AI muốn ghi bản ghi kiểm thử vào bảng tạm'))
+      .toBeVisible()
+    // Missing description renders honest fallback
+    await expect
+      .element(screen.getByText('Chưa có mô tả mục đích từ AI'))
+      .toBeVisible()
+    // No duplicate popup for perm_merge_1 (only 2 alerts total: perm_merge_1 + perm_missing_2)
+    expect(screen.getByText('Yêu cầu cấp quyền thực thi').all()).toHaveLength(2)
+    // No always/grant button
+    expect(screen.container.textContent).not.toContain('Cho phép lâu dài')
   })
 })
