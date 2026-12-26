@@ -2319,6 +2319,8 @@ def _run_watcher_cycle(
         try:
             rec = sess_meta.get(sid) or {}
             if rec.get("trace_sha") == "__prescan__":
+                if rec.get("status") == "awaiting_trace_change":
+                    continue
                 if rec.get("status") == "deferred_error":
                     deferred_cnt += 1
                     continue
@@ -2329,6 +2331,8 @@ def _run_watcher_cycle(
                 msgs = json.loads(rm.read().decode("utf-8", errors="replace")) or []
             trace_sha = hashlib.sha256(json.dumps(msgs, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
             if rec.get("trace_sha") == trace_sha:
+                if rec.get("status") == "awaiting_trace_change":
+                    continue
                 if rec.get("status") == "deferred_error":
                     deferred_cnt += 1
                     continue
@@ -2417,6 +2421,20 @@ def _run_watcher_cycle(
                     cur_stage = "registry_sync"
                     raise RuntimeError(f"registry_sync_failed: {rec_res.get('registry_sync_error') or rec_res.get('error')}")
                 if rec_res.get("ok") is False or outcome in ("recovery_required", "retry_pending", "failed", "admission_failed"):
+                    if outcome == "retry_pending" and "incomplete_finish" in str(rec_res.get("reason") or ""):
+                        sess_meta[sid] = {
+                            "trace_sha": trace_sha,
+                            "status": "awaiting_trace_change",
+                            "last_stage": "reflection",
+                            "last_error": str(rec_res.get("reason") or "incomplete_finish"),
+                            "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        }
+                        _save_durable_watcher_state(durable)
+                        no_learning_cnt += 1
+                        done_n = idx + 1
+                        rem_n = max(0, work_n - done_n)
+                        _set_watcher_progress(processed_sessions=done_n, remaining_sessions=rem_n, pending_count=rem_n, no_learning_count=no_learning_cnt)
+                        continue
                     if outcome == "admission_failed":
                         cur_stage = "admission"
                     err_msg = str(rec_res.get("error") or rec_res.get("reason") or outcome)

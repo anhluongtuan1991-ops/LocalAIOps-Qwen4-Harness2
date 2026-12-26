@@ -1893,7 +1893,11 @@ class AutoLearningStore:
                         "candidate": cand,
                         "registry_sync_error": self.last_registry_sync_error,
                     }
-                return {"ok": True, "outcome": "registry_synced", "candidate": cand}
+                from .knowledge_sync import refresh_portal_agents_pointers
+                ref_res = refresh_portal_agents_pointers(self.data_dir, auto_learning_store=self)
+                self.last_agents_refresh_status = ref_res
+                self.last_agents_refresh_error = None if ref_res.get("ok") else ref_res.get("error")
+                return {"ok": True, "outcome": "registry_synced", "candidate": cand, "agents_refresh": ref_res}
             return {"ok": True, "outcome": "noop", "candidate": cand}
 
     def list_candidates(self, *, status: str | None = None) -> list[dict[str, Any]]:
@@ -2368,6 +2372,7 @@ class AutoLearningStore:
                 sid_ref = str(cand.get("session_id") or "")
                 if sid_ref and sid_ref in state.get("reflected_sessions", {}):
                     state["reflected_sessions"][sid_ref]["admission_pending"] = False
+                    state["reflected_sessions"][sid_ref]["registry_sync_pending"] = True
                 self._save(state)
                 self._commit_tx()
             except Exception as exc:
@@ -2611,15 +2616,22 @@ class AutoLearningStore:
                         inp = st.get("input") or {}
                         for k_u in ("url", "filePath"):
                             v_u = str(inp.get(k_u) or "").strip()
-                            if v_u and (v_u.startswith("http://") or v_u.startswith("https://")) and v_u not in trace_urls:
-                                trace_urls.append(v_u)
+                            if not v_u:
+                                continue
+                            if (v_u.startswith("http://") or v_u.startswith("https://")) or (
+                                k_u == "filePath"
+                                and not v_u.endswith(("EXPERIENCE.md", "INDEX.md"))
+                                and "/research/res_" not in v_u
+                            ):
+                                if v_u not in trace_urls:
+                                    trace_urls.append(v_u)
                 sources = [
                     str(s).strip()
                     for s in (cand.get("sources") or trace_urls)
                     if str(s).strip() and not str(s).strip().startswith("session:")
                 ]
-                raw_vc = [str(x).strip() for x in (cand.get("verified_claims") or []) if isinstance(x, str) and str(x).strip()]
-                claims = raw_vc if raw_vc else ([str(cand.get("generalized_lesson") or "").strip()] if str(cand.get("generalized_lesson") or "").strip() else [])
+                raw_rc = [str(x).strip() for x in (cand.get("research_claims") or []) if isinstance(x, str) and str(x).strip()]
+                claims = raw_rc if raw_rc else ([str(cand.get("generalized_lesson") or "").strip()] if str(cand.get("generalized_lesson") or "").strip() else [])
                 cites = [c for c in (cand.get("evidence_citations") or []) if isinstance(c, dict)]
                 ver_r = self.model_verify_research_claims(
                     sources=sources,
