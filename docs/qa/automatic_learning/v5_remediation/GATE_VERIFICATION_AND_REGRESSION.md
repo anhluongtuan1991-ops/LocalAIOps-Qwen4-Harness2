@@ -1,38 +1,32 @@
-# V5 Gate Verification & Regression Report
+# V5 Gate Verification & Regression Report (F01–F09 Closure)
 
-- **Status:** `READY_FOR_INDEPENDENT_QA` (NOT self-accepted; live production `10.176.69.41` untouched pending Owner deploy approval)
+- **Status:** `READY_FOR_INDEPENDENT_QA` (live production `10.176.69.41` untouched pending Owner deploy approval)
 - **Branch:** `fix/automatic-learning-v5-full-remediation`
 - **Base Commit:** `46aca771d71e98b709fe637694568f0a3fa937fc`
 
-## Mandatory Gate Checks
-
-### Gate A — Source Integrity & Hard Boundaries
+## Gate A — Source Integrity & Hard Boundaries
 - `git diff --stat harness2/`: empty (0 files modified in Harness² upstream 39/39).
 - `systemprompt.md`, `SKILL.md`, `REFERENCE.md`, Context Knowledge Engineering V2: untouched.
-- No hard-coded benchmark answers, no forced retrieval, no regex/keyword substitution for Model reasoning.
 - Production `10.176.69.41`: read-only audited only; no service restart or data deletion performed.
 
-### Gate B — Automated Regression Suite (`35 passed, 0 failed`)
-Executed in `E:\AIServers\wt-al-v5` after final edits:
+## Gate B — Real Qwen4 Probes (Isolated on `10.176.69.41:8080`, `qwen4-35b-a3b-compact`)
+Executed read-only against Strata `/v1/chat/completions` without touching `/data/aiops-qwen4/auto_learning/`:
+1. **Negative Reflection (`task-35689`):** Trace with single successful `pgrep` and no failure/checkpoint evidence -> Qwen4 returned `"should_learn": false` (`finish_reason: stop`, `365` prompt / `947` completion tokens), citing `msg_2/p2` and `msg_3/p3`.
+2. **Positive Reflection (`task-35706`):** HAProxy reload failure -> `haproxy -c -f` verification trace -> Qwen4 returned `"should_learn": true` (`finish_reason: stop`), generalized semantic `cue` (`"service reload failure, config parse error, dry-run config check..."`).
+3. **Unhinted Paraphrase vs Negative Control (`task-35689`):**
+   - PG16 WAL flush paraphrase -> selected `["auto_pg_ckpt"]`.
+   - Nginx TLS 1.3 negative control -> selected `[]`.
+4. **Application Assessment (`task-35706`):**
+   - Read `EXPERIENCE.md` + ran `haproxy -c -f` -> `"application_status": "APPLIED"`, `"demonstrated_benefit": true`.
+   - Read `EXPERIENCE.md` + ran `df -h /var/log` -> `"application_status": "NOT_APPLIED"`, `"demonstrated_benefit": false`.
+5. **Unresolved Boundary:** Full live OpenCode -> Watcher -> Portal UI cycle on `10.176.69.41` (including live recovery of the 13 historical timeout sessions) is **blocked pending Owner deployment approval** (`PENDING_OWNER_DEPLOY`).
+
+## Automated Regression Suite (`39 passed, 0 failed` in `205.50s`)
 ```
 python -m pytest tests/test_v5_automatic_learning.py tests/test_v3_remediation.py tests/test_harness_integrity_sync.py tests/test_r01_output_validator.py tests/test_core_completion_and_learning.py -v
 ```
-Result: **`35 passed in 182.30s (0:03:02)`**, exit code `0`.
-
-Test files covered:
-1. `tests/test_v5_automatic_learning.py` (7/7 PASSED — isolated stub/mock callers for unit & concurrency determinism):
-   - `test_al02_extract_json_handles_think_prose_and_trailing_commas`
-   - `test_al02_malformed_json_and_citation_repair_via_model`
-   - `test_f01_preserve_full_title_and_cue_240_241_1000_4096_unicode_multiline`
-   - `test_al_cas_null_message_id_snapshot_binding_and_consumed_bytes` (includes tampered CAS blob & partial read negative checks)
-   - `test_al_experience_library_reports_active_vs_stale_archived_counts`
-   - `test_al_watcher_durable_state_and_transient_error_classification`
-   - `test_al_concurrent_duplicate_admission_idempotency`
-2. `tests/test_v3_remediation.py` (9/9 PASSED)
-3. `tests/test_harness_integrity_sync.py` (13/13 PASSED)
-4. `tests/test_r01_output_validator.py` (3/3 PASSED)
-5. `tests/test_core_completion_and_learning.py` (3/3 PASSED)
-
-### Gate C — Persistence & Live Verification Boundary
-- Store reinitialization persistence (`AutoLearningStore` reload) verified in `test_f01_preserve_full_title_and_cue_240_241_1000_4096_unicode_multiline` and `test_al_concurrent_duplicate_admission_idempotency`.
-- Live end-to-end OpenCode -> Watcher -> Admission -> Retrieval on `10.176.69.41` is **NOT** `LIVE_VERIFIED` yet because production deployment/restart is gated on Owner approval.
+- `tests/test_v5_automatic_learning.py`: 11/11 PASSED (F01–F08 unit, concurrency, provenance, and isolated HTTP mock watcher cycle)
+- `tests/test_v3_remediation.py`: 9/9 PASSED
+- `tests/test_harness_integrity_sync.py`: 13/13 PASSED
+- `tests/test_r01_output_validator.py`: 3/3 PASSED
+- `tests/test_core_completion_and_learning.py`: 3/3 PASSED

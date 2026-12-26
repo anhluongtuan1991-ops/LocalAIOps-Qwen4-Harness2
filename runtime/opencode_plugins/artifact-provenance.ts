@@ -193,6 +193,8 @@ export const ArtifactProvenancePlugin = async () => {
             parsed.ranges.length > 0,
         )
 
+        let sawCR = false
+        let endsWithNL = false
         if (revisionVerified && pre?.casBlobPath) {
           // Verify parsed lines match CAS blob lines at start_line..end_line
           const r0 = parsed.ranges[0]
@@ -201,6 +203,7 @@ export const ArtifactProvenancePlugin = async () => {
             const casChunks: string[] = []
             const b = Buffer.allocUnsafe(64 * 1024)
             let p = 0
+            let lastByte = -1
             // Stream-scan lines in CAS up to end_line
             const decoder = new StringDecoder("utf8")
             let curLine = 1
@@ -208,20 +211,24 @@ export const ArtifactProvenancePlugin = async () => {
             while (curLine <= r0.end_line) {
               const n = readSync(fdCas, b, 0, b.length, p)
               if (n <= 0) break
+              lastByte = b[n - 1]
               p += n
               carry += decoder.write(b.subarray(0, n))
               const parts = carry.split("\n")
               carry = parts.pop() ?? ""
               for (const rawLn of parts) {
+                if (rawLn.endsWith("\r")) sawCR = true
                 const ln = rawLn.endsWith("\r") ? rawLn.slice(0, -1) : rawLn
                 if (curLine >= r0.start_line && curLine <= r0.end_line) casChunks.push(ln)
                 curLine++
                 if (curLine > r0.end_line) break
               }
             }
+            endsWithNL = lastByte === 0x0a
             const tail = decoder.end()
             if (tail) carry += tail
             if (curLine <= r0.end_line && carry && curLine >= r0.start_line) {
+              if (carry.endsWith("\r")) sawCR = true
               casChunks.push(carry.endsWith("\r") ? carry.slice(0, -1) : carry)
             }
             if (casChunks.length !== parsed.lines.length) {
@@ -245,11 +252,20 @@ export const ArtifactProvenancePlugin = async () => {
         const isFullFileVerified = Boolean(
           revisionVerified &&
             pre &&
+            !sawCR &&
             parsed.ranges.length === 1 &&
             !parsed.ranges[0].truncated &&
             parsed.ranges[0].start_line === 1 &&
             parsed.ranges[0].end_line === parsed.ranges[0].total_lines,
         )
+        let consumedBytesSha256: string | null = null
+        if (isFullFileVerified && pre) {
+          const consumedText = parsed.lines.join("\n") + (endsWithNL && parsed.lines.length > 0 ? "\n" : "")
+          const consumedCandidateSha = createHash("sha256").update(consumedText, "utf-8").digest("hex")
+          if (consumedCandidateSha === pre.sha256) {
+            consumedBytesSha256 = consumedCandidateSha
+          }
+        }
 
         mkdirSync(snapDir, { recursive: true })
         const rec = {
@@ -264,7 +280,8 @@ export const ArtifactProvenancePlugin = async () => {
           read_ranges: parsed.ranges,
           original_artifact_sha256: verifiedSha,
           read_time_artifact_sha256: verifiedSha,
-          consumed_bytes_sha256: isFullFileVerified && pre ? pre.sha256 : null,
+          consumed_bytes_sha256: consumedBytesSha256,
+          consumed_content_verified: consumedBytesSha256 !== null,
           pre_sha256: pre?.sha256 ?? "UNKNOWN",
           post_sha256: post.sha256,
           revision_verified: revisionVerified,

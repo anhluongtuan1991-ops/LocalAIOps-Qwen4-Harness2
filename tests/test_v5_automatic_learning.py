@@ -395,3 +395,272 @@ def test_al_concurrent_duplicate_admission_idempotency(tmp_path: Path):
     admitted = [c for c in store.list_candidates() if c.get("admission_status") == "ADMITTED" and not c.get("stale_flag")]
     assert len(admitted) == 1
     assert idx_txt.count(f"## `harnesses/{cid}/`") == 1
+
+
+def test_f08_string_aware_json_parser_and_outer_object_selection():
+    from runtime.auto_learning import _extract_json_object
+
+    # Literal ', }', ', ]', and '<think>x</think>' INSIDE a JSON string value must NOT be mutated
+    raw = (
+        '<think>internal reasoning {"nested_noise": true}</think>\n'
+        '{"should_learn": true, "title": "Literal , } and , ] and <think>keep</think>", '
+        '"nested": {"inner": 1}, "cue": "test cue", }\n'
+    )
+    parsed = _extract_json_object(raw, expected_keys=("should_learn",))
+    assert parsed["should_learn"] is True
+    assert parsed["title"] == "Literal , } and , ] and <think>keep</think>"
+    assert parsed["nested"] == {"inner": 1}
+
+
+def test_f02_swapped_identities_altered_output_and_same_length_mutation(tmp_path: Path):
+    cas_dir = tmp_path / "cas"
+    f = tmp_path / "sample.py"
+    raw = b"alpha = 1\nbeta = 2\n"
+    f.write_bytes(raw)
+    sha = _sha256(raw)
+    bp = cas_dir / sha[:2] / f"{sha}.blob"
+    bp.parent.mkdir(parents=True, exist_ok=True)
+    bp.write_bytes(raw)
+    out = f"<path>{f}</path>\n<type>file</type>\n<content>\n1: alpha = 1\n2: beta = 2\n\n(End of file - total 2 lines)\n</content>"
+    snap = {
+        "artifact_id": hashlib.sha256(str(f).encode("utf-8")).hexdigest()[:16],
+        "artifact_revision": f"1:1:{len(raw)}:{sha[:16]}",
+        "session_id": "ses_1",
+        "message_id": None,
+        "part_id": None,
+        "call_id": "call_1",
+        "filePath": str(f),
+        "read_ranges": [{"start_line": 1, "end_line": 2, "total_lines": 2, "truncated": False}],
+        "original_artifact_sha256": sha,
+        "read_time_artifact_sha256": sha,
+        "consumed_bytes_sha256": sha,
+        "revision_verified": True,
+        "cas_blob_path": str(bp),
+        "tool_output_sha256": _sha256(out.encode("utf-8")),
+        "artifact_size": len(raw),
+        "read_timestamp": "2026-12-26T00:00:00Z",
+    }
+    # Swapped call_id -> UNKNOWN
+    r_swap = compare_artifact_read_to_disk(out, f, session_id="ses_1", call_id="call_OTHER", snapshot=snap, cas_dir=cas_dir)
+    assert r_swap["full_revision_verified"] is False
+    assert r_swap["revision_status"] == "UNKNOWN"
+
+    # Empty string message_id in snapshot -> UNKNOWN
+    r_empty = compare_artifact_read_to_disk(out, f, session_id="ses_1", call_id="call_1", msg_id="m1", snapshot={**snap, "message_id": ""}, cas_dir=cas_dir)
+    assert r_empty["full_revision_verified"] is False
+
+    # Altered tool_output -> UNKNOWN
+    r_alt = compare_artifact_read_to_disk(out.replace("beta = 2", "beta = 3"), f, session_id="ses_1", call_id="call_1", snapshot=snap, cas_dir=cas_dir)
+    assert r_alt["full_revision_verified"] is False
+
+    # Same-length disk mutation (beta = 2 -> beta = 9) -> CHANGED
+    f.write_bytes(b"alpha = 1\nbeta = 9\n")
+    r_same_len = compare_artifact_read_to_disk(out, f, session_id="ses_1", call_id="call_1", snapshot=snap, cas_dir=cas_dir)
+    assert r_same_len["full_revision_verified"] is True
+    assert r_same_len["revision_status"] == "CHANGED"
+
+
+def test_f03_and_f05_script_and_research_lifecycles_and_reconciliation(tmp_path: Path):
+    from runtime.knowledge_sync import (
+        discover_research_notes,
+        discover_validated_scripts,
+        merge_managed_agents_md,
+        register_research_note,
+        register_validated_script,
+    )
+
+    ws = tmp_path / "workspace" / "portal_live"
+    (ws / "scratch").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "harness_library" / "aiops" / "harnesses").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "harness_library" / "aiops" / "INDEX.md").write_text("# Library\n\n", encoding="utf-8")
+
+    scr = ws / "scratch" / "check_haproxy.py"
+    scr.write_text("print('ok')\n", encoding="utf-8")
+    reg_s = register_validated_script(
+        tmp_path,
+        scr,
+        cue="Check HAProxy socket and backend health",
+        version="1.2.0",
+        compatibility=["python>=3.10", "linux"],
+        source_session_id="ses_s1",
+        test_command="pytest tests/test_haproxy.py",
+        test_passed=True,
+        test_output_sha256="abc123",
+    )
+    assert reg_s["ok"] is True
+    assert reg_s["script"]["auto_execute"] is False
+    assert discover_validated_scripts(tmp_path)[0]["effective_status"] == "VALIDATED"
+
+    # Mutate script -> becomes STALE_HASH_MISMATCH
+    scr.write_text("print('modified')\n", encoding="utf-8")
+    assert discover_validated_scripts(tmp_path)[0]["effective_status"] == "STALE_HASH_MISMATCH"
+
+    # F05 research note: fresh vs expired TTL
+    r_fresh = register_research_note(
+        tmp_path,
+        topic="PostgreSQL 16 checkpoint tuning",
+        cue="pg16 checkpoint_timeout max_wal_size",
+        sources=["https://www.postgresql.org/docs/16/wal-configuration.html"],
+        verified_claims=["max_wal_size controls WAL size between checkpoints"],
+        applicability_conditions=["PostgreSQL 16"],
+        uncertainty=["Workload write-rate dependent"],
+        freshness_ttl_days=30,
+        version="1.0.0",
+        verified_at="2026-12-26T00:00:00Z",
+    )
+    assert r_fresh["ok"] is True
+    register_research_note(
+        tmp_path,
+        topic="Legacy HAProxy 2.0",
+        cue="haproxy 2.0 stats",
+        sources=["https://haproxy.org"],
+        verified_claims=["Legacy note"],
+        applicability_conditions=["HAProxy 2.0"],
+        freshness_ttl_days=1,
+        verified_at="2020-01-01T00:00:00Z",
+    )
+    notes = discover_research_notes(tmp_path, now_ts=1798243200.0)
+    by_topic = {n["topic"]: n["freshness_status"] for n in notes}
+    assert by_topic["PostgreSQL 16 checkpoint tuning"] == "FRESH"
+    assert by_topic["Legacy HAProxy 2.0"] == "NEEDS_REVALIDATION"
+
+    agents_txt = merge_managed_agents_md("# Portal\n", tmp_path)
+    assert "check_haproxy.py" in agents_txt
+    assert "auto_exec=False" in agents_txt
+    assert "PostgreSQL 16 checkpoint tuning" in agents_txt or "pg16 checkpoint_timeout" in agents_txt
+
+
+def test_f06_f07_actual_watcher_cycle_prescan_isolation_checkpoint_and_requeue(tmp_path: Path, monkeypatch):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+    from runtime import web_server
+
+    ws = tmp_path / "workspace" / "portal_live"
+    ws.mkdir(parents=True, exist_ok=True)
+    (ws / "AGENTS.md").write_text("# Portal\n", encoding="utf-8")
+    (tmp_path / "harness_library" / "aiops" / "harnesses").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "harness_library" / "aiops" / "INDEX.md").write_text("# Library\n\n", encoding="utf-8")
+
+    msgs_a = _make_msgs(4)
+    state_flags = {"fail_b_prescan": True, "fail_a_assess": True, "yield_chat": False}
+
+    class MockOC(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path.startswith("/session/status"):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"{}")
+            elif self.path.startswith("/session/ses_a/message"):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(msgs_a).encode("utf-8"))
+            elif self.path.startswith("/session/ses_b/message"):
+                if state_flags["fail_b_prescan"]:
+                    self.send_error(504, "Gateway Timeout")
+                    return
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(msgs_a).encode("utf-8"))
+            elif self.path.startswith("/session?"):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(
+                    json.dumps(
+                        [
+                            {"id": "ses_a", "title": "Session A", "time": {"updated": 200}},
+                            {"id": "ses_b", "title": "Session B", "time": {"updated": 100}},
+                        ]
+                    ).encode("utf-8")
+                )
+            else:
+                self.send_error(404)
+
+        def log_message(self, *args):
+            pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), MockOC)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        def stub_caller(messages):
+            sys_txt = messages[0]["content"]
+            if "should_learn" in sys_txt:
+                return {
+                    "content": json.dumps(
+                        {
+                            "should_learn": True,
+                            "title": "Watcher test",
+                            "category": "operational_experience",
+                            "cue": "watcher test cue",
+                            "generalized_lesson": "Lesson.",
+                            "applicability_conditions": ["Linux"],
+                            "evidence_citations": [
+                                {"msg_id": "msg_1", "part_id": "part_1", "claim": "Observed", "verified_by_output": True}
+                            ],
+                            "semantic_relation": "unique",
+                            "target_id": None,
+                        }
+                    ),
+                    "finish_reason": "stop",
+                }
+            return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "unsupported_claims": []}), "finish_reason": "stop"}
+
+        store = AutoLearningStore(tmp_path, model_caller=stub_caller, auto_admit=True)
+        orig_assess = store.assess_session_retrievals
+
+        def flaky_assess(sid, msgs, session_title=""):
+            if state_flags["fail_a_assess"] and sid == "ses_a":
+                raise TimeoutError("timed out during assessment")
+            return orig_assess(sid, msgs, session_title=session_title)
+
+        store.assess_session_retrievals = flaky_assess
+        monkeypatch.setattr(web_server, "DEFAULT_DATA_DIR", tmp_path)
+        monkeypatch.setattr(web_server, "AUTO_LEARNING_STORE", store)
+        web_server.LEARNING_PER_SESSION_ERRORS.clear()
+        web_server.LEARNING_FAILED_SESSION_REVS.clear()
+
+        durable = web_server._load_durable_watcher_state()
+        durations: list[float] = []
+        idle_slots = lambda: {"status": "measured", "running": 0, "queued": 0}
+        oc_url = f"http://127.0.0.1:{port}"
+        qdir = "portal_live"
+
+        # Cycle 1: ses_a reflection succeeds & checkpoints, assessment times out -> transient_backoff;
+        # ses_b pre-scan fails -> must NOT bind to ses_a's trace_sha (uses __prescan__)
+        web_server._run_watcher_cycle(oc_url, qdir, durable, durations, max_transient_retries=1, slot_status_fn=idle_slots)
+        loaded = web_server._load_durable_watcher_state()
+        assert loaded["sessions"]["ses_b"]["trace_sha"] == "__prescan__"
+        assert loaded["sessions"]["ses_b"]["status"] == "transient_backoff"
+        assert loaded["sessions"]["ses_a"]["status"] == "transient_backoff"
+        assert loaded["sessions"]["ses_a"]["last_stage"] == "assessment"
+
+        # Expire backoff & let ses_a hit deferred_error; verify all_backoff/deferred_pending sets ETA UNKNOWN & percent 0.0
+        loaded["sessions"]["ses_a"]["next_retry_at"] = 0.0
+        loaded["sessions"]["ses_b"]["next_retry_at"] = 9999999999.0
+        web_server._save_durable_watcher_state(loaded)
+        st2 = web_server._run_watcher_cycle(oc_url, qdir, loaded, durations, max_transient_retries=1, slot_status_fn=idle_slots)
+        assert loaded["sessions"]["ses_a"]["status"] == "deferred_error"
+
+        # Next cycle with ses_a deferred and ses_b in backoff -> all_backoff, percent=0.0, eta_status=UNKNOWN
+        st3 = web_server._run_watcher_cycle(oc_url, qdir, loaded, durations, max_transient_retries=1, slot_status_fn=idle_slots)
+        prog = web_server.get_watcher_progress()
+        assert st3 == "all_backoff"
+        assert prog["percent"] == 0.0
+        assert prog["eta_seconds"] is None
+        assert prog["eta_status"] == "UNKNOWN"
+        assert prog["deferred_count"] == 1
+        assert prog["retry_count"] == 1
+
+        # Explicit recovery path: requeue deferred & recover
+        req_res = web_server.requeue_deferred_sessions("ses_a")
+        assert req_res["requeued_count"] == 1
+        state_flags["fail_a_assess"] = False
+        state_flags["fail_b_prescan"] = False
+        loaded2 = web_server._load_durable_watcher_state()
+        loaded2["sessions"]["ses_b"]["next_retry_at"] = 0.0
+        st4 = web_server._run_watcher_cycle(oc_url, qdir, loaded2, durations, max_transient_retries=1, slot_status_fn=idle_slots)
+        assert st4 == "idle"
+        assert loaded2["sessions"]["ses_a"]["status"] == "completed"
+    finally:
+        srv.shutdown()

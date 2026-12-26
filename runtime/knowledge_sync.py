@@ -278,6 +278,185 @@ def _write_catalog_shards(data_dir: Path, entries: list[dict[str, Any]]) -> list
     return shard_meta
 
 
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _scripts_registry_path(data_dir: Path) -> Path:
+    return data_dir / "harness_library" / "aiops" / "scripts_registry.json"
+
+
+def _research_registry_path(data_dir: Path) -> Path:
+    return data_dir / "harness_library" / "aiops" / "research_registry.json"
+
+
+def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def register_validated_script(
+    data_dir: Path,
+    script_path: Path,
+    *,
+    cue: str,
+    version: str = "1.0.0",
+    compatibility: list[str] | None = None,
+    source_session_id: str = "",
+    test_command: str = "",
+    test_passed: bool = False,
+    test_output_sha256: str = "",
+) -> dict[str, Any]:
+    """F03: Register a script with provenance, compatibility, version, and test evidence (auto_execute=False)."""
+    sp = Path(script_path)
+    if not sp.is_file():
+        return {"ok": False, "error": f"Script not found: {sp}"}
+    sha = _sha256_file(sp)
+    sid = f"scr_{hashlib.sha256(sp.name.encode('utf-8')).hexdigest()[:10]}"
+    reg_p = _scripts_registry_path(data_dir)
+    reg = json.loads(reg_p.read_text(encoding="utf-8")) if reg_p.is_file() else {"scripts": {}}
+    scripts = reg.setdefault("scripts", {})
+    status = "VALIDATED" if (test_passed and bool(test_command.strip()) and bool(test_output_sha256.strip())) else "UNVERIFIED"
+    entry = {
+        "script_id": sid,
+        "name": sp.name,
+        "path": sp.as_posix(),
+        "sha256": sha,
+        "version": version,
+        "cue": cue.strip(),
+        "compatibility": compatibility or ["python>=3.10"],
+        "provenance": {"source_session_id": source_session_id, "registered_at": _now_iso()},
+        "test_evidence": {
+            "passed": bool(test_passed),
+            "test_command": test_command.strip(),
+            "output_sha256": test_output_sha256.strip(),
+            "verified_at": _now_iso() if test_passed else None,
+        },
+        "status": status,
+        "auto_execute": False,
+    }
+    scripts[sid] = entry
+    _atomic_write_json(reg_p, reg)
+    return {"ok": True, "script": entry}
+
+
+def discover_validated_scripts(data_dir: Path) -> list[dict[str, Any]]:
+    """F03: Return registered scripts with live hash freshness check (STALE if file changed after validation)."""
+    reg_p = _scripts_registry_path(data_dir)
+    if not reg_p.is_file():
+        return []
+    try:
+        reg = json.loads(reg_p.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return []
+    out: list[dict[str, Any]] = []
+    for entry in (reg.get("scripts") or {}).values():
+        if not isinstance(entry, dict):
+            continue
+        p = Path(str(entry.get("path") or ""))
+        cur_sha = _sha256_file(p) if p.is_file() else None
+        eff_status = entry.get("status", "UNVERIFIED")
+        if cur_sha is None:
+            eff_status = "MISSING"
+        elif cur_sha != entry.get("sha256"):
+            eff_status = "STALE_HASH_MISMATCH"
+        out.append({**entry, "effective_status": eff_status, "disk_sha256": cur_sha})
+    out.sort(key=lambda x: (0 if x["effective_status"] == "VALIDATED" else 1, str(x.get("name") or "")))
+    return out
+
+
+def register_research_note(
+    data_dir: Path,
+    *,
+    topic: str,
+    cue: str,
+    sources: list[str],
+    verified_claims: list[str],
+    applicability_conditions: list[str],
+    uncertainty: list[str] | None = None,
+    freshness_ttl_days: int = 30,
+    version: str = "1.0.0",
+    verified_at: str | None = None,
+) -> dict[str, Any]:
+    """F05: Persist structured research artifact with sources, verified claims, uncertainty, and freshness TTL."""
+    rid = f"res_{hashlib.sha256(topic.strip().encode('utf-8')).hexdigest()[:10]}"
+    notes_dir = data_dir / "harness_library" / "aiops" / "research"
+    notes_dir.mkdir(parents=True, exist_ok=True)
+    note_path = notes_dir / f"{rid}.md"
+    v_at = verified_at or _now_iso()
+    md_lines = [
+        f"# Research Note — {topic.strip()} (`{rid}` v{version})",
+        "",
+        f"- **Cue:** {cue.strip()}",
+        f"- **Verified At:** `{v_at}` (TTL: {freshness_ttl_days}d)",
+        f"- **Applicability:** {'; '.join(applicability_conditions)}",
+        "",
+        "## Sources",
+        *[f"- {s}" for s in sources],
+        "",
+        "## Verified Claims",
+        *[f"- {c}" for c in verified_claims],
+        "",
+        "## Uncertainty / Caveats",
+        *([f"- {u}" for u in uncertainty] if uncertainty else ["- None recorded"]),
+        "",
+    ]
+    md_bytes = "\n".join(md_lines).encode("utf-8")
+    tmp = note_path.with_name(f".{note_path.name}.tmp.{os.getpid()}")
+    tmp.write_bytes(md_bytes)
+    tmp.replace(note_path)
+    sha = hashlib.sha256(md_bytes).hexdigest()
+
+    reg_p = _research_registry_path(data_dir)
+    reg = json.loads(reg_p.read_text(encoding="utf-8")) if reg_p.is_file() else {"notes": {}}
+    entry = {
+        "research_id": rid,
+        "topic": topic.strip(),
+        "cue": cue.strip(),
+        "sources": sources,
+        "verified_claims": verified_claims,
+        "applicability_conditions": applicability_conditions,
+        "uncertainty": uncertainty or [],
+        "freshness_ttl_days": int(freshness_ttl_days),
+        "verified_at": v_at,
+        "version": version,
+        "artifact_path": note_path.as_posix(),
+        "sha256": sha,
+    }
+    reg.setdefault("notes", {})[rid] = entry
+    _atomic_write_json(reg_p, reg)
+    return {"ok": True, "research": entry}
+
+
+def discover_research_notes(data_dir: Path, *, now_ts: float | None = None) -> list[dict[str, Any]]:
+    """F05: Return research notes with live freshness status (FRESH vs NEEDS_REVALIDATION)."""
+    reg_p = _research_registry_path(data_dir)
+    if not reg_p.is_file():
+        return []
+    try:
+        reg = json.loads(reg_p.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return []
+    cur_ts = now_ts if now_ts is not None else datetime.now(timezone.utc).timestamp()
+    out: list[dict[str, Any]] = []
+    for entry in (reg.get("notes") or {}).values():
+        if not isinstance(entry, dict):
+            continue
+        ttl_s = max(1, int(entry.get("freshness_ttl_days") or 30)) * 86400
+        freshness = "NEEDS_REVALIDATION"
+        try:
+            dt = datetime.fromisoformat(str(entry.get("verified_at") or "").replace("Z", "+00:00"))
+            if (cur_ts - dt.timestamp()) <= ttl_s:
+                freshness = "FRESH"
+        except Exception:
+            freshness = "NEEDS_REVALIDATION"
+        out.append({**entry, "freshness_status": freshness})
+    out.sort(key=lambda x: (0 if x["freshness_status"] == "FRESH" else 1, str(x.get("research_id") or "")))
+    return out
+
+
 def merge_managed_agents_md(
     existing_agents: str,
     data_dir: Path,
@@ -303,10 +482,19 @@ def merge_managed_agents_md(
         f"  - Shard `{s['category']}` ({s['count']} mục): `{s['path']}`"
         for s in shard_meta
     ]
-    scratch_dir = data_dir / "workspace" / "portal_live" / "scratch"
+    reg_scripts = discover_validated_scripts(data_dir)
+    reg_names = {s.get("name") for s in reg_scripts}
     scratch_lines: list[str] = []
+    for s in reg_scripts[:12]:
+        compat = ", ".join(s.get("compatibility") or [])
+        scratch_lines.append(
+            f"  - `{s['path']}` [v{s.get('version')} | {s['effective_status']} | sha256={str(s.get('sha256') or '')[:12]} | compat={compat} | auto_exec=False]: {s.get('cue')}"
+        )
+    scratch_dir = data_dir / "workspace" / "portal_live" / "scratch"
     if scratch_dir.is_dir():
         for sp in sorted(scratch_dir.glob("*.py"), key=lambda p: p.stat().st_mtime, reverse=True)[:12]:
+            if sp.name in reg_names:
+                continue
             try:
                 first_doc = ""
                 for ln in sp.read_text(encoding="utf-8", errors="replace").splitlines()[:8]:
@@ -314,9 +502,14 @@ def merge_managed_agents_md(
                     if s_ln and not s_ln.startswith("!/") and not s_ln.startswith("import "):
                         first_doc = s_ln[:140]
                         break
-                scratch_lines.append(f"  - `scratch/{sp.name}`" + (f": {first_doc}" if first_doc else ""))
+                scratch_lines.append(f"  - `scratch/{sp.name}` [UNVERIFIED - inspect & test before reuse]" + (f": {first_doc}" if first_doc else ""))
             except Exception:
                 continue
+    research_notes = discover_research_notes(data_dir)
+    research_lines = [
+        f"  - `{r['research_id']}` [v{r.get('version')} | {r['freshness_status']} | `{r['artifact_path']}`]: {r['cue']}"
+        for r in research_notes[:12]
+    ]
     pointers = [
         MANAGED_AGENTS_BEGIN,
         "## KNOWLEDGE SOURCES & ADMITTED EXPERIENCES (ON-DEMAND)",
@@ -325,7 +518,8 @@ def merge_managed_agents_md(
         f"- **Native Local Library (`{(data_dir / 'harness_library' / 'aiops' / 'INDEX.md').as_posix()}`):** {len(verified_entries)} bài học đã xác minh (`ADMITTED`, hiển thị trực tiếp {len(inline_entries)}/{len(verified_entries)}):",
         *exp_lines,
         *(["- **Danh mục phân mảnh đầy đủ (Catalog Shards — đọc thêm khi cần tìm bài học cũ hơn):**", *shard_lines] if shard_lines else []),
-        *(["- **Script tái sử dụng trong `scratch/` (kiểm tra & đọc trước khi viết lại từ đầu):**", *scratch_lines] if scratch_lines else []),
+        *(["- **Script tái sử dụng (đọc & kiểm tra tương thích/test_evidence trước khi chạy, không auto-exec):**", *scratch_lines] if scratch_lines else []),
+        *(["- **Research Notes tái sử dụng (kiểm tra freshness_status trước khi dùng):**", *research_lines] if research_lines else []),
         "- **Native Skills (`.opencode/skills/`):** OpenCode nạp danh sách skill tự động; chỉ đọc chi tiết bằng `skill` tool khi tác vụ cần.",
         "- **On-Demand Memory (`memory/`):** Các module quy tắc chi tiết (`universal_*.md`, `scoped_enterprise_ha_patterns.md`) chỉ đọc khi cần.",
         f"- **Teacher Candidate Experiences (`{(data_dir / 'knowledge_teacher' / 'candidate_experiences' / 'INDEX.md').as_posix()}`):** Hồ sơ thực chiến tham khảo (`provenance=teacher_candidate`).",

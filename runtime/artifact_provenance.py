@@ -535,17 +535,23 @@ def compare_artifact_read_to_disk(
             snap_valid = False
         snap_msg_id = snapshot.get("message_id")
         snap_part_id = snapshot.get("part_id")
-        if snap_msg_id is not None and not isinstance(snap_msg_id, str):
+        snap_sid = str(snapshot.get("session_id") or "").strip()
+        snap_cid = str(snapshot.get("call_id") or "").strip()
+        if not snap_sid or not snap_cid:
             snap_valid = False
-        if snap_part_id is not None and not isinstance(snap_part_id, str):
+        if snap_msg_id is not None:
+            if not isinstance(snap_msg_id, str) or not snap_msg_id.strip():
+                snap_valid = False
+            elif msg_id is not None and snap_msg_id != msg_id:
+                snap_valid = False
+        if snap_part_id is not None:
+            if not isinstance(snap_part_id, str) or not snap_part_id.strip():
+                snap_valid = False
+            elif part_id is not None and snap_part_id != part_id:
+                snap_valid = False
+        if not session_id or snap_sid != session_id:
             snap_valid = False
-        if msg_id and isinstance(snap_msg_id, str) and snap_msg_id.strip() and snap_msg_id != msg_id:
-            snap_valid = False
-        if part_id and isinstance(snap_part_id, str) and snap_part_id.strip() and snap_part_id != part_id:
-            snap_valid = False
-        if session_id and snapshot.get("session_id") != session_id:
-            snap_valid = False
-        if call_id and snapshot.get("call_id") != call_id:
+        if not call_id or snap_cid != call_id:
             snap_valid = False
         if str(snapshot.get("filePath")) != str(disk_path):
             snap_valid = False
