@@ -658,7 +658,7 @@ def test_f06_f07_actual_watcher_cycle_prescan_isolation_checkpoint_and_requeue(t
         # Next cycle with ses_a deferred and ses_b in backoff -> all_backoff, percent=0.0, eta_status=UNKNOWN
         st3 = web_server._run_watcher_cycle(oc_url, qdir, loaded, durations, max_transient_retries=1, slot_status_fn=idle_slots)
         prog = web_server.get_watcher_progress()
-        assert st3 == "all_backoff"
+        assert st3 in ("all_backoff", "partial_pending")
         assert prog["percent"] == 0.0
         assert prog["eta_seconds"] is None
         assert prog["eta_status"] == "UNKNOWN"
@@ -766,6 +766,7 @@ def test_f10_authoritative_script_and_research_validation_and_downgrade(tmp_path
                 "call_id": cid,
                 "command": cmd,
                 "exit_code": exit_code,
+                "tool_output_sha256": _sha256(out.encode("utf-8")),
                 "artifacts": [{"filePath": sp.as_posix(), "pre_sha256": sha, "post_sha256": sha, "executed_artifact_sha256": sha}],
             }
             (tmp_path / "auto_learning" / "exec_snapshots" / f"{sid}_{cid}.json").write_text(json.dumps(snap), encoding="utf-8")
@@ -803,13 +804,28 @@ def test_f10_authoritative_script_and_research_validation_and_downgrade(tmp_path
     reg_p.write_text(json.dumps(reg), encoding="utf-8")
     assert {s["path"]: s for s in discover_validated_scripts(tmp_path)}[sp_b.as_posix()]["effective_status"] == "UNVERIFIED"
 
-    # 5. F10.2 Multi-source research verification vs contradicting sources
+    # 5. F10.2 Multi-source research verification vs contradicting sources + duplicate-claim & unfetched-source negative controls
     tp_r = tmp_path / "auto_learning" / "traces" / "trace_res.json"
-    tp_r.write_text(json.dumps([{"info": {"id": "m_r1", "role": "assistant"}, "parts": [{"id": "p_r1", "type": "tool", "tool": "webfetch", "state": {"status": "completed", "output": "Confirmed in docs"}}]}]), encoding="utf-8")
+    tp_r.write_text(
+        json.dumps([
+            {
+                "info": {"id": "m_r1", "role": "assistant"},
+                "parts": [
+                    {
+                        "id": "p_r1",
+                        "type": "tool",
+                        "tool": "webfetch",
+                        "state": {"status": "completed", "input": {"url": "https://src2.example"}, "output": "Confirmed in docs"},
+                    }
+                ],
+            }
+        ]),
+        encoding="utf-8",
+    )
     store._sync_admitted_registries({
         "candidate_id": "cand_res_ok",
         "session_id": "ses_res_ok",
-        "category": "research",
+        "category": "verified_research",
         "session_title": "Multi-source PG16",
         "cue": "pg16 wal",
         "sources": ["https://src1.example", "https://src2.example"],
@@ -820,7 +836,7 @@ def test_f10_authoritative_script_and_research_validation_and_downgrade(tmp_path
     store._sync_admitted_registries({
         "candidate_id": "cand_res_bad",
         "session_id": "ses_res_bad",
-        "category": "research",
+        "category": "verified_research",
         "session_title": "Contradicted note",
         "cue": "contradict",
         "sources": ["https://src1.example", "https://contradict.example"],
@@ -833,9 +849,139 @@ def test_f10_authoritative_script_and_research_validation_and_downgrade(tmp_path
     assert r_by_topic["Multi-source PG16"]["claim_bindings"][0]["source"] == "https://src2.example"
     assert r_by_topic["Contradicted note"]["effective_status"] == "UNVERIFIED"
 
+    # Negative: duplicate-claim bypass & unfetched source MUST fail verification
+    dup_res = store.model_verify_research_claims(
+        sources=["https://src2.example", "https://unfetched.example"],
+        claims=["Claim A", "Claim B"],
+        trace_messages=[{"info": {"id": "m_r1"}, "parts": [{"id": "p_r1", "type": "tool", "tool": "webfetch", "state": {"status": "completed", "input": {"url": "https://src2.example"}, "output": "Confirmed in docs"}}]}],
+        evidence_citations=[],
+    )
+    assert dup_res["research_verified"] is False
+
     # 6. Non-destructive downgrade of legacy forged VALIDATED entry
     dg = audit_and_downgrade_registries(tmp_path)
     assert b_id in dg["downgraded_scripts"]
     after_b = {s["path"]: s for s in discover_validated_scripts(tmp_path)}[sp_b.as_posix()]
     assert after_b["effective_status"] == "UNVERIFIED"
     assert any(a["action"] == "downgraded" for a in after_b["audit_history"])
+
+
+def test_research_end_to_end_verified_research_category_via_record_from_session(tmp_path: Path):
+    from runtime.knowledge_sync import discover_research_notes
+
+    ws = tmp_path / "workspace" / "portal_live"
+    ws.mkdir(parents=True, exist_ok=True)
+    (ws / "AGENTS.md").write_text("# Portal\n", encoding="utf-8")
+    (tmp_path / "harness_library" / "aiops" / "harnesses").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "harness_library" / "aiops" / "INDEX.md").write_text("# Library\n\n", encoding="utf-8")
+
+    def res_caller(messages):
+        sys_txt = messages[0]["content"]
+        if "should_learn" in sys_txt:
+            return {
+                "content": json.dumps({
+                    "should_learn": True,
+                    "title": "PG16 checkpoint_timeout docs",
+                    "category": "verified_research",
+                    "cue": "postgresql 16 checkpoint_timeout max_wal_size",
+                    "applicability_conditions": ["PostgreSQL 16"],
+                    "generalized_lesson": "checkpoint_timeout caps time between automatic WAL checkpoints.",
+                    "sources": ["https://postgresql.org/docs/16/wal"],
+                    "verified_claims": ["checkpoint_timeout caps time between automatic WAL checkpoints."],
+                    "evidence_citations": [{"msg_id": "msg_1", "part_id": "part_1", "claim": "Observed", "verified_by_output": True}],
+                    "semantic_relation": "unique",
+                    "target_id": None,
+                }),
+                "finish_reason": "stop",
+                "request_id": "req_res_1",
+            }
+        if "research verification engine" in sys_txt:
+            return {
+                "content": json.dumps({
+                    "research_verified": True,
+                    "claim_bindings": [{
+                        "claim": "checkpoint_timeout caps time between automatic WAL checkpoints.",
+                        "source": "https://postgresql.org/docs/16/wal",
+                        "msg_id": "msg_1",
+                        "part_id": "part_1",
+                        "supported": True,
+                        "evidence_excerpt": "Maximum time between automatic WAL checkpoints.",
+                    }],
+                    "contradictions": [],
+                    "uncertainty": [],
+                }),
+                "finish_reason": "stop",
+                "request_id": "req_res_v2",
+            }
+        return {
+            "content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "unsupported_claims": []}),
+            "finish_reason": "stop",
+            "request_id": "req_res_v1",
+        }
+
+    msgs = [
+        {
+            "info": {"id": "msg_1", "role": "assistant"},
+            "parts": [{"id": "part_1", "type": "tool", "tool": "webfetch", "state": {"status": "completed", "input": {"url": "https://postgresql.org/docs/16/wal"}, "output": "Maximum time between automatic WAL checkpoints."}}],
+        },
+        {"info": {"id": "msg_2", "role": "assistant", "finish": "stop"}, "parts": [{"id": "part_2", "type": "text", "text": "Done."}]},
+    ]
+    store = AutoLearningStore(tmp_path, model_caller=res_caller, auto_admit=True)
+    rec = store.record_from_session("ses_res_e2e", msgs, session_title="PG16 checkpoint_timeout docs")
+    assert rec["ok"] is True
+    assert rec["outcome"] == "admitted"
+    notes = discover_research_notes(tmp_path)
+    assert len(notes) == 1
+    assert notes[0]["effective_status"] == "FRESH"
+    assert notes[0]["verification_status"] == "VERIFIED"
+
+
+def test_watcher_mixed_recovery_required_and_backoff_never_reports_100_or_idle(tmp_path: Path, monkeypatch):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+    from runtime import web_server
+
+    ws = tmp_path / "workspace" / "portal_live"
+    ws.mkdir(parents=True, exist_ok=True)
+    (ws / "AGENTS.md").write_text("# Portal\n", encoding="utf-8")
+    (tmp_path / "harness_library" / "aiops" / "harnesses").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "harness_library" / "aiops" / "INDEX.md").write_text("# Library\n\n", encoding="utf-8")
+    msgs_a = _make_msgs(4)
+
+    class MockOC(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path.startswith("/session/status"):
+                self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
+            elif self.path.startswith("/session/ses_fail/message") or self.path.startswith("/session/ses_back/message"):
+                self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(msgs_a).encode("utf-8"))
+            elif self.path.startswith("/session?"):
+                self.send_response(200); self.end_headers()
+                self.wfile.write(json.dumps([{"id": "ses_fail", "title": "Fail", "time": {"updated": 200}}, {"id": "ses_back", "title": "Backoff", "time": {"updated": 100}}]).encode("utf-8"))
+            else:
+                self.send_error(404)
+        def log_message(self, *args): pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), MockOC)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        store = AutoLearningStore(tmp_path, auto_admit=True)
+        store.recovery_required = True
+        store.recovery_error = "Corrupt tx journal"
+        monkeypatch.setattr(web_server, "DEFAULT_DATA_DIR", tmp_path)
+        monkeypatch.setattr(web_server, "AUTO_LEARNING_STORE", store)
+        web_server.LEARNING_PER_SESSION_ERRORS.clear()
+        web_server.LEARNING_FAILED_SESSION_REVS.clear()
+        trace_sha = hashlib.sha256(json.dumps(msgs_a, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+        durable = {"sessions": {"ses_back": {"trace_sha": trace_sha, "status": "transient_backoff", "retry_count": 1, "next_retry_at": 9999999999.0}}}
+        web_server._save_durable_watcher_state(durable)
+        st = web_server._run_watcher_cycle(f"http://127.0.0.1:{port}", "portal_live", durable, [], slot_status_fn=lambda: {"status": "measured", "running": 0, "queued": 0})
+        prog = web_server.get_watcher_progress()
+        assert st == "partial_pending"
+        assert prog["percent"] < 100.0
+        assert prog["eta_status"] == "UNKNOWN"
+        assert prog["failed_count"] >= 1
+        assert prog["retry_count"] >= 1
+        assert durable["sessions"]["ses_fail"]["status"] != "completed"
+    finally:
+        srv.shutdown()

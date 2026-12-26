@@ -165,7 +165,7 @@ export const ArtifactProvenancePlugin = async () => {
       try {
         if (!input) return
         const key = `${String(input.sessionID || "")}_${String(input.callID || "")}`
-        if (input.tool === "bash") {
+        if (input.tool === "bash" || input.tool === "exec-rw" || input.tool === "exec-ro") {
           const cmd = String(output?.args?.command || input?.args?.command || "")
           const targets = findScratchPyTargets(cmd)
           if (targets.length > 0) {
@@ -196,7 +196,7 @@ export const ArtifactProvenancePlugin = async () => {
         const sid = String(input.sessionID || "")
         const cid = String(input.callID || "")
         const key = `${sid}_${cid}`
-        if (input.tool === "bash") {
+        if (input.tool === "bash" || input.tool === "exec-rw" || input.tool === "exec-ro") {
           const preEx = preExecs.get(key)
           preExecs.delete(key)
           if (!preEx) return

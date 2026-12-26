@@ -1115,6 +1115,9 @@ def model_reflect_session(
     if target_id is not None and not isinstance(target_id, str):
         raise ValueError("Strict schema type mismatch: 'target_id' must be string or null")
 
+    sources_list = _require_str_list(final_parsed, "sources") if isinstance(final_parsed.get("sources"), list) else []
+    verified_claims_list = _require_str_list(final_parsed, "verified_claims") if isinstance(final_parsed.get("verified_claims"), list) else []
+
     return {
         "eligible": True,
         "session_id": session_id,
@@ -1124,6 +1127,8 @@ def model_reflect_session(
         "applicability_conditions": applicability,
         "generalized_lesson": generalized_lesson,
         "ephemeral_observations": ephemeral_obs,
+        "sources": sources_list,
+        "verified_claims": verified_claims_list,
         "evidence_citations": cites,
         "semantic_relation": {
             "relation": sem_rel,
@@ -1862,7 +1867,12 @@ class AutoLearningStore:
     def record_from_session(self, session_id: str, messages: list[dict[str, Any]], *, session_title: str = "") -> dict[str, Any]:
         """Run lossless Model reflection -> verification -> bounded self-correction -> re-verification."""
         if self.recovery_required:
-            return {"ok": False, "error_code": "RECOVERY_REQUIRED", "error": self.recovery_error or "Learning store requires recovery."}
+            return {
+                "ok": False,
+                "outcome": "recovery_required",
+                "error_code": "RECOVERY_REQUIRED",
+                "error": self.recovery_error or "Learning store requires recovery.",
+            }
         sess_lock = self._get_session_lock(session_id)
         with sess_lock:
             with self._lock:
@@ -1900,7 +1910,33 @@ class AutoLearningStore:
                         "checked_at": _now_iso(),
                     }
                     self._save(state)
-                return {"ok": False, "eligible": False, "session_id": session_id, "reason": reflection.get("reason")}
+                if reflection.get("retry_pending"):
+                    return {
+                        "ok": False,
+                        "outcome": "retry_pending",
+                        "retry_pending": True,
+                        "eligible": False,
+                        "session_id": session_id,
+                        "reason": reflection.get("reason"),
+                    }
+                if reflection.get("context_budget_exceeded"):
+                    return {
+                        "ok": False,
+                        "outcome": "failed",
+                        "retry_pending": False,
+                        "context_budget_exceeded": True,
+                        "eligible": False,
+                        "session_id": session_id,
+                        "reason": reflection.get("reason"),
+                    }
+                return {
+                    "ok": True,
+                    "outcome": "no_learning",
+                    "retry_pending": False,
+                    "eligible": False,
+                    "session_id": session_id,
+                    "reason": reflection.get("reason"),
+                }
 
             valid_msg_ids = set(reflection.pop("valid_msg_ids", []))
             schema_ok, schema_reason = validate_candidate_schema(reflection, valid_msg_ids)
@@ -2045,7 +2081,24 @@ class AutoLearningStore:
                     )
                     if auto_admission.get("ok") and isinstance(auto_admission.get("candidate"), dict):
                         cand = auto_admission["candidate"]
-                return {"ok": True, "eligible": True, "candidate": cand, "auto_admission": auto_admission}
+                    elif not auto_admission.get("ok"):
+                        return {
+                            "ok": False,
+                            "outcome": "admission_failed",
+                            "eligible": True,
+                            "candidate": cand,
+                            "auto_admission": auto_admission,
+                            "error": auto_admission.get("error") or auto_admission.get("error_code"),
+                        }
+                outcome = "admitted" if (auto_admission and auto_admission.get("ok")) else "candidate_recorded"
+                return {
+                    "ok": True,
+                    "outcome": outcome,
+                    "eligible": True,
+                    "candidate": cand,
+                    "auto_admission": auto_admission,
+                    "registry_sync_error": getattr(self, "last_registry_sync_error", None),
+                }
 
     def _build_index_without_entry(self, idx_path: Path, entry_id: str) -> str | None:
         if not idx_path.is_file():
@@ -2078,7 +2131,12 @@ class AutoLearningStore:
     ) -> dict[str, Any]:
         """V6-02 & V6-03: Full transactional admission/reject/mark_stale with trace SHA verification & tx journal."""
         if self.recovery_required:
-            return {"ok": False, "error_code": "RECOVERY_REQUIRED", "error": self.recovery_error or "Learning store requires recovery."}
+            return {
+                "ok": False,
+                "outcome": "recovery_required",
+                "error_code": "RECOVERY_REQUIRED",
+                "error": self.recovery_error or "Learning store requires recovery.",
+            }
         act = (action or "").strip().lower()
         if act not in ("admit", "reject", "mark_stale"):
             return {"ok": False, "error_code": "INVALID_ACTION", "error": f"Unsupported action: {action}"}
@@ -2247,8 +2305,9 @@ class AutoLearningStore:
         trace_messages: list[dict[str, Any]],
         evidence_citations: list[dict[str, Any]],
     ) -> dict[str, Any]:
-        """F10.2: Model-driven verification that each claim is supported by an actual source & trace citation."""
-        if not sources or not claims:
+        """F10.2: Model-driven per-claim verification against actual fetched tool outputs (no duplicate-claim or unfetched-source bypass)."""
+        clean_claims = [c.strip() for c in claims if isinstance(c, str) and c.strip()]
+        if not sources or not clean_claims:
             return {"research_verified": False, "claim_bindings": [], "contradictions": [], "uncertainty": ["missing_sources_or_claims"]}
         source_evidence: list[dict[str, Any]] = []
         for m_idx, m in enumerate(trace_messages):
@@ -2268,22 +2327,34 @@ class AutoLearningStore:
                         "tool": str(p.get("tool") or ""),
                         "input": inp,
                         "output_sha256": _sha256_text(out),
-                        "output_excerpt": out[:4000],
+                        "output": out,
                     }
                 )
         sys_p = (
-            "You are a strict research verification engine. Verify each claim against the actual sources and tool responses. "
+            "You are a strict research verification engine. Verify EACH claim individually against actual fetched sources and tool responses. "
             "Return ONLY valid JSON: "
             '{"research_verified": bool, "claim_bindings": [{"claim": str, "source": str, "msg_id": str, "part_id": str, "supported": bool, "evidence_excerpt": str}], '
             '"contradictions": [str], "uncertainty": [str]}. '
-            "Never assign a claim to a source that does not support it; set research_verified=false if any claim is unsupported or contradicted."
+            "Never assign a claim to an unfetched source or one that does not support it; set research_verified=false if any claim is unsupported or contradicted."
         )
+        # Send full tool outputs (in bounded 16KB slices if huge, never dropping tail silently)
+        ev_for_model = [
+            {
+                "msg_id": e["msg_id"],
+                "part_id": e["part_id"],
+                "tool": e["tool"],
+                "input": e["input"],
+                "output_sha256": e["output_sha256"],
+                "output": e["output"] if len(e["output"]) <= 16000 else (e["output"][:8000] + "\n...[MID]...\n" + e["output"][-8000:]),
+            }
+            for e in source_evidence
+        ]
         user_p = json.dumps(
             {
                 "sources": sources,
-                "claims": claims,
+                "claims": clean_claims,
                 "evidence_citations": evidence_citations,
-                "tool_responses": source_evidence,
+                "tool_responses": ev_for_model,
             },
             ensure_ascii=False,
         )
@@ -2295,30 +2366,48 @@ class AutoLearningStore:
         parsed = _validate_model_invocation_output(inv, expected_keys=("research_verified",))
         raw_bindings = parsed.get("claim_bindings") if isinstance(parsed.get("claim_bindings"), list) else []
         valid_bindings: list[dict[str, Any]] = []
-        ev_by_mp = {(e["msg_id"], e["part_id"]): e["output_sha256"] for e in source_evidence}
+        ev_by_mp = {(e["msg_id"], e["part_id"]): e for e in source_evidence}
+        bound_claims_set: set[str] = set()
         for b in raw_bindings:
             if not isinstance(b, dict):
                 continue
+            claim_txt = str(b.get("claim") or "").strip()
             src = str(b.get("source") or "").strip()
             mid = str(b.get("msg_id") or "").strip()
             pid = str(b.get("part_id") or "").strip()
-            if b.get("supported") is True and src in sources and (mid, pid) in ev_by_mp:
-                valid_bindings.append(
-                    {
-                        "claim": str(b.get("claim") or "").strip(),
-                        "source": src,
-                        "msg_id": mid,
-                        "part_id": pid,
-                        "evidence_hash": ev_by_mp[(mid, pid)],
-                        "evidence_excerpt": str(b.get("evidence_excerpt") or "").strip(),
-                    }
-                )
+            excerpt = str(b.get("evidence_excerpt") or "").strip()
+            ev_rec = ev_by_mp.get((mid, pid))
+            if not (b.get("supported") is True and claim_txt in clean_claims and src in sources and ev_rec and excerpt):
+                continue
+            # Verify source URL/doc actually matches the cited tool's input or output (cannot bind unfetched source to bash pwd)
+            inp_blob = json.dumps(ev_rec["input"], ensure_ascii=False)
+            full_out = ev_rec["output"]
+            if src not in inp_blob and src not in full_out:
+                continue
+            # Verify evidence_excerpt actually appears in the full tool output (normalized whitespace)
+            norm_out = re.sub(r"\s+", " ", full_out).strip()
+            norm_exc = re.sub(r"\s+", " ", excerpt).strip()
+            if norm_exc not in norm_out:
+                continue
+            bound_claims_set.add(claim_txt)
+            valid_bindings.append(
+                {
+                    "claim": claim_txt,
+                    "source": src,
+                    "msg_id": mid,
+                    "part_id": pid,
+                    "evidence_hash": ev_rec["output_sha256"],
+                    "evidence_excerpt": excerpt,
+                }
+            )
         contradictions = [str(x).strip() for x in (parsed.get("contradictions") or []) if str(x).strip()]
         uncertainty = [str(x).strip() for x in (parsed.get("uncertainty") or []) if str(x).strip()]
-        verified = bool(parsed.get("research_verified") is True and len(valid_bindings) >= len(claims) and not contradictions)
+        all_claims_bound = all(c in bound_claims_set for c in clean_claims)
+        verified = bool(parsed.get("research_verified") is True and all_claims_bound and not contradictions)
         return {
             "research_verified": verified,
             "claim_bindings": valid_bindings,
+            "bound_claims": sorted(bound_claims_set),
             "contradictions": contradictions,
             "uncertainty": uncertainty,
             "raw_output": inv.get("content"),
@@ -2400,13 +2489,25 @@ class AutoLearningStore:
                 errors.append(f"trace_load:{type(exc).__name__}:{exc}")
 
         try:
-            if cand.get("category") == "research" or cand.get("sources"):
+            if cand.get("category") in ("verified_research", "research") or cand.get("sources"):
+                trace_urls: list[str] = []
+                for m in trace_msgs:
+                    for p in m.get("parts") or []:
+                        if p.get("type") != "tool":
+                            continue
+                        st = p.get("state") or {}
+                        inp = st.get("input") or {}
+                        for k_u in ("url", "filePath"):
+                            v_u = str(inp.get(k_u) or "").strip()
+                            if v_u and (v_u.startswith("http://") or v_u.startswith("https://")) and v_u not in trace_urls:
+                                trace_urls.append(v_u)
                 sources = [
                     str(s).strip()
-                    for s in (cand.get("sources") or [])
+                    for s in (cand.get("sources") or trace_urls)
                     if str(s).strip() and not str(s).strip().startswith("session:")
                 ]
-                claims = [str(cand.get("generalized_lesson") or "").strip()] if str(cand.get("generalized_lesson") or "").strip() else []
+                raw_vc = [str(x).strip() for x in (cand.get("verified_claims") or []) if isinstance(x, str) and str(x).strip()]
+                claims = raw_vc if raw_vc else ([str(cand.get("generalized_lesson") or "").strip()] if str(cand.get("generalized_lesson") or "").strip() else [])
                 cites = [c for c in (cand.get("evidence_citations") or []) if isinstance(c, dict)]
                 ver_r = self.model_verify_research_claims(
                     sources=sources,
@@ -2466,17 +2567,26 @@ class AutoLearningStore:
                             except Exception:
                                 tokens = cmd.split()
                             has_compound = any(op in tokens for op in ("&&", "||", ";", "|"))
-                            # Authoritative execution-time artifact hash from exec_snapshots or runner metadata ONLY
+                            # Authoritative execution-time snapshot verification: must match session_id, call_id, command, exit_code, tool_output_sha256, and CAS blob
                             exec_snap = None
                             snap_file = exec_snap_dir / f"{cand.get('session_id')}_{cid}.json"
                             if snap_file.is_file():
-                                exec_snap = json.loads(snap_file.read_text(encoding="utf-8"))
-                            snap_arts = {
-                                (Path(a["filePath"]).resolve().as_posix() if Path(a["filePath"]).exists() else Path(a["filePath"]).as_posix()): a.get("executed_artifact_sha256")
-                                for a in ((exec_snap or {}).get("artifacts") or [])
-                                if isinstance(a, dict) and a.get("filePath")
-                            }
-                            meta_sha = meta.get("executed_artifact_sha256")
+                                candidate_snap = json.loads(snap_file.read_text(encoding="utf-8"))
+                                if (
+                                    isinstance(candidate_snap, dict)
+                                    and candidate_snap.get("session_id") == cand.get("session_id")
+                                    and candidate_snap.get("call_id") == cid
+                                    and candidate_snap.get("command") == cmd
+                                    and candidate_snap.get("exit_code") == exit_code
+                                    and (not candidate_snap.get("tool_output_sha256") or candidate_snap.get("tool_output_sha256") == _sha256_text(out))
+                                ):
+                                    exec_snap = candidate_snap
+                            snap_arts: dict[str, dict[str, Any]] = {}
+                            for art in (exec_snap or {}).get("artifacts") or []:
+                                if isinstance(art, dict) and art.get("filePath"):
+                                    a_fp = str(art["filePath"])
+                                    a_norm = Path(a_fp).resolve().as_posix() if Path(a_fp).exists() else Path(a_fp).as_posix()
+                                    snap_arts[a_norm] = art
                             for norm_fp, sinfo in list(written_paths.items()):
                                 sfp = sinfo["filePath"]
                                 sp_obj = Path(sfp)
@@ -2489,7 +2599,12 @@ class AutoLearningStore:
                                 )
                                 if not invoked:
                                     continue
-                                exec_sha = snap_arts.get(norm_fp) or (meta_sha if isinstance(meta_sha, str) else None)
+                                art_rec = snap_arts.get(norm_fp) or {}
+                                exec_sha = art_rec.get("executed_artifact_sha256") if isinstance(art_rec.get("executed_artifact_sha256"), str) else None
+                                cas_bp = art_rec.get("cas_blob_path")
+                                if exec_sha and cas_bp and Path(str(cas_bp)).is_file():
+                                    if _sha256_bytes(Path(str(cas_bp)).read_bytes()) != exec_sha:
+                                        exec_sha = None
                                 disk_sha = _sha256_bytes(sp_obj.read_bytes())
                                 exec_ok = isinstance(exit_code, int) and not isinstance(exit_code, bool) and exit_code == 0
                                 test_res: dict[str, Any] = {"model_verified": False, "assertions_passed": False, "failed_count": 0, "error_count": 0}
@@ -2522,6 +2637,8 @@ class AutoLearningStore:
                                         "msg_id": mid,
                                         "part_id": pid,
                                         "call_id": cid,
+                                        "exec_snapshot_path": str(snap_file) if exec_snap else None,
+                                        "cas_blob_path": cas_bp,
                                         "lossless_trace_sha256": prov.get("raw_trace_sha256"),
                                     },
                                 )

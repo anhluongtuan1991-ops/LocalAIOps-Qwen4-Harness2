@@ -1,13 +1,11 @@
 # V5 Gate Verification & Regression Report (F01–F09 Closure)
 
-- **Status:** `READY_FOR_INDEPENDENT_QA` (live production `10.176.69.41` untouched pending Owner deploy approval)
-- **Branch:** `fix/automatic-learning-v5-full-remediation`
-- **Base Commit:** `46aca771d71e98b709fe637694568f0a3fa937fc`
+- **Status:** `READY_FOR_INDEPENDENT_QA` (integrated on `release/k3-go-live`; deployed to `10.176.69.41` under Owner Issue #6 authorization; NOT merged to `main`)
+- **Branch:** `release/k3-go-live`
 
 ## Gate A — Source Integrity & Hard Boundaries
 - `git diff --stat harness2/`: empty (0 files modified in Harness² upstream 39/39).
 - `systemprompt.md`, `SKILL.md`, `REFERENCE.md`, Context Knowledge Engineering V2: untouched.
-- Production `10.176.69.41`: read-only audited only; no service restart or data deletion performed.
 
 ## Gate B — Real Qwen4 Probes (Isolated on `10.176.69.41:8080`, `qwen4-35b-a3b-compact`)
 Executed read-only against Strata `/v1/chat/completions` without touching `/data/aiops-qwen4/auto_learning/`:

@@ -442,7 +442,11 @@ def discover_validated_scripts(data_dir: Path) -> list[dict[str, Any]]:
         p = Path(str(entry.get("path") or ""))
         cur_sha = _sha256_file(p) if p.is_file() else None
         ok_auth, auth_status = _has_authoritative_script_evidence(entry, cur_sha)
-        eff_status = "VALIDATED" if (entry.get("status") == "VALIDATED" and ok_auth) else auth_status
+        persisted_st = str(entry.get("status") or "UNVERIFIED")
+        if persisted_st != "VALIDATED":
+            eff_status = auth_status if auth_status in ("MISSING", "STALE_HASH_MISMATCH") else persisted_st
+        else:
+            eff_status = "VALIDATED" if ok_auth else auth_status
         out.append({**entry, "effective_status": eff_status, "disk_sha256": cur_sha})
     out.sort(key=lambda x: (0 if x["effective_status"] == "VALIDATED" else 1, str(x.get("name") or "")))
     return out
@@ -484,9 +488,20 @@ def audit_and_downgrade_registries(data_dir: Path) -> dict[str, Any]:
                 has_real_sources = bool(entry.get("sources")) and not all(
                     str(s).startswith("session:") for s in (entry.get("sources") or [])
                 )
-                has_claims = bool(entry.get("verified_claims"))
-                has_bindings = bool(entry.get("claim_bindings")) and bool(entry.get("verified_by_model"))
-                if entry.get("verification_status", "VERIFIED") == "VERIFIED" and not (has_real_sources and has_claims and has_bindings):
+                claims = [str(c).strip() for c in (entry.get("verified_claims") or []) if str(c).strip()]
+                bindings = [b for b in (entry.get("claim_bindings") or []) if isinstance(b, dict)]
+                bound_claims = {
+                    str(b.get("claim") or "").strip()
+                    for b in bindings
+                    if b.get("source") in (entry.get("sources") or [])
+                    and str(b.get("msg_id") or "").strip()
+                    and str(b.get("part_id") or "").strip()
+                    and _is_sha256_hex(b.get("evidence_hash"))
+                }
+                art_p = Path(str(entry.get("artifact_path") or ""))
+                art_ok = art_p.is_file() and _sha256_file(art_p) == str(entry.get("sha256") or "")
+                has_bindings = bool(claims) and all(c in bound_claims for c in claims) and bool(entry.get("verified_by_model")) and art_ok
+                if entry.get("verification_status", "VERIFIED") == "VERIFIED" and not (has_real_sources and bool(claims) and has_bindings):
                     entry["verification_status"] = "UNVERIFIED"
                     entry.setdefault("audit_history", []).append(
                         {"at": _now_iso(), "action": "downgraded", "reason": "missing_source_or_claim_binding"}
@@ -643,6 +658,15 @@ def merge_managed_agents_md(
         scratch_lines.append(
             f"  - `{s['path']}` [v{s.get('version')} | {s['effective_status']} | sha256={str(s.get('sha256') or '')[:12]} | compat={compat} | auto_exec=False]: {s.get('cue')}"
         )
+    if len(reg_scripts) > 12:
+        sc_shard = data_dir / "harness_library" / "aiops" / "catalog_shards" / "scripts.md"
+        sc_shard.parent.mkdir(parents=True, exist_ok=True)
+        sc_lines = ["# Validated Scripts Full Catalog", ""] + [
+            f"- `{s['path']}` [v{s.get('version')} | {s['effective_status']} | sha256={str(s.get('sha256') or '')[:12]} | auto_exec=False]: {s.get('cue')}"
+            for s in reg_scripts
+        ]
+        sc_shard.write_text("\n".join(sc_lines) + "\n", encoding="utf-8")
+        scratch_lines.append(f"  - Full Script Catalog Shard ({len(reg_scripts)} scripts): `{sc_shard.as_posix()}`")
     scratch_dir = data_dir / "workspace" / "portal_live" / "scratch"
     if scratch_dir.is_dir():
         for sp in sorted(scratch_dir.glob("*.py"), key=lambda p: p.stat().st_mtime, reverse=True)[:12]:
@@ -660,9 +684,19 @@ def merge_managed_agents_md(
                 continue
     research_notes = discover_research_notes(data_dir)
     research_lines = [
-        f"  - `{r['research_id']}` [v{r.get('version')} | {r['freshness_status']} | `{r['artifact_path']}`]: {r['cue']}"
+        f"  - `{r['research_id']}` [v{r.get('version')} | {r.get('verification_status', 'UNVERIFIED')} | {r['freshness_status']} | `{r['artifact_path']}`]: {r['cue']}"
+        + (" [UNVERIFIED - revalidate before relying]" if r.get("verification_status") != "VERIFIED" else "")
         for r in research_notes[:12]
     ]
+    if len(research_notes) > 12:
+        rs_shard = data_dir / "harness_library" / "aiops" / "catalog_shards" / "research.md"
+        rs_shard.parent.mkdir(parents=True, exist_ok=True)
+        rs_lines = ["# Research Notes Full Catalog", ""] + [
+            f"- `{r['research_id']}` [v{r.get('version')} | {r.get('verification_status', 'UNVERIFIED')} | {r['freshness_status']} | `{r['artifact_path']}`]: {r['cue']}"
+            for r in research_notes
+        ]
+        rs_shard.write_text("\n".join(rs_lines) + "\n", encoding="utf-8")
+        research_lines.append(f"  - Full Research Catalog Shard ({len(research_notes)} notes): `{rs_shard.as_posix()}`")
     pointers = [
         MANAGED_AGENTS_BEGIN,
         "## KNOWLEDGE SOURCES & ADMITTED EXPERIENCES (ON-DEMAND)",

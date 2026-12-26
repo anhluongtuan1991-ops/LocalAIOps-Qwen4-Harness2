@@ -1981,30 +1981,46 @@ class Handler(BaseHTTPRequestHandler):
                 body = self._read_json() or {}
                 from runtime.knowledge_sync import register_validated_script
                 sp = Path(str(body.get("script_path") or ""))
-                # Trust boundary: caller-supplied flags cannot self-certify VALIDATED; always strip model_verified=True unless backed by server exec_snapshot + model verification
+                norm_sp = sp.resolve().as_posix() if sp.exists() else sp.as_posix()
+                # Trust boundary: take execution command, exit_code, tool_output_sha256, and executed_artifact_sha256 strictly from server-side exec_snapshot + CAS
                 caller_tb = body.get("trace_binding") if isinstance(body.get("trace_binding"), dict) else {}
                 snap_ok = False
                 exec_sha = None
+                srv_cmd = ""
+                srv_exit = None
+                srv_out_sha = ""
                 sid_tb = str(caller_tb.get("session_id") or "").strip()
                 cid_tb = str(caller_tb.get("call_id") or "").strip()
                 if sid_tb and cid_tb:
                     es_path = DEFAULT_DATA_DIR / "auto_learning" / "exec_snapshots" / f"{sid_tb}_{cid_tb}.json"
                     if es_path.is_file():
                         es_data = json.loads(es_path.read_text(encoding="utf-8"))
-                        for art in es_data.get("artifacts") or []:
-                            if isinstance(art, dict) and Path(str(art.get("filePath") or "")).name == sp.name:
-                                exec_sha = art.get("executed_artifact_sha256")
-                                snap_ok = bool(exec_sha)
-                                break
+                        if es_data.get("session_id") == sid_tb and es_data.get("call_id") == cid_tb:
+                            srv_cmd = str(es_data.get("command") or "")
+                            srv_exit = es_data.get("exit_code")
+                            srv_out_sha = str(es_data.get("tool_output_sha256") or "")
+                            for art in es_data.get("artifacts") or []:
+                                if isinstance(art, dict) and art.get("filePath"):
+                                    a_p = Path(str(art["filePath"]))
+                                    a_norm = a_p.resolve().as_posix() if a_p.exists() else a_p.as_posix()
+                                    if a_norm == norm_sp:
+                                        exec_sha = art.get("executed_artifact_sha256")
+                                        cas_bp = art.get("cas_blob_path")
+                                        if exec_sha and (not cas_bp or (Path(str(cas_bp)).is_file() and hashlib.sha256(Path(str(cas_bp)).read_bytes()).hexdigest() == exec_sha)):
+                                            snap_ok = True
+                                        break
                 tr_res = {"model_verified": False, "assertions_passed": False, "failed_count": 0, "error_count": 0}
-                if snap_ok and sp.is_file() and body.get("exit_code") == 0:
+                raw_out = str(body.get("raw_stdout") or "")
+                raw_err = str(body.get("raw_stderr") or "")
+                out_matches_snap = bool(srv_out_sha) and hashlib.sha256(raw_out.encode("utf-8")).hexdigest() == srv_out_sha
+                if snap_ok and out_matches_snap and sp.is_file() and srv_exit == 0:
                     tr_res = AUTO_LEARNING_STORE.model_verify_script_execution(
                         script_path=sp,
                         script_content=sp.read_text(encoding="utf-8", errors="replace"),
-                        command=str(body.get("test_command") or ""),
+                        command=srv_cmd,
                         exit_code=0,
-                        raw_stdout=str(body.get("raw_stdout") or ""),
-                        raw_stderr=str(body.get("raw_stderr") or ""),
+                        raw_stdout=raw_out,
+                        raw_stderr=raw_err,
                         session_goal=str(body.get("cue") or sp.name),
                     )
                 res = register_validated_script(
@@ -2014,13 +2030,13 @@ class Handler(BaseHTTPRequestHandler):
                     version=str(body.get("version") or "1.0.0"),
                     compatibility=list(body.get("compatibility") or ["python>=3.10"]),
                     source_session_id=sid_tb,
-                    test_command=str(body.get("test_command") or ""),
+                    test_command=srv_cmd or str(body.get("test_command") or ""),
                     test_passed=bool(tr_res.get("model_verified") and tr_res.get("assertions_passed")),
                     test_output_sha256="",
-                    exit_code=body.get("exit_code"),
+                    exit_code=srv_exit if snap_ok else None,
                     executed_artifact_sha256=exec_sha,
-                    raw_stdout=body.get("raw_stdout"),
-                    raw_stderr=body.get("raw_stderr"),
+                    raw_stdout=raw_out if out_matches_snap else None,
+                    raw_stderr=raw_err if out_matches_snap else None,
                     test_results=tr_res,
                     trace_binding=caller_tb,
                 )
@@ -2380,14 +2396,19 @@ def _run_watcher_cycle(
                     current_started_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 )
                 rec_res = AUTO_LEARNING_STORE.record_from_session(sid, msgs, session_title=stitle)
-                if rec_res.get("eligible") is False and rec_res.get("ok") is not False:
+                outcome = str(rec_res.get("outcome") or ("no_learning" if rec_res.get("eligible") is False else ("admitted" if rec_res.get("ok") else "failed")))
+                if rec_res.get("ok") is False or outcome in ("recovery_required", "retry_pending", "failed", "admission_failed"):
+                    err_msg = str(rec_res.get("error") or rec_res.get("reason") or outcome)
+                    raise RuntimeError(f"reflection_{outcome}: {err_msg}")
+                if outcome == "no_learning":
                     no_learning_cnt += 1
-                elif rec_res.get("ok"):
+                else:
                     success_cnt += 1
                 sess_meta[sid] = {
                     "trace_sha": trace_sha,
                     "status": "reflection_done",
                     "last_stage": "reflection",
+                    "outcome": outcome,
                     "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 }
                 _save_durable_watcher_state(durable)
@@ -2432,7 +2453,9 @@ def _run_watcher_cycle(
 
         done_n = idx + 1
         rem_n = max(0, work_n - done_n)
-        pct = round((done_n / work_n) * 100.0, 1) if work_n > 0 else 100.0
+        total_tracked = work_n + (backoff_cnt + deferred_cnt - failed_cnt)
+        completed_ok = success_cnt + no_learning_cnt
+        pct = round((completed_ok / total_tracked) * 100.0, 1) if total_tracked > 0 else 100.0
         _set_watcher_progress(
             processed_sessions=done_n,
             remaining_sessions=rem_n,
@@ -2450,18 +2473,24 @@ def _run_watcher_cycle(
     if interrupted:
         return "yielding_to_chat"
 
+    total_tracked_end = success_cnt + no_learning_cnt + backoff_cnt + deferred_cnt
     final_state = "idle"
     final_pct = 100.0
     final_eta: float | None = 0.0
     final_eta_status = "DONE"
-    if work_n == 0 and backoff_cnt > 0:
+    if backoff_cnt > 0 and success_cnt == 0 and no_learning_cnt == 0 and deferred_cnt == 0:
         final_state = "all_backoff"
         final_pct = 0.0
         final_eta = None
         final_eta_status = "UNKNOWN"
-    elif work_n == 0 and deferred_cnt > 0:
+    elif deferred_cnt > 0 and success_cnt == 0 and no_learning_cnt == 0 and backoff_cnt == 0:
         final_state = "deferred_pending"
         final_pct = 0.0
+        final_eta = None
+        final_eta_status = "UNKNOWN"
+    elif backoff_cnt > 0 or deferred_cnt > 0 or failed_cnt > 0:
+        final_state = "partial_pending"
+        final_pct = round(((success_cnt + no_learning_cnt) / total_tracked_end) * 100.0, 1) if total_tracked_end > 0 else 0.0
         final_eta = None
         final_eta_status = "UNKNOWN"
     _set_watcher_progress(
