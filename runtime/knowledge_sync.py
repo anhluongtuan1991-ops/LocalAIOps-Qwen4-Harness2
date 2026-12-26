@@ -136,17 +136,17 @@ def reconcile_two_memories(
         live_only.append(ln)
         _add(ln)
 
-    if COMPACT_LTM_MARKER not in "\n".join(merged):
-        add_lines = [
-            ln.strip()
-            for ln in compact_addendum.splitlines()
-            if ln.strip() and not ln.strip().startswith("#")
-        ]
-        if add_lines:
+    add_lines = [
+        ln.rstrip()
+        for ln in compact_addendum.splitlines()
+        if ln.strip() and not ln.strip().startswith("#")
+    ]
+    if add_lines:
+        if COMPACT_LTM_MARKER not in seen:
             _add("")
             _add(COMPACT_LTM_MARKER)
-            for al in add_lines:
-                _add(al)
+        for al in add_lines:
+            _add(al)
 
     merged_text = "\n".join(ln for ln in merged if ln is not None).strip() + "\n"
     return {
@@ -919,6 +919,7 @@ def materialize_knowledge(
     src_scripts = k1_root / "arm1_skills_only" / "scripts"
     src_mem_dir = k1_root / "arm2_memory_only" / "memory"
     src_exp_dir = k1_root / "arm3_experience_only" / "candidate_experiences"
+    src_shared_dir = repo_root / "knowledge" / "k1_isolated" / "shared"
 
     harness_active = target_data_dir / "harness_active"
     dst_skills = harness_active / "skills"
@@ -1043,6 +1044,13 @@ def materialize_knowledge(
             _stage_write(dst_mem / mod, (src_mem_dir / mod).read_bytes())
         if src_exp_dir.is_dir():
             _copy_tree_tracked(src_exp_dir, dst_teacher_exp)
+        if (src_shared_dir / "systemprompt.md").is_file():
+            _stage_write(harness_active / "systemprompt.md", (src_shared_dir / "systemprompt.md").read_bytes())
+        if (src_shared_dir / "tool_descriptions" / "tool_guidance.md").is_file():
+            _stage_write(
+                harness_active / "tool_descriptions" / "tool_guidance.md",
+                (src_shared_dir / "tool_descriptions" / "tool_guidance.md").read_bytes(),
+            )
 
         if target_workspace is not None:
             ws_oc_skills = target_workspace / ".opencode" / "skills"
@@ -1050,6 +1058,17 @@ def materialize_knowledge(
             _stage_write(target_workspace / "LongTermMEMORY.md", merged_ltm.encode("utf-8"))
             if merged_agents is not None:
                 _stage_write(target_workspace / "AGENTS.md", merged_agents.encode("utf-8"))
+            if (src_shared_dir / "build.prompt.md").is_file() and (target_workspace / "opencode.json").is_file():
+                oc_path = target_workspace / "opencode.json"
+                try:
+                    oc_cfg = json.loads(oc_path.read_text(encoding="utf-8"))
+                except Exception:
+                    oc_cfg = {}
+                if isinstance(oc_cfg, dict):
+                    oc_cfg.setdefault("agent", {}).setdefault("build", {})["prompt"] = (
+                        src_shared_dir / "build.prompt.md"
+                    ).read_text(encoding="utf-8")
+                    _stage_write(oc_path, (json.dumps(oc_cfg, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
             if dst_mem.is_dir():
                 _copy_tree_tracked(dst_mem, target_workspace / "memory")
             if (harness_active / "references").is_dir():

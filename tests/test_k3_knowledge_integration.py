@@ -111,6 +111,24 @@ def test_cf2_memory_reconciliation_active_live_and_conflict() -> None:
     assert len(rec["conflicts_preserved"]) == 1
 
 
+def test_cf2_memory_reconciliation_lossless_when_marker_already_exists() -> None:
+    from runtime.knowledge_sync import COMPACT_LTM_MARKER
+
+    active = f"# Owner Rules\n- OWNER_RULE: keep\n{COMPACT_LTM_MARKER}\n- OLD_RULE: v1\n"
+    live = f"# Owner Rules\n- OWNER_RULE: keep\n- LIVE_FACT: preserve\n{COMPACT_LTM_MARKER}\n- OLD_RULE: v1\n"
+    v2_addendum = "# Compact LTM V2\n- OLD_RULE: v1\n- NEW_V2_RULE: lossless_add\n"
+    rec = reconcile_two_memories(active, live, v2_addendum)
+    merged = rec["merged_text"]
+    assert merged.count(COMPACT_LTM_MARKER) == 1
+    assert "OWNER_RULE: keep" in merged
+    assert "LIVE_FACT: preserve" in merged
+    assert "OLD_RULE: v1" in merged
+    assert "NEW_V2_RULE: lossless_add" in merged
+    # Idempotent on second pass
+    rec2 = reconcile_two_memories(merged, merged, v2_addendum)
+    assert rec2["merged_text"] == merged
+
+
 def test_cf2_agents_md_preserves_owner_rules_and_idempotency(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parent.parent
     data_dir = tmp_path / "data_cf2"
@@ -299,3 +317,38 @@ def test_cf3_knowledge_usage_status_and_legacy_unknown(tmp_path: Path, monkeypat
     ku2 = e2["knowledge_usage"]
     assert ku2["measured"] is False
     assert ku2["retrieval_status"] == "unknown"
+
+
+def test_v2_materialization_prompts_skills_refs_memory_and_routing_table(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parent.parent
+    data_dir = tmp_path / "data_v2"
+    ws = data_dir / "workspace" / "portal_live"
+    ws.mkdir(parents=True, exist_ok=True)
+    (ws / "opencode.json").write_text(
+        json.dumps({"model": "strata/qwen4-35b-a3b-compact", "agent": {"build": {"steps": 120}}, "permission": {"bash": {"*": "ask"}}}),
+        encoding="utf-8",
+    )
+    res = materialize_knowledge(repo_root=repo_root, target_data_dir=data_dir, target_workspace=ws, dry_run=False)
+    assert res["ok"] and res["applied"]
+    assert res["skills_count"] == 22
+    assert res["teacher_experiences_count"] == 34
+
+    ha = data_dir / "harness_active"
+    assert len(list((ha / "skills").glob("*/SKILL.md"))) == 22
+    assert len(list((ha / "skills").glob("*/REFERENCE.md"))) == 22
+    assert len(list((ws / ".opencode" / "skills").glob("*/SKILL.md"))) == 22
+    assert len(list((ws / ".opencode" / "skills").glob("*/REFERENCE.md"))) == 22
+    assert "Chủ động điều tra" in (ha / "systemprompt.md").read_text(encoding="utf-8") or "chuyên gia AI AIOps" in (ha / "systemprompt.md").read_text(encoding="utf-8")
+    assert "Phân biệt biên thực thi" in (ha / "tool_descriptions" / "tool_guidance.md").read_text(encoding="utf-8")
+
+    oc = json.loads((ws / "opencode.json").read_text(encoding="utf-8"))
+    assert oc["model"] == "strata/qwen4-35b-a3b-compact"
+    assert oc["permission"] == {"bash": {"*": "ask"}}
+    assert oc["agent"]["build"]["steps"] == 120
+    assert "Không giới hạn câu trả lời theo số dòng" in oc["agent"]["build"]["prompt"]
+
+    ltm = (ha / "LongTermMEMORY.md").read_text(encoding="utf-8")
+    assert ltm.count("**Tra cứu nhanh Skill") == 1
+    assert ltm.count("nginx-reverse-proxy-diagnostics") == 1
+    assert ltm.count("sqlserver-backup-recovery-and-operational-safety") == 1
+    assert (data_dir / "knowledge_teacher" / "candidate_experiences" / "transfer_sqlserver.md").is_file()

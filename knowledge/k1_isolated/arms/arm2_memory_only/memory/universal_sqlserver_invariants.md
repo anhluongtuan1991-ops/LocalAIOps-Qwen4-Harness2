@@ -1,35 +1,32 @@
-# Long-Term Memory — Phần 1: Bất biến Kỹ thuật Chung của SQL Server Engine (Universal SQL Server Invariants)
+# Memory SQL Server — đơn vị và cơ chế
 
-> **Phân loại Memory**: **Kiến thức bất biến của SQL Server Engine** (đúng trên mọi môi trường SQL Server 2016 SP2 / 2017 / 2019 / 2022, độc lập với hạ tầng riêng của từng tổ chức).
+Đối chiếu version/compat level. Dữ liệu cũ không phải kết quả live. Không thêm quyền hay bắt buộc một ngưỡng.
 
-## 1. Bảng Chuẩn Đơn vị Đo Lường của các DMV Cốt lõi (Tránh Sai Số `1,000x` hoặc `8x`)
-- **Đơn vị Micro-giây (`µs` — `1,000,000 µs = 1 giây`, chia `1,000.0` ra `ms`)**:
-  - Toàn bộ cột `*_worker_time` (CPU) và `*_elapsed_time` (Duration) trong: `sys.dm_exec_procedure_stats`, `sys.dm_exec_query_stats`, `sys.dm_exec_function_stats`, `sys.dm_exec_trigger_stats`, và các cột `*_duration` / `*_cpu_time` trong `sys.query_store_runtime_stats`.
-- **Đơn vị Mili-giây (`ms` — `1,000 ms = 1 giây`)**:
-  - `wait_time`, `total_elapsed_time`, `cpu_time` trong `sys.dm_exec_requests`; `cpu_time`, `total_elapsed_time` trong `sys.dm_exec_sessions`; `wait_time_ms`, `signal_wait_time_ms`, `max_wait_time_ms` trong `sys.dm_os_wait_stats`; `wait_duration_ms` trong `sys.dm_os_waiting_tasks`; `io_stall_*_ms` trong `sys.dm_io_virtual_file_stats`.
-- **Đơn vị Trang `8 KB` (`8-KB Pages` — nhân `8.0 / 1024.0` ra `MB`; nhân `8.0 / 1048576.0` ra `GB`)**:
-  - `logical_reads`, `physical_reads`, `writes` trong mọi DMV thực thi; `granted_query_memory` trong `sys.dm_exec_requests`; `size` trong `sys.database_files` & `sys.master_files`; `total_pages`, `used_pages`, `data_pages` trong `sys.allocation_units`; các cột `*_page_count` trong `sys.dm_db_file_space_usage`, `sys.dm_db_session_space_usage`, `sys.dm_db_task_space_usage`.
-- **Đơn vị Kilobyte (`KB` — chia `1024.0` ra `MB`; chia `1048576.0` ra `GB`)**:
-  - `*_grant_kb` trong `sys.dm_exec_query_stats`; `requested_memory_kb`, `granted_memory_kb`, `ideal_memory_kb`, `used_memory_kb`, `max_used_memory_kb` trong `sys.dm_exec_query_memory_grants` và `sys.dm_exec_query_resource_semaphores`; `log_send_queue_size`, `redo_queue_size`, `log_send_rate`, `redo_rate` trong `sys.dm_hadr_database_replica_states`.
-- **Đơn vị Byte (`Bytes` — chia `1073741824.0` ra `GB`)**:
-  - `total_bytes`, `available_bytes` trong `sys.dm_os_volume_stats`; các cột `*_in_bytes` trong `sys.dm_db_log_space_usage`; `backup_size`, `compressed_backup_size` trong `msdb.dbo.backupset`; `vlf_begin_offset` trong `sys.dm_db_log_info` (riêng `vlf_size_mb` trong `sys.dm_db_log_info` lại tính bằng **`MB`**!).
+## Đơn vị gốc
+| Nguồn | Đơn vị / lưu ý |
+|---|---|
+| sys.dm_exec_requests / sessions: cpu_time, total_elapsed_time; requests.wait_time | ms; CPU đa luồng có thể > elapsed |
+| sys.dm_os_wait_stats / waiting_tasks; io_stall_*_ms | ms; tích lũy vs tức thời; delta cùng epoch |
+| sys.dm_exec_query_stats/procedure_stats/function_stats: worker/elapsed time | µs theo docs từng cột, một số độ chính xác ms |
+| Query Store runtime_stats: avg_duration/avg_cpu_time | µs; weighted by count; interval datetimeoffset |
+| database_files/master_files.size; allocation_units pages; tempdb *_page_count; logical reads | 8-KB pages (check từng cột); MiB=pages/128, GiB=pages/131072 |
+| requests.granted_query_memory | 8-KB pages, không phải KB |
+| memory grant DMVs requested/granted/ideal/max_used; *_grant_kb | KB; hai max khác lần chạy không phải per-execution waste |
+| AG log_send_queue_size/redo_queue_size | KB; log_send_rate/redo_rate KB/s |
+| dm_os_volume_stats, dm_db_log_space_usage.*_in_bytes, backupset sizes | bytes; GiB=bytes/1073741824 |
+| dm_db_log_info.vlf_begin_offset; vlf_size_mb | byte; MB; group theo file_id |
+Kiểm tra tên cột/version thực; không suy mọi read/write cùng đơn vị.
 
-## 2. Luật Ưu tiên Kiểu Dữ liệu (`Data Type Precedence`) & `CONVERT_IMPLICIT`
-- Thứ tự ưu tiên từ cao xuống thấp thường gặp: `DATETIME2` > `DATETIME` > `DATE` > `FLOAT` > `DECIMAL` > `BIGINT` > `INT` > `SMALLINT` > `TINYINT` > `BIT` > **`NVARCHAR`** > **`VARCHAR`**.
-- Khi so sánh hai biểu thức khác kiểu, SQL Server **luôn ép kiểu có độ ưu tiên thấp hơn lên kiểu có độ ưu tiên cao hơn**:
-  - Tham số `@p NVARCHAR(50)` so với cột `Col VARCHAR(20)` $\rightarrow$ ép kiểu phía cột `CONVERT_IMPLICIT(NVARCHAR(50), Col)` $\rightarrow$ **mất khả năng `Index Seek` trên `Col`**!
-  - Cột `Col VARCHAR(20)` so với hằng số `12345` (`INT`) $\rightarrow$ ép kiểu toàn bộ cột chuỗi sang `INT` $\rightarrow$ vừa **mất `Index Seek`**, vừa **văng lỗi `Conversion failed`** ngay khi gặp 1 dòng chứa chữ cái!
+## Cơ chế
+- Data type precedence có thể ép kiểu biểu thức có ưu tiên thấp; conversion trên cột và SARGability tùy type/collation/optimizer; không mặc định CONVERT_IMPLICIT gây scan. Xem actual plan, conversion loss, semantics.
+- XACT_STATE 1/0/-1: committable/no transaction/uncommittable. -1 không ghi/commit/rollback savepoint; read có thể được phép; xử lý theo owner transaction, rollback toàn bộ đúng nơi, propagate lỗi. Không tự thêm NOLOCK.
+- SET PARSEONLY chỉ phân tích syntax, không compile/binding/execute; describe_first_result_set có giới hạn và chỉ tập đầu. Đối chiếu compile/test thật trong phạm vi được phép. EXCEPT distinct hai chiều + count tổng chưa đủ kiểm tra duplicate multiplicity (A=[1,1,2], B=[1,2,2] vẫn cùng set/count). So schema/toàn result sets, GROUP BY toàn bộ cột có thể so sánh + COUNT_BIG từng nhóm hoặc typed multiset client lossless với NULL, collation, precision và noncomparable types; kiểm tra ordering khi là contract, transaction/side effects. https://learn.microsoft.com/sql/t-sql/statements/set-parseonly-transact-sql
+- STRING_AGG non-MAX có độ dài hữu hạn; cast input NVARCHAR(MAX) khi phù hợp, parser/cost vẫn cần kiểm tra; sql_variant không chứa MAX.
+- Log truncation != shrink; inactive VLF ở cuối file mới cắt được. log_reuse_wait_desc + active epoch/backup/AG, không mặc định hai nhịp backup. NOTHING không đồng nghĩa empty. Đổi recovery model ảnh hưởng chain/RPO.
+- AG send/harden/redo khác nhau; synchronous commit không đảm bảo redo instant; watermark ghost/version có thể pin dù redo queue thấp. GAM/DBCC PAGE cần quyền/version, không dùng mặc định. PLE/memory percentage/VLF count/redo queue/shrink steps case là ví dụ.
+- AG secondary backup: trước SQL Server 2025, secondary đủ điều kiện hỗ trợ COPY_ONLY full và regular log (không differential; copy-only log không hỗ trợ trên secondary). Từ SQL Server 2025 (17.x), hỗ trợ thêm full và differential trên replica đủ điều kiện; không mặc định mọi replica/Distributed AG, role/preference không tự enforce. Kiểm tra loại backup, health/sync, concurrent backup restrictions, history local msdb, LSN, chain và restore proof; COPY_ONLY full không tạo differential base. https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/active-secondaries-backup-on-secondary-replicas-always-on-availability-groups
+- Cache/DMV volatile: cùng identity/epoch mới đo delta chính xác; reset thì phần sau reset chỉ lower bound nếu thiếu nguồn bù. Query Store capture/interval/retention và XEvents scope phải xác minh.
+Nguồn: https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-query-stats-transact-sql ; https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-query-store-runtime-stats-transact-sql ; https://learn.microsoft.com/sql/relational-databases/logs/manage-the-size-of-the-transaction-log-file
 
-## 3. Hành vi Bản chất của Giao dịch, Hàm và Tác vụ Bảo trì
-- **`XACT_STATE()` trong `BEGIN CATCH`**:
-  - `1`: Có giao dịch đang mở và còn khả năng `COMMIT`.
-  - `0`: Không có giao dịch mở cho phiên hiện tại.
-  - `-1`: Giao dịch đã rơi vào trạng thái **Uncommittable (Doomed)** — mọi thao tác ghi (kể cả `INSERT` bảng log lỗi!) hoặc `COMMIT` đều bị cấm và ném lỗi nghiêm trọng (`Error 3930` / `Severe Error 0`); hành động hợp lệ duy nhất là `ROLLBACK TRANSACTION`.
-- **Giới hạn của `SET PARSEONLY ON` và `STRING_AGG` / `SQL_VARIANT_PROPERTY`**:
-  - `SET PARSEONLY ON` **không phát hiện được lỗi trùng tên cột trả về** trong `CREATE/ALTER FUNCTION ... RETURNS TABLE` (Inline TVF) hoặc `VIEW`; bắt buộc dùng `sys.dm_exec_describe_first_result_set` để kiểm định tập cột.
-  - `STRING_AGG(col, ', ')` trả kiểu cùng độ dài đầu vào (tối đa `8,000 bytes` cho `VARCHAR`/`NVARCHAR(n)`) và ném lỗi `8000 bytes` nếu tràn; phải bọc `STRING_AGG(CAST(col AS NVARCHAR(MAX)), N', ')` khi gom danh sách dài.
-  - `SQL_VARIANT_PROPERTY` không chấp nhận kiểu `NVARCHAR(MAX)` / `VARBINARY(MAX)`; phải kiểm tra kiểu cột qua `sys.columns` hoặc `sys.dm_exec_describe_first_result_set`.
-- **Cơ chế Cắt Gọn File (`.ldf` VLF & `.mdf` Versioned Ghost LOB trên AlwaysOn)**:
-  - Trên `.ldf`: `DBCC SHRINKFILE` chỉ cắt được các VLF `vlf_active = 0` nằm sau `max_active_end_mb`. Nếu VLF cuối cùng đang active, cần `BACKUP LOG` để giải phóng đầu file, đợi con trỏ cuộn vòng về `VLF #1`, rồi `BACKUP LOG` lần 2 mới cắt được đuôi.
-  - Trên `.mdf`/`.ndf` chứa `LOB_DATA` thuộc cụm AlwaysOn có **Readable Secondary**: các trang LOB vừa di dời bởi `DBCC SHRINKFILE` bị giữ ở trạng thái **Versioned Ghost** cho tới khi mọi Readable Secondary thực thi xong `Redo` qua LSN đó và đẩy mốc `low_water_mark_for_ghosts` lên; phải chờ `redo_queue_size` rút xuống thấp rồi chạy `CHECKPOINT` + `DBCC SHRINKFILE(..., TRUNCATEONLY)` mới thu hồi được dung lượng về HĐH.
-  - Mỗi trang **GAM** quản lý đúng `511,232` trang (`~3.90 GB`), xuất hiện tại `page_id = 2` và mọi bội số `k * 511,232`.
+---
+Nguồn: [Memory production 26/12/2026](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/memory/universal_sqlserver_invariants.md). Bản gốc giữ nguyên tại Git.
