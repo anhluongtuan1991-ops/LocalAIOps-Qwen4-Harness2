@@ -6,7 +6,7 @@
 ## 1. Fixed / Always-On vs On-Demand Upper Bounds (`ESTIMATED / utf8_byte_upper_bound`)
 - **`portal_live/AGENTS.md` (Always-On):** 20173 bytes, `~20301` upper-bound tokens (`ESTIMATED`)
 - **22 Skills (`SKILL.md`, On-Demand — NOT preloaded):** 174311 bytes total, `~177127` upper-bound tokens if all 22 were opened simultaneously
-- **Experience Library (`EXPERIENCE.md`, On-Demand — NOT preloaded):** 158300 bytes across 36 files, `~162908` upper-bound tokens total
+- **Experience Library (`EXPERIENCE.md`, On-Demand — NOT preloaded):** 151422 bytes across 24 files, `~154494` upper-bound tokens total
 
 ## 2. Observed Provider Usage (`PROVIDER_USAGE` from `learning_invocation_samples.json`)
 | Candidate / Stage | Model | Prompt Tokens | Completion Tokens | Elapsed | Source |

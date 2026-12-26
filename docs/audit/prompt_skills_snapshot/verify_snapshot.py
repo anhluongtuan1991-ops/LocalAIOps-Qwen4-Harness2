@@ -50,7 +50,21 @@ def main() -> int:
                 if "[REDACTED_TOKEN]" not in m.group(0):
                     errors.append(f"UNREDACTED_BEARER: {rel}")
 
-    print(f"Verified {len(by_rel)} manifest items; excluded={len(excluded)}; errors={len(errors)}")
+    # 4. Verify SNAP-02 prompt completeness (no missing Assessment or Harness2 stage prompts)
+    prompts_doc = json.loads((AUDIT_DIR / "snapshots" / "harness2_and_learning_prompts.json").read_text(encoding="utf-8"))
+    al_fns = set((prompts_doc.get("auto_learning_prompts") or {}).keys())
+    expected_al = {"_consolidate_list_via_model", "model_reflect_session", "model_verify_knowledge", "assess_knowledge_application"}
+    if not expected_al.issubset(al_fns):
+        errors.append(f"MISSING_AUTO_LEARNING_PROMPTS: {sorted(expected_al - al_fns)}")
+    h2_stage = prompts_doc.get("harness2_core_stage_prompts") or {}
+    if not h2_stage.get("stage_functions") or not h2_stage.get("constants"):
+        errors.append("MISSING_HARNESS2_CORE_STAGE_PROMPTS")
+
+    print(
+        f"Verified {len(by_rel)} manifest items; excluded={len(excluded)}; "
+        f"al_prompts={len(al_fns)}; h2_stage_fns={len(h2_stage.get('stage_functions') or [])}; "
+        f"h2_consts={len(h2_stage.get('constants') or [])}; errors={len(errors)}"
+    )
     for e in errors[:20]:
         print("ERROR:", e)
     return 1 if errors else 0

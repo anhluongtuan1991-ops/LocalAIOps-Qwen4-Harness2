@@ -49,13 +49,46 @@ def _extract_ast_prompts() -> dict[str, Any]:
     out: dict[str, Any] = {
         "extraction_method": "python_ast_and_exact_source_lines",
         "harness2_prompts": {},
+        "harness2_core_stage_prompts": {
+            "source_file": "harness2/core/prompts.py",
+            "constants": [],
+            "stage_functions": [],
+        },
         "auto_learning_prompts": {},
         "admission_prompt": {
             "status": "NOT_PRESENT",
             "reason": "Admission in AutoLearningStore.review_candidate (runtime/auto_learning.py:1940-2085) is deterministic schema + SHA-256 + transaction validation; no LLM prompt.",
         },
     }
+    h2_core_p = ROOT / "harness2" / "core" / "prompts.py"
+    h2_core_src = h2_core_p.read_text(encoding="utf-8", errors="replace")
+    h2_core_lines = h2_core_src.splitlines()
+    h2_core_tree = ast.parse(h2_core_src)
+    out["harness2_core_stage_prompts"]["total_lines"] = len(h2_core_lines)
+    for node in h2_core_tree.body:
+        if isinstance(node, ast.Assign):
+            names = [t.id for t in node.targets if isinstance(t, ast.Name)]
+            out["harness2_core_stage_prompts"]["constants"].append(
+                {
+                    "names": names,
+                    "start_line": node.lineno,
+                    "end_line": node.end_lineno,
+                    "source_range_text": "\n".join(h2_core_lines[node.lineno - 1 : node.end_lineno]),
+                }
+            )
+        elif isinstance(node, ast.FunctionDef):
+            out["harness2_core_stage_prompts"]["stage_functions"].append(
+                {
+                    "name": node.name,
+                    "start_line": node.lineno,
+                    "end_line": node.end_lineno,
+                    "source_range_text": "\n".join(h2_core_lines[node.lineno - 1 : node.end_lineno]),
+                }
+            )
+
     for py_p in sorted((ROOT / "harness2").rglob("*.py")):
+        if py_p == h2_core_p:
+            continue
         src = py_p.read_text(encoding="utf-8", errors="replace")
         tree = ast.parse(src)
         found: list[dict[str, Any]] = []
@@ -84,7 +117,7 @@ def _extract_ast_prompts() -> dict[str, Any]:
         "_consolidate_list_via_model",
         "model_reflect_session",
         "model_verify_knowledge",
-        "model_assess_application",
+        "assess_knowledge_application",
     }
     for node in al_tree.body:
         if isinstance(node, ast.FunctionDef) and node.name in target_fns:
@@ -114,6 +147,9 @@ def _extract_ast_prompts() -> dict[str, Any]:
                 "fn_end_line": node.end_lineno,
                 "prompt_assignments": fn_prompts,
             }
+    missing_fns = sorted(target_fns - set(out["auto_learning_prompts"]))
+    if missing_fns:
+        raise RuntimeError(f"Missing expected AutoLearning prompt functions: {missing_fns}")
     return out
 
 
@@ -354,7 +390,24 @@ def main() -> None:
     inv_samples = json.loads((SNAP_DIR / "learning_invocation_samples.json").read_text(encoding="utf-8"))
     agents_item = next((i for i in manifest_items if i["snapshot_rel_path"] == "snapshots/raw/portal_live/AGENTS.md"), None)
     skills_items = [i for i in manifest_items if i["snapshot_rel_path"].startswith("snapshots/raw/portal_live/opencode_skills/")]
-    exp_items = [i for i in manifest_items if i["snapshot_rel_path"].startswith("snapshots/raw/harness_library_aiops/harnesses/")]
+    exp_all_items = [i for i in manifest_items if i["snapshot_rel_path"].startswith("snapshots/raw/harness_library_aiops/harnesses/")]
+    exp_items = [i for i in exp_all_items if i["snapshot_rel_path"].endswith("/EXPERIENCE.md")]
+    exp_other_items = [i for i in exp_all_items if not i["snapshot_rel_path"].endswith("/EXPERIENCE.md")]
+    mem_items = [i for i in manifest_items if "/memory/" in i["snapshot_rel_path"] or "LongTermMEMORY.md" in i["snapshot_rel_path"]]
+
+    (AUDIT_DIR / "KNOWLEDGE_INVENTORY.md").write_text(
+        "# KNOWLEDGE_INVENTORY (Memory & Experience Library)\n\n"
+        f"- **Memory files (active + portal_live):** {len(mem_items)}\n"
+        f"- **`EXPERIENCE.md` files (Admitted/Archived):** {len(exp_items)}\n"
+        f"- **Other files under `harnesses/*/harness/`:** {len(exp_other_items)} (total under `harnesses/`: {len(exp_all_items)})\n\n"
+        "## Memory\n| File | Bytes | Tokens (`ESTIMATED`) | SHA-256 |\n|---|---:|---:|---|\n" +
+        "\n".join(f"| `{i['snapshot_rel_path']}` | {i['stored_bytes']} | {i['token_estimate']} | `{i['stored_sha256'][:12]}` |" for i in mem_items) + "\n\n"
+        "## Experience Library (`EXPERIENCE.md`)\n| File | Bytes | Tokens (`ESTIMATED`) | SHA-256 |\n|---|---:|---:|---|\n" +
+        "\n".join(f"| `{i['snapshot_rel_path']}` | {i['stored_bytes']} | {i['token_estimate']} | `{i['stored_sha256'][:12]}` |" for i in exp_items) + "\n\n"
+        "## Other Harness Files (`harnesses/*/harness/`)\n| File | Bytes | Tokens (`ESTIMATED`) | SHA-256 |\n|---|---:|---:|---|\n" +
+        "\n".join(f"| `{i['snapshot_rel_path']}` | {i['stored_bytes']} | {i['token_estimate']} | `{i['stored_sha256'][:12]}` |" for i in exp_other_items) + "\n",
+        encoding="utf-8",
+    )
 
     provider_rows = []
     for s in inv_samples:
