@@ -1658,6 +1658,7 @@ class Handler(BaseHTTPRequestHandler):
                             resp_bytes = json.dumps(resp_obj, ensure_ascii=False).encode("utf-8")
                         self.send_response(r.status)
                         self.send_header("Content-Type", "application/json; charset=utf-8")
+                        self.send_header("Content-Length", str(len(resp_bytes)))
                         self.end_headers()
                         self.wfile.write(resp_bytes)
                 except Exception as exc:
