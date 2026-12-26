@@ -691,25 +691,31 @@ def _refresh_agents_prompt_and_memory(
     return "\n\n---\n\n".join(out_sections)
 
 
-_HISTORICAL_SNAPSHOT_PREFIXES = (
-    "# Facts đã kiểm chứng",
-    "- Danh mục hệ thống ĐÃ cấu hình",
-    "- Infrastructure Lab (",
-    "Infrastructure Lab (",
-    "- PostgreSQL Lab (",
-    "PostgreSQL Lab (",
-    "- SQL Server Lab (",
-    "SQL Server Lab (",
-    "- Container (xem bằng",
-    "- HAProxy stats (CSV)",
-    "- PostgreSQL trong ",
-    "- HAProxy :18081/",
-    "- PostgreSQL Lab `incidents`",
-)
+def _extract_snapshot_fact_entries(obs_text: str) -> set[str]:
+    """Extract exact normalized historical observation entries from snapshot observations, excluding Owner notes."""
+    entries: set[str] = set()
+    in_facts = False
+    for raw in obs_text.splitlines():
+        s = re.sub(r"\s+", " ", raw).strip()
+        if not s:
+            continue
+        if s.startswith("# Facts đã kiểm chứng"):
+            in_facts = True
+            continue
+        if s.startswith("## ") or (s.startswith("# ") and not s.startswith("# Facts đã kiểm chứng")):
+            in_facts = False
+            continue
+        if not in_facts:
+            continue
+        if "(Ghi nhớ" in s or "người dùng yêu cầu" in s:
+            continue
+        entries.add(s)
+    return entries
 
 
 def _offload_historical_snapshot_ltm(ltm_text: str, *, obs_text: str = "") -> tuple[str, list[str]]:
-    """Separate known-provenance historical workspace snapshot facts from always-on LTM while preserving all Owner/new facts."""
+    """Separate exact-unit historical snapshot observations from always-on LTM while preserving all Owner and new facts."""
+    snapshot_entries = _extract_snapshot_fact_entries(obs_text) if obs_text else set()
     lines = ltm_text.splitlines()
     kept: list[str] = []
     offloaded: list[str] = []
@@ -717,6 +723,7 @@ def _offload_historical_snapshot_ltm(ltm_text: str, *, obs_text: str = "") -> tu
     in_old_v1_compact = False
     for ln in lines:
         s = ln.strip()
+        norm_s = re.sub(r"\s+", " ", ln).strip()
         if s.startswith("# Facts đã kiểm chứng"):
             in_hist = True
             in_old_v1_compact = False
@@ -742,10 +749,8 @@ def _offload_historical_snapshot_ltm(ltm_text: str, *, obs_text: str = "") -> tu
         if in_hist:
             if not s:
                 continue
-            is_known_hist = any(s.startswith(p) for p in _HISTORICAL_SNAPSHOT_PREFIXES) or (
-                bool(obs_text) and s in obs_text
-            )
-            if is_known_hist:
+            is_owner_note = "(Ghi nhớ" in norm_s or "người dùng yêu cầu" in norm_s
+            if (not is_owner_note) and (norm_s in snapshot_entries):
                 offloaded.append(ln)
             else:
                 kept.append(ln)

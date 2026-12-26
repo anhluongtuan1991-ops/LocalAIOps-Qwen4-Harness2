@@ -373,7 +373,7 @@ def test_v2_legacy_nonempty_workspace_refreshes_agents_offloads_history_and_prot
 
     old_ltm = (
         "# Facts đã kiểm chứng của workspace này\n"
-        "- Danh mục hệ thống ĐÃ cấu hình: sys_763807c9 (lab-infra)\n"
+        "- Container (xem bằng `docker ps`): `lab-infra`, `lab-pg`, `lab-mssql` (cùng host, chạy qua Docker).\n"
         f"- (Ghi nhớ cho lượt sau) {rand_owner}\n\n"
         "## K1/K3 Compact Knowledge Invariants\n"
         "- Các số liệu sự cố cũ là HISTORICAL_NON_CURRENT_STATE.\n"
@@ -425,12 +425,12 @@ def test_v2_legacy_nonempty_workspace_refreshes_agents_offloads_history_and_prot
     assert rand_owner in new_ltm
     assert f"{rand_active}: keep_active" in new_ltm
     assert f"{rand_live}: keep_live" in new_ltm
-    assert "sys_763807c9 (lab-infra)" not in new_ltm
+    assert "- Container (xem bằng `docker ps`): `lab-infra`, `lab-pg`, `lab-mssql`" not in new_ltm
     assert "Các số liệu sự cố cũ là HISTORICAL_NON_CURRENT_STATE." not in new_ltm
 
     obs_ws_1 = (ws / "memory" / "workspace_observations_20261226.md").read_text(encoding="utf-8")
     obs_ha_1 = (ha / "memory" / "workspace_observations_20261226.md").read_text(encoding="utf-8")
-    assert "sys_763807c9 (lab-infra)" in obs_ws_1 and "sys_763807c9 (lab-infra)" in obs_ha_1
+    assert "`lab-infra`, `lab-pg`, `lab-mssql`" in obs_ws_1 and "`lab-infra`, `lab-pg`, `lab-mssql`" in obs_ha_1
     assert rand_obs in obs_ws_1 and rand_obs in obs_ha_1
 
     # 3) Second and third materialize passes must preserve ALL offloaded/existing on-demand memory and be byte-identical
@@ -441,3 +441,40 @@ def test_v2_legacy_nonempty_workspace_refreshes_agents_offloads_history_and_prot
         assert (ws / "LongTermMEMORY.md").read_text(encoding="utf-8") == new_ltm
         assert (ws / "memory" / "workspace_observations_20261226.md").read_text(encoding="utf-8") == obs_ws_1
         assert (ha / "memory" / "workspace_observations_20261226.md").read_text(encoding="utf-8") == obs_ha_1
+
+
+def test_v2_offload_preserves_owner_note_in_snapshot_same_prefix_and_substring(tmp_path: Path) -> None:
+    """QA-reproduced cases: Owner note present in snapshot, new fact sharing prefix, and literal substring must stay always-on."""
+    import uuid
+    from runtime.knowledge_sync import _offload_historical_snapshot_ltm
+
+    repo_root = Path(__file__).resolve().parent.parent
+    obs_text = (
+        repo_root / "knowledge" / "k1_isolated" / "arms" / "arm2_memory_only" / "memory" / "workspace_observations_20261226.md"
+    ).read_text(encoding="utf-8")
+
+    # (a) Actual Owner note line that ALSO appears verbatim in workspace_observations_20261226.md
+    owner_in_snapshot = "- (Ghi nhớ cho lượt sau) Mã smoke-test người dùng yêu cầu lưu: `CORE_SMOKE_42` — lưu theo yêu cầu người dùng, không phải số liệu đo từ lệnh."
+    # (b) New operational fact sharing prefix with an old snapshot observation
+    new_same_prefix = f"- Container (xem bằng `docker ps`): lab-infra, new-svc-{uuid.uuid4().hex[:8]}"
+    # (c) Literal substring of a snapshot line (not a whole entry)
+    literal_substr = "- HAProxy `:18081/` trả 404"
+    # (d) Exact historical snapshot line from workspace_observations_20261226.md
+    exact_hist = "- HAProxy `:18081/` trả 404 là đúng config (chỉ route `/health`, `/api/*`) — không phải lỗi."
+
+    ltm = "\n".join(
+        [
+            "# Facts đã kiểm chứng của workspace này (mỗi dòng kèm lệnh đã chạy; chạy lại để xác nhận trước khi dùng — giá trị có thể đổi theo thời điểm)",
+            exact_hist,
+            owner_in_snapshot,
+            new_same_prefix,
+            literal_substr,
+            "",
+        ]
+    )
+    kept, offloaded = _offload_historical_snapshot_ltm(ltm, obs_text=obs_text)
+    assert owner_in_snapshot in kept
+    assert new_same_prefix in kept
+    assert literal_substr in kept
+    assert exact_hist not in kept
+    assert any(exact_hist in x for x in offloaded)
