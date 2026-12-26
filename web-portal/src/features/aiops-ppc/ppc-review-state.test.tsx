@@ -484,8 +484,28 @@ describe('AiopsPpcPage K4-FINAL-CLOSURE component gates', () => {
     await expect.element(screen.getByText('Cần phục hồi (recovery_required)')).toBeVisible()
     await expect.element(screen.getByText('UNKNOWN (chưa đủ dữ liệu)')).toBeVisible()
     expect(screen.container.textContent).not.toContain('100.0%')
-    await expect.element(screen.getByText(/Lỗi gần nhất: strata_timeout_900s/)).toBeVisible()
+    await expect.element(screen.getByText(/Lỗi Watcher gần nhất: strata_timeout_900s/)).toBeVisible()
     await expect.element(screen.getByText(/Lỗi phục hồi: checkpoint_corrupt/)).toBeVisible()
+
+    // Also test resuming_admission, resuming_registry_sync, partial_pending, and perSessionErrors
+    const s2 = await render(
+      <WatcherProgressBar
+        wp={{ state: 'resuming_admission', percent: 100, eta_status: 'UNKNOWN' }}
+        lastRegistrySyncError='registry_sync_failed'
+        perSessionErrors={{ ses_err_1: 'RuntimeError: reflection_retry_pending' }}
+      />
+    )
+    await expect.element(s2.getByText('Đang tiếp tục Admission (resuming_admission)')).toBeVisible()
+    expect(s2.container.textContent).not.toContain('100.0%')
+    await expect.element(s2.getByText(/Lỗi đồng bộ Registry: registry_sync_failed/)).toBeVisible()
+    await expect.element(s2.getByText(/Lỗi phiên ses_err_1/)).toBeVisible()
+
+    const s3 = await render(<WatcherProgressBar wp={{ state: 'resuming_registry_sync' }} />)
+    await expect.element(s3.getByText('Đang đồng bộ Registry (resuming_registry_sync)')).toBeVisible()
+
+    const s4 = await render(<WatcherProgressBar wp={{ state: 'partial_pending', percent: 100 }} />)
+    await expect.element(s4.getByText('Chờ xử lý phần còn lại (partial_pending)')).toBeVisible()
+    expect(s4.container.textContent).not.toContain('100.0%')
   })
 
   it('V5 Script & Research Libraries render VALIDATED/FRESH vs UNVERIFIED/STALE_HASH_MISMATCH/NEEDS_REVALIDATION and API errors', async () => {
@@ -522,10 +542,12 @@ describe('AiopsPpcPage K4-FINAL-CLOSURE component gates', () => {
       ok: true,
       research: [
         {
-          id: 'res_1',
-          title: 'PG16 WAL Tuning',
-          status: 'FRESH',
-          freshness_ttl_days: 7,
+          research_id: 'res_1',
+          topic: 'PG16 WAL Tuning',
+          effective_status: 'UNVERIFIED',
+          verification_status: 'UNVERIFIED',
+          freshness_status: 'FRESH',
+          freshness_ttl_days: 30,
           sources: ['https://postgresql.org/docs'],
           verified_claims: ['wal_compression reduces I/O'],
           uncertainty: 'Depends on workload',
@@ -551,7 +573,8 @@ describe('AiopsPpcPage K4-FINAL-CLOSURE component gates', () => {
     await expect.element(screen.getByText('VALIDATED', { exact: true })).toBeVisible()
     await expect.element(screen.getByText('STALE_HASH_MISMATCH', { exact: true })).toBeVisible()
     await expect.element(screen.getByText('PG16 WAL Tuning')).toBeVisible()
-    await expect.element(screen.getByText('FRESH', { exact: true })).toBeVisible()
+    await expect.element(screen.getByText('UNVERIFIED', { exact: true })).toBeVisible()
+    await expect.element(screen.getByText('freshness: FRESH', { exact: true })).toBeVisible()
     await expect.element(screen.getByText('NEEDS_REVALIDATION', { exact: true })).toBeVisible()
   })
 })

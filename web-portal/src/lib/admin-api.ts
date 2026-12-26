@@ -148,6 +148,7 @@ export interface LearningStatusResponse {
   last_agents_refresh_error?: string | null
   last_agents_refresh_status?: string | null
   last_watcher_error?: string | null
+  last_registry_sync_error?: string | null
   per_session_errors?: Record<string, unknown>
   scripts_count?: number
   research_notes_count?: number
@@ -176,7 +177,9 @@ export interface LearningScriptEntry {
   version?: string | number | null
   compatibility?: string | Record<string, unknown> | null
   status?: string | null
+  effective_status?: string | null
   sha256?: string | null
+  disk_sha256?: string | null
   executed_sha256?: string | null
   current_sha256?: string | null
   revision?: string | null
@@ -185,6 +188,23 @@ export interface LearningScriptEntry {
   exit_code?: number | null
   invocation?: string | null
   command?: string | null
+  provenance?: {
+    source_session_id?: string | null
+    registered_at?: string | null
+  } | null
+  test_evidence?: {
+    passed?: boolean | null
+    exit_code?: number | null
+    test_command?: string | null
+    executed_artifact_sha256?: string | null
+    raw_stdout?: string | null
+    raw_stderr?: string | null
+    verified_at?: string | null
+    trace_binding?: {
+      session_id?: string | null
+      candidate_id?: string | null
+    } | null
+  } | null
   evidence_links?: string[] | null
   evidence_refs?: string[] | null
   source_session_id?: string | null
@@ -203,14 +223,25 @@ export interface LearningScriptsResponse {
 export interface LearningResearchEntry {
   id?: string
   note_id?: string
+  research_id?: string
   title?: string | null
   topic?: string | null
   version?: string | number | null
   status?: string | null
+  effective_status?: string | null
+  verification_status?: string | null
+  verified_by_model?: boolean | null
   freshness?: string | null
+  freshness_status?: string | null
   freshness_ttl_days?: number | null
+  artifact_path?: string | null
   sha256?: string | null
   revision?: string | null
+  trace_binding?: {
+    session_id?: string | null
+    candidate_id?: string | null
+    verified_source_revision?: string | null
+  } | null
   sources?: Array<string | { url?: string; title?: string; verified?: boolean }> | null
   verified_claims?: Array<string | { claim?: string; evidence?: string }> | null
   claims?: Array<string | { claim?: string; evidence?: string }> | null

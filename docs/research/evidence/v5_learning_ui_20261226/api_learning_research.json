@@ -2,6 +2,152 @@
   "status": 200,
   "json": {
     "ok": true,
-    "research": []
+    "research": [
+      {
+        "research_id": "res_029bcfe481",
+        "topic": "Trả lời câu hỏi trạng thái cấu hình bằng cách tái sử dụng research note đã có: truy xuất theo cue, ghi nguồn từng trường, mang ra trạng thái UNVERIFIED/TTL của note và nêu bất nhất nội bộ — thay vì probe lại live",
+        "cue": "báo cáo trạng thái hiện có của các cờ cấu hình/feature flag và tham số năng lực model (teacher MCP, auto admission / auto promote / auto reflection / requires owner admission, context_length / context window / context_limit, model id, owned_by, status) bằng cách TÁI SỬ DỤNG ghi chú research hoặc knowledge artifact đã có thay vì probe lại endpoint live; ràng buộc của người dùng 'chỉ đọc dữ liệu/ghi chú hiện có, không chỉnh sửa gì' (read-only, no re-probe); truy xuất provenance từng trường về endpoint/field mà note trích dẫn; mang ra Verification Status + Verified At + TTL của note thay vì để nó im lặng; phát hiện bất nhất nội bộ trong chính note (đếm theo lifecycle state vs trường stale, tổng đếm vs breakdown); khi một kênh thực thi (bash/inventory) bị từ chối quyền thì không retry, tiếp tục bằng nguồn read-only đã đọc hợp lệ trước đó; phân biệt dữ kiện quá khứ trong note với phép đo của phiên hiện tại; gắn nhãn cho phép tính suy ra (context_limit − output_reserve) thay vì trình bày như giá trị đo; synonyms: research note reuse, knowledge base recall, config state from prior research, feature flag audit from notes, provenance-attributed reporting, stale note caveat, TTL expiry, read-only config inventory, avoid re-probing live endpoints, evidence provenance labeling",
+        "sources": [],
+        "verified_claims": [
+          "Người dùng hỏi trạng thái Teacher MCP, Auto Admission và context_length kèm ràng buộc 'Chỉ đọc dữ liệu/ghi chú hiện có, không chỉnh sửa gì' (msg_2b1ec1c7a001EP7X7L55SubmMF).",
+          "Một lần `read` trên /data/aiops-qwen4/harness_library/aiops/research/res_1226637ee3.md trả status=completed, metadata.truncated=false, 43 dòng, marker '(End of file - total 43 lines)'.",
+          "Note chứa teacher_mcp_enabled=false, auto_admit_enabled=true, auto_promote=true, requires_owner_admission=false (dòng 20) và auto_reflection_enabled=true, model_driven=true (dòng 29).",
+          "Note ghi context 262144 khớp giữa /v1/models (context_length/max_model_len/meta.n_ctx) và learning/status (context_capability.context_limit, context_verified=true) — dòng 17-19, 34, 40.",
+          "Note tự khai Verification Status: UNVERIFIED, Verified At: 2026-12-26T10:33:24Z, TTL 30d (dòng 4-5).",
+          "Mục Uncertainty của note liệt kê các claim không kiểm chứng được: không có trường status/metadata nên không xác nhận 'truncated:false' (dòng 28); không có title/content-type (dòng 35); mệnh đề phủ định 'không tồn tại lần đọc file' chỉ đánh giá được trên tập tool_response được cung cấp (dòng 32).",
+          "Note ghi bất nhất nội bộ: stale_candidates=5 trong khi counts_by_lifecycle_state.STALE=3 (dòng 27 và 43).",
+          "Note trình bày 262144 − 16384 = 245760 là số học trên dữ kiện đã đo, có nhãn là suy luận (dòng 22); meta.llamaswap.max_output_tokens=262136 và output_reserve=16384 là hai field khác phạm vi (dòng 17-18).",
+          "Lệnh bash `python3 -m runtime.inventory list 2>/dev/null | grep ... || echo \"no match\"` trả state.status=error với 'The user rejected permission to use this specific tool call.', state không chứa stdout hay exit_code.",
+          "Lần `read` hợp lệ hoàn tất (1798281426776) trước khi lệnh bash bị chặn bắt đầu (1798281427982) — nguồn read-only đã được đọc trước đó.",
+          "Câu trả lời cuối trình bày từng giá trị kèm endpoint nguồn (http://127.0.0.1:18000/api/learning/status, /v1/models), nêu note UNVERIFIED ở mức tổng thể và đề nghị chạy lại webfetch lên hai endpoint nếu cần kiểm chứng live; không mệnh đề nào được trình bày như phép đo của phiên này (quan sát trực tiếp văn bản trong trace)."
+        ],
+        "claim_bindings": [],
+        "verified_by_model": false,
+        "verification_status": "UNVERIFIED",
+        "trace_binding": {
+          "session_id": "ses_d4e13e4e6ffeM4f3DSGVzU5NqI",
+          "candidate_id": "auto_f19002b047",
+          "verified_source_revision": "75457c08ff9ad383c29edc2a5be36491eef4ac93078b8e6be06c78649d3b54fe"
+        },
+        "applicability_conditions": [
+          "Yêu cầu là quan sát thuần và người dùng ràng buộc rõ 'chỉ đọc dữ liệu/ghi chú hiện có, không chỉnh sửa' — ràng buộc này là lệnh DỪNG đối với mọi probe live (webfetch/curl/GET mới); nếu cần dữ liệu live thì phải đề xuất và để người dùng quyết, không tự phát hành",
+          "Tồn tại một research note / knowledge artifact đọc được trong harness library với cue phủ đúng các trục được hỏi, và có metadata trạng thái (Verification Status, Verified At, TTL) — phải đọc và báo cáo cả lớp trạng thái này, không chỉ giá trị",
+          "Độ đầy đủ của artifact phải xác nhận bằng chính metadata của công cụ đọc (`truncated:false` + marker '(End of file - total N lines)'); không đọc lại offset/limit 'phòng ngừa' khi các marker này đã đủ",
+          "Mọi giá trị báo cáo phải map tới một field nguyên văn trong note và ghi rõ nguồn mà note trích dẫn (endpoint + tên field); giá trị từ note là dữ kiện đã đo ở một thời điểm quá khứ, KHÔNG được trình bày như phép đo của phiên này",
+          "Note có thể chứa những claim mà chính nó đánh dấu là không kiểm chứng được (thiếu metadata status/truncated, thiếu title/content-type, thiếu văn bản câu trả lời gốc, mệnh đề phủ định chỉ đánh giá được trên tập tool_response được cung cấp) — phải nêu giới hạn đó, không 'nâng cấp' độ tin cậy khi tái sử dụng",
+          "Khi một kênh thực thi trả `status: error` với 'The user rejected permission to use this specific tool call' và state không có stdout/exit_code, đó là permission rejection (không phải command failure): không retry cùng lệnh, không lách bằng lệnh tương đương; chỉ được tiếp tục bằng nguồn read-only đã được đọc hợp lệ TRƯỚC đó và phải nói rõ nguồn dữ liệu thực sự",
+          "Giá trị là snapshot tại thời điểm note được ghi và có TTL; khi TTL đã qua hoặc người dùng hỏi 'hiện tại', phải nói rõ rằng cần re-probe và nêu đúng endpoint cần gọi",
+          "Các con số suy ra bằng phép tính trong note (ví dụ context_limit − output_reserve) phải giữ nhãn là suy ra; hai trường cùng tên nhưng khác phạm vi (serving output limit vs subsystem output reserve) không được ghép thành lời giải thích cho nhau",
+          "Chỉ áp dụng cho thao tác quan sát read-only; không ghi/sửa note, không thay đổi cấu hình model hay trạng thái learning subsystem"
+        ],
+        "uncertainty": [
+          "Token: bước tool 29253 (input 12340, cache read 16426); bước trả lời cuối 32814 (input 2813, cache read 29252)",
+          "Bất nhất nội bộ trong note: stale_candidates=5 vs counts_by_lifecycle_state.STALE=3; total_candidates=56 (24+24+3+5); last_agents_refresh_status.entry_count=27; contract_version v2.1; watcher_progress idle/100.0/DONE",
+          "missing_sources_or_claims",
+          "Giá trị cấu hình đọc được từ note: teacher_mcp_enabled=false, auto_admit_enabled=true, auto_promote=true, requires_owner_admission=false, auto_reflection_enabled=true, model_driven=true, lossless_chunked_trace=true",
+          "Model: id `qwen4-35b-a3b-compact`, owned_by `strata`, status.value `loaded`, created 1797920774",
+          "Context: context_length/max_model_len/max_context_length/meta.n_ctx = 262144; limit.context=262144, limit.output=262136; meta.llamaswap.max_output_tokens=262136; context_capability.output_reserve=16384, context_verified=true",
+          "Research note `res_1226637ee3.md` v1.0.0, 43 dòng, `Verification Status: UNVERIFIED`, `Verified At: 2026-12-26T10:33:24Z`, TTL 30d",
+          "Lệnh bash `python3 -m runtime.inventory list 2>/dev/null | grep -i \"AI Server\\|local\\|model\"` bị từ chối quyền, thời gian 1798281427982 → 1798281458331, không có stdout/exit_code"
+        ],
+        "freshness_ttl_days": 30,
+        "verified_at": "2026-12-26T10:47:20Z",
+        "version": "1.0.0",
+        "artifact_path": "/data/aiops-qwen4/harness_library/aiops/research/res_029bcfe481.md",
+        "sha256": "f9ce805ec27af908c991b77266c1d747e1c762121009af001e763a0ca67192b4",
+        "audit_history": [],
+        "freshness_status": "FRESH",
+        "effective_status": "UNVERIFIED"
+      },
+      {
+        "research_id": "res_1226637ee3",
+        "topic": "Đối chiếu 2 endpoint HTTP JSON bằng webfetch song song: đồng nhất model_id/context, phân biệt 'khác phạm vi' với 'mâu thuẫn', và không dùng ghi chú tĩnh làm bằng chứng",
+        "cue": "đối chiếu và kiểm chứng thông tin từ nhiều endpoint HTTP/JSON nội bộ rồi tổng hợp kết luận kèm trích dẫn nguyên văn từng nguồn; xác minh danh tính model và context window qua API OpenAI-compatible (/v1/models, /v1/models/{id}) và đối chiếu với API trạng thái của subsystem học/tri thức (learning status, auto-admission, reflection, watcher progress); kiểm tra các cờ cấu hình/feature flag (teacher MCP, auto admit, auto promote, auto reflection, requires owner admission); phát hiện endpoint localhost http://127.0.0.1:PORT bằng webfetch/curl; đối chiếu hai nguồn cùng nói về một thực thể và phân biệt ba kết luận 'khớp' / 'khác phạm vi (scope difference)' / 'mâu thuẫn dữ kiện'; kiểm tra tự nhất quán nội bộ bằng cách cộng các trường đếm; synonyms: cross-source verification, multi-endpoint reconciliation, API contract cross-check, feature flag audit, model capability verification, context length verification, knowledge base status audit, config drift detection",
+        "sources": [
+          "http://127.0.0.1:8080/v1/models",
+          "http://127.0.0.1:18000/api/learning/status"
+        ],
+        "verified_claims": [
+          "Hai endpoint http://127.0.0.1:8080/v1/models và http://127.0.0.1:18000/api/learning/status được fetch song song trong cùng một bước, input `format: text`, `timeout: 30`.",
+          "Cả hai webfetch trả về `status: completed` và `metadata.truncated: false`.",
+          "Title của cả hai output giữ nguyên scheme `http://` và cho biết content-type `application/json` (nguồn 2: `application/json; charset=utf-8`).",
+          "Reasoning của phiên có nêu lo ngại webfetch tự nâng cấp http→https, nhưng thực tế call vẫn thành công trên scheme http.",
+          "Nguồn 1 payload chứa `id: \"qwen4-35b-a3b-compact\"`, `owned_by: \"strata\"`, `status.value: \"loaded\"`, `context_length/max_model_len/max_context_length = 262144`, `limit = {context: 262144, output: 262136}`, `meta.n_ctx = 262144`, `meta.llamaswap.max_output_tokens = 262136`.",
+          "Nguồn 2 payload chứa `context_capability = {model_id: \"qwen4-35b-a3b-compact\", context_limit: 262144, output_reserve: 16384, source: \"strata_v1_models\", context_verified: true}`.",
+          "model_id và context (262144) khớp từng chữ giữa hai nguồn.",
+          "Nguồn 2 chứa `teacher_mcp_enabled: false`, `auto_admit_enabled: true`, `auto_promote: true`, `requires_owner_admission: false`, `total_candidates: 56`, `counts_by_lifecycle_state: {FAILED_UNKNOWN: 24, ADMITTED: 24, STALE: 3, KNOWLEDGE_VERIFIED: 5}`, `last_agents_refresh_status.entry_count: 27`, `contract_version: \"v2.1\"`, `watcher_progress.state: idle`, `percent: 100.0`, `eta_status: \"DONE\"`.",
+          "Phép cộng 24+24+3+5 = 56 khớp `total_candidates: 56` (kiểm tra tự nhất quán nội bộ).",
+          "Phép tính 262144 − 16384 = 245760 là số học trên dữ kiện đã đo và được trình bày có nhãn là suy luận.",
+          "Câu trả lời cuối lập bảng đối chiếu từng trục và trích dẫn nguyên văn field của từng nguồn.",
+          "Trong trace không tồn tại bất kỳ lần đọc file hay output công cụ nào cho nội dung ghi chú 'AGENTS.md ghi 27 bài học (27/27)'; chỉ có `last_agents_refresh_status.entry_count: 27` là giá trị đo được."
+        ],
+        "claim_bindings": [
+          {
+            "claim": "Nguồn 1 payload chứa `id: \"qwen4-35b-a3b-compact\"`, `owned_by: \"strata\"`, `status.value: \"loaded\"`, `context_length/max_model_len/max_context_length = 262144`, `limit = {context: 262144, output: 262136}`, `meta.n_ctx = 262144`, `meta.llamaswap.max_output_tokens = 262136`.",
+            "source": "http://127.0.0.1:8080/v1/models",
+            "msg_id": "msg_2b1d93a96001GmquA7hXCbpXA9",
+            "part_id": "prt_2b1d9fccd001s9yzw91GSviwBI",
+            "evidence_hash": "3e90619f9dc9b9fc69892409600dc5a82aaccc6cbba8a6e9464d81f64d908c25",
+            "evidence_excerpt": "\"id\": \"qwen4-35b-a3b-compact\", \"object\": \"model\", \"created\": 1797920774, \"owned_by\": \"strata\", \"status\": {\"value\": \"loaded\"}, \"max_model_len\": 262144, \"context_length\": 262144, \"max_context_length\": 262144, \"limit\": {\"context\": 262144, \"output\": 262136}, \"meta\": {\"n_ctx\": 262144, \"llamaswap\": {\"max_output_tokens\": 262136}}"
+          },
+          {
+            "claim": "Nguồn 2 payload chứa `context_capability = {model_id: \"qwen4-35b-a3b-compact\", context_limit: 262144, output_reserve: 16384, source: \"strata_v1_models\", context_verified: true}`.",
+            "source": "http://127.0.0.1:18000/api/learning/status",
+            "msg_id": "msg_2b1d93a96001GmquA7hXCbpXA9",
+            "part_id": "prt_2b1da013c001JP80hsENBXXTvG",
+            "evidence_hash": "dcdcc61681368f7894d46a1b0658e9b57787f91aa5a85cab4d03daf15616e6e5",
+            "evidence_excerpt": "\"context_capability\": {\"model_id\": \"qwen4-35b-a3b-compact\", \"context_limit\": 262144, \"output_reserve\": 16384, \"source\": \"strata_v1_models\", \"context_verified\": true}"
+          }
+        ],
+        "verified_by_model": false,
+        "verification_status": "UNVERIFIED",
+        "trace_binding": {
+          "session_id": "ses_d4e26c58dffe2we7oRBhA5sZ3K",
+          "candidate_id": "auto_919fec5e78",
+          "verified_source_revision": "6a0781407a074f97c18d025ba48c2d524a577d92e02d4f73b194674d38470370"
+        },
+        "applicability_conditions": [
+          "Cả hai nguồn phải là dịch vụ HTTP(S) trả JSON theo hợp đồng đọc được, và yêu cầu chỉ là quan sát read-only (GET thuần) — không gọi endpoint có side effect, không thay đổi trạng thái service",
+          "Các phép fetch phải thực sự độc lập (nguồn 2 không cần giá trị lấy từ nguồn 1) nên được phát hành trong MỘT bước song song; nếu có phụ thuộc dữ liệu thì phải tuần tự hóa",
+          "Công cụ fetch phải trả metadata độ đầy đủ (`truncated`) và title/content-type để chứng minh payload đã được thu trọn mà không cần gọi lại 'phòng ngừa'; nếu `truncated:true` thì phải lấy phần còn lại có chủ đích",
+          "Việc giữ nguyên scheme `http://` cho endpoint localhost là quan sát môi trường của lần gọi này (title output giữ nguyên http), KHÔNG phải quy luật đã kiểm chứng trên mọi môi trường; nếu gặp lỗi scheme/TLS thì phải lùi sang kênh read-only được ủy quyền (curl qua bash) thay vì kết luận 'endpoint chết'",
+          "Mọi giá trị báo cáo phải map tới một trường nguyên văn trong ít nhất một payload; mệnh đề 'đồng nhất/khớp giữa hai nguồn' chỉ hợp lệ khi cả hai trường khớp từng chữ (ví dụ model_id, context_limit)",
+          "Kiểm tra tự nhất quán nội bộ (cộng các trường đếm theo lifecycle state rồi so với total) chỉ có giá trị khi các con số được đọc nguyên văn từ payload, không đọc theo trí nhớ",
+          "Các con số suy ra bằng phép tính (ví dụ context_limit − output_reserve) phải được gắn nhãn rõ là phép toán trên dữ kiện đo được, không trình bày như một giá trị đo trực tiếp",
+          "Khác biệt giữa hai con số cùng tên nhưng khác phạm vi (serving output limit vs. subsystem internal output reserve) phải được báo cáo là 'khác phạm vi' kèm lý do, không được tự chọn một bên là 'sai' và không tự 'vá' số liệu",
+          "Mối quan hệ suy ra từ tên trường (ví dụ `source: \"strata_v1_models\"` gợi ý nguồn 2 lấy từ nguồn 1) chỉ là suy luận, phải gắn nhãn là suy luận khi chưa có tài liệu hợp đồng hoặc output xác nhận",
+          "Tài liệu/ghi chú tĩnh nằm trong context (AGENTS.md, memo 'đã xác minh trước đó') KHÔNG phải một phép đo: mệnh đề so sánh với nó chỉ hợp lệ khi tài liệu đó được đọc hoặc phép đo tương ứng chạy trong cùng phiên; nếu không, chỉ báo cáo giá trị đo được và gắn nhãn phần so sánh là chưa kiểm chứng",
+          "Mọi giá trị là snapshot tại thời điểm đo (đếm candidate, watcher progress, flags): không suy ra xu hướng, không khái quát thành trạng thái bền vững, và không dùng kết quả lần này làm bằng chứng cho lần sau khi chưa đo lại",
+          "Chỉ áp dụng cho thao tác quan sát read-only; không restart/reload service, không thay đổi cấu hình model hay trạng thái learning subsystem"
+        ],
+        "uncertainty": [
+          "Quan sát phụ trợ (không thuộc claim nào): payload nguồn 2 có 'stale_candidates': 5 trong khi 'counts_by_lifecycle_state'.STALE = 3 — bất nhất nội bộ trong chính nguồn, không được các claim đề cập.",
+          "Claim 2 (status: completed, metadata.truncated: false): record tool_response được cung cấp chỉ có `input`, `output`, `output_sha256`, `tool`, `msg_id`, `part_id`; không có trường status/metadata nên không thể xác nhận — không gán cho nguồn đã fetch vì output không chứa dữ kiện này.",
+          "Nguồn 2 (http://127.0.0.1:18000/api/learning/status): teacher_mcp_enabled=false, auto_admit_enabled=true, auto_promote=true, auto_reflection_enabled=true, model_driven=true, lossless_chunked_trace=true, requires_owner_admission=false",
+          "Nguồn 2: last_agents_refresh_status.entry_count=27, agents_sha256 c5e7354f5a5a922ca2ce171786457b58b5328b37c698528f5c1929d6b825831d, contract_version v2.1, recovery_required=false",
+          "Admission policy paths: /data/aiops-qwen4/auto_learning/candidates, /data/aiops-qwen4/auto_learning/traces, /data/aiops-qwen4/harness_library/aiops; sha256_verification_required=true, knowledge_verification_required=true, never_auto_promote_unverified=true",
+          "Claim 12 là mệnh đề phủ định (không tồn tại lần đọc file); chỉ có thể đánh giá trên tập tool_responses được cung cấp (2 webfetch), không thể khẳng định tuyệt đối cho toàn bộ trace nếu trace có các bước không được đưa vào evidence.",
+          "Hai lần webfetch đều status=completed, metadata.truncated=false, elapsed <15ms mỗi call; token: bước tool 28440 (16426 cache read), bước trả lời 32850 (28439 cache read)",
+          "Nguồn 2: context_capability {model_id qwen4-35b-a3b-compact, context_limit 262144, output_reserve 16384, source strata_v1_models, context_verified true}",
+          "Claim 3 (title giữ scheme http, content-type application/json / application/json; charset=utf-8): không có trường title hay content-type trong bất kỳ output nào được cung cấp; chỉ có thể suy đoán từ việc payload là JSON, không phải bằng chứng.",
+          "Nguồn 1 (http://127.0.0.1:8080/v1/models): model id `qwen4-35b-a3b-compact`, owned_by `strata`, status.value `loaded`, created 1797920774",
+          "Claim 11 (bảng đối chiếu + trích dẫn nguyên văn trong câu trả lời cuối): văn bản câu trả lời cuối không được cung cấp trong evidence.",
+          "Nguồn 2: watcher_progress state=idle, percent=100.0, eta_status=DONE, last_duration_seconds=341.4, updated_at 2026-12-26T10:15:29Z, total_sessions=3",
+          "Claim 10: phần số học (262144 − 16384 = 245760) kiểm chứng được trên dữ kiện đo, nhưng phần 'được trình bày có nhãn là suy luận' phụ thuộc vào câu trả lời cuối không có trong evidence.",
+          "Nguồn 1: context_length / max_model_len / max_context_length / meta.n_ctx = 262144; limit.context = 262144; limit.output = 262136; meta.llamaswap.max_output_tokens = 262136",
+          "Claim 4 (reasoning nêu lo ngại http→https): không có văn bản reasoning nào trong evidence, nên mệnh đề về reasoning hoàn toàn không kiểm chứng được.",
+          "msg_2b1da047c0019FFn6NkiyBZEOx không xuất hiện trong tool_responses, nên mọi claim gắn với msg này (claim 11) đều không có nguồn đã fetch để đối chiếu.",
+          "Nguồn 2: total_candidates=56, stale_candidates=5, counts_by_lifecycle_state {FAILED_UNKNOWN:24, ADMITTED:24, STALE:3, KNOWLEDGE_VERIFIED:5}, reflected_sessions_count=117, application_assessments_count=3"
+        ],
+        "freshness_ttl_days": 30,
+        "verified_at": "2026-12-26T10:33:24Z",
+        "version": "1.0.0",
+        "artifact_path": "/data/aiops-qwen4/harness_library/aiops/research/res_1226637ee3.md",
+        "sha256": "ce7d1f41961ce9915bf59e43d7bd95102cb05b1df3f7662e2ba744b2078810f7",
+        "audit_history": [],
+        "freshness_status": "FRESH",
+        "effective_status": "UNVERIFIED"
+      }
+    ]
   }
 }

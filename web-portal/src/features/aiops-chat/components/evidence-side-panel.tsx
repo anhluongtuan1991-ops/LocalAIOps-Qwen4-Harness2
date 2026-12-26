@@ -2458,6 +2458,8 @@ function KnowledgeTraceTabView({
             recoveryRequired={learningStatus?.recovery_required}
             recoveryError={learningStatus?.recovery_error}
             lastError={learningStatus?.last_watcher_error}
+            lastRegistrySyncError={learningStatus?.last_registry_sync_error}
+            perSessionErrors={learningStatus?.per_session_errors}
           />
         )}
         <div className='text-[11px] text-slate-500'>

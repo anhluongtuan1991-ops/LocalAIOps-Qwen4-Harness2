@@ -31,6 +31,18 @@ const STATE_BADGE: Record<string, { label: string; className: string }> = {
     label: 'Đang đánh giá vận dụng (assessment)',
     className: 'border-violet-200 bg-violet-50 text-violet-700',
   },
+  resuming_admission: {
+    label: 'Đang tiếp tục Admission (resuming_admission)',
+    className: 'border-sky-200 bg-sky-50 text-sky-700',
+  },
+  resuming_registry_sync: {
+    label: 'Đang đồng bộ Registry (resuming_registry_sync)',
+    className: 'border-sky-200 bg-sky-50 text-sky-700',
+  },
+  partial_pending: {
+    label: 'Chờ xử lý phần còn lại (partial_pending)',
+    className: 'border-amber-200 bg-amber-50 text-amber-800',
+  },
   all_backoff: {
     label: 'Tạm giãn (Backoff)',
     className: 'border-amber-200 bg-amber-50 text-amber-800',
@@ -50,11 +62,15 @@ export function WatcherProgressBar({
   recoveryRequired,
   recoveryError,
   lastError,
+  lastRegistrySyncError,
+  perSessionErrors,
 }: {
   wp: WatcherProgressInfo | null | undefined
   recoveryRequired?: boolean | null
   recoveryError?: string | null
   lastError?: string | null
+  lastRegistrySyncError?: string | null
+  perSessionErrors?: Record<string, unknown> | null
 }) {
   if (!wp) return null
   const st = wp.state ?? 'idle'
@@ -66,9 +82,16 @@ export function WatcherProgressBar({
     st === 'scanning' ||
     st === 'running_reflection' ||
     st === 'running_assessment' ||
+    st === 'resuming_admission' ||
+    st === 'resuming_registry_sync' ||
     st === 'yielding_to_chat'
 
+  const isPartialOrDeferred =
+    st === 'partial_pending' || st === 'deferred_pending' || st === 'all_backoff'
+
   const hasOpenWork =
+    isActive ||
+    isPartialOrDeferred ||
     (wp.pending_count ?? 0) > 0 ||
     (wp.retry_count ?? 0) > 0 ||
     (wp.deferred_count ?? 0) > 0 ||
@@ -78,7 +101,7 @@ export function WatcherProgressBar({
     typeof wp.percent === 'number' && Number.isFinite(wp.percent)
       ? Math.max(0, Math.min(100, wp.percent))
       : null
-  // Never display a false 100% completion while pending/retry/deferred work remains.
+  // Never display a false 100% completion while active/partial/pending/retry/deferred work remains.
   const displayPct = rawPct !== null && rawPct >= 100 && hasOpenWork ? 99.9 : rawPct
 
   const etaDisplay =
@@ -86,11 +109,12 @@ export function WatcherProgressBar({
       ? 'UNKNOWN (chưa đủ dữ liệu)'
       : typeof wp.eta_seconds === 'number' && wp.eta_seconds > 0
         ? `~${formatDuration(wp.eta_seconds)}`
-        : isActive || st === 'all_backoff' || st === 'deferred_pending'
+        : isActive || isPartialOrDeferred
           ? 'UNKNOWN'
           : '—'
 
   const effectiveLastError = lastError ?? wp.last_error ?? null
+  const sessionErrorEntries = perSessionErrors ? Object.entries(perSessionErrors) : []
 
   return (
     <div className='space-y-1.5 rounded-md border border-slate-200 bg-white p-2.5 text-[11px]'>
@@ -124,7 +148,7 @@ export function WatcherProgressBar({
           className={`h-full transition-all duration-300 ${
             st === 'error'
               ? 'bg-rose-500'
-              : st === 'all_backoff' || st === 'deferred_pending'
+              : isPartialOrDeferred
                 ? 'bg-amber-500'
                 : isActive
                   ? 'bg-sky-500'
@@ -174,10 +198,16 @@ export function WatcherProgressBar({
         </div>
       )}
 
-      {(effectiveLastError || recoveryError) && (
-        <div className='rounded border border-rose-200 bg-rose-50 px-2 py-1 font-mono text-[10px] text-rose-800'>
-          {effectiveLastError && <div>Lỗi gần nhất: {effectiveLastError}</div>}
+      {(effectiveLastError || recoveryError || lastRegistrySyncError || sessionErrorEntries.length > 0) && (
+        <div className='space-y-0.5 rounded border border-rose-200 bg-rose-50 px-2 py-1 font-mono text-[10px] text-rose-800'>
+          {effectiveLastError && <div>Lỗi Watcher gần nhất: {effectiveLastError}</div>}
           {recoveryError && <div>Lỗi phục hồi: {recoveryError}</div>}
+          {lastRegistrySyncError && <div>Lỗi đồng bộ Registry: {lastRegistrySyncError}</div>}
+          {sessionErrorEntries.map(([sid, errVal]) => (
+            <div key={sid} className='truncate' title={`${sid}: ${String(errVal)}`}>
+              Lỗi phiên {sid}: {typeof errVal === 'string' ? errVal : JSON.stringify(errVal)}
+            </div>
+          ))}
         </div>
       )}
     </div>

@@ -2,6 +2,58 @@
   "status": 200,
   "json": {
     "ok": true,
-    "scripts": []
+    "scripts": [
+      {
+        "script_id": "scr_612498a89a",
+        "name": "check_strata_health_v5.py",
+        "path": "/data/aiops-qwen4/workspace/portal_live/scratch/check_strata_health_v5.py",
+        "sha256": "98fad4646a5b51e475ce78ab11c9ff4c37133201cbe38baf9108f24b64f60276",
+        "disk_sha256_at_register": "98fad4646a5b51e475ce78ab11c9ff4c37133201cbe38baf9108f24b64f60276",
+        "version": "1.0.0",
+        "cue": "viết một script kiểm tra/sSmoke-test read-only để xác minh một model hoặc tham số cấu hình đã được nạp đúng (model id, context length, version, flag) từ API HTTP nội bộ (ví dụ endpoint /v1/models của OpenAI-compatible server, health/config endpoint); yêu cầu in một sentinel marker khi PASS rồi chạy script để chứng minh nó pass; synonyms: health check, readiness probe, config assertion, self-verifying smoke test, gate script, invariant check, verify deployment config",
+        "compatibility": [
+          "python>=3.10"
+        ],
+        "provenance": {
+          "source_session_id": "ses_d4e3dc6feffemQ7blwQr8PMi8F",
+          "registered_at": "2026-12-26T10:01:09Z"
+        },
+        "test_evidence": {
+          "passed": true,
+          "exit_code": 0,
+          "test_command": "python3 /data/aiops-qwen4/workspace/portal_live/scratch/check_strata_health_v5.py",
+          "executed_artifact_sha256": "98fad4646a5b51e475ce78ab11c9ff4c37133201cbe38baf9108f24b64f60276",
+          "output_sha256": "4390489958e82e3b30fa2274261b3f0bed5826fb68615dd199356b6a62b4d663",
+          "raw_stdout": "STRATA_HEALTH_256K_PASS\n",
+          "raw_stderr": "",
+          "test_results": {
+            "model_verified": true,
+            "assertions_passed": true,
+            "goal_matched": true,
+            "test_method": "Direct execution of the Python script (python3 check_strata_health_v5.py) which performs a real read-only HTTP GET to http://127.0.0.1:8080/v1/models via urllib stdlib, then evaluates two runtime assertions (model ID present in payload['data'], context_length == 262144) before emitting the sentinel; validated by exit_code 0, verbatim sentinel in stdout, and empty stderr.",
+            "verification_reason": "The script is not a trivial echo/syntax-only check: the sentinel 'STRATA_HEALTH_256K_PASS' is only reachable after urllib.request.urlopen successfully connects to the local API and both assert statements evaluate true. A missing service would raise URLError/ConnectionRefusedError (non-zero exit + traceback on stderr), and a missing model or mismatched context_length would raise AssertionError with a diagnostic message. Observed evidence (exit_code 0, stdout exactly 'STRATA_HEALTH_256K_PASS', stderr empty) is therefore only consistent with a genuine live-API probe that satisfied the model-presence and 262144-context assertions. The operation is read-only (GET only, no mutation), matching the stated smoke-test/self-verification goal.",
+            "failed_count": 0,
+            "error_count": 0,
+            "raw_output": "{\n  \"script_verified\": true,\n  \"assertions_passed\": true,\n  \"goal_matched\": true,\n  \"test_method\": \"Direct execution of the Python script (python3 check_strata_health_v5.py) which performs a real read-only HTTP GET to http://127.0.0.1:8080/v1/models via urllib stdlib, then evaluates two runtime assertions (model ID present in payload['data'], context_length == 262144) before emitting the sentinel; validated by exit_code 0, verbatim sentinel in stdout, and empty stderr.\",\n  \"verification_reason\": \"The script is not a trivial echo/syntax-only check: the sentinel 'STRATA_HEALTH_256K_PASS' is only reachable after urllib.request.urlopen successfully connects to the local API and both assert statements evaluate true. A missing service would raise URLError/ConnectionRefusedError (non-zero exit + traceback on stderr), and a missing model or mismatched context_length would raise AssertionError with a diagnostic message. Observed evidence (exit_code 0, stdout exactly 'STRATA_HEALTH_256K_PASS', stderr empty) is therefore only consistent with a genuine live-API probe that satisfied the model-presence and 262144-context assertions. The operation is read-only (GET only, no mutation), matching the stated smoke-test/self-verification goal.\",\n  \"failed_checks\": []\n}"
+          },
+          "trace_binding": {
+            "session_id": "ses_d4e3dc6feffemQ7blwQr8PMi8F",
+            "candidate_id": "auto_e1928bdbba",
+            "msg_id": "msg_2b1c2fdfe001FlowrqmyTGQ1nA",
+            "part_id": "prt_2b1c2ffa4001m4vLXiu91h1K8C",
+            "call_id": "call_fedd34ff4a03475c880e8a92",
+            "exec_snapshot_path": "/data/aiops-qwen4/auto_learning/exec_snapshots/ses_d4e3dc6feffemQ7blwQr8PMi8F_call_fedd34ff4a03475c880e8a92.json",
+            "cas_blob_path": "/data/aiops-qwen4/auto_learning/cas_blobs/98/98fad4646a5b51e475ce78ab11c9ff4c37133201cbe38baf9108f24b64f60276.blob",
+            "lossless_trace_sha256": "8459a3e1490be6223f8a33f14472fc2093e4f43b8c43d815b8c0835389770110"
+          },
+          "verified_at": "2026-12-26T10:01:09Z"
+        },
+        "status": "VALIDATED",
+        "auto_execute": false,
+        "audit_history": [],
+        "effective_status": "VALIDATED",
+        "disk_sha256": "98fad4646a5b51e475ce78ab11c9ff4c37133201cbe38baf9108f24b64f60276"
+      }
+    ]
   }
 }

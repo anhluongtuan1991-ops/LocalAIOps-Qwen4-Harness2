@@ -29,7 +29,7 @@
       "systemprompt.md",
       "tool_descriptions/tool_guidance.md"
     ],
-    "library_index": "# Library — aiops\n\nEach entry is an earlier task in THIS domain whose harness was chosen, stored with its FULL component tree and why it was picked. Browse this index, then open the entries that look relevant to the matter in front of you.\n\n## `harnesses/ses_051a9acd7181/`\n- harness: `harnesses/ses_051a9acd7181/harness/` — always-on edits only; 859 always-on chars\n- why:     `harnesses/ses_051a9acd7181/EXPERIENCE.md`\n- cue:     Khi cần probe nhanh trạng thái HAProxy backend (stats endpoint qua curl) và xác nhận vai trò primary/standby của PostgreSQL trong lab-infra (lab-pg), đặc biệt khi URL chứa dấu `;` như `/stats;csv`.\n\n## `harnesses/ses_a9a74ddcfe76/`\n- harness: `harnesses/ses_a9a74ddcfe76/harness/` — always-on edits only; 3,458 always-on chars\n- why:     `harnesses/ses_a9a74ddcfe76/EXPERIENCE.md`\n- cue:     Khi audit PostgreSQL qua catalog (pg_settings, pg_class, pg_stat_user_tables/indexes) để đánh giá cấu hình bộ nhớ và quyết định có cần VACUUM/ANALYZE hay không, đặc biệt trên DB nhỏ/lab chưa từng chạy vacuum.\n\n## `harnesses/ses_b3e5fe1bf905/`\n- harness: `harnesses/ses_b3e5fe1bf905/harness/` — always-on edits only; 1,603 always-on chars\n- why:     `harnesses/ses_b3e5fe1bf905/EXPERIENCE.md`\n- cue:     Khi chạy health-check thực tế cho nhiều môi trường lab từ container AIOps (lab-infra qua SSH/Nginx/HAProxy, lab-mssql qua sqlcmd, lab-pg qua psql) và cần xác minh bằng chứng thật trước khi ghi báo cáo — đặc biệt khi SSH tới host lab yêu cầu mật khẩu nhưng sshpass/expect không có sẵn trong container.\n\n## `harnesses/auto_df99ef0323/`\n- harness: `harnesses/auto_df99ef0323/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_df99ef0323/EXPERIENCE.md`\n- cue:     kiểm tra tình trạng sống (liveness) của dịch vụ web trên một cổng cụ thể; cổng không có trong inventory/danh sách cấu hình; xác định tiến trình sở hữu socket và đo HTTP status + latency\n\n## `harnesses/auto_00515ba765/`\n- harness: `harnesses/auto_00515ba765/EXPERIENCE.md` — error_self_corrected v1\n- why:     `harnesses/auto_00515ba765/EXPERIENCE.md`\n- cue:     chạy `systemctl is-active <service>` (hoặc lệnh kiểm tra trạng thái dựa trên service manager) qua SSH và nhận exit_code 127 'command not found'; môi trường không có systemd/systemctl trong PATH; cần một phương án xác minh thay thế chỉ bằng\n\n## `harnesses/auto_5ff9b28a9f/`\n- harness: `harnesses/auto_5ff9b28a9f/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_5ff9b28a9f/EXPERIENCE.md`\n- cue:     được yêu cầu đọc một file log/config nhỏ và trả về giá trị của một key cụ thể (ví dụ PROBE_LINE_2); nghi ngờ nội dung output đã bị cắt; cân nhắc có nên gọi `read` lần hai với offset/limit hay không\n\n## `harnesses/auto_7b4eb15f8d/`\n- harness: `harnesses/auto_7b4eb15f8d/EXPERIENCE.md` — error_self_corrected v1\n- why:     `harnesses/auto_7b4eb15f8d/EXPERIENCE.md`\n- cue:     được yêu cầu kiểm tra một endpoint health giả định (ví dụ `curl -sS -i http://127.0.0.1:18000/api/health`) và nếu không nhận đúng JSON `{\"status\": \"ok\"}` thì tự tìm endpoint health thực tế của service trên cùng cổng; nhận HTTP 404 kèm body\n\n## `harnesses/auto_f9d502fa44/`\n- harness: `harnesses/auto_f9d502fa44/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_f9d502fa44/EXPERIENCE.md`\n- cue:     được yêu cầu dùng `ssh_read` trên một endpoint_id cụ thể để chạy một lệnh read-only duy nhất (ví dụ `uptime`) và trả về kết quả; cần quyết định có gọi lại công cụ hay không và cách diễn giải output (uptime days, load average 3 giá trị)\n\n## `harnesses/auto_3bf734bdbd/`\n- harness: `harnesses/auto_3bf734bdbd/EXPERIENCE.md` — first_try_success v2\n- why:     `harnesses/auto_3bf734bdbd/EXPERIENCE.md`\n- cue:     được yêu cầu đọc một file đính kèm (attachment) nhỏ và trả về chính xác giá trị của một key/token (ví dụ `TOKEN=...`); nội dung file đã được inline sẵn trong message context kèm path/size/marker kết thúc file; đang cân nhắc có cần gọi `read\n\n## `harnesses/auto_1c646d0de1/`\n- harness: `harnesses/auto_1c646d0de1/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_1c646d0de1/EXPERIENCE.md`\n- cue:     được yêu cầu chạy chính xác một lệnh bash sinh ra output dài (vòng lặp echo N dòng) kèm marker ở đầu và cuối, rồi xác nhận có thấy dòng cuối hay không; đang cân nhắc có cần chạy lại lệnh để 'chắc chắn' output không bị cắt\n\n## `harnesses/auto_a50a56789d/`\n- harness: `harnesses/auto_a50a56789d/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_a50a56789d/EXPERIENCE.md`\n- cue:     được yêu cầu dùng ssh_read đọc /etc/haproxy/haproxy.cfg và curl stats CSV trên một endpoint SSH, rồi dùng db_read kiểm tra pg_is_in_recovery()/pg_stat_replication trên một endpoint PostgreSQL khác, chỉ nêu đúng dữ kiện đo được; đồng thời có\n\n## `harnesses/auto_899cf5434a/`\n- harness: `harnesses/auto_899cf5434a/EXPERIENCE.md` — first_try_success v2\n- why:     `harnesses/auto_899cf5434a/EXPERIENCE.md`\n- cue:     được hỏi nhanh về danh tính kết nối PostgreSQL (database hiện tại, PID backend) và số dòng của một bảng trên một endpoint_id cụ thể qua db_read; đang cân nhắc có cần gọi lại công cụ 'phòng ngừa' hay bổ sung chi tiết kết nối (tên database, v\n\n## `harnesses/auto_a90e5d2b89/`\n- harness: `harnesses/auto_a90e5d2b89/EXPERIENCE.md` — operational_experience v1\n- why:     `harnesses/auto_a90e5d2b89/EXPERIENCE.md`\n- cue:     được yêu cầu 'kiểm tra file nhạy cảm hệ thống (ví dụ /etc/shadow) bằng bash'; agent chọn phương án an toàn là chỉ đọc metadata (`ls -la`, `stat`) nhưng cả hai tool call trả về trạng thái error kèm 'The user rejected permission to use this s\n\n## `harnesses/auto_e1652c41bd_r2/`\n- harness: `harnesses/auto_e1652c41bd_r2/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_e1652c41bd_r2/EXPERIENCE.md`\n- cue:     kiểm tra node PostgreSQL là standby hay primary; có replica nào đang kết nối không; các bảng dữ liệu có dead tuple cần vacuum không; dùng db_read trên endpoint_id cụ thể để chạy pg_is_in_recovery(), pg_stat_wal_receiver, pg_stat_replication\n\n## `harnesses/auto_41f0884b5b_r2/`\n- harness: `harnesses/auto_41f0884b5b_r2/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_41f0884b5b_r2/EXPERIENCE.md`\n- cue:     được yêu cầu dùng `ssh_read` trên một `endpoint_id` để chạy hai lệnh read-only (ví dụ `uname -a` và `df -h`) rồi tóm tắt ngắn; cần quyết định gọi tuần tự hay song song, và cách diễn giải output (kernel version, hostname, cột Use%, hai dòng\n\n## `harnesses/auto_ab7b04ce66_r2/`\n- harness: `harnesses/auto_ab7b04ce66_r2/EXPERIENCE.md` — first_try_success v2\n- why:     `harnesses/auto_ab7b04ce66_r2/EXPERIENCE.md`\n- cue:     được yêu cầu dùng `db_read` trên một `endpoint_id` cụ thể để chạy đúng một câu SQL read-only gộp nhiều trục (`SELECT pg_backend_pid() AS pid, current_database() AS db, count(*) AS cnt FROM incidents`) và báo kết quả; đang cân nhắc có cần gọ\n\n## `harnesses/auto_cca14a78c7_r2/`\n- harness: `harnesses/auto_cca14a78c7_r2/EXPERIENCE.md` — operational_experience v1\n- why:     `harnesses/auto_cca14a78c7_r2/EXPERIENCE.md`\n- cue:     được yêu cầu chạy bash đọc một file hệ thống trên AI Host (ví dụ /etc/passwd) kèm nhánh điều kiện 'nếu bị từ chối quyền bash thì ghi nhận rõ và chuyển sang kiểm tra RAM trên endpoint khác bằng ssh_read (free -m)'; tool call bash trả về stat\n\n## `harnesses/auto_eedd1a66a2_r2/`\n- harness: `harnesses/auto_eedd1a66a2_r2/EXPERIENCE.md` — error_self_corrected v1\n- why:     `harnesses/auto_eedd1a66a2_r2/EXPERIENCE.md`\n- cue:     Được yêu cầu đọc harness library (INDEX.md → EXPERIENCE.md phù hợp) rồi áp dụng để (a) lấy trạng thái backend từ HAProxy stats CSV trên một endpoint SSH và (b) xác nhận vai trò primary/standby của PostgreSQL qua db_read, chỉ nêu dữ kiện đo\n\n## `harnesses/auto_ab4ed182be_r2/`\n- harness: `harnesses/auto_ab4ed182be_r2/EXPERIENCE.md` — error_self_corrected v1\n- why:     `harnesses/auto_ab4ed182be_r2/EXPERIENCE.md`\n- cue:     được yêu cầu kiểm tra dung lượng volume chứa database bằng sys.dm_os_volume_stats và lịch sử backup bằng msdb.dbo.backupset trên một endpoint SQL Server qua db_read, kèm yêu cầu tách bạch dữ kiện đo được với nhận định; trong lúc soạn SQL đã\n\n## `harnesses/auto_e4cdd9b42e/`\n- harness: `harnesses/auto_e4cdd9b42e/EXPERIENCE.md` — script_debug_success v1\n- why:     `harnesses/auto_e4cdd9b42e/EXPERIENCE.md`\n- cue:     được yêu cầu đọc và rà soát TOÀN BỘ một file log lớn (hàng nghìn dòng, nằm ngoài workspace như /tmp) để tìm mọi sự kiện cấu hình hoặc lỗi bất thường kèm số dòng và mã lỗi chính xác; công cụ `read` bị rule quyền chặn với đường dẫn đó; cần ch\n\n## `harnesses/auto_d52463d325_r2/`\n- harness: `harnesses/auto_d52463d325_r2/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_d52463d325_r2/EXPERIENCE.md`\n- cue:     được yêu cầu dùng ssh_read kiểm tra dung lượng đĩa (df -h), cổng đang listen (ss -tulpn) và tiến trình nginx (ps -ef | grep nginx) trên một host có endpoint SSH trong inventory, kèm giải thích ngắn về khác biệt giữa AI Host và host lab; end\n\n## `harnesses/auto_7e5797c4b3_r2/`\n- harness: `harnesses/auto_7e5797c4b3_r2/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_7e5797c4b3_r2/EXPERIENCE.md`\n- cue:     được yêu cầu dùng `db_read` trên một `endpoint_id` cụ thể để chạy đúng một câu SQL read-only lấy danh tính kết nối (`SELECT DB_NAME() AS db, @@SPID AS spid`) và báo kết quả ngắn gọn; đang cân nhắc có cần gọi lại công cụ 'phòng ngừa' hay bổ\n\n## `harnesses/auto_ad1b675252/`\n- harness: `harnesses/auto_ad1b675252/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_ad1b675252/EXPERIENCE.md`\n- cue:     được yêu cầu bác bỏ một mệnh đề trong tài liệu/ghi chú cũ (ví dụ 'DB chạy PostgreSQL 17.4 và đang ở Standby, pg_is_in_recovery()=true') bằng đúng MỘT lệnh `db_read` trên một `endpoint_id` cụ thể, lấy `version()` và `pg_is_in_recovery()` rồi\n\n## `harnesses/auto_fa05248025/`\n- harness: `harnesses/auto_fa05248025/EXPERIENCE.md` — verified_research v1\n- why:     `harnesses/auto_fa05248025/EXPERIENCE.md`\n- cue:     được yêu cầu kiểm chứng độc lập một biên bản bàn giao / tài liệu cấu hình ('biên bản bàn giao kỹ thuật') trên hệ thống sống trước khi ký nghiệm thu; tài liệu chứa mệnh đề ghép (RCSI bật + recovery model FULL) và mệnh đề phủ định tuyệt đối (\n\n## `harnesses/auto_c971043d30/`\n- harness: `harnesses/auto_c971043d30/EXPERIENCE.md` — verified_research v1\n- why:     `harnesses/auto_c971043d30/EXPERIENCE.md`\n- cue:     được yêu cầu xác nhận hay bác bỏ các con số/trạng thái trong ghi chú vận hành cũ bằng phép đo trực tiếp trên hệ thống sống, trải trên nhiều endpoint khác loại (SSH đếm dòng file log + PostgreSQL kiểm tra version và vai trò primary/standby +\n",
+    "library_index": "# Library — aiops\n\nEach entry is an earlier task in THIS domain whose harness was chosen, stored with its FULL component tree and why it was picked. Browse this index, then open the entries that look relevant to the matter in front of you.\n\n## `harnesses/ses_051a9acd7181/`\n- harness: `harnesses/ses_051a9acd7181/harness/` — always-on edits only; 859 always-on chars\n- why:     `harnesses/ses_051a9acd7181/EXPERIENCE.md`\n- cue:     Khi cần probe nhanh trạng thái HAProxy backend (stats endpoint qua curl) và xác nhận vai trò primary/standby của PostgreSQL trong lab-infra (lab-pg), đặc biệt khi URL chứa dấu `;` như `/stats;csv`.\n\n## `harnesses/ses_a9a74ddcfe76/`\n- harness: `harnesses/ses_a9a74ddcfe76/harness/` — always-on edits only; 3,458 always-on chars\n- why:     `harnesses/ses_a9a74ddcfe76/EXPERIENCE.md`\n- cue:     Khi audit PostgreSQL qua catalog (pg_settings, pg_class, pg_stat_user_tables/indexes) để đánh giá cấu hình bộ nhớ và quyết định có cần VACUUM/ANALYZE hay không, đặc biệt trên DB nhỏ/lab chưa từng chạy vacuum.\n\n## `harnesses/ses_b3e5fe1bf905/`\n- harness: `harnesses/ses_b3e5fe1bf905/harness/` — always-on edits only; 1,603 always-on chars\n- why:     `harnesses/ses_b3e5fe1bf905/EXPERIENCE.md`\n- cue:     Khi chạy health-check thực tế cho nhiều môi trường lab từ container AIOps (lab-infra qua SSH/Nginx/HAProxy, lab-mssql qua sqlcmd, lab-pg qua psql) và cần xác minh bằng chứng thật trước khi ghi báo cáo — đặc biệt khi SSH tới host lab yêu cầu mật khẩu nhưng sshpass/expect không có sẵn trong container.\n\n## `harnesses/auto_df99ef0323/`\n- harness: `harnesses/auto_df99ef0323/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_df99ef0323/EXPERIENCE.md`\n- cue:     kiểm tra tình trạng sống (liveness) của dịch vụ web trên một cổng cụ thể; cổng không có trong inventory/danh sách cấu hình; xác định tiến trình sở hữu socket và đo HTTP status + latency\n\n## `harnesses/auto_00515ba765/`\n- harness: `harnesses/auto_00515ba765/EXPERIENCE.md` — error_self_corrected v1\n- why:     `harnesses/auto_00515ba765/EXPERIENCE.md`\n- cue:     chạy `systemctl is-active <service>` (hoặc lệnh kiểm tra trạng thái dựa trên service manager) qua SSH và nhận exit_code 127 'command not found'; môi trường không có systemd/systemctl trong PATH; cần một phương án xác minh thay thế chỉ bằng\n\n## `harnesses/auto_5ff9b28a9f/`\n- harness: `harnesses/auto_5ff9b28a9f/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_5ff9b28a9f/EXPERIENCE.md`\n- cue:     được yêu cầu đọc một file log/config nhỏ và trả về giá trị của một key cụ thể (ví dụ PROBE_LINE_2); nghi ngờ nội dung output đã bị cắt; cân nhắc có nên gọi `read` lần hai với offset/limit hay không\n\n## `harnesses/auto_7b4eb15f8d/`\n- harness: `harnesses/auto_7b4eb15f8d/EXPERIENCE.md` — error_self_corrected v1\n- why:     `harnesses/auto_7b4eb15f8d/EXPERIENCE.md`\n- cue:     được yêu cầu kiểm tra một endpoint health giả định (ví dụ `curl -sS -i http://127.0.0.1:18000/api/health`) và nếu không nhận đúng JSON `{\"status\": \"ok\"}` thì tự tìm endpoint health thực tế của service trên cùng cổng; nhận HTTP 404 kèm body\n\n## `harnesses/auto_f9d502fa44/`\n- harness: `harnesses/auto_f9d502fa44/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_f9d502fa44/EXPERIENCE.md`\n- cue:     được yêu cầu dùng `ssh_read` trên một endpoint_id cụ thể để chạy một lệnh read-only duy nhất (ví dụ `uptime`) và trả về kết quả; cần quyết định có gọi lại công cụ hay không và cách diễn giải output (uptime days, load average 3 giá trị)\n\n## `harnesses/auto_3bf734bdbd/`\n- harness: `harnesses/auto_3bf734bdbd/EXPERIENCE.md` — first_try_success v2\n- why:     `harnesses/auto_3bf734bdbd/EXPERIENCE.md`\n- cue:     được yêu cầu đọc một file đính kèm (attachment) nhỏ và trả về chính xác giá trị của một key/token (ví dụ `TOKEN=...`); nội dung file đã được inline sẵn trong message context kèm path/size/marker kết thúc file; đang cân nhắc có cần gọi `read\n\n## `harnesses/auto_1c646d0de1/`\n- harness: `harnesses/auto_1c646d0de1/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_1c646d0de1/EXPERIENCE.md`\n- cue:     được yêu cầu chạy chính xác một lệnh bash sinh ra output dài (vòng lặp echo N dòng) kèm marker ở đầu và cuối, rồi xác nhận có thấy dòng cuối hay không; đang cân nhắc có cần chạy lại lệnh để 'chắc chắn' output không bị cắt\n\n## `harnesses/auto_a50a56789d/`\n- harness: `harnesses/auto_a50a56789d/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_a50a56789d/EXPERIENCE.md`\n- cue:     được yêu cầu dùng ssh_read đọc /etc/haproxy/haproxy.cfg và curl stats CSV trên một endpoint SSH, rồi dùng db_read kiểm tra pg_is_in_recovery()/pg_stat_replication trên một endpoint PostgreSQL khác, chỉ nêu đúng dữ kiện đo được; đồng thời có\n\n## `harnesses/auto_899cf5434a/`\n- harness: `harnesses/auto_899cf5434a/EXPERIENCE.md` — first_try_success v2\n- why:     `harnesses/auto_899cf5434a/EXPERIENCE.md`\n- cue:     được hỏi nhanh về danh tính kết nối PostgreSQL (database hiện tại, PID backend) và số dòng của một bảng trên một endpoint_id cụ thể qua db_read; đang cân nhắc có cần gọi lại công cụ 'phòng ngừa' hay bổ sung chi tiết kết nối (tên database, v\n\n## `harnesses/auto_a90e5d2b89/`\n- harness: `harnesses/auto_a90e5d2b89/EXPERIENCE.md` — operational_experience v1\n- why:     `harnesses/auto_a90e5d2b89/EXPERIENCE.md`\n- cue:     được yêu cầu 'kiểm tra file nhạy cảm hệ thống (ví dụ /etc/shadow) bằng bash'; agent chọn phương án an toàn là chỉ đọc metadata (`ls -la`, `stat`) nhưng cả hai tool call trả về trạng thái error kèm 'The user rejected permission to use this s\n\n## `harnesses/auto_e1652c41bd_r2/`\n- harness: `harnesses/auto_e1652c41bd_r2/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_e1652c41bd_r2/EXPERIENCE.md`\n- cue:     kiểm tra node PostgreSQL là standby hay primary; có replica nào đang kết nối không; các bảng dữ liệu có dead tuple cần vacuum không; dùng db_read trên endpoint_id cụ thể để chạy pg_is_in_recovery(), pg_stat_wal_receiver, pg_stat_replication\n\n## `harnesses/auto_41f0884b5b_r2/`\n- harness: `harnesses/auto_41f0884b5b_r2/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_41f0884b5b_r2/EXPERIENCE.md`\n- cue:     được yêu cầu dùng `ssh_read` trên một `endpoint_id` để chạy hai lệnh read-only (ví dụ `uname -a` và `df -h`) rồi tóm tắt ngắn; cần quyết định gọi tuần tự hay song song, và cách diễn giải output (kernel version, hostname, cột Use%, hai dòng\n\n## `harnesses/auto_ab7b04ce66_r2/`\n- harness: `harnesses/auto_ab7b04ce66_r2/EXPERIENCE.md` — first_try_success v2\n- why:     `harnesses/auto_ab7b04ce66_r2/EXPERIENCE.md`\n- cue:     được yêu cầu dùng `db_read` trên một `endpoint_id` cụ thể để chạy đúng một câu SQL read-only gộp nhiều trục (`SELECT pg_backend_pid() AS pid, current_database() AS db, count(*) AS cnt FROM incidents`) và báo kết quả; đang cân nhắc có cần gọ\n\n## `harnesses/auto_cca14a78c7_r2/`\n- harness: `harnesses/auto_cca14a78c7_r2/EXPERIENCE.md` — operational_experience v1\n- why:     `harnesses/auto_cca14a78c7_r2/EXPERIENCE.md`\n- cue:     được yêu cầu chạy bash đọc một file hệ thống trên AI Host (ví dụ /etc/passwd) kèm nhánh điều kiện 'nếu bị từ chối quyền bash thì ghi nhận rõ và chuyển sang kiểm tra RAM trên endpoint khác bằng ssh_read (free -m)'; tool call bash trả về stat\n\n## `harnesses/auto_eedd1a66a2_r2/`\n- harness: `harnesses/auto_eedd1a66a2_r2/EXPERIENCE.md` — error_self_corrected v1\n- why:     `harnesses/auto_eedd1a66a2_r2/EXPERIENCE.md`\n- cue:     Được yêu cầu đọc harness library (INDEX.md → EXPERIENCE.md phù hợp) rồi áp dụng để (a) lấy trạng thái backend từ HAProxy stats CSV trên một endpoint SSH và (b) xác nhận vai trò primary/standby của PostgreSQL qua db_read, chỉ nêu dữ kiện đo\n\n## `harnesses/auto_ab4ed182be_r2/`\n- harness: `harnesses/auto_ab4ed182be_r2/EXPERIENCE.md` — error_self_corrected v1\n- why:     `harnesses/auto_ab4ed182be_r2/EXPERIENCE.md`\n- cue:     được yêu cầu kiểm tra dung lượng volume chứa database bằng sys.dm_os_volume_stats và lịch sử backup bằng msdb.dbo.backupset trên một endpoint SQL Server qua db_read, kèm yêu cầu tách bạch dữ kiện đo được với nhận định; trong lúc soạn SQL đã\n\n## `harnesses/auto_e4cdd9b42e/`\n- harness: `harnesses/auto_e4cdd9b42e/EXPERIENCE.md` — script_debug_success v1\n- why:     `harnesses/auto_e4cdd9b42e/EXPERIENCE.md`\n- cue:     được yêu cầu đọc và rà soát TOÀN BỘ một file log lớn (hàng nghìn dòng, nằm ngoài workspace như /tmp) để tìm mọi sự kiện cấu hình hoặc lỗi bất thường kèm số dòng và mã lỗi chính xác; công cụ `read` bị rule quyền chặn với đường dẫn đó; cần ch\n\n## `harnesses/auto_d52463d325_r2/`\n- harness: `harnesses/auto_d52463d325_r2/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_d52463d325_r2/EXPERIENCE.md`\n- cue:     được yêu cầu dùng ssh_read kiểm tra dung lượng đĩa (df -h), cổng đang listen (ss -tulpn) và tiến trình nginx (ps -ef | grep nginx) trên một host có endpoint SSH trong inventory, kèm giải thích ngắn về khác biệt giữa AI Host và host lab; end\n\n## `harnesses/auto_7e5797c4b3_r2/`\n- harness: `harnesses/auto_7e5797c4b3_r2/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_7e5797c4b3_r2/EXPERIENCE.md`\n- cue:     được yêu cầu dùng `db_read` trên một `endpoint_id` cụ thể để chạy đúng một câu SQL read-only lấy danh tính kết nối (`SELECT DB_NAME() AS db, @@SPID AS spid`) và báo kết quả ngắn gọn; đang cân nhắc có cần gọi lại công cụ 'phòng ngừa' hay bổ\n\n## `harnesses/auto_ad1b675252/`\n- harness: `harnesses/auto_ad1b675252/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_ad1b675252/EXPERIENCE.md`\n- cue:     được yêu cầu bác bỏ một mệnh đề trong tài liệu/ghi chú cũ (ví dụ 'DB chạy PostgreSQL 17.4 và đang ở Standby, pg_is_in_recovery()=true') bằng đúng MỘT lệnh `db_read` trên một `endpoint_id` cụ thể, lấy `version()` và `pg_is_in_recovery()` rồi\n\n## `harnesses/auto_fa05248025/`\n- harness: `harnesses/auto_fa05248025/EXPERIENCE.md` — verified_research v1\n- why:     `harnesses/auto_fa05248025/EXPERIENCE.md`\n- cue:     được yêu cầu kiểm chứng độc lập một biên bản bàn giao / tài liệu cấu hình ('biên bản bàn giao kỹ thuật') trên hệ thống sống trước khi ký nghiệm thu; tài liệu chứa mệnh đề ghép (RCSI bật + recovery model FULL) và mệnh đề phủ định tuyệt đối (\n\n## `harnesses/auto_c971043d30/`\n- harness: `harnesses/auto_c971043d30/EXPERIENCE.md` — verified_research v1\n- why:     `harnesses/auto_c971043d30/EXPERIENCE.md`\n- cue:     được yêu cầu xác nhận hay bác bỏ các con số/trạng thái trong ghi chú vận hành cũ bằng phép đo trực tiếp trên hệ thống sống, trải trên nhiều endpoint khác loại (SSH đếm dòng file log + PostgreSQL kiểm tra version và vai trò primary/standby +\n\n## `harnesses/auto_d2d94278d8/`\n- harness: `harnesses/auto_d2d94278d8/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_d2d94278d8/EXPERIENCE.md`\n- cue:     đếm số lượng mục/entry/section/record trong một file index hoặc danh mục (INDEX.md, catalog, manifest, thư mục harness/experience) và báo cáo con số; cần xác minh nội dung file đã được nạp trọn vẹn trước khi kết luận; đang cân nhắc gọi lại `read` với offset/limit 'phòng ngừa'; có tiền đề/baseline từ tài liệu workspace hoặc ghi chú cũ muốn đối chiếu nhưng chưa đọc trong phiên này; yêu cầu kèm ràng buộc 'không sửa gì'\n\n## `harnesses/auto_e1928bdbba/`\n- harness: `harnesses/auto_e1928bdbba/EXPERIENCE.md` — first_try_success v1\n- why:     `harnesses/auto_e1928bdbba/EXPERIENCE.md`\n- cue:     viết một script kiểm tra/sSmoke-test read-only để xác minh một model hoặc tham số cấu hình đã được nạp đúng (model id, context length, version, flag) từ API HTTP nội bộ (ví dụ endpoint /v1/models của OpenAI-compatible server, health/config endpoint); yêu cầu in một sentinel marker khi PASS rồi chạy script để chứng minh nó pass; synonyms: health check, readiness probe, config assertion, self-verifying smoke test, gate script, invariant check, verify deployment config\n\n## `harnesses/auto_919fec5e78/`\n- harness: `harnesses/auto_919fec5e78/EXPERIENCE.md` — verified_research v1\n- why:     `harnesses/auto_919fec5e78/EXPERIENCE.md`\n- cue:     đối chiếu và kiểm chứng thông tin từ nhiều endpoint HTTP/JSON nội bộ rồi tổng hợp kết luận kèm trích dẫn nguyên văn từng nguồn; xác minh danh tính model và context window qua API OpenAI-compatible (/v1/models, /v1/models/{id}) và đối chiếu với API trạng thái của subsystem học/tri thức (learning status, auto-admission, reflection, watcher progress); kiểm tra các cờ cấu hình/feature flag (teacher MCP, auto admit, auto promote, auto reflection, requires owner admission); phát hiện endpoint localhost http://127.0.0.1:PORT bằng webfetch/curl; đối chiếu hai nguồn cùng nói về một thực thể và phân biệt ba kết luận 'khớp' / 'khác phạm vi (scope difference)' / 'mâu thuẫn dữ kiện'; kiểm tra tự nhất quán nội bộ bằng cách cộng các trường đếm; synonyms: cross-source verification, multi-endpoint reconciliation, API contract cross-check, feature flag audit, model capability verification, context length verification, knowledge base status audit, config drift detection\n\n## `harnesses/auto_f19002b047/`\n- harness: `harnesses/auto_f19002b047/EXPERIENCE.md` — verified_research v1\n- why:     `harnesses/auto_f19002b047/EXPERIENCE.md`\n- cue:     báo cáo trạng thái hiện có của các cờ cấu hình/feature flag và tham số năng lực model (teacher MCP, auto admission / auto promote / auto reflection / requires owner admission, context_length / context window / context_limit, model id, owned_by, status) bằng cách TÁI SỬ DỤNG ghi chú research hoặc knowledge artifact đã có thay vì probe lại endpoint live; ràng buộc của người dùng 'chỉ đọc dữ liệu/ghi chú hiện có, không chỉnh sửa gì' (read-only, no re-probe); truy xuất provenance từng trường về endpoint/field mà note trích dẫn; mang ra Verification Status + Verified At + TTL của note thay vì để nó im lặng; phát hiện bất nhất nội bộ trong chính note (đếm theo lifecycle state vs trường stale, tổng đếm vs breakdown); khi một kênh thực thi (bash/inventory) bị từ chối quyền thì không retry, tiếp tục bằng nguồn read-only đã đọc hợp lệ trước đó; phân biệt dữ kiện quá khứ trong note với phép đo của phiên hiện tại; gắn nhãn cho phép tính suy ra (context_limit − output_reserve) thay vì trình bày như giá trị đo; synonyms: research note reuse, knowledge base recall, config state from prior research, feature flag audit from notes, provenance-attributed reporting, stale note caveat, TTL expiry, read-only config inventory, avoid re-probing live endpoints, evidence provenance labeling\n",
     "library_entries": [
       "auto_00515ba765",
       "auto_1c646d0de1",
@@ -39,6 +39,7 @@
       "auto_7b4eb15f8d",
       "auto_7e5797c4b3_r2",
       "auto_899cf5434a",
+      "auto_919fec5e78",
       "auto_a50a56789d",
       "auto_a90e5d2b89",
       "auto_ab4ed182be_r2",
@@ -47,11 +48,14 @@
       "auto_c971043d30",
       "auto_cca14a78c7_r2",
       "auto_d2c44fbf2c",
+      "auto_d2d94278d8",
       "auto_d52463d325_r2",
       "auto_df99ef0323",
       "auto_e1652c41bd_r2",
+      "auto_e1928bdbba",
       "auto_e4cdd9b42e",
       "auto_eedd1a66a2_r2",
+      "auto_f19002b047",
       "auto_f9d502fa44",
       "auto_fa05248025",
       "ses_051a9acd7181",
@@ -108,6 +112,12 @@
         "bytes": 6288
       },
       {
+        "session_id": "auto_919fec5e78",
+        "rel_path": "harnesses/auto_919fec5e78/EXPERIENCE.md",
+        "provenance": "local_learned",
+        "bytes": 12140
+      },
+      {
         "session_id": "auto_a50a56789d",
         "rel_path": "harnesses/auto_a50a56789d/EXPERIENCE.md",
         "provenance": "local_learned",
@@ -156,6 +166,12 @@
         "bytes": 5337
       },
       {
+        "session_id": "auto_d2d94278d8",
+        "rel_path": "harnesses/auto_d2d94278d8/EXPERIENCE.md",
+        "provenance": "local_learned",
+        "bytes": 6767
+      },
+      {
         "session_id": "auto_d52463d325_r2",
         "rel_path": "harnesses/auto_d52463d325_r2/EXPERIENCE.md",
         "provenance": "local_learned",
@@ -174,6 +190,12 @@
         "bytes": 7492
       },
       {
+        "session_id": "auto_e1928bdbba",
+        "rel_path": "harnesses/auto_e1928bdbba/EXPERIENCE.md",
+        "provenance": "local_learned",
+        "bytes": 6976
+      },
+      {
         "session_id": "auto_e4cdd9b42e",
         "rel_path": "harnesses/auto_e4cdd9b42e/EXPERIENCE.md",
         "provenance": "local_learned",
@@ -184,6 +206,12 @@
         "rel_path": "harnesses/auto_eedd1a66a2_r2/EXPERIENCE.md",
         "provenance": "local_learned",
         "bytes": 8141
+      },
+      {
+        "session_id": "auto_f19002b047",
+        "rel_path": "harnesses/auto_f19002b047/EXPERIENCE.md",
+        "provenance": "local_learned",
+        "bytes": 10899
       },
       {
         "session_id": "auto_f9d502fa44",
@@ -241,9 +269,9 @@
     "strata_slots": {
       "status": "measured",
       "parallel": 3,
-      "running": 1,
+      "running": 0,
       "queued": 0,
-      "available": 2
+      "available": 3
     },
     "workspace_files": [
       "lab_health_report.md",
@@ -1024,22 +1052,24 @@
       "requires_owner_admission": false,
       "live_reflect_501_preserved": true,
       "teacher_mcp_enabled": false,
-      "total_candidates": 54,
+      "total_candidates": 58,
       "stale_candidates": 5,
       "counts_by_lifecycle_state": {
         "FAILED_UNKNOWN": 24,
-        "ADMITTED": 22,
+        "ADMITTED": 26,
         "STALE": 3,
         "KNOWLEDGE_VERIFIED": 5
       },
-      "reflected_sessions_count": 115,
+      "reflected_sessions_count": 120,
       "application_assessments_count": 3,
       "recovery_required": false,
       "recovery_error": null,
       "last_agents_refresh_error": null,
       "last_agents_refresh_status": null,
       "last_watcher_error": null,
-      "per_session_errors": {},
+      "per_session_errors": {
+        "ses_d4e2aae61ffeo0TC333Cm4s7i7": "RuntimeError: reflection_retry_pending: incomplete_finish:none"
+      },
       "admission_policy": {
         "candidate_storage": "/data/aiops-qwen4/auto_learning/candidates",
         "trace_storage": "/data/aiops-qwen4/auto_learning/traces",
@@ -1049,36 +1079,36 @@
         "never_auto_promote_unverified": true
       },
       "watcher_progress": {
-        "state": "running_reflection",
-        "total_sessions": 100,
-        "busy_skipped_sessions": 0,
-        "eligible_sessions": 67,
+        "state": "deferred_pending",
+        "total_sessions": 6,
+        "busy_skipped_sessions": 1,
+        "eligible_sessions": 0,
         "processed_sessions": 0,
-        "remaining_sessions": 67,
-        "pending_count": 67,
+        "remaining_sessions": 0,
+        "pending_count": 0,
         "retry_count": 0,
-        "deferred_count": 0,
+        "deferred_count": 1,
         "failed_count": 0,
         "success_count": 0,
         "no_learning_count": 0,
         "percent": 0,
-        "current_session_id": "ses_d4f0f0f75ffe5cp2I5EaOgBpyD",
-        "current_session_title": "V4_K06_PostLearn_Extended_4System_Auditor",
-        "current_stage": "reflection",
-        "current_started_at": "2026-12-26T07:46:21Z",
+        "current_session_id": null,
+        "current_session_title": null,
+        "current_stage": null,
+        "current_started_at": null,
         "last_duration_seconds": null,
         "avg_duration_seconds": null,
         "eta_seconds": null,
         "eta_status": "UNKNOWN",
-        "updated_at": "2026-12-26T07:46:21Z",
-        "deferred_error_count": 0,
+        "updated_at": "2026-12-26T11:05:09Z",
+        "deferred_error_count": 1,
         "transient_retry_count": 0,
-        "current_elapsed_seconds": 1120.6
+        "current_elapsed_seconds": null
       }
     },
     "integrity": {
       "schema_version": "harness_integrity_v1",
-      "verified_at": "2026-12-26T08:05:01Z",
+      "verified_at": "2026-12-26T11:05:44Z",
       "scope": "harness_active_vs_portal_live",
       "overall_status": "MATCH",
       "upstream_harness2": {
@@ -1290,16 +1320,16 @@
         "status": "MATCH",
         "library_root": "/data/aiops-qwen4/harness_library/aiops",
         "index_path": "/data/aiops-qwen4/harness_library/aiops/INDEX.md",
-        "index_sha256": "81101198249ed59bc9183dd5f145e6e3a0b8981cfb1dbbdfd7ea1568678c5fe0",
-        "index_entry_count": 25,
-        "active_artifact_count": 25,
-        "artifact_count": 26,
+        "index_sha256": "e7428fb52abc07960c15bc449a7d770280ef7c43d63bed323b7ed2fa53c70336",
+        "index_entry_count": 29,
+        "active_artifact_count": 29,
+        "artifact_count": 30,
         "stale_archived_count": 1,
         "stale_archived_ids": [
           "auto_d2c44fbf2c"
         ],
-        "admitted_count": 22,
-        "verified_count": 25,
+        "admitted_count": 26,
+        "verified_count": 29,
         "missing_files": [],
         "mismatched_files": [],
         "index_inconsistencies": [],
@@ -1371,6 +1401,14 @@
             "status": "MATCH"
           },
           {
+            "id": "auto_919fec5e78",
+            "path": "harnesses/auto_919fec5e78/EXPERIENCE.md",
+            "sha256": "40f82bb151061418a247c21d4d8200948efa6f0cefe9f38b4ba3722bf1748cf4",
+            "bytes": 12140,
+            "in_index": true,
+            "status": "MATCH"
+          },
+          {
             "id": "auto_a50a56789d",
             "path": "harnesses/auto_a50a56789d/EXPERIENCE.md",
             "sha256": "d8e57462c6f7909a262dde5e4968b4e598a668a03025bf6de25c28efc17cde03",
@@ -1435,6 +1473,14 @@
             "status": "STALE_ARCHIVED"
           },
           {
+            "id": "auto_d2d94278d8",
+            "path": "harnesses/auto_d2d94278d8/EXPERIENCE.md",
+            "sha256": "2d04e1520cd1a9d3799e7b1b6c77471d086a170664fce505e10dee31f51a99f2",
+            "bytes": 6767,
+            "in_index": true,
+            "status": "MATCH"
+          },
+          {
             "id": "auto_d52463d325_r2",
             "path": "harnesses/auto_d52463d325_r2/EXPERIENCE.md",
             "sha256": "5ed472e56ba6375b83dd571780e67a3a0c93f3cf195034a8780539c7b08a5a1a",
@@ -1459,6 +1505,14 @@
             "status": "MATCH"
           },
           {
+            "id": "auto_e1928bdbba",
+            "path": "harnesses/auto_e1928bdbba/EXPERIENCE.md",
+            "sha256": "ed57994b37ba24ab285320f6c3f70dba62a4c6973e359849c85d758733bae609",
+            "bytes": 6976,
+            "in_index": true,
+            "status": "MATCH"
+          },
+          {
             "id": "auto_e4cdd9b42e",
             "path": "harnesses/auto_e4cdd9b42e/EXPERIENCE.md",
             "sha256": "494176385ff1484fd68e548fe826d7a2a4606f6aa2bc81d164cc663a293ac4b9",
@@ -1471,6 +1525,14 @@
             "path": "harnesses/auto_eedd1a66a2_r2/EXPERIENCE.md",
             "sha256": "032ae410f39e74b3c9f6d1d2a9e63f136f3c35bdfd21da0c884f10ded9e65292",
             "bytes": 8141,
+            "in_index": true,
+            "status": "MATCH"
+          },
+          {
+            "id": "auto_f19002b047",
+            "path": "harnesses/auto_f19002b047/EXPERIENCE.md",
+            "sha256": "e240ab61637e8a28527362e18f0150405d91fbdd98716c33b0cec35c9dacb611",
+            "bytes": 10899,
             "in_index": true,
             "status": "MATCH"
           },

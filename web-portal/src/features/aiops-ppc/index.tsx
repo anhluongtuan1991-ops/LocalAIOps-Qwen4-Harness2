@@ -1794,6 +1794,8 @@ export function AiopsPpcPage() {
                     recoveryRequired={learningStatus.recovery_required}
                     recoveryError={learningStatus.recovery_error}
                     lastError={learningStatus.last_watcher_error}
+                    lastRegistrySyncError={learningStatus.last_registry_sync_error}
+                    perSessionErrors={learningStatus.per_session_errors}
                   />
 
                   {learningStatus.counts_by_lifecycle_state && (
@@ -2250,14 +2252,17 @@ export function AiopsPpcPage() {
               ) : (
                 <div className='space-y-2'>
                   {learningScriptsResp.scripts.map((sc, idx) => {
-                    const st = (sc.status ?? 'UNVERIFIED').toUpperCase()
+                    const st = (sc.effective_status ?? sc.status ?? 'UNVERIFIED').toUpperCase()
                     const isValidated = st === 'VALIDATED'
                     const badgeCls = isValidated
                       ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
                       : st === 'STALE_HASH_MISMATCH' || st === 'STALE' || st === 'MISSING'
                         ? 'border-amber-200 bg-amber-50 text-amber-800'
                         : 'border-slate-200 bg-slate-100 text-slate-700'
+                    const testPassed = sc.test_evidence?.passed ?? sc.test_passed
+                    const exitCode = sc.test_evidence?.exit_code ?? sc.exit_code
                     const evLinks = sc.evidence_links ?? sc.evidence_refs ?? []
+                    const traceSession = sc.test_evidence?.trace_binding?.session_id ?? sc.provenance?.source_session_id
                     return (
                       <div
                         key={sc.id ?? sc.script_id ?? sc.path ?? idx}
@@ -2266,7 +2271,7 @@ export function AiopsPpcPage() {
                         <div className='flex flex-wrap items-center justify-between gap-2'>
                           <div className='flex flex-wrap items-center gap-1.5'>
                             <span className='font-mono font-semibold text-slate-900'>
-                              {sc.title || sc.name || sc.rel_path || sc.path || sc.id || 'Script'}
+                              {sc.title || sc.name || sc.rel_path || sc.path || sc.script_id || sc.id || 'Script'}
                             </span>
                             <Badge variant='outline' className={`text-[10px] ${badgeCls}`}>
                               {st}
@@ -2283,16 +2288,17 @@ export function AiopsPpcPage() {
                             )}
                           </div>
                           <span className='font-mono text-[10px] text-slate-500'>
-                            test_passed: {sc.test_passed === true ? 'true' : sc.test_passed === false ? 'false' : 'UNKNOWN'}
-                            {typeof sc.exit_code === 'number' ? ` · exit=${sc.exit_code}` : ''}
+                            test_passed: {testPassed === true ? 'true' : testPassed === false ? 'false' : 'UNKNOWN'}
+                            {typeof exitCode === 'number' ? ` · exit=${exitCode}` : ''}
                           </span>
                         </div>
                         {sc.description && <p className='text-slate-700'>{sc.description}</p>}
                         <div className='flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[10px] text-slate-500'>
                           {(sc.path || sc.rel_path) && <span>path: {sc.rel_path ?? sc.path}</span>}
-                          {(sc.executed_sha256 || sc.sha256 || sc.revision) && (
-                            <span>sha256: {(sc.executed_sha256 ?? sc.sha256 ?? sc.revision ?? '').slice(0, 16)}…</span>
+                          {(sc.test_evidence?.executed_artifact_sha256 || sc.executed_sha256 || sc.sha256 || sc.revision) && (
+                            <span>sha256: {(sc.test_evidence?.executed_artifact_sha256 ?? sc.executed_sha256 ?? sc.sha256 ?? sc.revision ?? '').slice(0, 16)}…</span>
                           )}
+                          {traceSession && <span>session: {traceSession}</span>}
                           {sc.compatibility && (
                             <span>
                               compat:{' '}
@@ -2353,29 +2359,42 @@ export function AiopsPpcPage() {
               ) : (
                 <div className='space-y-2'>
                   {learningResearchResp.research.map((rn, idx) => {
-                    const st = (rn.status ?? rn.freshness ?? 'UNVERIFIED').toUpperCase()
-                    const isFresh = st === 'FRESH' || st === 'VALIDATED'
-                    const badgeCls = isFresh
+                    // Never infer VERIFIED from freshness_status or claim/source count.
+                    const st = (
+                      rn.effective_status ??
+                      rn.verification_status ??
+                      rn.status ??
+                      'UNVERIFIED'
+                    ).toUpperCase()
+                    const isVerified = st === 'VALIDATED' || st === 'VERIFIED'
+                    const badgeCls = isVerified
                       ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
                       : st === 'NEEDS_REVALIDATION' || st === 'STALE' || st === 'MISSING'
                         ? 'border-amber-200 bg-amber-50 text-amber-800'
-                        : 'border-slate-200 bg-slate-100 text-slate-700'
+                        : 'border-rose-200 bg-rose-50 text-rose-700'
+                    const freshnessLabel = (rn.freshness_status ?? rn.freshness ?? '').toUpperCase()
                     const sources = rn.sources ?? []
                     const claims = rn.verified_claims ?? rn.claims ?? []
                     const evLinks = rn.evidence_links ?? rn.evidence_refs ?? []
+                    const traceSid = rn.trace_binding?.session_id ?? rn.source_session_id
                     return (
                       <div
-                        key={rn.id ?? rn.note_id ?? rn.title ?? idx}
+                        key={rn.research_id ?? rn.id ?? rn.note_id ?? rn.title ?? idx}
                         className='space-y-1.5 rounded-md border border-slate-200 bg-slate-50/50 p-3 text-xs'
                       >
                         <div className='flex flex-wrap items-center justify-between gap-2'>
                           <div className='flex flex-wrap items-center gap-1.5'>
                             <span className='font-semibold text-slate-900'>
-                              {rn.title || rn.topic || rn.id || 'Research Note'}
+                              {rn.title || rn.topic || rn.research_id || rn.id || 'Research Note'}
                             </span>
                             <Badge variant='outline' className={`text-[10px] ${badgeCls}`}>
                               {st}
                             </Badge>
+                            {freshnessLabel && (
+                              <Badge variant='outline' className='border-slate-200 bg-white text-[10px] text-slate-600'>
+                                freshness: {freshnessLabel}
+                              </Badge>
+                            )}
                             {rn.version !== undefined && rn.version !== null && (
                               <Badge variant='outline' className='border-slate-200 bg-white text-[10px] text-slate-600'>
                                 v{String(rn.version)}
@@ -2387,9 +2406,10 @@ export function AiopsPpcPage() {
                               </Badge>
                             )}
                           </div>
-                          {(rn.sha256 || rn.revision) && (
+                          {(rn.sha256 || rn.revision || traceSid) && (
                             <span className='font-mono text-[10px] text-slate-500'>
-                              rev: {(rn.sha256 ?? rn.revision ?? '').slice(0, 16)}…
+                              {traceSid ? `${traceSid} · ` : ''}
+                              {(rn.sha256 || rn.revision) ? `rev: ${(rn.sha256 ?? rn.revision ?? '').slice(0, 16)}…` : ''}
                             </span>
                           )}
                         </div>
@@ -3132,6 +3152,8 @@ export function AiopsPpcPage() {
                     recoveryRequired={learningStatus?.recovery_required}
                     recoveryError={learningStatus?.recovery_error}
                     lastError={learningStatus?.last_watcher_error}
+                    lastRegistrySyncError={learningStatus?.last_registry_sync_error}
+                    perSessionErrors={learningStatus?.per_session_errors}
                   />
 
                   <div className='flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-1.5'>

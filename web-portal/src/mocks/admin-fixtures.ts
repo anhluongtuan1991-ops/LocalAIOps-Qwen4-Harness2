@@ -175,6 +175,9 @@ export interface WatcherProgressInfo {
     | 'running_assessment'
     | 'all_backoff'
     | 'deferred_pending'
+    | 'partial_pending'
+    | 'resuming_admission'
+    | 'resuming_registry_sync'
     | 'error'
     | string
   total_sessions?: number
