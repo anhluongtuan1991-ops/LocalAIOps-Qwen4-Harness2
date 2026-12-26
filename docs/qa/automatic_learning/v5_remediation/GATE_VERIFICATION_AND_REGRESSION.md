@@ -21,11 +21,11 @@ Executed read-only against Strata `/v1/chat/completions` without touching `/data
    - Read `EXPERIENCE.md` + ran `df -h /var/log` -> `"application_status": "NOT_APPLIED"`, `"demonstrated_benefit": false`.
 5. **Unresolved Boundary:** Full live OpenCode -> Watcher -> Portal UI cycle on `10.176.69.41` (including live recovery of the 13 historical timeout sessions) is **blocked pending Owner deployment approval** (`PENDING_OWNER_DEPLOY`).
 
-## Automated Regression Suite (`39 passed, 0 failed` in `205.50s`)
+## Automated Regression Suite (`40 passed, 0 failed` in `205.81s`)
 ```
 python -m pytest tests/test_v5_automatic_learning.py tests/test_v3_remediation.py tests/test_harness_integrity_sync.py tests/test_r01_output_validator.py tests/test_core_completion_and_learning.py -v
 ```
-- `tests/test_v5_automatic_learning.py`: 11/11 PASSED (F01–F08 unit, concurrency, provenance, and isolated HTTP mock watcher cycle)
+- `tests/test_v5_automatic_learning.py`: 12/12 PASSED (F01–F08 & F10 unit, concurrency, provenance, registries, and isolated HTTP mock watcher cycle)
 - `tests/test_v3_remediation.py`: 9/9 PASSED
 - `tests/test_harness_integrity_sync.py`: 13/13 PASSED
 - `tests/test_r01_output_validator.py`: 3/3 PASSED

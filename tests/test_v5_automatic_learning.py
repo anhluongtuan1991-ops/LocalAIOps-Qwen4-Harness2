@@ -475,7 +475,9 @@ def test_f03_and_f05_script_and_research_lifecycles_and_reconciliation(tmp_path:
     (tmp_path / "harness_library" / "aiops" / "INDEX.md").write_text("# Library\n\n", encoding="utf-8")
 
     scr = ws / "scratch" / "check_haproxy.py"
-    scr.write_text("print('ok')\n", encoding="utf-8")
+    scr_txt = "print('ok')\n"
+    scr.write_bytes(scr_txt.encode("utf-8"))
+    scr_sha = _sha256(scr_txt.encode("utf-8"))
     reg_s = register_validated_script(
         tmp_path,
         scr,
@@ -486,6 +488,12 @@ def test_f03_and_f05_script_and_research_lifecycles_and_reconciliation(tmp_path:
         test_command="pytest tests/test_haproxy.py",
         test_passed=True,
         test_output_sha256="abc123",
+        exit_code=0,
+        executed_artifact_sha256=scr_sha,
+        raw_stdout="2 passed in 0.12s\n",
+        raw_stderr="",
+        test_results={"assertions_passed": True, "passed_count": 2, "failed_count": 0, "error_count": 0},
+        trace_binding={"session_id": "ses_s1", "call_id": "call_1"},
     )
     assert reg_s["ok"] is True
     assert reg_s["script"]["auto_execute"] is False
@@ -507,8 +515,11 @@ def test_f03_and_f05_script_and_research_lifecycles_and_reconciliation(tmp_path:
         freshness_ttl_days=30,
         version="1.0.0",
         verified_at="2026-12-26T00:00:00Z",
+        claim_bindings=[{"claim": "max_wal_size controls WAL size between checkpoints", "source": "https://www.postgresql.org/docs/16/wal-configuration.html"}],
+        verified_by_model=True,
     )
     assert r_fresh["ok"] is True
+    assert r_fresh["research"]["verification_status"] == "VERIFIED"
     register_research_note(
         tmp_path,
         topic="Legacy HAProxy 2.0",
@@ -518,6 +529,8 @@ def test_f03_and_f05_script_and_research_lifecycles_and_reconciliation(tmp_path:
         applicability_conditions=["HAProxy 2.0"],
         freshness_ttl_days=1,
         verified_at="2020-01-01T00:00:00Z",
+        claim_bindings=[{"claim": "Legacy note", "source": "https://haproxy.org"}],
+        verified_by_model=True,
     )
     notes = discover_research_notes(tmp_path, now_ts=1798243200.0)
     by_topic = {n["topic"]: n["freshness_status"] for n in notes}
@@ -664,3 +677,122 @@ def test_f06_f07_actual_watcher_cycle_prescan_isolation_checkpoint_and_requeue(t
         assert loaded2["sessions"]["ses_a"]["status"] == "completed"
     finally:
         srv.shutdown()
+
+
+def test_f10_authoritative_script_and_research_validation_and_downgrade(tmp_path: Path):
+    from runtime.knowledge_sync import (
+        audit_and_downgrade_registries,
+        discover_research_notes,
+        discover_validated_scripts,
+        register_research_note,
+        register_validated_script,
+    )
+
+    ws = tmp_path / "workspace" / "portal_live"
+    (ws / "scratch").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "harness_library" / "aiops" / "harnesses").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "harness_library" / "aiops" / "INDEX.md").write_text("# Library\n\n", encoding="utf-8")
+    (tmp_path / "auto_learning" / "traces").mkdir(parents=True, exist_ok=True)
+
+    store = AutoLearningStore(tmp_path, auto_admit=False)
+    long_cmd = "pytest -q " + ("--ignore=x " * 25) + "test_good.py"
+    assert len(long_cmd) > 250
+
+    def _run_trace_sync(name: str, content: str, cmd: str, out: str, exit_code: int | None):
+        sp = ws / "scratch" / name
+        sp.write_bytes(content.encode("utf-8"))
+        tp = tmp_path / "auto_learning" / "traces" / f"trace_{name}.json"
+        msgs = [
+            {
+                "info": {"id": "m1", "role": "assistant"},
+                "parts": [
+                    {
+                        "id": "p1",
+                        "type": "tool",
+                        "tool": "write",
+                        "state": {
+                            "status": "completed",
+                            "callID": "c1",
+                            "input": {"filePath": sp.as_posix(), "content": content},
+                            "output": "ok",
+                        },
+                    }
+                ],
+            },
+            {
+                "info": {"id": "m2", "role": "assistant"},
+                "parts": [
+                    {
+                        "id": "p2",
+                        "type": "tool",
+                        "tool": "bash",
+                        "state": {
+                            "status": "completed",
+                            "callID": "c2",
+                            "input": {"command": cmd},
+                            "output": out,
+                            "metadata": {"exit": exit_code, "stderr": ""} if exit_code is not None else {},
+                        },
+                    }
+                ],
+            },
+        ]
+        tp.write_text(json.dumps(msgs), encoding="utf-8")
+        store._sync_admitted_registries(
+            {
+                "candidate_id": f"cand_{name}",
+                "session_id": f"ses_{name}",
+                "cue": f"cue {name}",
+                "provenance": {"lossless_trace_path": str(tp), "raw_trace_sha256": _sha256(tp.read_bytes())},
+            }
+        )
+        return sp
+
+    # 1. Non-zero exit code (exit=2, no Traceback/EXIT=1 string) -> UNVERIFIED
+    _run_trace_sync("nonzero.py", "def test_a(): assert True\n", "pytest nonzero.py", "no error string", 2)
+    # 2. Filename-only echo (exit=0) -> UNVERIFIED
+    _run_trace_sync("echo_only.py", "def test_b(): assert True\n", "echo echo_only.py", "echo_only.py", 0)
+    # 3. Compound command (exit=0) -> UNVERIFIED
+    _run_trace_sync("compound.py", "def test_c(): assert True\n", "echo compound.py && pytest", "1 passed", 0)
+    # 4. Missing exit metadata -> UNVERIFIED
+    _run_trace_sync("no_exit.py", "def test_d(): assert True\n", "pytest no_exit.py", "1 passed", None)
+    # 5. Genuine passing pytest with long command -> VALIDATED and full command preserved
+    _run_trace_sync("test_good.py", "def test_ok(): assert 1 == 1\n", long_cmd, "2 passed in 0.05s\n", 0)
+
+    by_name = {s["name"]: s for s in discover_validated_scripts(tmp_path)}
+    assert by_name["nonzero.py"]["effective_status"] == "UNVERIFIED"
+    assert by_name["echo_only.py"]["effective_status"] == "UNVERIFIED"
+    assert ("compound.py" not in by_name) or by_name["compound.py"]["effective_status"] == "UNVERIFIED"
+    assert by_name["no_exit.py"]["effective_status"] == "UNVERIFIED"
+    assert by_name["test_good.py"]["effective_status"] == "VALIDATED"
+    assert by_name["test_good.py"]["test_evidence"]["test_command"] == long_cmd
+    assert by_name["test_good.py"]["test_evidence"]["exit_code"] == 0
+
+    # 6. Research note with fabricated session: source or unverified model -> UNVERIFIED
+    r_bad = register_research_note(
+        tmp_path,
+        topic="Bad source note",
+        cue="bad",
+        sources=["session:ses_1#m1"],
+        verified_claims=["Claim"],
+        applicability_conditions=["Linux"],
+        verified_by_model=True,
+    )
+    assert r_bad["research"]["verification_status"] == "UNVERIFIED"
+    assert discover_research_notes(tmp_path)[0]["effective_status"] == "UNVERIFIED"
+
+    # 7. Non-destructive downgrade of legacy unsupported VALIDATED entry
+    sp_leg = ws / "scratch" / "legacy.py"
+    sp_leg.write_text("print(1)\n", encoding="utf-8")
+    register_validated_script(tmp_path, sp_leg, cue="leg", test_command="python legacy.py", test_passed=False)
+    reg_p = tmp_path / "harness_library" / "aiops" / "scripts_registry.json"
+    reg = json.loads(reg_p.read_text(encoding="utf-8"))
+    leg_id = [k for k, v in reg["scripts"].items() if v["name"] == "legacy.py"][0]
+    reg["scripts"][leg_id]["status"] = "VALIDATED"
+    reg_p.write_text(json.dumps(reg), encoding="utf-8")
+
+    dg = audit_and_downgrade_registries(tmp_path)
+    assert leg_id in dg["downgraded_scripts"]
+    after = {s["name"]: s for s in discover_validated_scripts(tmp_path)}
+    assert after["legacy.py"]["effective_status"] == "UNVERIFIED"
+    assert any(a["action"] == "downgraded" for a in after["legacy.py"]["audit_history"])

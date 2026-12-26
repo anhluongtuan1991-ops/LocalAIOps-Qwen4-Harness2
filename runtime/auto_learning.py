@@ -2240,35 +2240,56 @@ class AutoLearningStore:
                 return {"ok": False, "error_code": "ADMISSION_ROLLBACK", "error": f"{type(exc).__name__}: {exc}"}
 
     def _sync_admitted_registries(self, cand: dict[str, Any]) -> None:
-        """Wire F03 script & F05 research registries automatically upon candidate admission."""
+        """Wire F03/F10 script & F05 research registries with authoritative proof; never swallow errors."""
+        import shlex
+        errors: list[str] = []
         try:
             from .knowledge_sync import register_research_note, register_validated_script
-        except Exception:
+        except Exception as exc:
+            self.last_registry_sync_error = f"registry_import_error:{type(exc).__name__}:{exc}"
             return
         try:
             if cand.get("category") == "research" or cand.get("sources"):
-                sources = [str(s).strip() for s in (cand.get("sources") or []) if str(s).strip()]
-                if not sources:
-                    sources = [f"session:{cand.get('session_id')}#{c.get('msg_id')}" for c in (cand.get("evidence_citations") or []) if isinstance(c, dict)]
+                sources = [
+                    str(s).strip()
+                    for s in (cand.get("sources") or [])
+                    if str(s).strip() and not str(s).strip().startswith("session:")
+                ]
+                claims = [str(cand.get("generalized_lesson") or "").strip()] if str(cand.get("generalized_lesson") or "").strip() else []
+                cites = [c for c in (cand.get("evidence_citations") or []) if isinstance(c, dict)]
+                bindings = [
+                    {"claim": str(c.get("claim") or ""), "source": sources[0], "msg_id": c.get("msg_id"), "part_id": c.get("part_id")}
+                    for c in cites
+                    if sources and c.get("claim")
+                ]
                 register_research_note(
                     self.data_dir,
                     topic=str(cand.get("session_title") or cand.get("candidate_id") or "research"),
                     cue=str(cand.get("cue") or ""),
-                    sources=sources or [str(cand.get("admitted_path") or "")],
-                    verified_claims=[str(cand.get("generalized_lesson") or "")],
+                    sources=sources,
+                    verified_claims=claims,
                     applicability_conditions=list(cand.get("applicability_conditions") or []),
                     uncertainty=list(cand.get("ephemeral_observations") or []),
                     version=f"{cand.get('version', 1)}.0.0",
+                    claim_bindings=bindings,
+                    verified_by_model=bool(cand.get("knowledge_verified")),
+                    trace_binding={
+                        "session_id": cand.get("session_id"),
+                        "candidate_id": cand.get("candidate_id"),
+                        "verified_source_revision": cand.get("verified_source_revision"),
+                    },
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            errors.append(f"research_sync:{type(exc).__name__}:{exc}")
+
         try:
             prov = cand.get("provenance") or {}
             tp = Path(str(prov.get("lossless_trace_path") or "")) if prov.get("lossless_trace_path") else None
             if tp and tp.is_file():
                 msgs = json.loads(tp.read_text(encoding="utf-8"))
-                written_py: dict[str, str] = {}
+                written_py: dict[str, dict[str, Any]] = {}
                 for m in msgs if isinstance(msgs, list) else []:
+                    mid = str((m.get("info") or {}).get("id") or "")
                     for p in m.get("parts") or []:
                         if p.get("type") != "tool":
                             continue
@@ -2277,28 +2298,76 @@ class AutoLearningStore:
                         if st.get("status") != "completed":
                             continue
                         inp = st.get("input") or {}
+                        meta = st.get("metadata") or {}
+                        pid = str(p.get("id") or st.get("callID") or "")
+                        cid = str(st.get("callID") or p.get("callID") or "")
                         if tool_n in ("write", "edit"):
                             fp = str(inp.get("filePath") or "")
                             if fp.endswith(".py") and "/scratch/" in fp.replace("\\", "/"):
-                                written_py[Path(fp).name] = fp
+                                content_txt = inp.get("content") if tool_n == "write" else None
+                                written_py[Path(fp).name] = {
+                                    "filePath": fp,
+                                    "executed_artifact_sha256": _sha256_text(content_txt) if isinstance(content_txt, str) else None,
+                                    "msg_id": mid,
+                                    "part_id": pid,
+                                }
                         elif tool_n in ("bash", "exec-rw", "exec-ro") and written_py:
                             cmd = str(inp.get("command") or "")
                             out = str(st.get("output") or "")
-                            if "Traceback" in out or "EXIT=1" in out or "SyntaxError" in out:
-                                continue
-                            for sname, sfp in list(written_py.items()):
-                                if sname in cmd and Path(sfp).is_file():
+                            stderr_txt = str(meta.get("stderr") or st.get("error") or "")
+                            exit_code = meta.get("exit") if "exit" in meta else st.get("exitCode")
+                            try:
+                                tokens = shlex.split(cmd)
+                            except Exception:
+                                tokens = cmd.split()
+                            # Reject compound shell chaining (&&, ||, ;, |) for automated test validation
+                            has_compound = any(op in tokens for op in ("&&", "||", ";", "|"))
+                            is_test_runner = bool(tokens) and (
+                                "pytest" in tokens[0]
+                                or any(t in ("-m", "pytest", "unittest") for t in tokens[:4])
+                            )
+                            m_pass = re.search(r"(\d+)\s+passed", out)
+                            m_fail = re.search(r"(\d+)\s+(?:failed|errors?)", out)
+                            m_ut = re.search(r"Ran\s+(\d+)\s+tests?.*?\nOK\b", out, flags=re.DOTALL)
+                            passed_cnt = int(m_pass.group(1)) if m_pass else (int(m_ut.group(1)) if m_ut else 0)
+                            failed_cnt = int(m_fail.group(1)) if m_fail else 0
+                            assertions_ok = (not has_compound) and is_test_runner and passed_cnt > 0 and failed_cnt == 0
+                            for sname, sinfo in list(written_py.items()):
+                                sfp = sinfo["filePath"]
+                                invoked = (not has_compound) and any(Path(tok).name == sname or sname == tok for tok in tokens)
+                                if invoked and Path(sfp).is_file():
+                                    exec_ok = isinstance(exit_code, int) and not isinstance(exit_code, bool) and exit_code == 0
                                     register_validated_script(
                                         self.data_dir,
                                         Path(sfp),
                                         cue=str(cand.get("cue") or sname),
                                         source_session_id=str(cand.get("session_id") or ""),
-                                        test_command=cmd[:200],
-                                        test_passed=True,
-                                        test_output_sha256=_sha256_text(out),
+                                        test_command=cmd,
+                                        test_passed=bool(exec_ok and assertions_ok),
+                                        test_output_sha256=_sha256_text(out + "\n" + stderr_txt),
+                                        exit_code=exit_code if isinstance(exit_code, int) and not isinstance(exit_code, bool) else None,
+                                        executed_artifact_sha256=sinfo.get("executed_artifact_sha256"),
+                                        raw_stdout=out,
+                                        raw_stderr=stderr_txt,
+                                        test_results={
+                                            "assertions_passed": assertions_ok,
+                                            "passed_count": passed_cnt,
+                                            "failed_count": failed_cnt,
+                                            "error_count": 0,
+                                            "is_test_runner": is_test_runner,
+                                        },
+                                        trace_binding={
+                                            "session_id": cand.get("session_id"),
+                                            "candidate_id": cand.get("candidate_id"),
+                                            "msg_id": mid,
+                                            "part_id": pid,
+                                            "call_id": cid,
+                                            "lossless_trace_sha256": prov.get("raw_trace_sha256"),
+                                        },
                                     )
-        except Exception:
-            pass
+        except Exception as exc:
+            errors.append(f"script_sync:{type(exc).__name__}:{exc}")
+        self.last_registry_sync_error = "; ".join(errors) if errors else None
 
     def audit_historical_recoverability(self) -> dict[str, Any]:
         """F01 read-only audit: inspect existing candidates for legacy truncation and trace recoverability without overwriting."""

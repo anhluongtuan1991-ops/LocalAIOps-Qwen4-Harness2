@@ -1224,6 +1224,7 @@ class Handler(BaseHTTPRequestHandler):
                 from runtime.knowledge_sync import discover_research_notes, discover_validated_scripts
                 summary["scripts_count"] = len(discover_validated_scripts(DEFAULT_DATA_DIR))
                 summary["research_notes_count"] = len(discover_research_notes(DEFAULT_DATA_DIR))
+                summary["last_registry_sync_error"] = getattr(AUTO_LEARNING_STORE, "last_registry_sync_error", None)
                 summary["contract_version"] = "v2.1"
                 self._send_json(200, {"ok": True, **summary})
             except Exception as exc:
@@ -1990,6 +1991,12 @@ class Handler(BaseHTTPRequestHandler):
                     test_command=str(body.get("test_command") or ""),
                     test_passed=bool(body.get("test_passed")),
                     test_output_sha256=str(body.get("test_output_sha256") or ""),
+                    exit_code=body.get("exit_code"),
+                    executed_artifact_sha256=body.get("executed_artifact_sha256"),
+                    raw_stdout=body.get("raw_stdout"),
+                    raw_stderr=body.get("raw_stderr"),
+                    test_results=body.get("test_results") if isinstance(body.get("test_results"), dict) else None,
+                    trace_binding=body.get("trace_binding") if isinstance(body.get("trace_binding"), dict) else None,
                 )
                 if res.get("ok"):
                     refresh_portal_agents_pointers(DEFAULT_DATA_DIR, auto_learning_store=AUTO_LEARNING_STORE)
@@ -2009,6 +2016,9 @@ class Handler(BaseHTTPRequestHandler):
                     uncertainty=list(body.get("uncertainty") or []),
                     freshness_ttl_days=int(body.get("freshness_ttl_days") or 30),
                     version=str(body.get("version") or "1.0.0"),
+                    claim_bindings=list(body.get("claim_bindings") or []),
+                    verified_by_model=bool(body.get("verified_by_model")),
+                    trace_binding=body.get("trace_binding") if isinstance(body.get("trace_binding"), dict) else None,
                 )
                 if res.get("ok"):
                     refresh_portal_agents_pointers(DEFAULT_DATA_DIR, auto_learning_store=AUTO_LEARNING_STORE)

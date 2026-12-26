@@ -8,9 +8,12 @@ import json
 import os
 import re
 import shutil
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+_REGISTRY_LOCK = threading.RLock()
 
 MANAGED_AGENTS_BEGIN = "<!-- BEGIN K3_KNOWLEDGE_POINTERS -->"
 MANAGED_AGENTS_END = "<!-- END K3_KNOWLEDGE_POINTERS -->"
@@ -297,6 +300,38 @@ def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
     tmp.replace(path)
 
 
+def _has_authoritative_script_evidence(entry: dict[str, Any], disk_sha: str | None) -> tuple[bool, str]:
+    """Verify F10 authoritative execution & test proof; never infer PASS from absence of error strings."""
+    if disk_sha is None:
+        return False, "MISSING"
+    ev = entry.get("test_evidence") or {}
+    exec_sha = str(ev.get("executed_artifact_sha256") or entry.get("sha256") or "").strip()
+    if not exec_sha or disk_sha != exec_sha or disk_sha != str(entry.get("sha256") or ""):
+        return False, "STALE_HASH_MISMATCH"
+    exit_code = ev.get("exit_code")
+    if isinstance(exit_code, bool) or not isinstance(exit_code, int) or exit_code != 0:
+        return False, "UNVERIFIED"
+    if not str(ev.get("test_command") or "").strip():
+        return False, "UNVERIFIED"
+    if ev.get("raw_stdout") is None and ev.get("raw_stderr") is None:
+        return False, "UNVERIFIED"
+    tr = ev.get("test_results") or {}
+    if not isinstance(tr, dict):
+        return False, "UNVERIFIED"
+    assertions_ok = bool(tr.get("assertions_passed")) or (
+        isinstance(tr.get("passed_count"), int)
+        and tr.get("passed_count", 0) > 0
+        and tr.get("failed_count", 0) == 0
+        and tr.get("error_count", 0) == 0
+    )
+    if not assertions_ok:
+        return False, "UNVERIFIED"
+    tb = ev.get("trace_binding") or {}
+    if not isinstance(tb, dict) or (not str(tb.get("session_id") or "").strip() and not tb.get("verified_by_runner")):
+        return False, "UNVERIFIED"
+    return True, "VALIDATED"
+
+
 def register_validated_script(
     data_dir: Path,
     script_path: Path,
@@ -308,63 +343,148 @@ def register_validated_script(
     test_command: str = "",
     test_passed: bool = False,
     test_output_sha256: str = "",
+    exit_code: int | None = None,
+    executed_artifact_sha256: str | None = None,
+    raw_stdout: str | None = None,
+    raw_stderr: str | None = None,
+    test_results: dict[str, Any] | None = None,
+    trace_binding: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """F03: Register a script with provenance, compatibility, version, and test evidence (auto_execute=False)."""
+    """F03/F10: Register a script with authoritative execution & test evidence (auto_execute=False)."""
     sp = Path(script_path)
     if not sp.is_file():
         return {"ok": False, "error": f"Script not found: {sp}"}
-    sha = _sha256_file(sp)
+    disk_sha = _sha256_file(sp)
+    exec_sha = (executed_artifact_sha256 or "").strip() or None
+    out_sha = test_output_sha256.strip()
+    if not out_sha and (raw_stdout is not None or raw_stderr is not None):
+        out_sha = _sha256_text((raw_stdout or "") + "\n" + (raw_stderr or ""))
     sid = f"scr_{hashlib.sha256(sp.name.encode('utf-8')).hexdigest()[:10]}"
-    reg_p = _scripts_registry_path(data_dir)
-    reg = json.loads(reg_p.read_text(encoding="utf-8")) if reg_p.is_file() else {"scripts": {}}
-    scripts = reg.setdefault("scripts", {})
-    status = "VALIDATED" if (test_passed and bool(test_command.strip()) and bool(test_output_sha256.strip())) else "UNVERIFIED"
-    entry = {
+    tb = dict(trace_binding or {})
+    if source_session_id and not tb.get("session_id"):
+        tb["session_id"] = source_session_id
+    entry: dict[str, Any] = {
         "script_id": sid,
         "name": sp.name,
         "path": sp.as_posix(),
-        "sha256": sha,
+        "sha256": exec_sha or disk_sha,
+        "disk_sha256_at_register": disk_sha,
         "version": version,
         "cue": cue.strip(),
         "compatibility": compatibility or ["python>=3.10"],
         "provenance": {"source_session_id": source_session_id, "registered_at": _now_iso()},
         "test_evidence": {
-            "passed": bool(test_passed),
+            "passed": False,
+            "exit_code": exit_code,
             "test_command": test_command.strip(),
-            "output_sha256": test_output_sha256.strip(),
-            "verified_at": _now_iso() if test_passed else None,
+            "executed_artifact_sha256": exec_sha,
+            "output_sha256": out_sha,
+            "raw_stdout": raw_stdout,
+            "raw_stderr": raw_stderr,
+            "test_results": test_results or {},
+            "trace_binding": tb,
+            "verified_at": None,
         },
-        "status": status,
+        "status": "UNVERIFIED",
         "auto_execute": False,
+        "audit_history": [],
     }
-    scripts[sid] = entry
-    _atomic_write_json(reg_p, reg)
+    ok_auth, auth_status = _has_authoritative_script_evidence(entry, disk_sha)
+    if test_passed and ok_auth:
+        entry["status"] = "VALIDATED"
+        entry["test_evidence"]["passed"] = True
+        entry["test_evidence"]["verified_at"] = _now_iso()
+    else:
+        entry["status"] = "STALE_HASH_MISMATCH" if auth_status == "STALE_HASH_MISMATCH" else "UNVERIFIED"
+        entry["audit_history"].append(
+            {
+                "at": _now_iso(),
+                "action": "registered_unverified",
+                "reason": auth_status if test_passed else "test_passed_false_or_missing_assertions",
+            }
+        )
+    with _REGISTRY_LOCK:
+        reg_p = _scripts_registry_path(data_dir)
+        reg = json.loads(reg_p.read_text(encoding="utf-8")) if reg_p.is_file() else {"scripts": {}}
+        scripts = reg.setdefault("scripts", {})
+        if sid in scripts and isinstance(scripts[sid].get("audit_history"), list):
+            entry["audit_history"] = scripts[sid]["audit_history"] + entry["audit_history"]
+        scripts[sid] = entry
+        _atomic_write_json(reg_p, reg)
     return {"ok": True, "script": entry}
 
 
 def discover_validated_scripts(data_dir: Path) -> list[dict[str, Any]]:
-    """F03: Return registered scripts with live hash freshness check (STALE if file changed after validation)."""
+    """F03/F10: Return registered scripts with live hash freshness AND authoritative proof check."""
     reg_p = _scripts_registry_path(data_dir)
     if not reg_p.is_file():
         return []
-    try:
-        reg = json.loads(reg_p.read_text(encoding="utf-8")) or {}
-    except Exception:
-        return []
+    with _REGISTRY_LOCK:
+        try:
+            reg = json.loads(reg_p.read_text(encoding="utf-8")) or {}
+        except Exception:
+            return []
     out: list[dict[str, Any]] = []
     for entry in (reg.get("scripts") or {}).values():
         if not isinstance(entry, dict):
             continue
         p = Path(str(entry.get("path") or ""))
         cur_sha = _sha256_file(p) if p.is_file() else None
-        eff_status = entry.get("status", "UNVERIFIED")
-        if cur_sha is None:
-            eff_status = "MISSING"
-        elif cur_sha != entry.get("sha256"):
-            eff_status = "STALE_HASH_MISMATCH"
+        ok_auth, auth_status = _has_authoritative_script_evidence(entry, cur_sha)
+        eff_status = "VALIDATED" if (entry.get("status") == "VALIDATED" and ok_auth) else auth_status
         out.append({**entry, "effective_status": eff_status, "disk_sha256": cur_sha})
     out.sort(key=lambda x: (0 if x["effective_status"] == "VALIDATED" else 1, str(x.get("name") or "")))
     return out
+
+
+def audit_and_downgrade_registries(data_dir: Path) -> dict[str, Any]:
+    """Non-destructively audit scripts & research registries; downgrade unsupported VALIDATED/VERIFIED entries with audit_history."""
+    downgraded_scripts: list[str] = []
+    downgraded_research: list[str] = []
+    with _REGISTRY_LOCK:
+        sp = _scripts_registry_path(data_dir)
+        if sp.is_file():
+            reg = json.loads(sp.read_text(encoding="utf-8")) or {}
+            changed = False
+            for sid, entry in (reg.get("scripts") or {}).items():
+                if not isinstance(entry, dict):
+                    continue
+                p = Path(str(entry.get("path") or ""))
+                cur_sha = _sha256_file(p) if p.is_file() else None
+                ok_auth, auth_status = _has_authoritative_script_evidence(entry, cur_sha)
+                if entry.get("status") == "VALIDATED" and not ok_auth:
+                    entry["status"] = "STALE_HASH_MISMATCH" if auth_status == "STALE_HASH_MISMATCH" else "UNVERIFIED"
+                    entry.setdefault("test_evidence", {})["passed"] = False
+                    entry.setdefault("audit_history", []).append(
+                        {"at": _now_iso(), "action": "downgraded", "reason": f"missing_authoritative_proof:{auth_status}"}
+                    )
+                    downgraded_scripts.append(sid)
+                    changed = True
+            if changed:
+                _atomic_write_json(sp, reg)
+
+        rp = _research_registry_path(data_dir)
+        if rp.is_file():
+            reg_r = json.loads(rp.read_text(encoding="utf-8")) or {}
+            changed_r = False
+            for rid, entry in (reg_r.get("notes") or {}).items():
+                if not isinstance(entry, dict):
+                    continue
+                has_real_sources = bool(entry.get("sources")) and not all(
+                    str(s).startswith("session:") for s in (entry.get("sources") or [])
+                )
+                has_claims = bool(entry.get("verified_claims"))
+                has_bindings = bool(entry.get("claim_bindings")) and bool(entry.get("verified_by_model"))
+                if entry.get("verification_status", "VERIFIED") == "VERIFIED" and not (has_real_sources and has_claims and has_bindings):
+                    entry["verification_status"] = "UNVERIFIED"
+                    entry.setdefault("audit_history", []).append(
+                        {"at": _now_iso(), "action": "downgraded", "reason": "missing_source_or_claim_binding"}
+                    )
+                    downgraded_research.append(rid)
+                    changed_r = True
+            if changed_r:
+                _atomic_write_json(rp, reg_r)
+    return {"ok": True, "downgraded_scripts": downgraded_scripts, "downgraded_research": downgraded_research}
 
 
 def register_research_note(
@@ -379,8 +499,17 @@ def register_research_note(
     freshness_ttl_days: int = 30,
     version: str = "1.0.0",
     verified_at: str | None = None,
+    claim_bindings: list[dict[str, Any]] | None = None,
+    verified_by_model: bool = False,
+    trace_binding: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """F05: Persist structured research artifact with sources, verified claims, uncertainty, and freshness TTL."""
+    """F05: Persist structured research artifact with real source/claim bindings and freshness TTL."""
+    clean_sources = [str(s).strip() for s in (sources or []) if str(s).strip() and not str(s).strip().startswith("session:")]
+    clean_claims = [str(c).strip() for c in (verified_claims or []) if str(c).strip()]
+    bindings = [b for b in (claim_bindings or []) if isinstance(b, dict) and b.get("claim") and b.get("source")]
+    is_verified = bool(verified_by_model and clean_sources and clean_claims and bindings)
+    ver_status = "VERIFIED" if is_verified else "UNVERIFIED"
+
     rid = f"res_{hashlib.sha256(topic.strip().encode('utf-8')).hexdigest()[:10]}"
     notes_dir = data_dir / "harness_library" / "aiops" / "research"
     notes_dir.mkdir(parents=True, exist_ok=True)
@@ -390,14 +519,15 @@ def register_research_note(
         f"# Research Note — {topic.strip()} (`{rid}` v{version})",
         "",
         f"- **Cue:** {cue.strip()}",
+        f"- **Verification Status:** `{ver_status}`",
         f"- **Verified At:** `{v_at}` (TTL: {freshness_ttl_days}d)",
         f"- **Applicability:** {'; '.join(applicability_conditions)}",
         "",
         "## Sources",
-        *[f"- {s}" for s in sources],
+        *([f"- {s}" for s in clean_sources] if clean_sources else ["- None"]),
         "",
-        "## Verified Claims",
-        *[f"- {c}" for c in verified_claims],
+        "## Claims",
+        *([f"- {c}" for c in clean_claims] if clean_claims else ["- None"]),
         "",
         "## Uncertainty / Caveats",
         *([f"- {u}" for u in uncertainty] if uncertainty else ["- None recorded"]),
@@ -409,14 +539,16 @@ def register_research_note(
     tmp.replace(note_path)
     sha = hashlib.sha256(md_bytes).hexdigest()
 
-    reg_p = _research_registry_path(data_dir)
-    reg = json.loads(reg_p.read_text(encoding="utf-8")) if reg_p.is_file() else {"notes": {}}
     entry = {
         "research_id": rid,
         "topic": topic.strip(),
         "cue": cue.strip(),
-        "sources": sources,
-        "verified_claims": verified_claims,
+        "sources": clean_sources,
+        "verified_claims": clean_claims,
+        "claim_bindings": bindings,
+        "verified_by_model": bool(verified_by_model),
+        "verification_status": ver_status,
+        "trace_binding": trace_binding or {},
         "applicability_conditions": applicability_conditions,
         "uncertainty": uncertainty or [],
         "freshness_ttl_days": int(freshness_ttl_days),
@@ -424,21 +556,29 @@ def register_research_note(
         "version": version,
         "artifact_path": note_path.as_posix(),
         "sha256": sha,
+        "audit_history": [],
     }
-    reg.setdefault("notes", {})[rid] = entry
-    _atomic_write_json(reg_p, reg)
+    with _REGISTRY_LOCK:
+        reg_p = _research_registry_path(data_dir)
+        reg = json.loads(reg_p.read_text(encoding="utf-8")) if reg_p.is_file() else {"notes": {}}
+        notes = reg.setdefault("notes", {})
+        if rid in notes and isinstance(notes[rid].get("audit_history"), list):
+            entry["audit_history"] = notes[rid]["audit_history"]
+        notes[rid] = entry
+        _atomic_write_json(reg_p, reg)
     return {"ok": True, "research": entry}
 
 
 def discover_research_notes(data_dir: Path, *, now_ts: float | None = None) -> list[dict[str, Any]]:
-    """F05: Return research notes with live freshness status (FRESH vs NEEDS_REVALIDATION)."""
+    """F05: Return research notes with live freshness and verification status."""
     reg_p = _research_registry_path(data_dir)
     if not reg_p.is_file():
         return []
-    try:
-        reg = json.loads(reg_p.read_text(encoding="utf-8")) or {}
-    except Exception:
-        return []
+    with _REGISTRY_LOCK:
+        try:
+            reg = json.loads(reg_p.read_text(encoding="utf-8")) or {}
+        except Exception:
+            return []
     cur_ts = now_ts if now_ts is not None else datetime.now(timezone.utc).timestamp()
     out: list[dict[str, Any]] = []
     for entry in (reg.get("notes") or {}).values():
@@ -452,8 +592,10 @@ def discover_research_notes(data_dir: Path, *, now_ts: float | None = None) -> l
                 freshness = "FRESH"
         except Exception:
             freshness = "NEEDS_REVALIDATION"
-        out.append({**entry, "freshness_status": freshness})
-    out.sort(key=lambda x: (0 if x["freshness_status"] == "FRESH" else 1, str(x.get("research_id") or "")))
+        ver_st = str(entry.get("verification_status") or "UNVERIFIED")
+        eff_st = freshness if ver_st == "VERIFIED" else "UNVERIFIED"
+        out.append({**entry, "freshness_status": freshness, "effective_status": eff_st})
+    out.sort(key=lambda x: (0 if x["effective_status"] == "FRESH" else 1, str(x.get("research_id") or "")))
     return out
 
 
