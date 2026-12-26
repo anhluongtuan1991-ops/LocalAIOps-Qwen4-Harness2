@@ -2176,6 +2176,102 @@ def test_integrity_archived_by_provenance_and_compact_agents(tmp_path):
     assert len(merged.encode("utf-8")) < 4096
 
 
+def test_qa_6d580b0_integrity_portal_materialize_and_eval_config(tmp_path):
+    """Reproduce 3 QA findings at 6d580b0: eval missing artifact, eval in operational INDEX, legacy portal_live compaction, and eval opencode.json sync."""
+    import hashlib
+    import uuid
+    from runtime import web_server
+    from runtime.knowledge_sync import _verify_experience_library, materialize_knowledge
+
+    rnd = uuid.uuid4().hex[:8]
+    lib = tmp_path / "harness_library" / "aiops"
+    (lib / "harnesses").mkdir(parents=True, exist_ok=True)
+    (lib / "INDEX.md").write_text("# Library\n\n", encoding="utf-8")
+
+    # 1a. ADMITTED evaluation candidate with expected SHA but NO artifact anywhere MUST NOT return MATCH!
+    ev_miss_cid = f"ev_miss_{rnd}"
+    store = AutoLearningStore(tmp_path, auto_admit=True)
+    st = store._load()
+    st["candidates"][ev_miss_cid] = {
+        "candidate_id": ev_miss_cid,
+        "admission_status": "ADMITTED",
+        "lifecycle_state": "ADMITTED",
+        "stale_flag": False,
+        "provenance_scope": "evaluation",
+        "evaluation_scope": f"s_{rnd}",
+        "verified_artifact_sha256": "a" * 64,
+    }
+    store._save(st)
+    r_miss = _verify_experience_library(tmp_path, None, auto_learning_store=store)
+    assert r_miss["status"] != "MATCH", f"Missing eval artifact returned MATCH: {r_miss}"
+    assert r_miss["missing_files"], f"Expected missing_files for {ev_miss_cid}: {r_miss}"
+
+    # 1b. ADMITTED evaluation candidate appearing in operational INDEX.md MUST return MISMATCH!
+    ev_leak_cid = f"ev_leak_{rnd}"
+    ev_leak_dir = lib / "harnesses" / ev_leak_cid
+    ev_leak_dir.mkdir(parents=True, exist_ok=True)
+    ev_leak_bytes = b"# Eval leaked into operational INDEX\n"
+    (ev_leak_dir / "EXPERIENCE.md").write_bytes(ev_leak_bytes)
+    ev_leak_sha = hashlib.sha256(ev_leak_bytes).hexdigest()
+    (lib / "INDEX.md").write_text(f"# Library\n\n## `harnesses/{ev_leak_cid}/`\n- harness: `harnesses/{ev_leak_cid}/EXPERIENCE.md`\n", encoding="utf-8")
+    st["candidates"] = {
+        ev_leak_cid: {
+            "candidate_id": ev_leak_cid,
+            "admission_status": "ADMITTED",
+            "lifecycle_state": "ADMITTED",
+            "stale_flag": False,
+            "provenance_scope": "evaluation",
+            "evaluation_scope": f"s_{rnd}",
+            "verified_artifact_sha256": ev_leak_sha,
+        }
+    }
+    store._save(st)
+    r_leak = _verify_experience_library(tmp_path, None, auto_learning_store=store)
+    assert r_leak["status"] == "MISMATCH", f"Eval artifact in operational INDEX returned {r_leak['status']}: {r_leak}"
+    assert any("non_operational_in_operational_index" in x for x in r_leak["index_inconsistencies"])
+
+    # 2. materialize_knowledge on legacy non-empty portal_live compacts duplicate headers & full inventory dump,
+    #    updates build.prompt.md into opencode.json, preserves Owner facts, and is byte-idempotent!
+    repo_root = Path(__file__).resolve().parents[1]
+    ws = tmp_path / "portal_live"
+    ws.mkdir(parents=True, exist_ok=True)
+    legacy_inv = "# CONFIGURED INVENTORY\n" + "\n".join(f"- sys_{i}: host=10.0.0.{i} port=5432" for i in range(30))
+    legacy_agents = (
+        "## Owner Custom Section\nKeep this Owner fact untouched.\n\n---\n\n"
+        "# EXPERIENCE LIBRARY (ON-DEMAND)\nOld pointer\n\n---\n\n"
+        "# TEACHER CANDIDATE EXPERIENCES (ON-DEMAND, PROVENANCE=teacher_candidate)\nOld teacher\n\n---\n\n"
+        "# ON-DEMAND MEMORY MODULES\nOld memory\n\n---\n\n"
+        + legacy_inv
+    )
+    (ws / "AGENTS.md").write_text(legacy_agents, encoding="utf-8")
+    (ws / "opencode.json").write_text(json.dumps({"permission": {"bash": {"*": "allow"}}, "agent": {"build": {"prompt": "old"}}}), encoding="utf-8")
+
+    m1 = materialize_knowledge(repo_root=repo_root, target_data_dir=tmp_path, target_workspace=ws, dry_run=False)
+    assert m1["ok"] and m1["applied"]
+    agents_1 = (ws / "AGENTS.md").read_text(encoding="utf-8")
+    assert "Keep this Owner fact untouched." in agents_1
+    assert "# EXPERIENCE LIBRARY (ON-DEMAND)" not in agents_1
+    assert "10.0.0.29" not in agents_1  # full 30-system dump moved on-demand
+    assert "KNOWLEDGE SOURCES & ADMITTED EXPERIENCES (ON-DEMAND)" in agents_1
+
+    oc_1 = json.loads((ws / "opencode.json").read_text(encoding="utf-8"))
+    assert "trả lời trực tiếp" in oc_1["agent"]["build"]["prompt"]
+
+    # Second pass must be byte-identical
+    m2 = materialize_knowledge(repo_root=repo_root, target_data_dir=tmp_path, target_workspace=ws, dry_run=False)
+    assert m2["ok"] and (ws / "AGENTS.md").read_text(encoding="utf-8") == agents_1
+
+    # 3. _sync_eval_workspace_opencode_config keeps existing/resumed eval_ws in sync with portal_live without widening permissions
+    eval_ws = tmp_path / "eval_ws"
+    eval_ws.mkdir(parents=True, exist_ok=True)
+    (eval_ws / "opencode.json").write_text(json.dumps({"agent": {"build": {"prompt": "stale"}}, "permission": {"bash": {"*": "ask"}}}), encoding="utf-8")
+    web_server._sync_eval_workspace_opencode_config(eval_ws, ws)
+    ev_oc = json.loads((eval_ws / "opencode.json").read_text(encoding="utf-8"))
+    assert ev_oc["agent"]["build"]["prompt"] == oc_1["agent"]["build"]["prompt"]
+    assert ev_oc["permission"] == oc_1["permission"]
+
+
+
 
 
 

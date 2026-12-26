@@ -1600,9 +1600,7 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         eval_ws.mkdir(parents=True, exist_ok=True)
                     portal_oc_cfg = DEFAULT_DATA_DIR / "workspace" / "portal_live" / "opencode.json"
-                    eval_oc_cfg = eval_ws / "opencode.json"
-                    if portal_oc_cfg.is_file() and not eval_oc_cfg.is_file():
-                        eval_oc_cfg.write_bytes(portal_oc_cfg.read_bytes())
+                    _sync_eval_workspace_opencode_config(eval_ws, portal_oc_cfg)
                     if not (eval_ws / "AGENTS.md").is_file():
                         portal_agents = DEFAULT_DATA_DIR / "workspace" / "portal_live" / "AGENTS.md"
                         (eval_ws / "AGENTS.md").write_text(
@@ -2415,6 +2413,33 @@ def _set_watcher_progress(**kwargs: Any) -> None:
 
 
 _WATCHER_STATE_LOCK = threading.RLock()
+
+
+def _sync_eval_workspace_opencode_config(eval_ws: Path, portal_oc_cfg: Path) -> None:
+    """Ensure evaluation workspace opencode.json matches portal_live provider, agent.build.prompt, experimental, and permission policy without widening access."""
+    if portal_oc_cfg.is_dir():
+        portal_oc_cfg = portal_oc_cfg / "opencode.json"
+    if not portal_oc_cfg.is_file():
+        return
+    src_cfg = json.loads(portal_oc_cfg.read_text(encoding="utf-8"))
+    if not isinstance(src_cfg, dict):
+        return
+    eval_oc_cfg = eval_ws / "opencode.json"
+    if not eval_oc_cfg.is_file():
+        dst_cfg = {}
+    else:
+        dst_cfg = json.loads(eval_oc_cfg.read_text(encoding="utf-8"))
+        if not isinstance(dst_cfg, dict):
+            dst_cfg = {}
+    for k in ("$schema", "provider", "experimental", "permission"):
+        if k in src_cfg:
+            dst_cfg[k] = src_cfg[k]
+    src_build = (src_cfg.get("agent") or {}).get("build")
+    if isinstance(src_build, dict):
+        dst_cfg.setdefault("agent", {})["build"] = dict(src_build)
+    tmp = eval_oc_cfg.with_name(f".opencode.json.tmp.{os.getpid()}.{threading.get_ident()}")
+    tmp.write_text(json.dumps(dst_cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp.replace(eval_oc_cfg)
 
 
 def _watcher_state_path() -> Path:

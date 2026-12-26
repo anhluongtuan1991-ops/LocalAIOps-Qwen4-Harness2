@@ -792,6 +792,22 @@ def _refresh_agents_prompt_and_memory(
             or s.startswith("Phân biệt biên thực thi:")
         ):
             out_sections.append(clean_tg)
+        elif (
+            s.startswith("# EXPERIENCE LIBRARY (ON-DEMAND)")
+            or s.startswith("# TEACHER CANDIDATE EXPERIENCES (ON-DEMAND")
+            or s.startswith("# ON-DEMAND MEMORY MODULES")
+        ):
+            # Deduplicated: canonical pointers are emitted once in K3_KNOWLEDGE_POINTERS
+            continue
+        elif s.startswith("# CONFIGURED INVENTORY\n"):
+            # Move full system/endpoint dump to on-demand runtime.inventory CLI
+            out_sections.append(
+                "# CONFIGURED INVENTORY (ON-DEMAND)\n"
+                "Danh mục hệ thống nội bộ được tra cứu theo nhu cầu (on-demand):\n"
+                "- Liệt kê / chi tiết endpoint: `python3 -m runtime.inventory list|get|test|exec`\n"
+                "- Đọc SQL an toàn (SELECT/CTE/DMV, không popup): `db_read(endpoint_id, sql)` hoặc `python3 -m runtime.inventory exec-ro <endpoint_id> \"<SQL>\"`\n"
+                "- Ghi/DDL SQL (cần Owner duyệt): `python3 -m runtime.inventory exec-rw <endpoint_id> \"<SQL>\"`"
+            )
         else:
             out_sections.append(sec)
     return "\n\n---\n\n".join(out_sections)
@@ -1784,17 +1800,35 @@ def _verify_experience_library(
                 if not is_op_prov:
                     if cand_eid:
                         archived_by_provenance_ids.add(cand_eid)
-                        exp_sha = c.get("verified_artifact_sha256") or c.get("admitted_sha256")
-                        if exp_sha and cand_eid in disk_artifacts:
-                            actual_art_sha = _sha256_file(disk_artifacts[cand_eid])
-                            if actual_art_sha != exp_sha:
-                                mismatched_files.append(
-                                    {
-                                        "path": f"harnesses/{cand_eid}/EXPERIENCE.md",
-                                        "expected_sha256": exp_sha,
-                                        "actual_sha256": actual_art_sha,
-                                    }
-                                )
+                        ev_scope = validate_evaluation_scope(c.get("evaluation_scope"))
+                        cand_paths: list[Path] = []
+                        if ev_scope:
+                            cand_paths.append(lib_root / "eval_harnesses" / ev_scope / cand_eid / "EXPERIENCE.md")
+                        if c.get("admitted_path"):
+                            cand_paths.append(Path(str(c["admitted_path"])))
+                        if cand_eid in disk_artifacts:
+                            cand_paths.append(disk_artifacts[cand_eid])
+                        found_art = next((p for p in cand_paths if p.is_file()), None)
+                        if found_art is None:
+                            rel_missing = (
+                                f"eval_harnesses/{ev_scope}/{cand_eid}/EXPERIENCE.md"
+                                if ev_scope
+                                else f"harnesses/{cand_eid}/EXPERIENCE.md"
+                            )
+                            missing_files.append(rel_missing)
+                            index_inconsistencies.append(f"admitted_missing_artifact:{cand_eid}")
+                        else:
+                            exp_sha = c.get("verified_artifact_sha256") or c.get("admitted_sha256")
+                            if exp_sha:
+                                actual_art_sha = _sha256_file(found_art)
+                                if actual_art_sha != exp_sha:
+                                    mismatched_files.append(
+                                        {
+                                            "path": found_art.as_posix(),
+                                            "expected_sha256": exp_sha,
+                                            "actual_sha256": actual_art_sha,
+                                        }
+                                    )
                     continue
                 if cand_eid:
                     admitted_ids.add(cand_eid)
@@ -1868,6 +1902,19 @@ def _verify_experience_library(
                         "sha256": art_sha,
                         "bytes": art_bytes,
                         "in_index": False,
+                        "status": "MISMATCH",
+                    }
+                )
+                continue
+            if eid in archived_by_provenance_ids or eid in stale_or_rejected_ids:
+                index_inconsistencies.append(f"non_operational_in_operational_index:{eid}")
+                entries.append(
+                    {
+                        "id": eid,
+                        "path": f"harnesses/{eid}/EXPERIENCE.md",
+                        "sha256": art_sha,
+                        "bytes": art_bytes,
+                        "in_index": True,
                         "status": "MISMATCH",
                     }
                 )
