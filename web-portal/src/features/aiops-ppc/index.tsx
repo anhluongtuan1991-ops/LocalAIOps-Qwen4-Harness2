@@ -396,32 +396,60 @@ export function resolveSkillsDiscoveryDisplay(data: {
   } | null
 } | null | undefined): {
   text: string
-  state: 'measured' | 'measured_zero' | 'stale' | 'unknown' | 'unavailable'
+  state: 'measured' | 'measured_zero' | 'stale' | 'unknown' | 'unavailable' | 'mismatch'
 } {
   if (!data?.skills && !data?.integrity?.skills) {
     return { text: 'Không khả dụng', state: 'unavailable' }
   }
   const rd = data.skills?.runtime_discovery
+  const intStatus = data.integrity?.skills?.status?.toUpperCase()
+  const intCount = data.integrity?.skills?.runtime_discovered_count
+
+  if (rd?.status === 'unavailable') {
+    return { text: 'Không khả dụng', state: 'unavailable' }
+  }
+  if (rd?.status === 'unknown') {
+    return { text: 'Chưa đo (UNKNOWN)', state: 'unknown' }
+  }
+  if (rd?.status === 'stale') {
+    const staleCount =
+      typeof rd.count === 'number'
+        ? rd.count
+        : typeof data.skills?.discovered_count === 'number'
+          ? data.skills.discovered_count
+          : null
+    return {
+      text: staleCount !== null ? `${staleCount} (dữ liệu cũ)` : 'Dữ liệu cũ (STALE)',
+      state: 'stale',
+    }
+  }
+  if (intStatus === 'MISMATCH') {
+    const mismatchCount =
+      typeof rd?.count === 'number'
+        ? rd.count
+        : typeof intCount === 'number'
+          ? intCount
+          : null
+    return {
+      text:
+        mismatchCount !== null
+          ? `${mismatchCount} (lệch đối soát)`
+          : 'Lệch đối soát (MISMATCH)',
+      state: 'mismatch',
+    }
+  }
   if (rd?.status === 'measured' && typeof rd.count === 'number') {
     return rd.count === 0
       ? { text: '0 (đã đo)', state: 'measured_zero' }
       : { text: String(rd.count), state: 'measured' }
   }
-  const intCount = data.integrity?.skills?.runtime_discovered_count
-  if (
-    typeof intCount === 'number' &&
-    data.integrity?.skills?.status &&
-    data.integrity.skills.status !== 'UNKNOWN'
-  ) {
+  if (typeof intCount === 'number' && intStatus === 'MATCH') {
     return intCount === 0
       ? { text: '0 (đã đo)', state: 'measured_zero' }
       : { text: String(intCount), state: 'measured' }
   }
   if (typeof data.skills?.discovered_count === 'number') {
     return { text: `${data.skills.discovered_count} (dữ liệu cũ)`, state: 'stale' }
-  }
-  if (rd?.status === 'unknown') {
-    return { text: 'Chưa đo (UNKNOWN)', state: 'unknown' }
   }
   return { text: 'Không khả dụng', state: 'unavailable' }
 }

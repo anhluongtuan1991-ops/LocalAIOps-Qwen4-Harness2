@@ -73,4 +73,61 @@ describe('AiopsFilesPage V3 same-name different-content grouping', () => {
     await expect.element(screen.getByText('ses_111')).toBeVisible()
     await expect.element(screen.getByText('ses_222')).toBeVisible()
   })
+
+  it('marks missing SHA-256 as unknown content identity instead of distinct content', async () => {
+    vi.spyOn(fileLibraryApi, 'listFiles').mockResolvedValue({
+      contract_version: 'v1',
+      core_contract_ready: true,
+      is_mock: false,
+      items: [
+        {
+          id: 'file_nohash_1',
+          session_id: 'ses_1',
+          session_title: 'Session 1',
+          message_id: null,
+          filename: 'nohash.log',
+          mime_type: 'text/plain',
+          extension: '.log',
+          size_bytes: 50,
+          sha256: null,
+          direction: 'input',
+          source: 'owner_upload',
+          status: 'ready',
+          created_at: '2026-12-26T01:00:00Z',
+          preview_kind: 'text',
+        },
+        {
+          id: 'file_nohash_2',
+          session_id: 'ses_2',
+          session_title: 'Session 2',
+          message_id: null,
+          filename: 'nohash.log',
+          mime_type: 'text/plain',
+          extension: '.log',
+          size_bytes: 50,
+          sha256: '',
+          direction: 'input',
+          source: 'owner_upload',
+          status: 'ready',
+          created_at: '2026-12-26T02:00:00Z',
+          preview_kind: 'text',
+        },
+      ],
+    })
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <SidebarProvider>
+          <AiopsFilesPage />
+        </SidebarProvider>
+      </QueryClientProvider>
+    )
+
+    await expect.element(screen.getByText('×2')).toBeVisible()
+    await expect
+      .element(screen.getByText('Chưa xác định nội dung (thiếu SHA-256)'))
+      .toBeVisible()
+    expect(screen.container.textContent).not.toContain('nội dung khác nhau')
+  })
 })

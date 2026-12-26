@@ -121,7 +121,8 @@ export function AiopsFilesPage() {
         key: item.id,
         item,
         records: [item],
-        distinctHashes: 1,
+        distinctHashes: item.sha256?.trim() ? 1 : 0,
+        missingHashCount: item.sha256?.trim() ? 0 : 1,
       }))
     }
     const grouped = new Map<
@@ -141,13 +142,21 @@ export function AiopsFilesPage() {
       }
     }
     return Array.from(grouped.values()).map((g) => {
-      const hashes = new Set(g.records.map((r) => r.sha256 || r.id))
+      const knownHashes = new Set(
+        g.records
+          .map((r) => r.sha256?.trim())
+          .filter((h): h is string => Boolean(h))
+      )
+      const missingHashCount = g.records.filter(
+        (r) => !r.sha256?.trim()
+      ).length
       return {
         ...g,
         records: [...g.records].sort((a, b) =>
           b.created_at.localeCompare(a.created_at)
         ),
-        distinctHashes: hashes.size,
+        distinctHashes: knownHashes.size,
+        missingHashCount,
       }
     })
   }, [filtered, groupDuplicates])
@@ -322,7 +331,7 @@ export function AiopsFilesPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {displayedItems.map(({ key, item, records, distinctHashes }) => {
+                {displayedItems.map(({ key, item, records, distinctHashes, missingHashCount }) => {
                   const dupCount = records.length
                   const isExpanded = Boolean(expandedGroups[key])
                   return (
@@ -346,6 +355,14 @@ export function AiopsFilesPage() {
                                     className='border-amber-200 bg-amber-50 px-1.5 py-0 text-[10px] text-amber-800'
                                   >
                                     {distinctHashes} nội dung khác nhau
+                                  </Badge>
+                                )}
+                                {missingHashCount > 0 && (
+                                  <Badge
+                                    variant='outline'
+                                    className='border-slate-200 bg-slate-50 px-1.5 py-0 font-sans text-[10px] text-slate-600'
+                                  >
+                                    Chưa xác định nội dung (thiếu SHA-256)
                                   </Badge>
                                 )}
                                 <button

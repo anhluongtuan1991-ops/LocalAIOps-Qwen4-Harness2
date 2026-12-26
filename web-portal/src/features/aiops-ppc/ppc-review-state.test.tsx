@@ -412,7 +412,7 @@ describe('AiopsPpcPage K4-FINAL-CLOSURE component gates', () => {
     await expect.element(screen.getByText('nginx-diagnostics', { exact: true })).not.toBeInTheDocument()
   })
 
-  it('resolveSkillsDiscoveryDisplay distinguishes measured zero, measured data, unknown, stale, and unavailable', () => {
+  it('resolveSkillsDiscoveryDisplay distinguishes measured zero, measured data, unknown, stale, mismatch, and unavailable', () => {
     expect(
       resolveSkillsDiscoveryDisplay({
         skills: { runtime_discovery: { status: 'measured', count: 0 } },
@@ -427,9 +427,22 @@ describe('AiopsPpcPage K4-FINAL-CLOSURE component gates', () => {
 
     expect(
       resolveSkillsDiscoveryDisplay({
-        skills: { runtime_discovery: { status: 'unknown', count: null } },
+        skills: { runtime_discovery: { status: 'unknown', count: null }, discovered_count: 10 },
       })
     ).toEqual({ text: 'Chưa đo (UNKNOWN)', state: 'unknown' })
+
+    expect(
+      resolveSkillsDiscoveryDisplay({
+        skills: { runtime_discovery: { status: 'unavailable' }, discovered_count: 10 },
+      })
+    ).toEqual({ text: 'Không khả dụng', state: 'unavailable' })
+
+    expect(
+      resolveSkillsDiscoveryDisplay({
+        skills: { runtime_discovery: { status: 'measured', count: 21 } },
+        integrity: { skills: { status: 'MISMATCH', runtime_discovered_count: 21 } },
+      })
+    ).toEqual({ text: '21 (lệch đối soát)', state: 'mismatch' })
 
     expect(
       resolveSkillsDiscoveryDisplay({

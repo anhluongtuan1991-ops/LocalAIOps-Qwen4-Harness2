@@ -124,6 +124,180 @@ const SLASH_COMMANDS = [
   { cmd: '/skill', desc: 'Tra cứu kỹ năng vận hành phù hợp' },
 ]
 
+export interface AiStateBadgeInput {
+  isMock?: boolean
+  activePermissionsCount: number
+  activeQuestionsCount: number
+  serverSessionStatus?: string
+  isStreaming: boolean
+  isSessionBusyOnServer: boolean
+  runStateType?: string
+  messageOrderLength: number
+  lastMsg?: {
+    info?: {
+      role?: string
+      finish?: string
+      error?: unknown
+      time?: { completed?: number }
+    }
+    parts?: Array<{
+      type: string
+      text?: string
+      state?: { status?: string }
+    }>
+  }
+}
+
+export function resolveAiStateBadge(
+  input: AiStateBadgeInput
+): { label: string; className: string } | null {
+  const {
+    isMock = false,
+    activePermissionsCount,
+    activeQuestionsCount,
+    serverSessionStatus,
+    isStreaming,
+    isSessionBusyOnServer,
+    runStateType,
+    messageOrderLength,
+    lastMsg,
+  } = input
+
+  if (activePermissionsCount > 0) {
+    return {
+      label: 'Chờ phê duyệt',
+      className: 'border-amber-200 bg-amber-50 text-amber-800',
+    }
+  }
+  if (activeQuestionsCount > 0) {
+    return {
+      label: 'Chờ trả lời câu hỏi',
+      className: 'border-blue-200 bg-blue-50 text-blue-700',
+    }
+  }
+  if (serverSessionStatus === 'retry') {
+    return {
+      label: 'Đang thử lại (Retry)',
+      className: 'border-amber-200 bg-amber-50 text-amber-800',
+    }
+  }
+  if (isStreaming || isSessionBusyOnServer) {
+    const parts = lastMsg?.parts ?? []
+    const hasRunningTool = parts.some(
+      (p) =>
+        p.type === 'tool' &&
+        (p.state?.status === 'running' || p.state?.status === 'pending')
+    )
+    if (hasRunningTool) {
+      return {
+        label: 'Đang thực thi công cụ',
+        className: 'border-sky-200 bg-sky-50 text-sky-700',
+      }
+    }
+    const hasReasoning = parts.some((p) => p.type === 'reasoning')
+    const hasText = parts.some((p) => p.type === 'text' && (p.text ?? '').trim())
+    if (hasReasoning && !hasText) {
+      return {
+        label: 'Đang suy luận',
+        className: 'border-violet-200 bg-violet-50 text-violet-700',
+      }
+    }
+    return {
+      label: 'Đang phản hồi',
+      className: 'border-sky-200 bg-sky-50 text-sky-700',
+    }
+  }
+  if (
+    lastMsg?.info?.role === 'assistant' &&
+    lastMsg.info.error &&
+    typeof lastMsg.info.error === 'object' &&
+    (lastMsg.info.error as { name?: string }).name === 'MessageAbortedError'
+  ) {
+    return {
+      label: 'Đã dừng (Aborted)',
+      className: 'border-slate-200 bg-slate-100 text-slate-700',
+    }
+  }
+  if (
+    runStateType === 'error' ||
+    (lastMsg?.info?.role === 'assistant' && Boolean(lastMsg.info.error))
+  ) {
+    return {
+      label: 'Lỗi runtime',
+      className: 'border-rose-200 bg-rose-50 text-rose-700',
+    }
+  }
+  if (messageOrderLength > 0) {
+    if (isMock) {
+      return {
+        label: 'Hoàn tất',
+        className: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+      }
+    }
+    if (lastMsg?.info?.role !== 'assistant') {
+      return {
+        label: 'Chưa rõ (UNKNOWN)',
+        className: 'border-slate-200 bg-slate-100 text-slate-600',
+      }
+    }
+    const assistantInfo = lastMsg.info
+    if (!assistantInfo.time?.completed) {
+      return {
+        label: 'Chưa rõ (UNKNOWN)',
+        className: 'border-slate-200 bg-slate-100 text-slate-600',
+      }
+    }
+    if (assistantInfo.finish === 'length') {
+      return {
+        label: 'Chưa hoàn thành (length)',
+        className: 'border-amber-200 bg-amber-50 text-amber-800',
+      }
+    }
+    const parts = lastMsg.parts ?? []
+    let lastToolIdx = -1
+    let lastTextIdx = -1
+    for (let i = 0; i < parts.length; i += 1) {
+      const p = parts[i]
+      if (p.type === 'tool') {
+        lastToolIdx = i
+      } else if (p.type === 'text' && (p.text ?? '').trim().length > 0) {
+        lastTextIdx = i
+      }
+    }
+    // Preamble text before tool calls without a final text report after the last tool is NOT completed.
+    if (
+      assistantInfo.finish === 'tool-calls' ||
+      (lastToolIdx >= 0 && lastTextIdx < lastToolIdx)
+    ) {
+      return {
+        label: 'Đã chạy công cụ (chưa có báo cáo cuối)',
+        className: 'border-amber-200 bg-amber-50 text-amber-800',
+      }
+    }
+    if (lastTextIdx === -1) {
+      return {
+        label: 'Chưa rõ (UNKNOWN)',
+        className: 'border-slate-200 bg-slate-100 text-slate-600',
+      }
+    }
+    if (
+      assistantInfo.finish &&
+      assistantInfo.finish !== 'stop' &&
+      assistantInfo.finish !== 'end_turn'
+    ) {
+      return {
+        label: 'Chưa rõ (UNKNOWN)',
+        className: 'border-slate-200 bg-slate-100 text-slate-600',
+      }
+    }
+    return {
+      label: 'Hoàn tất',
+      className: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+    }
+  }
+  return null
+}
+
 export function AiopsChatPage() {
   const aui = useAui()
   const isRunning = useAuiState((s) => s.thread.isRunning)
@@ -645,111 +819,22 @@ export function AiopsChatPage() {
   }, [activeSessionId, allQuestions, polledQuestions])
 
   const aiStateBadge = useMemo(() => {
-    if (activeSessionPermissions.length > 0) {
-      return {
-        label: 'Chờ phê duyệt',
-        className: 'border-amber-200 bg-amber-50 text-amber-800',
-      }
-    }
-    if (activeSessionQuestions.length > 0) {
-      return {
-        label: 'Chờ trả lời câu hỏi',
-        className: 'border-blue-200 bg-blue-50 text-blue-700',
-      }
-    }
+    const lastId = threadState.messageOrder[threadState.messageOrder.length - 1]
+    const lastMsg = lastId ? threadState.messagesById[lastId] : undefined
     const serverSessionStatus = activeSessionId
       ? sessionStatusMap?.[activeSessionId]?.type
       : undefined
-    if (serverSessionStatus === 'retry') {
-      return {
-        label: 'Đang thử lại (Retry)',
-        className: 'border-amber-200 bg-amber-50 text-amber-800',
-      }
-    }
-    const lastId = threadState.messageOrder[threadState.messageOrder.length - 1]
-    const lastMsg = lastId ? threadState.messagesById[lastId] : undefined
-    if (isStreaming || isSessionBusyOnServer) {
-      const parts = lastMsg?.parts ?? []
-      const hasRunningTool = parts.some(
-        (p) =>
-          p.type === 'tool' &&
-          (p.state?.status === 'running' || p.state?.status === 'pending')
-      )
-      if (hasRunningTool) {
-        return {
-          label: 'Đang thực thi công cụ',
-          className: 'border-sky-200 bg-sky-50 text-sky-700',
-        }
-      }
-      const hasReasoning = parts.some((p) => p.type === 'reasoning')
-      const hasText = parts.some((p) => p.type === 'text' && p.text.trim())
-      if (hasReasoning && !hasText) {
-        return {
-          label: 'Đang suy luận',
-          className: 'border-violet-200 bg-violet-50 text-violet-700',
-        }
-      }
-      return {
-        label: 'Đang phản hồi',
-        className: 'border-sky-200 bg-sky-50 text-sky-700',
-      }
-    }
-    if (
-      lastMsg?.info?.role === 'assistant' &&
-      lastMsg.info.error &&
-      typeof lastMsg.info.error === 'object' &&
-      (lastMsg.info.error as { name?: string }).name === 'MessageAbortedError'
-    ) {
-      return {
-        label: 'Đã dừng (Aborted)',
-        className: 'border-slate-200 bg-slate-100 text-slate-700',
-      }
-    }
-    if (
-      threadState.runState.type === 'error' ||
-      (lastMsg?.info?.role === 'assistant' && Boolean(lastMsg.info.error))
-    ) {
-      return {
-        label: 'Lỗi',
-        className: 'border-rose-200 bg-rose-50 text-rose-700',
-      }
-    }
-    if (threadState.messageOrder.length > 0) {
-      const assistantInfo =
-        lastMsg?.info?.role === 'assistant'
-          ? (lastMsg.info as { finish?: string; time?: { completed?: number } })
-          : null
-      const isAssistantCompleted =
-        IS_ROUND_A_MOCK || Boolean(assistantInfo?.time?.completed)
-      if (isAssistantCompleted) {
-        if (!IS_ROUND_A_MOCK && assistantInfo?.finish === 'length') {
-          return {
-            label: 'Chưa hoàn thành (length)',
-            className: 'border-amber-200 bg-amber-50 text-amber-800',
-          }
-        }
-        const hasFinalText =
-          IS_ROUND_A_MOCK ||
-          (lastMsg?.parts ?? []).some(
-            (p) => p.type === 'text' && p.text.trim().length > 0
-          )
-        if (!hasFinalText) {
-          return {
-            label: 'Đã chạy công cụ (chưa có báo cáo cuối)',
-            className: 'border-amber-200 bg-amber-50 text-amber-800',
-          }
-        }
-        return {
-          label: 'Hoàn tất',
-          className: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-        }
-      }
-      return {
-        label: 'Chưa rõ (UNKNOWN)',
-        className: 'border-slate-200 bg-slate-100 text-slate-600',
-      }
-    }
-    return null
+    return resolveAiStateBadge({
+      isMock: IS_ROUND_A_MOCK,
+      activePermissionsCount: activeSessionPermissions.length,
+      activeQuestionsCount: activeSessionQuestions.length,
+      serverSessionStatus,
+      isStreaming,
+      isSessionBusyOnServer,
+      runStateType: threadState.runState.type,
+      messageOrderLength: threadState.messageOrder.length,
+      lastMsg: lastMsg as AiStateBadgeInput['lastMsg'],
+    })
   }, [
     activeSessionId,
     activeSessionPermissions.length,

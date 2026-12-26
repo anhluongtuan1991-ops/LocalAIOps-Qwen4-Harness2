@@ -28,11 +28,9 @@ import { AppTitle } from './app-title'
 import { sidebarData } from './data/sidebar-data'
 import { NavGroup } from './nav-group'
 
-function isSmokeSessionTitle(title?: string | null): boolean {
+function matchesLegacyTestNameHeuristic(title?: string | null): boolean {
   if (!title) return false
-  return /^(PROD_E2E_|FP2_|AL_|V[2345][_-]|_Smoke|.*(FP2_|AL_ONCE|AL_REJECT|REJECT_PROOF|ONCE_V[56]|REJECT_V6|CONCURRENT_S[123]|qa_v[56]_attach))/.test(
-    title
-  )
+  return /^(PROD_E2E_|FP2_|AL_|V[2345][_-]|_Smoke)/.test(title.trim())
 }
 
 function SidebarThreadItem({
@@ -55,8 +53,8 @@ function SidebarThreadItem({
   const isLegacyCwd =
     Boolean(dir) && Boolean(OPENCODE_DIRECTORY) && dir !== OPENCODE_DIRECTORY
 
-  const isSmoke = isSmokeSessionTitle(threadTitle)
-  if (hideSmoke && isSmoke) return null
+  const matchesHeuristic = matchesLegacyTestNameHeuristic(threadTitle)
+  if (hideSmoke && matchesHeuristic) return null
 
   return (
     <ThreadListItemPrimitive.Root className='group flex min-h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-slate-600 transition-colors hover:bg-slate-100/80 data-[active]:bg-slate-200/75 data-[active]:font-medium data-[active]:text-slate-900'>
@@ -68,14 +66,6 @@ function SidebarThreadItem({
         <span className='block min-w-0 flex-1 truncate'>
           <ThreadListItemPrimitive.Title fallback='Phiên chưa đặt tên' />
         </span>
-        {isSmoke && (
-          <span
-            className='shrink-0 rounded border border-amber-200 bg-amber-50 px-1 py-0.5 text-[9px] font-normal text-amber-800'
-            title='Phiên kiểm thử Smoke / E2E'
-          >
-            Test
-          </span>
-        )}
         {isLegacyCwd && (
           <span
             className='shrink-0 rounded border border-slate-200 bg-slate-50 px-1 py-0.5 text-[9px] font-normal text-slate-500'
@@ -144,9 +134,9 @@ export function AppSidebar() {
                     ? 'border-amber-300 bg-amber-50 text-amber-900'
                     : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50'
                 }`}
-                title='Ẩn/hiện các phiên kiểm thử Smoke / E2E (không xóa dữ liệu)'
+                title='Bộ lọc heuristic tùy chọn theo tiền tố tên cũ (không phải phân loại nguồn gốc chính thức; mặc định hiển thị tất cả)'
               >
-                {hideSmokeSessions ? 'Hiện test' : 'Ẩn test'}
+                {hideSmokeSessions ? 'Hiện tất cả' : 'Lọc tên mẫu'}
               </button>
               <ThreadListPrimitive.New asChild>
               <Button

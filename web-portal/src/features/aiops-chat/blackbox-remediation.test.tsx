@@ -9,6 +9,7 @@ import {
 } from '@assistant-ui/react'
 import { adminApi } from '@/lib/admin-api'
 import { opencodeClient } from '@/lib/opencode-client'
+import { resolveAiStateBadge } from './index'
 
 const mockState = {
   sessionId: 'ses_A',
@@ -347,5 +348,139 @@ describe('BLACKBOX-20261223-UI Workstream A & B: OpenCodeInteractionsBar', () =>
     await expect
       .element(screen.getByText(/Internal compaction goal text/))
       .toBeVisible()
+  })
+
+  it('resolveAiStateBadge distinguishes preamble+tool-only stop, length, runtime error, pending permission/question, reasoning, running tool, and true completion', () => {
+    // 1. Preamble text BEFORE tool call without final text after tool -> NOT Hoàn tất
+    expect(
+      resolveAiStateBadge({
+        activePermissionsCount: 0,
+        activeQuestionsCount: 0,
+        isStreaming: false,
+        isSessionBusyOnServer: false,
+        messageOrderLength: 2,
+        lastMsg: {
+          info: { role: 'assistant', finish: 'stop', time: { completed: 1234 } },
+          parts: [
+            { type: 'text', text: 'Tôi sẽ kiểm tra hệ thống ngay.' },
+            { type: 'tool', state: { status: 'completed' } },
+          ],
+        },
+      })?.label
+    ).toBe('Đã chạy công cụ (chưa có báo cáo cuối)')
+
+    // 2. finish === 'tool-calls' even with text
+    expect(
+      resolveAiStateBadge({
+        activePermissionsCount: 0,
+        activeQuestionsCount: 0,
+        isStreaming: false,
+        isSessionBusyOnServer: false,
+        messageOrderLength: 2,
+        lastMsg: {
+          info: { role: 'assistant', finish: 'tool-calls', time: { completed: 1234 } },
+          parts: [{ type: 'text', text: 'Đang gọi...' }],
+        },
+      })?.label
+    ).toBe('Đã chạy công cụ (chưa có báo cáo cuối)')
+
+    // 3. True completion: final text AFTER tool call
+    expect(
+      resolveAiStateBadge({
+        activePermissionsCount: 0,
+        activeQuestionsCount: 0,
+        isStreaming: false,
+        isSessionBusyOnServer: false,
+        messageOrderLength: 2,
+        lastMsg: {
+          info: { role: 'assistant', finish: 'stop', time: { completed: 1234 } },
+          parts: [
+            { type: 'text', text: 'Đang kiểm tra...' },
+            { type: 'tool', state: { status: 'completed' } },
+            { type: 'text', text: 'Kết quả cuối cùng: hệ thống ổn định.' },
+          ],
+        },
+      })?.label
+    ).toBe('Hoàn tất')
+
+    // 4. Output truncated (length)
+    expect(
+      resolveAiStateBadge({
+        activePermissionsCount: 0,
+        activeQuestionsCount: 0,
+        isStreaming: false,
+        isSessionBusyOnServer: false,
+        messageOrderLength: 2,
+        lastMsg: {
+          info: { role: 'assistant', finish: 'length', time: { completed: 1234 } },
+          parts: [{ type: 'text', text: 'Báo cáo dở...' }],
+        },
+      })?.label
+    ).toBe('Chưa hoàn thành (length)')
+
+    // 5. Runtime error
+    expect(
+      resolveAiStateBadge({
+        activePermissionsCount: 0,
+        activeQuestionsCount: 0,
+        isStreaming: false,
+        isSessionBusyOnServer: false,
+        messageOrderLength: 2,
+        lastMsg: {
+          info: { role: 'assistant', error: { name: 'ProviderError' } },
+          parts: [],
+        },
+      })?.label
+    ).toBe('Lỗi runtime')
+
+    // 6. Pending permission & question
+    expect(
+      resolveAiStateBadge({
+        activePermissionsCount: 1,
+        activeQuestionsCount: 0,
+        isStreaming: false,
+        isSessionBusyOnServer: false,
+        messageOrderLength: 2,
+      })?.label
+    ).toBe('Chờ phê duyệt')
+
+    expect(
+      resolveAiStateBadge({
+        activePermissionsCount: 0,
+        activeQuestionsCount: 1,
+        isStreaming: false,
+        isSessionBusyOnServer: false,
+        messageOrderLength: 2,
+      })?.label
+    ).toBe('Chờ trả lời câu hỏi')
+
+    // 7. Streaming reasoning vs running tool
+    expect(
+      resolveAiStateBadge({
+        activePermissionsCount: 0,
+        activeQuestionsCount: 0,
+        isStreaming: true,
+        isSessionBusyOnServer: true,
+        messageOrderLength: 2,
+        lastMsg: {
+          info: { role: 'assistant' },
+          parts: [{ type: 'reasoning', text: 'Suy nghĩ...' }],
+        },
+      })?.label
+    ).toBe('Đang suy luận')
+
+    expect(
+      resolveAiStateBadge({
+        activePermissionsCount: 0,
+        activeQuestionsCount: 0,
+        isStreaming: true,
+        isSessionBusyOnServer: true,
+        messageOrderLength: 2,
+        lastMsg: {
+          info: { role: 'assistant' },
+          parts: [{ type: 'tool', state: { status: 'running' } }],
+        },
+      })?.label
+    ).toBe('Đang thực thi công cụ')
   })
 })

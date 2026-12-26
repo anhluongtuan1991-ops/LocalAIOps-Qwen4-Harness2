@@ -427,13 +427,21 @@ export function AiopsInventoryPage() {
     onError: (e: Error) => toast.error(e.message),
   })
 
-  const isSmokeName = (name?: string | null) =>
-    Boolean(name && /^(_Smoke|QA_E2E_)/i.test(name.trim()))
+  const isSmokeOrHeuristicEntry = (s: {
+    display_name?: string | null
+    provenance?: string | null
+    is_smoke_test?: boolean | null
+  }) => {
+    if (s.is_smoke_test === true || s.provenance === 'smoke_test') return true
+    return Boolean(
+      s.display_name && /^(_Smoke|QA_E2E_)/i.test(s.display_name.trim())
+    )
+  }
 
   const filteredSystems = useMemo(() => {
     const q = search.trim().toLowerCase()
     return (data?.systems ?? []).filter((s) => {
-      if (hideSmokeEntries && isSmokeName(s.display_name)) return false
+      if (hideSmokeEntries && isSmokeOrHeuristicEntry(s)) return false
       if (groupFilter !== 'all' && s.group_id !== groupFilter) return false
       if (!q) return true
       return (
@@ -562,9 +570,9 @@ export function AiopsInventoryPage() {
               variant={hideSmokeEntries ? 'secondary' : 'outline'}
               className='h-8 border-slate-200 text-xs'
               onClick={() => setHideSmokeEntries((v) => !v)}
-              title='Ẩn/hiện các mục kiểm thử _Smoke / QA_E2E (không xóa dữ liệu)'
+              title='Bộ lọc tùy chọn theo metadata nguồn gốc hoặc tiền tố tên cũ _Smoke / QA_E2E_ (mặc định hiển thị tất cả, không xóa dữ liệu)'
             >
-              {hideSmokeEntries ? 'Hiện mục Smoke/E2E' : 'Ẩn mục Smoke/E2E'}
+              {hideSmokeEntries ? 'Hiện tất cả mục' : 'Lọc mục tên mẫu'}
             </Button>
             <Button
               size='sm'
