@@ -1,0 +1,53 @@
+# Context & Knowledge Engineering — research candidate v1 (2026-12-26)
+
+STATUS: RESEARCH / CONTENT_PROPOSED. Chỉ nhánh nghiên cứu; **không phải phê duyệt triển khai**, không tự chạy sync, không tạo task production. Owner sẽ duyệt nội dung trước khi Agent Core tích hợp. Không chỉnh upstream Harness² (39/39), OpenCode, Strata, model, quyền, Teacher MCP hay database/learning state.
+
+Baseline Core: `46aca771d71e98b709fe637694568f0a3fa937fc` (release/k3-go-live). Evidence production: `2f6a6df1069994aa075a07d4237c138474216c81` (audit/production-prompt-skills-snapshot-20261226). OpenCode deployed snapshot SHA: `23fb5e0516c99ac04a1aa46c193efda2e1b9bb24`. Teacher gốc: INFRA `98429fbaeb0991f3e3815b72d98cb7b902309dc3`; SQL `b93a6fdcdf644945b58267a0b5139d805f5933a6`. Tất cả giữ nguyên trên nhánh gốc.
+
+## Nội dung đã soạn (payload)
+- **Context:** Prompt AIOps hoàn chỉnh, tool guidance UTF-8 rõ, build agent prompt thay thế default coding role và giới hạn 4 dòng. Memory luôn nạp chỉ giữ invariant, ghi nhớ Owner và con trỏ; chuyển snapshot facts cũ sang module on-demand nguyên văn. Native compaction instruction bổ sung được đề xuất riêng.
+- **Knowledge:** 3 Skills ưu tiên (nginx reverse proxy, SQL triage/waits, SQL execution plan/CE), giữ tên tool discovery, SKILL ngắn và REFERENCE chi tiết. Sửa ngưỡng/hypothesis tuyệt đối, phiên bản, wait/estimation/plan/observation semantics. Chỉ mục 34 candidate theo cơ chế, có đường dẫn từng hồ sơ; bảo toàn index gốc và nội dung hồ sơ, chú giải chuyển giao 2 case thất bại. Chưa sửa 19 Skills còn lại hoặc 34 case gốc.
+- **Điểm mới là chất lượng context, không thêm orchestrator/RAG engine/Vector DB**, không route bằng keyword hay regex, không bắt buộc gọi skill cho từng câu hỏi. Model quyết định tiếp cận nguồn, giả thuyết, công cụ và phương pháp. Teacher candidate vẫn tách khỏi Experience local được Automatic Learning admission.
+
+## Căn cứ kiểm tra source
+- [Snapshot loading flow](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/RUNTIME_LOADING_FLOW.md) và [Prompt inventory](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/PROMPT_INVENTORY.md): AGENTS.md, 22 skill descriptors, cue catalog, tool schemas luôn nạp; full Skill/Memory/Experience on-demand.
+- [AGENTS.md](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/portal_live/AGENTS.md#L40-L57): tool guidance bị mojibake, pointer và facts lịch sử; [tool guidance gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/tool_descriptions/tool_guidance.md).
+- [OpenCode system.ts](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/extra/opencode_sys/system.ts#L17-L34) trả DEFAULT cho Qwen. [default.txt](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/opencode_prompts/default.txt) hướng software engineering, ép <4 dòng, có yêu cầu lint/typecheck không luôn phù hợp AIOps. **Xác minh upstream đúng SHA**: [llm.ts:99–110](https://github.com/anomalyco/opencode/blob/23fb5e0516c99ac04a1aa46c193efda2e1b9bb24/packages/opencode/src/session/llm.ts#L99-L110) chọn input.agent.prompt thay vì provider fallback; [agent.ts:236–254](https://github.com/anomalyco/opencode/blob/23fb5e0516c99ac04a1aa46c193efda2e1b9bb24/packages/opencode/src/agent/agent.ts#L236-L254) lấy prompt từ config. Chưa xác minh live request sau đổi cấu hình.
+- [runtime/harness_adapter.py:83–122](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/46aca771d71e98b709fe637694568f0a3fa937fc/runtime/harness_adapter.py#L83-L122) sinh AGENTS từ always-on files, library pointer, inventory. [runtime/knowledge_sync.py:480–538](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/46aca771d71e98b709fe637694568f0a3fa937fc/runtime/knowledge_sync.py#L480-L538) materialize từ K1 arms, reconcile LTM hai chiều và quản lý block; không thay AGENTS sinh tự động bằng file tĩnh.
+- [compaction.ts:179–215](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/opencode_prompts/compaction.ts#L179-L215) có plugin hook native; payload chỉ là nội dung bổ sung context cho summary mặc định, không yêu cầu thay thuật toán prune/compaction.
+- [ACE](https://arxiv.org/abs/2510.04618) gợi ý cập nhật tri thức theo module có phản hồi thay vì viết đè mất chi tiết; [Anthropic context engineering](https://www.anthropic.com/research/effective-context-engineering-for-ai-agents) gợi ý just-in-time retrieval và compaction. Đây là cơ sở phương pháp, không phải bằng chứng hiệu quả trên Qwen4. Các dẫn nguồn hãng nằm trong REFERENCE của từng Skill. Nginx version 1.29.7 đổi default keepalive; SQL DMV đơn vị, Query Store và Actual/Estimated plan đã đối chiếu tài liệu chính thức.
+
+## Đo thay đổi nội dung (UTF-8 bytes, không phải tokens)
+| Nội dung | Snapshot | Candidate |
+|---|---:|---:|
+| opencode/build.prompt.md | 8661 | 1984 |
+| systemprompt.md | 2282 | 3291 |
+| LongTermMEMORY.md | 3298 | 1369 |
+| tool_descriptions/tool_guidance.md | 984 | 1115 |
+| skills/nginx-reverse-proxy-diagnostics/SKILL.md | 8282 | 3143 |
+| skills/sqlserver-triage-and-wait-stats/SKILL.md | 8831 | 2988 |
+| skills/sqlserver-execution-plan-and-ce/SKILL.md | 9464 | 3352 |
+| Tổng 4 thành phần always-on được đề xuất thay | 15225 | 7759 |
+| Tổng 3 SKILL.md khi được chọn | 26577 | 9483 |
+
+Không đồng nghĩa toàn bộ request nhỏ hơn theo đúng tỷ lệ này; inventory, schemas, lịch sử, cue catalog và tool results giữ nguyên; companion references chỉ đọc khi cần. Tính token/latency bằng provider usage của cùng model và task sau khi được phép thử. Không giảm reasoning, context window hay token output.
+
+## Bàn giao Agent Core (chỉ sau Owner duyệt)
+Dùng đúng commit chứa candidate và đối chiếu source/runtime mới, không tự suy diễn lại nội dung. Các path dưới `payload/` là **nội dung ứng viên**, không phải active files. Chỉ áp đúng delta đã duyệt; không chạy lại full import để vô tình ghi đè tri thức mới.
+
+| Payload | Đích/điều kiện tích hợp |
+|---|---|
+| `harness_active/systemprompt.md`, `tool_descriptions/tool_guidance.md` | Cập nhật nguồn runtime có thẩm quyền, bảo lưu `{env_summary}` và guardrails. Đồng bộ portal_live và tái tạo phần AGENTS do adapter sinh, giữ nội dung Owner/inventory/managed block. Không edit AGENTS snapshot hoặc ghi đè các sửa đổi mới. |
+| `opencode/build.prompt.md`, `agent-config-fragment.json` | Merge riêng `agent.build.prompt` vào config nguồn hiện có, steps=120 giữ nguyên. Fragment chứa literal prompt; giữ toàn bộ quyền/model/options. Xác nhận request đúng Qwen không còn provider DEFAULT, vẫn có AGENTS, native tools, skill descriptors và quyền. Không chỉnh upstream. Nếu request thực tế không dùng build hoặc config override không có hiệu lực, báo bằng chứng và chờ xác nhận thay vì đổi routing. |
+| `harness_active/LongTermMEMORY.md`, `memory/workspace_observations_20261226.md` | Migration có đối soát: backup cả active/live, lưu nguyên văn facts baseline và mọi facts/Owner notes phát sinh, chỉ chuyển facts lịch sử đã xác định sang on-demand, giữ ghi nhớ Owner và các mục còn phù hợp; không ghi đè live bằng file mẫu. Reconcile 2 chiều hiện có là cơ chế bảo toàn, không tự xóa historical lines; phải thực hiện migration lossless và kiểm tra source/runtime hashes sau khi được duyệt. |
+| `memory/always_on_compact_LTM.md` | Đây là addendum **nguồn** `knowledge/k1_isolated/arms/arm2_memory_only/memory/always_on_compact_LTM.md` (không copy như module runtime dư thừa). Giữ đúng marker `## K1/K3 Compact Knowledge Invariants` trong LTM cuối, tránh ghép trùng. |
+| `harness_active/skills/<name>/{SKILL.md,REFERENCE.md}` | 3 tên Skill đang có; áp trong normalized copy `knowledge/k1_isolated/skills/<name>/`, và materializer source `knowledge/k1_isolated/arms/arm1_skills_only/.opencode/skills/<name>/` sau khi đối chiếu hashes. Đồng bộ active và portal_live/.opencode/skills. Bảo toàn skill gốc tại Git SHA; companion nằm cạnh Skill, kiểm tra native read đúng base path. Giữ đủ 22 SKILL.md, không tạo skill mới/alias/hardcode. |
+| `knowledge_teacher/candidate_experiences/{INDEX.md,INDEX.original.md,transfer_notes.md}` | Áp vào normalized và arm3 source tương ứng, rồi materialize teacher candidate; giữ 34 EXP gốc và provenance. Hai chú giải research_annotation không được auto-admit như tự học. Kiểm tra mọi relative link và read access từ model. Không kích hoạt Teacher MCP. |
+| `opencode/compaction-context.md` | Optional riêng cho lượt đánh giá sau: append context vào native hook experimental.session.compacting (không thay default prompt/algorithm/prune/threshold). Chỉ nếu Owner duyệt thêm phần wiring; xác minh replay sau compaction và dữ liệu gốc vẫn truy xuất được. |
+
+Không thay đổi Learning policy, không ghi Experience local hoặc ép truy xuất. Nếu candidate/source diverged so với manifest, dừng phần xung đột và trình Owner/research. Đồng bộ nội dung được duyệt và cập nhật hash/manifest liên quan bằng cơ chế hiện có; không giả mạo K1 evidence cũ. Giữ snapshot audit không thay đổi. Không tạo staging mặc định; thử nghiệm có phạm vi được Owner duyệt, không chạm dữ liệu ngoài Lab.
+
+**Kiểm chứng sau khi có phê duyệt:** so sánh baseline vs context-only vs context+knowledge trên nhiệm vụ mới chưa được dùng để biên soạn (giữ Qwen4/Strata/Harness²/config và quyền như nhau); đo đúng RCA, bằng chứng, khả năng tự chọn nguồn và vận dụng, lỗi lặp, tính đúng kết quả, provider tokens/time. Không chấm việc gọi Skill bằng số lần gọi, không nhét test answer vào prompt. Dùng trace raw để chứng minh case thực sự đọc/ứng dụng, hoặc không cần truy xuất khi đơn giản. Kiểm tra nhiệm vụ dài và giữ evidence sau compaction nếu phần optional được chấp nhận. Giữ quyền, 22 Skills, 34 Teacher case, 39/39 upstream và toàn bộ Experience local. Không có runtime A/B hay LIVE_VERIFIED trong đợt nghiên cứu này.
+
+## Phạm vi còn lại
+Đây là lượt cải tiến có chiều sâu 3 Skills và 2 transfer notes; toàn bộ 34 cue được tổ chức lại từ index gốc, chưa đọc/đánh giá hết 34 hồ sơ. Những Skill/Memory chuyên môn khác giữ nguyên, cần xử lý tiếp từng nhóm theo lỗi/độ ưu tiên thực tế. Không có kết luận Qwen4 thông minh hơn trước khi thử nghiệm.
