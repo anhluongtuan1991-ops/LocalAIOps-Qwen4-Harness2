@@ -478,6 +478,16 @@ def test_f03_and_f05_script_and_research_lifecycles_and_reconciliation(tmp_path:
     scr_txt = "print('ok')\n"
     scr.write_bytes(scr_txt.encode("utf-8"))
     scr_sha = _sha256(scr_txt.encode("utf-8"))
+    cas_p = tmp_path / "auto_learning" / "cas_blobs" / scr_sha[:2] / f"{scr_sha}.blob"
+    cas_p.parent.mkdir(parents=True, exist_ok=True)
+    cas_p.write_bytes(scr_txt.encode("utf-8"))
+    es_p = tmp_path / "auto_learning" / "exec_snapshots" / "ses_s1_call_1.json"
+    es_p.parent.mkdir(parents=True, exist_ok=True)
+    es_p.write_text(json.dumps({
+        "session_id": "ses_s1", "call_id": "call_1", "command": "pytest tests/test_haproxy.py",
+        "exit_code": 0, "tool_output_sha256": _sha256(b"2 passed in 0.12s\n"),
+        "artifacts": [{"filePath": scr.as_posix(), "executed_artifact_sha256": scr_sha, "cas_blob_path": str(cas_p)}],
+    }), encoding="utf-8")
     reg_s = register_validated_script(
         tmp_path,
         scr,
@@ -493,7 +503,7 @@ def test_f03_and_f05_script_and_research_lifecycles_and_reconciliation(tmp_path:
         raw_stdout="2 passed in 0.12s\n",
         raw_stderr="",
         test_results={"model_verified": True, "assertions_passed": True, "passed_count": 2, "failed_count": 0, "error_count": 0},
-        trace_binding={"session_id": "ses_s1", "msg_id": "m1", "part_id": "p1", "call_id": "call_1"},
+        trace_binding={"session_id": "ses_s1", "msg_id": "m1", "part_id": "p1", "call_id": "call_1", "exec_snapshot_path": str(es_p), "cas_blob_path": str(cas_p)},
     )
     assert reg_s["ok"] is True
     assert reg_s["script"]["auto_execute"] is False
@@ -761,13 +771,16 @@ def test_f10_authoritative_script_and_research_validation_and_downgrade(tmp_path
         sid = f"ses_{rel_path.replace('/', '_')}"
         cid = "c2"
         if with_exec_snap:
+            cas_p = tmp_path / "auto_learning" / "cas_blobs" / sha[:2] / f"{sha}.blob"
+            cas_p.parent.mkdir(parents=True, exist_ok=True)
+            cas_p.write_bytes(content.encode("utf-8"))
             snap = {
                 "session_id": sid,
                 "call_id": cid,
                 "command": cmd,
                 "exit_code": exit_code,
                 "tool_output_sha256": _sha256(out.encode("utf-8")),
-                "artifacts": [{"filePath": sp.as_posix(), "pre_sha256": sha, "post_sha256": sha, "executed_artifact_sha256": sha}],
+                "artifacts": [{"filePath": sp.as_posix(), "pre_sha256": sha, "post_sha256": sha, "executed_artifact_sha256": sha, "cas_blob_path": str(cas_p)}],
             }
             (tmp_path / "auto_learning" / "exec_snapshots" / f"{sid}_{cid}.json").write_text(json.dumps(snap), encoding="utf-8")
         tp = tmp_path / "auto_learning" / "traces" / f"trace_{rel_path.replace('/', '_')}.json"
@@ -983,5 +996,88 @@ def test_watcher_mixed_recovery_required_and_backoff_never_reports_100_or_idle(t
         assert prog["failed_count"] >= 1
         assert prog["retry_count"] >= 1
         assert durable["sessions"]["ses_fail"]["status"] != "completed"
+    finally:
+        srv.shutdown()
+
+
+def test_durable_admission_and_registry_sync_stage_recovery(tmp_path: Path, monkeypatch):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+    from runtime import web_server
+
+    ws = tmp_path / "workspace" / "portal_live"
+    ws.mkdir(parents=True, exist_ok=True)
+    (ws / "AGENTS.md").write_text("# Portal\n", encoding="utf-8")
+    (tmp_path / "harness_library" / "aiops" / "harnesses").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "harness_library" / "aiops" / "INDEX.md").write_text("# Library\n\n", encoding="utf-8")
+    msgs = [
+        {"info": {"id": "msg_1", "role": "assistant"}, "parts": [{"id": "part_1", "type": "tool", "tool": "webfetch", "state": {"status": "completed", "input": {"url": "https://postgresql.org/docs/16/wal"}, "output": "Maximum time between automatic WAL checkpoints."}}]},
+        {"info": {"id": "msg_2", "role": "assistant", "finish": "stop"}, "parts": [{"id": "part_2", "type": "text", "text": "Done."}]},
+    ]
+    flags = {"fail_admit": True, "fail_reg": True, "reflect_calls": 0}
+
+    class MockOC(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path.startswith("/session/status"):
+                self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
+            elif "/message" in self.path:
+                self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(msgs).encode("utf-8"))
+            elif self.path.startswith("/session?"):
+                self.send_response(200); self.end_headers()
+                self.wfile.write(json.dumps([{"id": "ses_adm", "title": "AdmitFail", "time": {"updated": 200}}, {"id": "ses_reg", "title": "RegFail", "time": {"updated": 100}}]).encode("utf-8"))
+            else:
+                self.send_error(404)
+        def log_message(self, *args): pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), MockOC)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        def caller(messages):
+            sys_txt = messages[0]["content"]
+            if "should_learn" in sys_txt:
+                flags["reflect_calls"] += 1
+                return {"content": json.dumps({"should_learn": True, "title": "PG16", "category": "verified_research", "cue": "pg16 wal", "applicability_conditions": ["PG16"], "generalized_lesson": "WAL caps checkpoints.", "sources": ["https://postgresql.org/docs/16/wal"], "verified_claims": ["WAL caps checkpoints."], "evidence_citations": [{"msg_id": "msg_1", "part_id": "part_1", "claim": "Observed", "verified_by_output": True}], "semantic_relation": "unique", "target_id": None}), "finish_reason": "stop", "request_id": f"r_{flags['reflect_calls']}"}
+            if "research verification engine" in sys_txt:
+                if flags["fail_reg"]:
+                    raise TimeoutError("timed out")
+                return {"content": json.dumps({"research_verified": True, "claim_bindings": [{"claim": "WAL caps checkpoints.", "source": "https://postgresql.org/docs/16/wal", "msg_id": "msg_1", "part_id": "part_1", "supported": True, "evidence_excerpt": "Maximum time between automatic WAL checkpoints."}], "contradictions": [], "uncertainty": []}), "finish_reason": "stop", "request_id": "r_res"}
+            return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "unsupported_claims": []}), "finish_reason": "stop", "request_id": "r_ver"}
+
+        store = AutoLearningStore(tmp_path, model_caller=caller, auto_admit=True)
+        orig_review = store.review_candidate
+
+        def flaky_review(cid, **kw):
+            if flags["fail_admit"] and "ses_adm" in str(store.get_candidate(cid).get("session_id")):
+                return {"ok": False, "error_code": "TIMEOUT", "error": "timed out"}
+            return orig_review(cid, **kw)
+
+        store.review_candidate = flaky_review
+        monkeypatch.setattr(web_server, "DEFAULT_DATA_DIR", tmp_path)
+        monkeypatch.setattr(web_server, "AUTO_LEARNING_STORE", store)
+        web_server.LEARNING_PER_SESSION_ERRORS.clear()
+        web_server.LEARNING_FAILED_SESSION_REVS.clear()
+        durable = web_server._load_durable_watcher_state()
+
+        # Cycle 1: ses_adm fails admission, ses_reg fails registry_sync -> neither marked completed, not idle/100%
+        st1 = web_server._run_watcher_cycle(f"http://127.0.0.1:{port}", "portal_live", durable, [], max_transient_retries=2, slot_status_fn=lambda: {"status": "measured", "running": 0, "queued": 0})
+        assert st1 in ("all_backoff", "partial_pending")
+        assert durable["sessions"]["ses_adm"]["status"] == "transient_backoff"
+        assert durable["sessions"]["ses_adm"]["last_stage"] == "admission"
+        assert durable["sessions"]["ses_reg"]["status"] == "transient_backoff"
+        assert durable["sessions"]["ses_reg"]["last_stage"] == "registry_sync"
+        reflect_after_c1 = flags["reflect_calls"]
+
+        # Cycle 2: fix failures & expire backoff -> resumes admission & registry_sync WITHOUT re-running reflection!
+        flags["fail_admit"] = False
+        flags["fail_reg"] = False
+        durable["sessions"]["ses_adm"]["next_retry_at"] = 0.0
+        durable["sessions"]["ses_reg"]["next_retry_at"] = 0.0
+        st2 = web_server._run_watcher_cycle(f"http://127.0.0.1:{port}", "portal_live", durable, [], max_transient_retries=2, slot_status_fn=lambda: {"status": "measured", "running": 0, "queued": 0})
+        assert st2 == "idle"
+        assert flags["reflect_calls"] == reflect_after_c1
+        assert durable["sessions"]["ses_adm"]["status"] == "completed"
+        assert durable["sessions"]["ses_reg"]["status"] == "completed"
+        assert len(store.list_candidates()) == 2
     finally:
         srv.shutdown()

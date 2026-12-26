@@ -1991,6 +1991,8 @@ class Handler(BaseHTTPRequestHandler):
                 srv_out_sha = ""
                 sid_tb = str(caller_tb.get("session_id") or "").strip()
                 cid_tb = str(caller_tb.get("call_id") or "").strip()
+                cas_bp = None
+                es_path_str = ""
                 if sid_tb and cid_tb:
                     es_path = DEFAULT_DATA_DIR / "auto_learning" / "exec_snapshots" / f"{sid_tb}_{cid_tb}.json"
                     if es_path.is_file():
@@ -1999,6 +2001,7 @@ class Handler(BaseHTTPRequestHandler):
                             srv_cmd = str(es_data.get("command") or "")
                             srv_exit = es_data.get("exit_code")
                             srv_out_sha = str(es_data.get("tool_output_sha256") or "")
+                            es_path_str = str(es_path)
                             for art in es_data.get("artifacts") or []:
                                 if isinstance(art, dict) and art.get("filePath"):
                                     a_p = Path(str(art["filePath"]))
@@ -2006,14 +2009,24 @@ class Handler(BaseHTTPRequestHandler):
                                     if a_norm == norm_sp:
                                         exec_sha = art.get("executed_artifact_sha256")
                                         cas_bp = art.get("cas_blob_path")
-                                        if exec_sha and (not cas_bp or (Path(str(cas_bp)).is_file() and hashlib.sha256(Path(str(cas_bp)).read_bytes()).hexdigest() == exec_sha)):
+                                        if exec_sha and isinstance(cas_bp, str) and Path(cas_bp).is_file() and hashlib.sha256(Path(cas_bp).read_bytes()).hexdigest() == exec_sha:
                                             snap_ok = True
                                         break
                 tr_res = {"model_verified": False, "assertions_passed": False, "failed_count": 0, "error_count": 0}
                 raw_out = str(body.get("raw_stdout") or "")
-                raw_err = str(body.get("raw_stderr") or "")
+                raw_err = ""  # Do not trust unbound caller stderr; exec_snapshot binds tool_output_sha256 to raw_out
                 out_matches_snap = bool(srv_out_sha) and hashlib.sha256(raw_out.encode("utf-8")).hexdigest() == srv_out_sha
-                if snap_ok and out_matches_snap and sp.is_file() and srv_exit == 0:
+                # Verify msg_id/part_id against exec_snapshot or authoritative session trace (never trust caller msg_id/part_id blindly)
+                mid_tb = str(caller_tb.get("msg_id") or "").strip()
+                pid_tb = str(caller_tb.get("part_id") or "").strip()
+                tb_verified = bool(snap_ok and mid_tb and pid_tb)
+                if tb_verified and es_path_str:
+                    es_d = json.loads(Path(es_path_str).read_text(encoding="utf-8"))
+                    if es_d.get("message_id") and es_d.get("message_id") != mid_tb:
+                        tb_verified = False
+                    if es_d.get("part_id") and es_d.get("part_id") != pid_tb:
+                        tb_verified = False
+                if tb_verified and out_matches_snap and sp.is_file() and srv_exit == 0:
                     tr_res = AUTO_LEARNING_STORE.model_verify_script_execution(
                         script_path=sp,
                         script_content=sp.read_text(encoding="utf-8", errors="replace"),
@@ -2038,7 +2051,7 @@ class Handler(BaseHTTPRequestHandler):
                     raw_stdout=raw_out if out_matches_snap else None,
                     raw_stderr=raw_err if out_matches_snap else None,
                     test_results=tr_res,
-                    trace_binding=caller_tb,
+                    trace_binding={**caller_tb, "exec_snapshot_path": es_path_str or None, "cas_blob_path": cas_bp},
                 )
                 if res.get("ok"):
                     refresh_portal_agents_pointers(DEFAULT_DATA_DIR, auto_learning_store=AUTO_LEARNING_STORE)
@@ -2326,8 +2339,11 @@ def _run_watcher_cycle(
                 deferred_cnt += 1
                 continue
             needs_ref = AUTO_LEARNING_STORE.needs_reflection(sid, msgs)
+            pending_post = None if needs_ref else AUTO_LEARNING_STORE.pending_post_reflection_stage(sid, msgs)
             if needs_ref:
                 pending_work.append((sid, stitle, msgs, trace_sha, "reflection"))
+            elif pending_post in ("admission", "registry_sync"):
+                pending_work.append((sid, stitle, msgs, trace_sha, pending_post))
             elif rec.get("status") in ("reflection_done", "requeued") and rec.get("trace_sha") == trace_sha:
                 start_st = "assessment" if (rec.get("status") == "reflection_done" or rec.get("last_stage") == "assessment") else "reflection"
                 pending_work.append((sid, stitle, msgs, trace_sha, start_st))
@@ -2397,7 +2413,12 @@ def _run_watcher_cycle(
                 )
                 rec_res = AUTO_LEARNING_STORE.record_from_session(sid, msgs, session_title=stitle)
                 outcome = str(rec_res.get("outcome") or ("no_learning" if rec_res.get("eligible") is False else ("admitted" if rec_res.get("ok") else "failed")))
+                if rec_res.get("registry_sync_pending") or rec_res.get("registry_sync_error") or outcome == "registry_sync_failed":
+                    cur_stage = "registry_sync"
+                    raise RuntimeError(f"registry_sync_failed: {rec_res.get('registry_sync_error') or rec_res.get('error')}")
                 if rec_res.get("ok") is False or outcome in ("recovery_required", "retry_pending", "failed", "admission_failed"):
+                    if outcome == "admission_failed":
+                        cur_stage = "admission"
                     err_msg = str(rec_res.get("error") or rec_res.get("reason") or outcome)
                     raise RuntimeError(f"reflection_{outcome}: {err_msg}")
                 if outcome == "no_learning":
@@ -2409,6 +2430,26 @@ def _run_watcher_cycle(
                     "status": "reflection_done",
                     "last_stage": "reflection",
                     "outcome": outcome,
+                    "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                }
+                _save_durable_watcher_state(durable)
+            elif start_stage in ("admission", "registry_sync"):
+                _set_watcher_progress(
+                    state=f"resuming_{start_stage}",
+                    current_session_id=sid,
+                    current_session_title=stitle,
+                    current_stage=start_stage,
+                    current_started_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                )
+                res_stage = AUTO_LEARNING_STORE.resume_pending_stage(sid)
+                if not res_stage.get("ok"):
+                    raise RuntimeError(f"resume_{start_stage}_failed: {res_stage.get('error') or res_stage.get('registry_sync_error') or res_stage.get('outcome')}")
+                success_cnt += 1
+                sess_meta[sid] = {
+                    "trace_sha": trace_sha,
+                    "status": "reflection_done",
+                    "last_stage": start_stage,
+                    "outcome": res_stage.get("outcome"),
                     "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 }
                 _save_durable_watcher_state(durable)

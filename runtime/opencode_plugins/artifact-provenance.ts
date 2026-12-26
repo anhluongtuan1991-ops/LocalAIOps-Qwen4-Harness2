@@ -208,6 +208,8 @@ export const ArtifactProvenancePlugin = async () => {
               filePath: fp,
               pre_sha256: pre.sha256,
               post_sha256: post.sha256,
+              hash_method: "pre_post_stat_cas",
+              execution_bytes_inferred_unchanged: verified,
               executed_artifact_sha256: verified ? pre.sha256 : null,
               cas_blob_path: verified ? pre.casBlobPath : null,
             }

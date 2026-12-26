@@ -1837,6 +1837,65 @@ class AutoLearningStore:
                 return True
             return False
 
+    def pending_post_reflection_stage(self, session_id: str, messages: list[dict[str, Any]]) -> str | None:
+        """Return 'admission' or 'registry_sync' if reflection already succeeded for this trace_sha but a later stage failed."""
+        if not messages:
+            return None
+        raw_sha = _sha256_text(json.dumps(messages, sort_keys=True, ensure_ascii=False))
+        with self._lock:
+            state = self._load()
+            prev = (state.get("reflected_sessions") or {}).get(session_id)
+            if not isinstance(prev, dict) or prev.get("raw_trace_sha256") != raw_sha:
+                return None
+            if prev.get("admission_pending"):
+                return "admission"
+            if prev.get("registry_sync_pending"):
+                return "registry_sync"
+            return None
+
+    def resume_pending_stage(self, session_id: str) -> dict[str, Any]:
+        """Resume pending admission or registry_sync for a session without re-running reflection."""
+        if self.recovery_required:
+            return {"ok": False, "outcome": "recovery_required", "error_code": "RECOVERY_REQUIRED", "error": self.recovery_error}
+        sess_lock = self._get_session_lock(session_id)
+        with sess_lock:
+            with self._lock:
+                state = self._load()
+                prev = (state.get("reflected_sessions") or {}).get(session_id) or {}
+                cid = str(prev.get("candidate_id") or "")
+                cand = (state.get("candidates") or {}).get(cid)
+            if not cand:
+                return {"ok": False, "outcome": "failed", "error": f"Candidate not found for session {session_id}"}
+            if prev.get("admission_pending"):
+                art_sha = str(cand.get("verified_artifact_sha256") or cand.get("sha256") or "")
+                adm = self.review_candidate(
+                    cid,
+                    action="admit",
+                    expected_sha256=art_sha,
+                    review_note="Resumed auto-admission after transient failure.",
+                )
+                if not adm.get("ok"):
+                    return {"ok": False, "outcome": "admission_failed", "candidate": cand, "error": adm.get("error") or adm.get("error_code")}
+                if adm.get("registry_sync_pending") or adm.get("registry_sync_error"):
+                    return {
+                        "ok": False,
+                        "outcome": "registry_sync_failed",
+                        "candidate": adm.get("candidate") or cand,
+                        "registry_sync_error": adm.get("registry_sync_error"),
+                    }
+                return {"ok": True, "outcome": "admitted", "candidate": adm.get("candidate") or cand}
+            if prev.get("registry_sync_pending"):
+                self._sync_admitted_registries(cand)
+                if self.last_registry_sync_error:
+                    return {
+                        "ok": False,
+                        "outcome": "registry_sync_failed",
+                        "candidate": cand,
+                        "registry_sync_error": self.last_registry_sync_error,
+                    }
+                return {"ok": True, "outcome": "registry_synced", "candidate": cand}
+            return {"ok": True, "outcome": "noop", "candidate": cand}
+
     def list_candidates(self, *, status: str | None = None) -> list[dict[str, Any]]:
         with self._lock:
             state = self._load()
@@ -2082,6 +2141,13 @@ class AutoLearningStore:
                     if auto_admission.get("ok") and isinstance(auto_admission.get("candidate"), dict):
                         cand = auto_admission["candidate"]
                     elif not auto_admission.get("ok"):
+                        with self._lock:
+                            st_fail = self._load()
+                            if session_id in st_fail.get("reflected_sessions", {}):
+                                st_fail["reflected_sessions"][session_id]["admission_pending"] = True
+                            if candidate_id in st_fail.get("candidates", {}):
+                                st_fail["candidates"][candidate_id]["admission_retry_pending"] = True
+                            self._save(st_fail)
                         return {
                             "ok": False,
                             "outcome": "admission_failed",
@@ -2090,6 +2156,19 @@ class AutoLearningStore:
                             "auto_admission": auto_admission,
                             "error": auto_admission.get("error") or auto_admission.get("error_code"),
                         }
+                reg_err = (auto_admission or {}).get("registry_sync_error") or getattr(self, "last_registry_sync_error", None)
+                reg_pend = bool((auto_admission or {}).get("registry_sync_pending") or reg_err)
+                if reg_pend:
+                    return {
+                        "ok": False,
+                        "outcome": "registry_sync_failed",
+                        "eligible": True,
+                        "candidate": cand,
+                        "auto_admission": auto_admission,
+                        "registry_sync_pending": True,
+                        "registry_sync_error": reg_err,
+                        "error": reg_err,
+                    }
                 outcome = "admitted" if (auto_admission and auto_admission.get("ok")) else "candidate_recorded"
                 return {
                     "ok": True,
@@ -2097,7 +2176,7 @@ class AutoLearningStore:
                     "eligible": True,
                     "candidate": cand,
                     "auto_admission": auto_admission,
-                    "registry_sync_error": getattr(self, "last_registry_sync_error", None),
+                    "registry_sync_error": None,
                 }
 
     def _build_index_without_entry(self, idx_path: Path, entry_id: str) -> str | None:
@@ -2280,22 +2359,35 @@ class AutoLearningStore:
                 tmp_idx.replace(idx_path)
 
                 cand["admission_status"] = "ADMITTED"
+                cand["admission_retry_pending"] = False
                 cand["admitted_at"] = _now_iso()
                 cand["admitted_path"] = str(dst_exp)
                 cand["admitted_sha256"] = actual_sha
                 cand["review_note"] = review_note or "Admitted by Owner review"
                 cand["lifecycle_state"] = _compute_lifecycle_state(cand)
+                sid_ref = str(cand.get("session_id") or "")
+                if sid_ref and sid_ref in state.get("reflected_sessions", {}):
+                    state["reflected_sessions"][sid_ref]["admission_pending"] = False
                 self._save(state)
                 self._commit_tx()
-                self._sync_admitted_registries(cand)
-                from .knowledge_sync import refresh_portal_agents_pointers
-                ref_res = refresh_portal_agents_pointers(self.data_dir, auto_learning_store=self)
-                self.last_agents_refresh_status = ref_res
-                self.last_agents_refresh_error = None if ref_res.get("ok") else ref_res.get("error")
-                return {"ok": True, "candidate": cand, "agents_refresh": ref_res}
             except Exception as exc:
                 self._rollback_tx()
                 return {"ok": False, "error_code": "ADMISSION_ROLLBACK", "error": f"{type(exc).__name__}: {exc}"}
+
+        # Run registry sync & AGENTS.md refresh OUTSIDE self._lock so status reads never block on Strata inference
+        self._sync_admitted_registries(cand)
+        reg_err = getattr(self, "last_registry_sync_error", None)
+        from .knowledge_sync import refresh_portal_agents_pointers
+        ref_res = refresh_portal_agents_pointers(self.data_dir, auto_learning_store=self)
+        self.last_agents_refresh_status = ref_res
+        self.last_agents_refresh_error = None if ref_res.get("ok") else ref_res.get("error")
+        return {
+            "ok": True,
+            "candidate": cand,
+            "agents_refresh": ref_res,
+            "registry_sync_pending": bool(reg_err),
+            "registry_sync_error": reg_err,
+        }
 
     def model_verify_research_claims(
         self,
@@ -2337,18 +2429,25 @@ class AutoLearningStore:
             '"contradictions": [str], "uncertainty": [str]}. '
             "Never assign a claim to an unfetched source or one that does not support it; set research_verified=false if any claim is unsupported or contradicted."
         )
-        # Send full tool outputs (in bounded 16KB slices if huge, never dropping tail silently)
-        ev_for_model = [
-            {
-                "msg_id": e["msg_id"],
-                "part_id": e["part_id"],
-                "tool": e["tool"],
-                "input": e["input"],
-                "output_sha256": e["output_sha256"],
-                "output": e["output"] if len(e["output"]) <= 16000 else (e["output"][:8000] + "\n...[MID]...\n" + e["output"][-8000:]),
-            }
-            for e in source_evidence
-        ]
+        # Preserve full tool outputs via 12KB chunks so middle/tail bytes are never silently dropped
+        ev_for_model: list[dict[str, Any]] = []
+        for e in source_evidence:
+            raw_o = e["output"]
+            if len(raw_o) <= 12000:
+                chunks = [raw_o]
+            else:
+                chunks = [raw_o[i : i + 12000] for i in range(0, len(raw_o), 12000)]
+            ev_for_model.append(
+                {
+                    "msg_id": e["msg_id"],
+                    "part_id": e["part_id"],
+                    "tool": e["tool"],
+                    "input": e["input"],
+                    "output_sha256": e["output_sha256"],
+                    "output_chunks": chunks,
+                    "chunk_count": len(chunks),
+                }
+            )
         user_p = json.dumps(
             {
                 "sources": sources,
@@ -2379,11 +2478,18 @@ class AutoLearningStore:
             ev_rec = ev_by_mp.get((mid, pid))
             if not (b.get("supported") is True and claim_txt in clean_claims and src in sources and ev_rec and excerpt):
                 continue
-            # Verify source URL/doc actually matches the cited tool's input or output (cannot bind unfetched source to bash pwd)
-            inp_blob = json.dumps(ev_rec["input"], ensure_ascii=False)
-            full_out = ev_rec["output"]
-            if src not in inp_blob and src not in full_out:
+            # Verify source URL/doc actually matches the tool's fetched input target (never arbitrary substring in unrelated output)
+            inp_obj = ev_rec["input"] if isinstance(ev_rec["input"], dict) else {}
+            fetched_targets = [
+                str(inp_obj.get(k) or "").strip()
+                for k in ("url", "filePath", "query")
+                if str(inp_obj.get(k) or "").strip()
+            ]
+            cmd_str = str(inp_obj.get("command") or "")
+            source_matched = (src in fetched_targets) or (bool(cmd_str) and src in cmd_str)
+            if not source_matched:
                 continue
+            full_out = ev_rec["output"]
             # Verify evidence_excerpt actually appears in the full tool output (normalized whitespace)
             norm_out = re.sub(r"\s+", " ", full_out).strip()
             norm_exc = re.sub(r"\s+", " ", excerpt).strip()
@@ -2488,8 +2594,14 @@ class AutoLearningStore:
             except Exception as exc:
                 errors.append(f"trace_load:{type(exc).__name__}:{exc}")
 
+        prev_reg_status = dict(cand.get("registry_sync_status") or {})
+        res_done = prev_reg_status.get("research") == "ok"
+        scr_done = prev_reg_status.get("script") == "ok"
+        res_status = prev_reg_status.get("research") or "skipped"
+        scr_status = prev_reg_status.get("script") or "skipped"
+
         try:
-            if cand.get("category") in ("verified_research", "research") or cand.get("sources"):
+            if not res_done and (cand.get("category") in ("verified_research", "research") or cand.get("sources")):
                 trace_urls: list[str] = []
                 for m in trace_msgs:
                     for p in m.get("parts") or []:
@@ -2532,11 +2644,13 @@ class AutoLearningStore:
                         "verified_source_revision": cand.get("verified_source_revision"),
                     },
                 )
+                res_status = "ok"
         except Exception as exc:
+            res_status = "pending"
             errors.append(f"research_sync:{type(exc).__name__}:{exc}")
 
         try:
-            if trace_msgs:
+            if not scr_done and trace_msgs:
                 exec_snap_dir = Path(os.environ.get("AIOPS_EXEC_SNAPSHOT_DIR", str(self.root / "exec_snapshots")))
                 written_paths: dict[str, dict[str, Any]] = {}
                 for m in trace_msgs:
@@ -2567,18 +2681,20 @@ class AutoLearningStore:
                             except Exception:
                                 tokens = cmd.split()
                             has_compound = any(op in tokens for op in ("&&", "||", ";", "|"))
-                            # Authoritative execution-time snapshot verification: must match session_id, call_id, command, exit_code, tool_output_sha256, and CAS blob
+                            # Authoritative execution-time snapshot verification: must match session_id, call_id, command, exit_code, non-empty tool_output_sha256, and CAS blob
                             exec_snap = None
                             snap_file = exec_snap_dir / f"{cand.get('session_id')}_{cid}.json"
                             if snap_file.is_file():
                                 candidate_snap = json.loads(snap_file.read_text(encoding="utf-8"))
+                                snap_out_sha = str(candidate_snap.get("tool_output_sha256") or "") if isinstance(candidate_snap, dict) else ""
                                 if (
                                     isinstance(candidate_snap, dict)
                                     and candidate_snap.get("session_id") == cand.get("session_id")
                                     and candidate_snap.get("call_id") == cid
                                     and candidate_snap.get("command") == cmd
                                     and candidate_snap.get("exit_code") == exit_code
-                                    and (not candidate_snap.get("tool_output_sha256") or candidate_snap.get("tool_output_sha256") == _sha256_text(out))
+                                    and len(snap_out_sha) == 64
+                                    and snap_out_sha == _sha256_text(out)
                                 ):
                                     exec_snap = candidate_snap
                             snap_arts: dict[str, dict[str, Any]] = {}
@@ -2602,9 +2718,10 @@ class AutoLearningStore:
                                 art_rec = snap_arts.get(norm_fp) or {}
                                 exec_sha = art_rec.get("executed_artifact_sha256") if isinstance(art_rec.get("executed_artifact_sha256"), str) else None
                                 cas_bp = art_rec.get("cas_blob_path")
-                                if exec_sha and cas_bp and Path(str(cas_bp)).is_file():
-                                    if _sha256_bytes(Path(str(cas_bp)).read_bytes()) != exec_sha:
-                                        exec_sha = None
+                                if not exec_sha or not isinstance(cas_bp, str) or not Path(cas_bp).is_file():
+                                    exec_sha = None
+                                elif _sha256_bytes(Path(cas_bp).read_bytes()) != exec_sha:
+                                    exec_sha = None
                                 disk_sha = _sha256_bytes(sp_obj.read_bytes())
                                 exec_ok = isinstance(exit_code, int) and not isinstance(exit_code, bool) and exit_code == 0
                                 test_res: dict[str, Any] = {"model_verified": False, "assertions_passed": False, "failed_count": 0, "error_count": 0}
@@ -2642,9 +2759,24 @@ class AutoLearningStore:
                                         "lossless_trace_sha256": prov.get("raw_trace_sha256"),
                                     },
                                 )
+                if scr_status != "pending":
+                    scr_status = "ok"
         except Exception as exc:
+            scr_status = "pending"
             errors.append(f"script_sync:{type(exc).__name__}:{exc}")
         self.last_registry_sync_error = "; ".join(errors) if errors else None
+        reg_sync_state = {"research": res_status, "script": scr_status, "error": self.last_registry_sync_error}
+        cand["registry_sync_status"] = reg_sync_state
+        with self._lock:
+            st_reg = self._load()
+            cid_k = str(cand.get("candidate_id") or "")
+            if cid_k in st_reg.get("candidates", {}):
+                st_reg["candidates"][cid_k]["registry_sync_status"] = reg_sync_state
+            sid_k = str(cand.get("session_id") or "")
+            if sid_k in st_reg.get("reflected_sessions", {}):
+                st_reg["reflected_sessions"][sid_k]["registry_sync_pending"] = bool(errors)
+                st_reg["reflected_sessions"][sid_k]["registry_sync_error"] = self.last_registry_sync_error
+            self._save(st_reg)
 
     def audit_historical_recoverability(self) -> dict[str, Any]:
         """F01 read-only audit: inspect existing candidates for legacy truncation and trace recoverability without overwriting."""

@@ -330,6 +330,28 @@ def _has_authoritative_script_evidence(entry: dict[str, Any], disk_sha: str | No
         return False, "UNVERIFIED"
     if any(not str(tb.get(k) or "").strip() for k in ("session_id", "msg_id", "part_id", "call_id")):
         return False, "UNVERIFIED"
+    # Verify authoritative exec_snapshot & CAS blob on disk whenever referenced (or required when present)
+    es_path_str = str(tb.get("exec_snapshot_path") or "").strip()
+    cas_path_str = str(tb.get("cas_blob_path") or "").strip()
+    if not es_path_str or not Path(es_path_str).is_file():
+        return False, "UNVERIFIED"
+    if not cas_path_str or not Path(cas_path_str).is_file():
+        return False, "UNVERIFIED"
+    try:
+        es_data = json.loads(Path(es_path_str).read_text(encoding="utf-8"))
+        if (
+            not isinstance(es_data, dict)
+            or es_data.get("session_id") != tb.get("session_id")
+            or es_data.get("call_id") != tb.get("call_id")
+            or es_data.get("command") != ev.get("test_command")
+            or es_data.get("exit_code") != 0
+            or str(es_data.get("tool_output_sha256") or "") != _sha256_text(str(ev.get("raw_stdout") or ""))
+        ):
+            return False, "UNVERIFIED"
+        if _sha256_file(Path(cas_path_str)) != exec_sha:
+            return False, "UNVERIFIED"
+    except Exception:
+        return False, "UNVERIFIED"
     tr = ev.get("test_results") or {}
     if not isinstance(tr, dict):
         return False, "UNVERIFIED"
@@ -485,23 +507,7 @@ def audit_and_downgrade_registries(data_dir: Path) -> dict[str, Any]:
             for rid, entry in (reg_r.get("notes") or {}).items():
                 if not isinstance(entry, dict):
                     continue
-                has_real_sources = bool(entry.get("sources")) and not all(
-                    str(s).startswith("session:") for s in (entry.get("sources") or [])
-                )
-                claims = [str(c).strip() for c in (entry.get("verified_claims") or []) if str(c).strip()]
-                bindings = [b for b in (entry.get("claim_bindings") or []) if isinstance(b, dict)]
-                bound_claims = {
-                    str(b.get("claim") or "").strip()
-                    for b in bindings
-                    if b.get("source") in (entry.get("sources") or [])
-                    and str(b.get("msg_id") or "").strip()
-                    and str(b.get("part_id") or "").strip()
-                    and _is_sha256_hex(b.get("evidence_hash"))
-                }
-                art_p = Path(str(entry.get("artifact_path") or ""))
-                art_ok = art_p.is_file() and _sha256_file(art_p) == str(entry.get("sha256") or "")
-                has_bindings = bool(claims) and all(c in bound_claims for c in claims) and bool(entry.get("verified_by_model")) and art_ok
-                if entry.get("verification_status", "VERIFIED") == "VERIFIED" and not (has_real_sources and bool(claims) and has_bindings):
+                if entry.get("verification_status", "VERIFIED") == "VERIFIED" and not _verify_research_proof_on_disk(entry):
                     entry["verification_status"] = "UNVERIFIED"
                     entry.setdefault("audit_history", []).append(
                         {"at": _now_iso(), "action": "downgraded", "reason": "missing_source_or_claim_binding"}
@@ -595,8 +601,28 @@ def register_research_note(
     return {"ok": True, "research": entry}
 
 
+def _verify_research_proof_on_disk(entry: dict[str, Any]) -> bool:
+    """Revalidate research note source bindings, evidence_hash format, and artifact SHA-256."""
+    sources = entry.get("sources") or []
+    if not sources or all(str(s).startswith("session:") for s in sources):
+        return False
+    claims = [str(c).strip() for c in (entry.get("verified_claims") or []) if str(c).strip()]
+    bindings = [b for b in (entry.get("claim_bindings") or []) if isinstance(b, dict)]
+    bound_claims = {
+        str(b.get("claim") or "").strip()
+        for b in bindings
+        if b.get("source") in sources
+        and str(b.get("msg_id") or "").strip()
+        and str(b.get("part_id") or "").strip()
+        and _is_sha256_hex(b.get("evidence_hash"))
+    }
+    art_p = Path(str(entry.get("artifact_path") or ""))
+    art_ok = art_p.is_file() and _sha256_file(art_p) == str(entry.get("sha256") or "")
+    return bool(claims and all(c in bound_claims for c in claims) and entry.get("verified_by_model") and art_ok)
+
+
 def discover_research_notes(data_dir: Path, *, now_ts: float | None = None) -> list[dict[str, Any]]:
-    """F05: Return research notes with live freshness and verification status."""
+    """F05: Return research notes with live freshness and revalidated verification status."""
     reg_p = _research_registry_path(data_dir)
     if not reg_p.is_file():
         return []
@@ -618,9 +644,9 @@ def discover_research_notes(data_dir: Path, *, now_ts: float | None = None) -> l
                 freshness = "FRESH"
         except Exception:
             freshness = "NEEDS_REVALIDATION"
-        ver_st = str(entry.get("verification_status") or "UNVERIFIED")
+        ver_st = "VERIFIED" if (entry.get("verification_status") == "VERIFIED" and _verify_research_proof_on_disk(entry)) else "UNVERIFIED"
         eff_st = freshness if ver_st == "VERIFIED" else "UNVERIFIED"
-        out.append({**entry, "freshness_status": freshness, "effective_status": eff_st})
+        out.append({**entry, "verification_status": ver_st, "freshness_status": freshness, "effective_status": eff_st})
     out.sort(key=lambda x: (0 if x["effective_status"] == "FRESH" else 1, str(x.get("research_id") or "")))
     return out
 

@@ -1,9 +1,9 @@
 {
-  "schema": "v5_remediation_manifest_v2",
-  "branch": "fix/automatic-learning-v5-full-remediation",
-  "base_commit": "46aca771d71e98b709fe637694568f0a3fa937fc",
+  "schema": "v5_remediation_manifest_v3",
+  "branch": "release/k3-go-live",
   "status": "READY_FOR_INDEPENDENT_QA",
-  "production_modified": false,
+  "production_deployed": true,
+  "production_host": "10.176.69.41",
   "harness2_diff_empty": true,
   "modified_files": [
     "runtime/web_server.py",
@@ -15,20 +15,23 @@
   ],
   "regression_suite": {
     "command": "python -m pytest tests/test_v5_automatic_learning.py tests/test_v3_remediation.py tests/test_harness_integrity_sync.py tests/test_r01_output_validator.py tests/test_core_completion_and_learning.py -v",
-    "total": 39,
-    "passed": 39,
+    "total": 43,
+    "passed": 43,
     "failed": 0,
-    "duration_seconds": 205.50
+    "duration_seconds": 10.11
   },
-  "real_qwen4_probes": {
-    "endpoint": "http://127.0.0.1:8080/v1/chat/completions",
-    "model": "qwen4-35b-a3b-compact",
-    "probes": [
-      "negative_reflection_should_learn_false",
-      "positive_reflection_should_learn_true_semantic_cue",
-      "unhinted_paraphrase_discovery_vs_negative_control",
-      "application_assessment_applied_vs_not_applied"
-    ],
-    "live_e2e_watcher_deploy": "BLOCKED_BY_OWNER_DEPLOY_APPROVAL"
-  }
+  "live_sessions": {
+    "script_learning": "ses_d4e3dc6feffemQ7blwQr8PMi8F",
+    "unhinted_script_reuse": "ses_d4e2aae61ffeo0TC333Cm4s7i7",
+    "research_learning": "ses_d4e26c58dffe2we7oRBhA5sZ3K",
+    "cas_read_smoke": "ses_d4eac283effeO0tcsWXnSfoIRX"
+  },
+  "evidence_documents": [
+    "docs/qa/automatic_learning/v5_remediation/RCA_AND_DEFECT_REGISTER.md",
+    "docs/qa/automatic_learning/v5_remediation/GATE_VERIFICATION_AND_REGRESSION.md",
+    "docs/qa/automatic_learning/v5_remediation/CAS_AND_CONTENT_INTEGRITY.md",
+    "docs/qa/automatic_learning/v5_remediation/SAFE_DEPLOYMENT_AND_ROLLBACK.md",
+    "docs/qa/automatic_learning/v5_remediation/HANDOVER_V5_REMEDIATION.md",
+    "docs/qa/automatic_learning/v5_remediation/live_raw_evidence.json"
+  ]
 }

@@ -19,11 +19,11 @@ Executed read-only against Strata `/v1/chat/completions` without touching `/data
    - Read `EXPERIENCE.md` + ran `df -h /var/log` -> `"application_status": "NOT_APPLIED"`, `"demonstrated_benefit": false`.
 5. **Unresolved Boundary:** Full live OpenCode -> Watcher -> Portal UI cycle on `10.176.69.41` (including live recovery of the 13 historical timeout sessions) is **blocked pending Owner deployment approval** (`PENDING_OWNER_DEPLOY`).
 
-## Automated Regression Suite (`40 passed, 0 failed` in `214.25s`)
+## Automated Regression Suite (`43 passed, 0 failed` in `10.11s`)
 ```
 python -m pytest tests/test_v5_automatic_learning.py tests/test_v3_remediation.py tests/test_harness_integrity_sync.py tests/test_r01_output_validator.py tests/test_core_completion_and_learning.py -v
 ```
-- `tests/test_v5_automatic_learning.py`: 12/12 PASSED (F01–F08 & F10.1–F10.3 unit, concurrency, provenance, registries, and isolated HTTP mock watcher cycle)
+- `tests/test_v5_automatic_learning.py`: 15/15 PASSED (F01–F10, durable admission & registry_sync stage recovery, `verified_research` E2E, watcher `partial_pending`, CAS/exec_snapshot binding)
 - Real Qwen4 F10.2 & F10.3 Probes (`task-35891`, `task-35895`): `TEST_A_POS_SCRIPT` (`script_verified: true`), `TEST_C_NEG_ECHO` (`script_verified: false`), `TEST_B_POS_RESEARCH` (`research_verified: true`, claim bound to `postgresql.org`), `TEST_C_NEG_RESEARCH` (`research_verified: false`, caught `262144` vs `65536` contradiction).
 - `tests/test_v3_remediation.py`: 9/9 PASSED
 - `tests/test_harness_integrity_sync.py`: 13/13 PASSED
