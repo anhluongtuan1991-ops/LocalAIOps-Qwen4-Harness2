@@ -577,4 +577,74 @@ describe('AiopsPpcPage K4-FINAL-CLOSURE component gates', () => {
     await expect.element(screen.getByText('freshness: FRESH', { exact: true })).toBeVisible()
     await expect.element(screen.getByText('NEEDS_REVALIDATION', { exact: true })).toBeVisible()
   })
+
+  it('Issue #6 Task B: renders provenance_counts (Teacher, Local total, operational_usable=0, eval archive, unknown) and /api/learning/archive filters without hard-coding', async () => {
+    const state = buildState()
+    state.automatic_learning = {
+      auto_reflection_enabled: true,
+      auto_admit_enabled: true,
+      teacher_mcp_enabled: false,
+      total_candidates: 64,
+      provenance_counts: {
+        teacher_experiences: 34,
+        total_stored_candidates: 64,
+        operational_stored: 0,
+        operational_usable: 0,
+        evaluation_archived: 54,
+        unknown_provenance: 10,
+      },
+    }
+    vi.spyOn(adminApi, 'getHarnessState').mockResolvedValue(state)
+    vi.spyOn(adminApi, 'getLearningStatus').mockResolvedValue({ ok: true })
+    vi.spyOn(adminApi, 'getLearningCandidates').mockResolvedValue({ ok: true, candidates: [] })
+    vi.spyOn(adminApi, 'getLearningRetrievalEvidence').mockResolvedValue({ ok: true, items: [] })
+    vi.spyOn(adminApi, 'getLearningScripts').mockResolvedValue({ ok: true, scripts: [] })
+    vi.spyOn(adminApi, 'getLearningResearch').mockResolvedValue({ ok: true, research: [] })
+    vi.spyOn(adminApi, 'getLearningArchive').mockResolvedValue({
+      ok: true,
+      candidates: [
+        {
+          candidate_id: 'cand_eval_1',
+          cue: 'Eval cue',
+          provenance_scope: 'evaluation',
+          evaluation_scope: 'qa_v5',
+          lifecycle_state: 'ADMITTED',
+          knowledge_verified: true,
+          admission_status: 'ADMITTED',
+        },
+        {
+          candidate_id: 'cand_unk_1',
+          cue: 'Unknown cue',
+          provenance_scope: 'unknown',
+          evaluation_scope: null,
+          lifecycle_state: 'FAILED_UNKNOWN',
+          knowledge_verified: false,
+          admission_status: 'NONE',
+        },
+      ],
+      scripts: [],
+      research: [],
+    })
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <SidebarProvider>
+          <AiopsPpcPage />
+        </SidebarProvider>
+      </QueryClientProvider>
+    )
+
+    await expect.element(screen.getByText(/Teacher Experience:/)).toBeVisible()
+    await expect.element(screen.getByText(/Local đủ ĐK vận hành:/)).toBeVisible()
+    await expect.element(screen.getByText(/Thử nghiệm\/QA lưu trữ:/)).toBeVisible()
+    await expect.element(screen.getByText('cand_eval_1')).toBeVisible()
+    await expect.element(screen.getByText('Thử nghiệm/QA (evaluation:qa_v5)')).toBeVisible()
+    await expect.element(screen.getByText('cand_unk_1')).toBeVisible()
+
+    // Filter archive by unknown scope only
+    await screen.getByRole('button', { name: 'Chưa xác định (unknown)' }).click()
+    await expect.element(screen.getByText('cand_unk_1')).toBeVisible()
+    await expect.element(screen.getByText('cand_eval_1')).not.toBeInTheDocument()
+  })
 })

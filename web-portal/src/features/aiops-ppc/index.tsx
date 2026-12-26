@@ -463,11 +463,42 @@ function getIntegrityBadgeClass(status?: string | null) {
   return 'border-slate-200 bg-slate-100 text-slate-600'
 }
 
+function getProvenanceScopeBadge(
+  scope?: string | null,
+  evaluationScope?: string | null
+): { label: string; className: string } {
+  const normalized = (scope ?? 'unknown').toLowerCase()
+  if (normalized === 'operational') {
+    return {
+      label: 'Vận hành (operational)',
+      className: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+    }
+  }
+  if (normalized === 'evaluation') {
+    return {
+      label: evaluationScope
+        ? `Thử nghiệm/QA (evaluation:${evaluationScope})`
+        : 'Thử nghiệm/QA (evaluation)',
+      className: 'border-sky-200 bg-sky-50 text-sky-700',
+    }
+  }
+  return {
+    label: 'Chưa xác định nguồn (unknown)',
+    className: 'border-amber-200 bg-amber-50 text-amber-800',
+  }
+}
+
 export function AiopsPpcPage() {
   const queryClient = useQueryClient()
   const [modeFilter, setModeFilter] = useState<
     'ALL' | 'SEQ' | 'AGG' | 'Selector'
   >('ALL')
+  const [archiveTypeFilter, setArchiveTypeFilter] = useState<
+    'all' | 'candidates' | 'scripts' | 'research'
+  >('all')
+  const [archiveScopeFilter, setArchiveScopeFilter] = useState<
+    'all' | 'evaluation' | 'unknown'
+  >('all')
   const [expandedExpId, setExpandedExpId] = useState<string | null>(null)
   const [expandedCandidateId, setExpandedCandidateId] = useState<string | null>(
     null
@@ -568,6 +599,16 @@ export function AiopsPpcPage() {
   } = useQuery({
     queryKey: ['learning-research'],
     queryFn: () => adminApi.getLearningResearch(),
+    retry: false,
+  })
+
+  const {
+    data: learningArchiveResp,
+    isLoading: isLearningArchiveLoading,
+    refetch: refetchLearningArchive,
+  } = useQuery({
+    queryKey: ['learning-archive'],
+    queryFn: () => adminApi.getLearningArchive(),
     retry: false,
   })
 
@@ -868,24 +909,68 @@ export function AiopsPpcPage() {
               </span>
             </div>
             <div className='space-y-0.5 text-[11px] text-slate-600'>
-              <div>
-                Local: <strong>{data ? data.experiences.length : '—'}</strong>
-                {' · '}Auto Ứng viên:{' '}
-                <strong>
-                  {learningStatus?.ok && typeof learningStatus.total_candidates === 'number'
-                    ? learningStatus.total_candidates
-                    : '—'}
-                </strong>
-                {' · '}PPC: <strong>{candidateList ? candidateList.length : '—'}</strong>
-              </div>
-              <div>
-                Teacher Library (Tĩnh):{' '}
-                <strong>
-                  {typeof data?.teacher_experiences?.count === 'number'
-                    ? `${data.teacher_experiences.count} mục`
-                    : 'Chưa rõ'}
-                </strong>
-              </div>
+              {(() => {
+                const provCounts =
+                  data?.automatic_learning?.provenance_counts ??
+                  learningStatus?.provenance_counts
+                const teacherCount =
+                  typeof provCounts?.teacher_experiences === 'number'
+                    ? provCounts.teacher_experiences
+                    : typeof data?.teacher_experiences?.count === 'number'
+                      ? data.teacher_experiences.count
+                      : null
+                const localTotal =
+                  typeof provCounts?.total_stored_candidates === 'number'
+                    ? provCounts.total_stored_candidates
+                    : typeof learningStatus?.total_candidates === 'number'
+                      ? learningStatus.total_candidates
+                      : null
+                const operationalUsable =
+                  typeof provCounts?.operational_usable === 'number'
+                    ? provCounts.operational_usable
+                    : null
+                const evalArchived =
+                  typeof provCounts?.evaluation_archived === 'number'
+                    ? provCounts.evaluation_archived
+                    : null
+                const unknownProv =
+                  typeof provCounts?.unknown_provenance === 'number'
+                    ? provCounts.unknown_provenance
+                    : null
+                return (
+                  <>
+                    <div>
+                      Teacher Experience:{' '}
+                      <strong>
+                        {teacherCount !== null ? teacherCount : 'Chưa xác định'}
+                      </strong>
+                      {' · '}Local tổng lưu trữ:{' '}
+                      <strong>
+                        {localTotal !== null ? localTotal : 'Chưa xác định'}
+                      </strong>
+                    </div>
+                    <div>
+                      Local đủ ĐK vận hành:{' '}
+                      <strong className='text-emerald-700'>
+                        {operationalUsable !== null
+                          ? operationalUsable
+                          : 'Chưa xác định'}
+                      </strong>
+                      {' · '}PPC: <strong>{candidateList ? candidateList.length : '—'}</strong>
+                    </div>
+                    <div>
+                      Thử nghiệm/QA lưu trữ:{' '}
+                      <strong>
+                        {evalArchived !== null ? evalArchived : 'Chưa xác định'}
+                      </strong>
+                      {' · '}Chưa XĐ nguồn:{' '}
+                      <strong>
+                        {unknownProv !== null ? unknownProv : 'Chưa xác định'}
+                      </strong>
+                    </div>
+                  </>
+                )
+              })()}
             </div>
           </div>
 
@@ -1939,6 +2024,20 @@ export function AiopsPpcPage() {
                                 >
                                   admission_status: {cand.admission_status || 'UNKNOWN'}
                                 </Badge>
+                                {(() => {
+                                  const provBadge = getProvenanceScopeBadge(
+                                    cand.provenance_scope,
+                                    cand.evaluation_scope
+                                  )
+                                  return (
+                                    <Badge
+                                      variant='outline'
+                                      className={`text-[10px] ${provBadge.className}`}
+                                    >
+                                      {provBadge.label}
+                                    </Badge>
+                                  )
+                                })()}
                                 {cand.version !== undefined && (
                                   <span className='font-mono text-[10px] text-slate-500'>
                                     v{cand.version}
@@ -2449,6 +2548,208 @@ export function AiopsPpcPage() {
                   })}
                 </div>
               )}
+            </div>
+
+            {/* V5 Archive (/api/learning/archive): evaluation & unknown provenance */}
+            <div className='space-y-3 rounded-lg border border-slate-200 bg-white p-4'>
+              <div className='flex flex-wrap items-center justify-between gap-2'>
+                <div>
+                  <h3 className='text-sm font-semibold text-slate-900'>
+                    Kho Lưu trữ &amp; Nguồn gốc (Archive ·{' '}
+                    {learningArchiveResp?.ok
+                      ? learningArchiveResp.candidates.length +
+                        learningArchiveResp.scripts.length +
+                        learningArchiveResp.research.length
+                      : 'Chưa xác định'}
+                    )
+                  </h3>
+                  <p className='text-xs text-slate-500'>
+                    Dữ liệu quản trị read-only từ <code className='font-mono'>/api/learning/archive</code> (evaluation &amp; unknown) — tách biệt hoàn toàn khỏi ngữ cảnh vận hành, không xóa dữ liệu lịch sử.
+                  </p>
+                </div>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  onClick={() => void refetchLearningArchive()}
+                >
+                  Làm mới
+                </Button>
+              </div>
+
+              <div className='flex flex-wrap items-center gap-2 text-xs'>
+                <div className='flex flex-wrap items-center gap-1'>
+                  {(
+                    [
+                      ['all', 'Tất cả loại'],
+                      ['candidates', 'Candidates'],
+                      ['scripts', 'Scripts'],
+                      ['research', 'Research'],
+                    ] as const
+                  ).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type='button'
+                      onClick={() => setArchiveTypeFilter(val)}
+                      className={`rounded border px-2 py-0.5 text-[11px] ${
+                        archiveTypeFilter === val
+                          ? 'border-slate-900 bg-slate-900 text-white'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+                <div className='flex flex-wrap items-center gap-1'>
+                  {(
+                    [
+                      ['all', 'Tất cả nguồn'],
+                      ['evaluation', 'Thử nghiệm/QA (evaluation)'],
+                      ['unknown', 'Chưa xác định (unknown)'],
+                    ] as const
+                  ).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type='button'
+                      onClick={() => setArchiveScopeFilter(val)}
+                      className={`rounded border px-2 py-0.5 text-[11px] ${
+                        archiveScopeFilter === val
+                          ? 'border-sky-700 bg-sky-700 text-white'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {isLearningArchiveLoading ? (
+                <div className='text-xs text-slate-500'>Đang tải dữ liệu Archive...</div>
+              ) : !learningArchiveResp || !learningArchiveResp.ok ? (
+                <div className='rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800'>
+                  Không khả dụng / chưa có dữ liệu từ <code className='font-mono'>/api/learning/archive</code>:{' '}
+                  {learningArchiveResp?.error ?? 'Chưa xác định (UNKNOWN)'}
+                </div>
+              ) : (() => {
+                const matchScope = (sc?: string | null) => {
+                  const norm = (sc ?? 'unknown').toLowerCase()
+                  if (archiveScopeFilter === 'all') return true
+                  return norm === archiveScopeFilter
+                }
+                const candItems =
+                  archiveTypeFilter === 'all' || archiveTypeFilter === 'candidates'
+                    ? learningArchiveResp.candidates.filter((c) => matchScope(c.provenance_scope))
+                    : []
+                const scriptItems =
+                  archiveTypeFilter === 'all' || archiveTypeFilter === 'scripts'
+                    ? learningArchiveResp.scripts.filter((s) => matchScope(s.provenance_scope))
+                    : []
+                const researchItems =
+                  archiveTypeFilter === 'all' || archiveTypeFilter === 'research'
+                    ? learningArchiveResp.research.filter((r) => matchScope(r.provenance_scope))
+                    : []
+                const totalShown = candItems.length + scriptItems.length + researchItems.length
+                if (totalShown === 0) {
+                  return (
+                    <div className='rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500'>
+                      Không có bản ghi lưu trữ khớp bộ lọc hiện tại (0).
+                    </div>
+                  )
+                }
+                return (
+                  <div className='max-h-72 space-y-1.5 overflow-y-auto pr-1'>
+                    {candItems.slice(0, 30).map((c) => {
+                      const prov = getProvenanceScopeBadge(c.provenance_scope, c.evaluation_scope)
+                      const lc = getLifecycleBadge(c.lifecycle_state)
+                      return (
+                        <div
+                          key={`arch-cand-${c.candidate_id}`}
+                          className='rounded border border-slate-200 bg-slate-50/60 px-2.5 py-2 text-xs'
+                        >
+                          <div className='flex flex-wrap items-center gap-1.5'>
+                            <Badge variant='outline' className='border-slate-200 bg-white text-[10px]'>
+                              Candidate
+                            </Badge>
+                            <span className='font-mono font-semibold text-slate-900'>
+                              {c.candidate_id}
+                            </span>
+                            <Badge variant='outline' className={`text-[10px] ${prov.className}`}>
+                              {prov.label}
+                            </Badge>
+                            <Badge variant='outline' className={`text-[10px] ${lc.className}`}>
+                              {lc.label}
+                            </Badge>
+                            <span className='font-mono text-[10px] text-slate-500'>
+                              verified: {String(c.knowledge_verified ?? false)} · admission:{' '}
+                              {c.admission_status || 'UNKNOWN'}
+                            </span>
+                          </div>
+                          {c.cue && (
+                            <p className='mt-1 line-clamp-2 text-[11px] text-slate-600'>{c.cue}</p>
+                          )}
+                        </div>
+                      )
+                    })}
+                    {scriptItems.map((s, idx) => {
+                      const prov = getProvenanceScopeBadge(s.provenance_scope, s.evaluation_scope)
+                      const st = (s.effective_status ?? s.status ?? 'UNVERIFIED').toUpperCase()
+                      return (
+                        <div
+                          key={`arch-scr-${s.script_id ?? s.id ?? idx}`}
+                          className='rounded border border-slate-200 bg-slate-50/60 px-2.5 py-2 text-xs'
+                        >
+                          <div className='flex flex-wrap items-center gap-1.5'>
+                            <Badge variant='outline' className='border-slate-200 bg-white text-[10px]'>
+                              Script
+                            </Badge>
+                            <span className='font-mono font-semibold text-slate-900'>
+                              {s.name || s.title || s.script_id || s.id}
+                            </span>
+                            <Badge variant='outline' className={`text-[10px] ${prov.className}`}>
+                              {prov.label}
+                            </Badge>
+                            <Badge variant='outline' className='border-slate-200 bg-white text-[10px]'>
+                              {st}
+                            </Badge>
+                          </div>
+                        </div>
+                      )
+                    })}
+                    {researchItems.map((r, idx) => {
+                      const prov = getProvenanceScopeBadge(r.provenance_scope, r.evaluation_scope)
+                      const st = (
+                        r.effective_status ??
+                        r.verification_status ??
+                        r.status ??
+                        'UNVERIFIED'
+                      ).toUpperCase()
+                      return (
+                        <div
+                          key={`arch-res-${r.research_id ?? r.id ?? idx}`}
+                          className='rounded border border-slate-200 bg-slate-50/60 px-2.5 py-2 text-xs'
+                        >
+                          <div className='flex flex-wrap items-center gap-1.5'>
+                            <Badge variant='outline' className='border-slate-200 bg-white text-[10px]'>
+                              Research
+                            </Badge>
+                            <span className='font-semibold text-slate-900'>
+                              {r.title || r.topic || r.research_id || r.id}
+                            </span>
+                            <Badge variant='outline' className={`text-[10px] ${prov.className}`}>
+                              {prov.label}
+                            </Badge>
+                            <Badge variant='outline' className='border-slate-200 bg-white text-[10px]'>
+                              {st}
+                            </Badge>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )
+              })()}
             </div>
           </TabsContent>
 

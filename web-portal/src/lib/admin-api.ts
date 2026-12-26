@@ -19,6 +19,7 @@ import {
   type MemoryStatusInfo,
   type PpcCandidateEntry,
   type PpcLastResult,
+  type ProvenanceCountsInfo,
   type ReflectionStatusInfo,
   type SkillMeta,
   type TeacherExperienceMeta,
@@ -150,6 +151,7 @@ export interface LearningStatusResponse {
   last_watcher_error?: string | null
   last_registry_sync_error?: string | null
   per_session_errors?: Record<string, unknown>
+  provenance_counts?: ProvenanceCountsInfo | null
   scripts_count?: number
   research_notes_count?: number
   watcher_progress?: WatcherProgressInfo | null
@@ -178,6 +180,8 @@ export interface LearningScriptEntry {
   compatibility?: string | Record<string, unknown> | null
   status?: string | null
   effective_status?: string | null
+  provenance_scope?: 'operational' | 'evaluation' | 'unknown' | string | null
+  evaluation_scope?: string | null
   sha256?: string | null
   disk_sha256?: string | null
   executed_sha256?: string | null
@@ -230,6 +234,8 @@ export interface LearningResearchEntry {
   status?: string | null
   effective_status?: string | null
   verification_status?: string | null
+  provenance_scope?: 'operational' | 'evaluation' | 'unknown' | string | null
+  evaluation_scope?: string | null
   verified_by_model?: boolean | null
   freshness?: string | null
   freshness_status?: string | null
@@ -386,7 +392,19 @@ export interface LearningCandidateEntry {
   sha256?: string
   artifact_path?: string
   created_at?: string
+  provenance_scope?: 'operational' | 'evaluation' | 'unknown' | string | null
+  evaluation_scope?: string | null
   provenance?: LearningCandidateProvenance
+}
+
+export interface LearningArchiveResponse {
+  ok: boolean
+  candidates: LearningCandidateEntry[]
+  scripts: LearningScriptEntry[]
+  research: LearningResearchEntry[]
+  summary?: Record<string, unknown> | null
+  http_status?: number
+  error?: string | null
 }
 
 export interface LearningCandidatesResponse {
@@ -2839,12 +2857,20 @@ export const adminApi = {
     }
   },
 
-  async getLearningCandidates(): Promise<LearningCandidatesResponse | null> {
+  async getLearningCandidates(params?: {
+    status?: string
+    provenance_scope?: string
+  }): Promise<LearningCandidatesResponse | null> {
     if (IS_ROUND_A_MOCK) return null
     try {
-      const res = await fetch('/api/learning/candidates', {
-        headers: { Accept: 'application/json' },
-      })
+      const qs = new URLSearchParams()
+      if (params?.status) qs.set('status', params.status)
+      if (params?.provenance_scope) qs.set('provenance_scope', params.provenance_scope)
+      const qStr = qs.toString()
+      const res = await fetch(
+        `/api/learning/candidates${qStr ? `?${qStr}` : ''}`,
+        { headers: { Accept: 'application/json' } }
+      )
       const raw = (await res.json().catch(() => null)) as Record<
         string,
         unknown
@@ -2871,6 +2897,56 @@ export const adminApi = {
         candidates: [],
         error:
           e instanceof Error ? e.message : 'Lỗi kết nối /api/learning/candidates',
+      }
+    }
+  },
+
+  async getLearningArchive(): Promise<LearningArchiveResponse | null> {
+    if (IS_ROUND_A_MOCK) return null
+    try {
+      const res = await fetch('/api/learning/archive', {
+        headers: { Accept: 'application/json' },
+      })
+      const raw = (await res.json().catch(() => null)) as Record<
+        string,
+        unknown
+      > | null
+      if (!res.ok || !raw || raw.ok !== true) {
+        return {
+          ok: false,
+          candidates: [],
+          scripts: [],
+          research: [],
+          http_status: res.status,
+          error:
+            (raw && typeof raw.error === 'string' && raw.error) ||
+            `HTTP ${res.status}`,
+        }
+      }
+      return {
+        ok: true,
+        candidates: Array.isArray(raw.candidates)
+          ? (raw.candidates as LearningCandidateEntry[])
+          : [],
+        scripts: Array.isArray(raw.scripts)
+          ? (raw.scripts as LearningScriptEntry[])
+          : [],
+        research: Array.isArray(raw.research)
+          ? (raw.research as LearningResearchEntry[])
+          : [],
+        summary:
+          raw.summary && typeof raw.summary === 'object'
+            ? (raw.summary as Record<string, unknown>)
+            : null,
+      }
+    } catch (e) {
+      return {
+        ok: false,
+        candidates: [],
+        scripts: [],
+        research: [],
+        error:
+          e instanceof Error ? e.message : 'Lỗi kết nối /api/learning/archive',
       }
     }
   },

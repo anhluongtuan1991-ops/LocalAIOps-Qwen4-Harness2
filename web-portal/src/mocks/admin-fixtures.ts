@@ -207,6 +207,16 @@ export interface WatcherProgressInfo {
   last_error?: string | null
 }
 
+export interface ProvenanceCountsInfo {
+  total_stored_candidates?: number | null
+  operational_stored?: number | null
+  operational_usable?: number | null
+  evaluation_archived?: number | null
+  unknown_provenance?: number | null
+  teacher_experiences?: number | null
+  excluded_by_provenance?: number | null
+}
+
 export interface ReflectionStatusInfo {
   live_session_reflect: string
   http_status?: number
@@ -402,6 +412,7 @@ export interface HarnessState {
     reflected_sessions_count?: number
     total_candidates?: number
     counts_by_lifecycle_state?: Record<string, number>
+    provenance_counts?: ProvenanceCountsInfo | null
     watcher_progress?: WatcherProgressInfo | null
   } | null
   last_manifest?: {
