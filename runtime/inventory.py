@@ -846,7 +846,7 @@ class InventoryStore:
             "cut", "tr", "ls", "ll", "stat", "file", "readlink", "realpath", "which",
             "id", "whoami", "hostname", "uname", "uptime", "date", "timedatectl",
             "df", "du", "free", "lscpu", "lsblk", "lsmod", "lspci", "lsusb",
-            "ps", "vmstat", "iostat", "mpstat", "sar", "ss", "netstat",
+            "ps", "pgrep", "pidof", "vmstat", "iostat", "mpstat", "sar", "ss", "netstat",
             "route", "arp", "dig", "nslookup", "getent", "journalctl", "dmesg",
             "nvidia-smi", "pwd", "jq", "echo", "printf", "test", "true", "false",
         }

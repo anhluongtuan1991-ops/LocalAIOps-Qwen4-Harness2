@@ -159,15 +159,52 @@ def reconcile_memory_text(existing_ltm: str, compact_addendum: str) -> str:
     return reconcile_two_memories(existing_ltm, "", compact_addendum)["merged_text"]
 
 
+def _build_experience_catalog_lines(data_dir: Path, max_entries: int = 40) -> list[str]:
+    """Extract compact (id + 1-line cue) catalog entries from harness_library/aiops/INDEX.md without loading full EXPERIENCE.md bodies."""
+    lib_root = data_dir / "harness_library" / "aiops"
+    idx_path = lib_root / "INDEX.md"
+    if not idx_path.is_file():
+        return []
+    txt = idx_path.read_text(encoding="utf-8", errors="replace")
+    entries: list[tuple[str, str]] = []
+    cur_id: str | None = None
+    for raw_line in txt.splitlines():
+        m_head = re.match(r"^##\s+`harnesses/([^/`]+)/?`", raw_line.strip())
+        if m_head:
+            cur_id = m_head.group(1)
+            continue
+        if cur_id:
+            m_cue = re.match(r"^-\s+cue:\s*(.+)$", raw_line.strip())
+            if m_cue:
+                cue_txt = m_cue.group(1).strip()
+                if len(cue_txt) > 200:
+                    cue_txt = cue_txt[:197].rstrip() + "..."
+                entries.append((cur_id, cue_txt))
+                cur_id = None
+                continue
+        m_bullet = re.match(r"^-\s+`([^`]+)`\s*:\s*(.+)$", raw_line.strip())
+        if m_bullet and not raw_line.strip().startswith("- cue:"):
+            entries.append((m_bullet.group(1).strip(), m_bullet.group(2).strip()[:200]))
+    lines: list[str] = []
+    for eid, cue in entries[:max_entries]:
+        exp_path = lib_root / "harnesses" / eid / "EXPERIENCE.md"
+        if exp_path.is_file():
+            lines.append(f"  - `{eid}` (`{exp_path}`): {cue}")
+    return lines
+
+
 def merge_managed_agents_md(existing_agents: str, data_dir: Path) -> str:
     """Preserve all unmanaged Owner/operational AGENTS.md content and idempotently update only the managed Knowledge pointer block."""
+    exp_lines = _build_experience_catalog_lines(data_dir)
     pointers = [
         MANAGED_AGENTS_BEGIN,
-        "## KNOWLEDGE SOURCES (ON-DEMAND, DO NOT PRELOAD)",
+        "## KNOWLEDGE SOURCES & ADMITTED EXPERIENCES (ON-DEMAND)",
+        "- **Quy tắc tra cứu kinh nghiệm:** Trước khi điều tra lỗi phức tạp, chạy lệnh hệ thống hoặc truy vấn SQL đa bước, hãy rà nhanh danh mục kinh nghiệm đã kiểm chứng dưới đây. Nếu có mục liên quan đến hệ thống/lỗi/công cụ đang gặp, hãy chủ động gọi tool `read` đọc file `EXPERIENCE.md` tương ứng trước khi thực thi để tránh lặp lại lỗi cũ.",
+        f"- **Native Local Library (`{(data_dir / 'harness_library' / 'aiops' / 'INDEX.md').as_posix()}`):** {len(exp_lines)} bài học đã kiểm chứng (`ADMITTED`):",
+        *exp_lines,
         f"- **Native Skills (`.opencode/skills/`):** OpenCode nạp danh sách skill tự động; chỉ đọc chi tiết bằng `skill` tool khi tác vụ cần.",
         f"- **On-Demand Memory (`memory/`):** Các module quy tắc chi tiết (`universal_*.md`, `scoped_enterprise_ha_patterns.md`) chỉ đọc khi cần.",
-        f"- **Teacher Candidate Experiences (`knowledge_teacher/candidate_experiences/INDEX.md`):** 34 hồ sơ thực chiến (`provenance=teacher_candidate`) tại `{data_dir / 'knowledge_teacher' / 'candidate_experiences' / 'INDEX.md'}`.",
-        f"- **Native Local Library (`harness_library/aiops/INDEX.md`):** Kinh nghiệm AI Local tự học tại `{data_dir / 'harness_library' / 'aiops' / 'INDEX.md'}`.",
+        f"- **Teacher Candidate Experiences (`{(data_dir / 'knowledge_teacher' / 'candidate_experiences' / 'INDEX.md').as_posix()}`):** Hồ sơ thực chiến tham khảo (`provenance=teacher_candidate`).",
         MANAGED_AGENTS_END,
     ]
     block = "\n".join(pointers)
@@ -181,6 +218,22 @@ def merge_managed_agents_md(existing_agents: str, data_dir: Path) -> str:
         return updated.rstrip() + "\n"
     base = existing_agents.rstrip()
     return (base + "\n\n" + block + "\n") if base else (block + "\n")
+
+
+def refresh_portal_agents_pointers(data_dir: Path, workspace_dir: Path | None = None) -> bool:
+    """Atomically refresh only the managed K3_KNOWLEDGE_POINTERS block in portal_live/AGENTS.md after library mutations."""
+    ws = workspace_dir if workspace_dir is not None else (data_dir / "workspace" / "portal_live")
+    agents_path = ws / "AGENTS.md"
+    if not agents_path.is_file():
+        return False
+    existing = agents_path.read_text(encoding="utf-8", errors="replace")
+    updated = merge_managed_agents_md(existing, data_dir)
+    if updated == existing:
+        return False
+    tmp = agents_path.with_name(f".AGENTS.md.tmp.{os.getpid()}")
+    tmp.write_text(updated, encoding="utf-8")
+    tmp.replace(agents_path)
+    return True
 
 
 def rollback_knowledge_apply(backup_dir: Path) -> dict[str, Any]:
@@ -863,7 +916,7 @@ def _verify_experience_library(
         agents_p = ws / "AGENTS.md"
         agents_pointer_present: bool | None = None
         if agents_p.is_file():
-            agents_pointer_present = "harness_library/aiops/INDEX.md" in agents_p.read_text(encoding="utf-8", errors="replace")
+            agents_pointer_present = "harness_library/aiops/INDEX.md" in agents_p.read_text(encoding="utf-8", errors="replace").replace("\\", "/")
         else:
             agents_pointer_present = False
 
@@ -914,7 +967,7 @@ def _verify_teacher_library(data_dir: Path, workspace_dir: Path | None) -> dict[
     exp_files = sorted(teacher_root.rglob("EXP-*.md"))
     agents_p = ws / "AGENTS.md"
     agents_ok = (
-        "knowledge_teacher/candidate_experiences/INDEX.md" in agents_p.read_text(encoding="utf-8", errors="replace")
+        "knowledge_teacher/candidate_experiences/INDEX.md" in agents_p.read_text(encoding="utf-8", errors="replace").replace("\\", "/")
         if agents_p.is_file()
         else False
     )

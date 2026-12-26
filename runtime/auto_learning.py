@@ -48,9 +48,14 @@ LEARNING_CATEGORIES = (
 
 DEFAULT_STRATA_CHAT_URL = os.environ.get("AIOPS_STRATA_CHAT_URL", "http://127.0.0.1:8080/v1/chat/completions")
 DEFAULT_MODEL_ID = os.environ.get("AIOPS_LEARNING_MODEL", "qwen4-35b-a3b-compact")
-DEFAULT_TRACE_CHUNK_CHARS = int(os.environ.get("AIOPS_LEARNING_CHUNK_CHARS", "120000"))
+DEFAULT_TRACE_CHUNK_CHARS = int(os.environ.get("AIOPS_LEARNING_CHUNK_CHARS", "48000"))
+DEFAULT_STRATA_CALL_TIMEOUT_S = int(os.environ.get("AIOPS_STRATA_CALL_TIMEOUT_S", "900"))
 DEFAULT_CONTEXT_BUDGET_CHARS = int(os.environ.get("AIOPS_LEARNING_CONTEXT_CHARS", "400000"))
 DEFAULT_OUTPUT_RESERVE_CHARS = 32768
+
+
+class StrataCallTimeoutError(TimeoutError):
+    """Raised when a Strata model invocation times out and may be retried via smaller lossless chunks."""
 
 
 class CorruptLearningMetadataError(RuntimeError):
@@ -83,7 +88,13 @@ def _invoke_model_with_budget(
     try:
         inv = model_caller(messages)
         return inv, budget
-    except ContextBudgetExceededError:
+    except (ContextBudgetExceededError, StrataCallTimeoutError):
+        raise
+    except TimeoutError as exc:
+        raise StrataCallTimeoutError(str(exc) or "model_call_timed_out") from exc
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, TimeoutError) or "timed out" in str(exc.reason).lower():
+            raise StrataCallTimeoutError(str(exc.reason)) from exc
         raise
     except urllib.error.HTTPError as exc:
         body = ""
@@ -192,7 +203,7 @@ def default_strata_model_caller(
     messages: list[dict[str, str]],
     *,
     model: str = DEFAULT_MODEL_ID,
-    timeout_s: int = 300,
+    timeout_s: int = DEFAULT_STRATA_CALL_TIMEOUT_S,
 ) -> dict[str, Any]:
     """Invoke Strata /v1/chat/completions and return content + invocation metadata."""
     t0 = time.monotonic()
@@ -610,7 +621,7 @@ def _summarize_text_slices(
                 summaries.extend(str(x) for x in items)
             else:
                 summaries.append(json.dumps(parsed, ensure_ascii=False))
-        except ContextBudgetExceededError:
+        except (ContextBudgetExceededError, StrataCallTimeoutError):
             if len(sl) <= 1:
                 return None
             mid = len(sl) // 2
@@ -666,7 +677,7 @@ def _consolidate_list_via_model(
                 out.append({"summary_items": s_items})
             else:
                 out.append(parsed)
-        except ContextBudgetExceededError:
+        except (ContextBudgetExceededError, StrataCallTimeoutError):
             if len(sl) > 1:
                 m2 = len(sl) // 2
                 pending.appendleft(sl[m2:])
@@ -861,7 +872,7 @@ def model_reflect_session(
             viewed_chars += len(chunk_str)
             chunks_viewed += 1
             break
-        except (ContextBudgetExceededError, OutputLengthExceededError) as exc:
+        except (ContextBudgetExceededError, OutputLengthExceededError, StrataCallTimeoutError) as exc:
             split_pair = _split_overflowing_chunk(chunk)
             if split_pair is not None:
                 left_c, right_c = split_pair
@@ -892,7 +903,7 @@ def model_reflect_session(
                     pending_chunks.appendleft(chunk)
                     overflow_splits += 1
                     continue
-            if isinstance(exc, OutputLengthExceededError):
+            if isinstance(exc, (OutputLengthExceededError, StrataCallTimeoutError)):
                 raise exc
             return {
                 "eligible": False,
@@ -1136,7 +1147,7 @@ def model_verify_knowledge(
             parsed = _validate_model_invocation_output(inv)
             ver_succeeded.append(chunk)
             break
-        except (ContextBudgetExceededError, OutputLengthExceededError) as exc:
+        except (ContextBudgetExceededError, OutputLengthExceededError, StrataCallTimeoutError) as exc:
             split_pair = _split_overflowing_chunk(chunk)
             if split_pair is not None:
                 left_c, right_c = split_pair
@@ -1155,7 +1166,7 @@ def model_verify_knowledge(
                 pending_ver.appendleft(chunk)
                 ver_overflow_splits += 1
                 continue
-            if isinstance(exc, OutputLengthExceededError):
+            if isinstance(exc, (OutputLengthExceededError, StrataCallTimeoutError)):
                 raise exc
             return {
                 "knowledge_verified": False,
@@ -1386,7 +1397,7 @@ def assess_knowledge_application(
             parsed = _validate_model_invocation_output(inv)
             app_succeeded.append(chunk)
             break
-        except (ContextBudgetExceededError, OutputLengthExceededError) as exc:
+        except (ContextBudgetExceededError, OutputLengthExceededError, StrataCallTimeoutError) as exc:
             split_pair = _split_overflowing_chunk(chunk)
             if split_pair is not None:
                 left_c, right_c = split_pair
@@ -1417,7 +1428,7 @@ def assess_knowledge_application(
                     pending_app.appendleft(chunk)
                     app_overflow_splits += 1
                     continue
-            if isinstance(exc, OutputLengthExceededError):
+            if isinstance(exc, (OutputLengthExceededError, StrataCallTimeoutError)):
                 raise exc
             return {
                 "application_status": "UNKNOWN",
@@ -1962,6 +1973,11 @@ class AutoLearningStore:
                         tmp_idx.replace(idx_path)
                     self._save(state)
                     self._commit_tx()
+                    try:
+                        from .knowledge_sync import refresh_portal_agents_pointers
+                        refresh_portal_agents_pointers(self.data_dir)
+                    except Exception:
+                        pass
                     return {"ok": True, "candidate": cand}
                 except Exception as exc:
                     self._rollback_tx()
@@ -2059,6 +2075,11 @@ class AutoLearningStore:
                 cand["lifecycle_state"] = _compute_lifecycle_state(cand)
                 self._save(state)
                 self._commit_tx()
+                try:
+                    from .knowledge_sync import refresh_portal_agents_pointers
+                    refresh_portal_agents_pointers(self.data_dir)
+                except Exception:
+                    pass
                 return {"ok": True, "candidate": cand}
             except Exception as exc:
                 self._rollback_tx()
