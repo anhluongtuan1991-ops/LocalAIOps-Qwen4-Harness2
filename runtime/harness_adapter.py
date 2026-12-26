@@ -146,9 +146,9 @@ def _sync_opencode_config(oc_cfg_path: Path, steps: int, build_prompt: str | Non
             if isinstance(loaded, dict):
                 cfg = loaded
         except (OSError, json.JSONDecodeError):
-            backup = oc_cfg_path.with_suffix(".json.corrupt.bak")
-            shutil.copy2(oc_cfg_path, backup)
-            cfg = {}
+            return
+        if not isinstance(cfg, dict):
+            return
     agent = cfg.get("agent")
     if not isinstance(agent, dict):
         agent = {}

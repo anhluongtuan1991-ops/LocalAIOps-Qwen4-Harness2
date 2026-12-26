@@ -651,6 +651,87 @@ def discover_research_notes(data_dir: Path, *, now_ts: float | None = None) -> l
     return out
 
 
+def _refresh_agents_prompt_and_memory(
+    existing_agents: str,
+    *,
+    sys_prompt_txt: str = "",
+    tool_guidance_txt: str = "",
+    merged_ltm_txt: str = "",
+) -> str:
+    """Replace embedded legacy systemprompt/LTM/tool_guidance sections in AGENTS.md while preserving Owner/inventory/managed blocks."""
+    if not existing_agents.strip():
+        return existing_agents
+    sections = existing_agents.split("\n\n---\n\n")
+    clean_sys = sys_prompt_txt.replace("{env_summary}", "").strip()
+    clean_tg = tool_guidance_txt.strip()
+    clean_ltm = merged_ltm_txt.strip()
+
+    out_sections: list[str] = []
+    for sec in sections:
+        s = sec.strip()
+        if clean_sys and (
+            s.startswith("Bạn là AI AIOps/SRE/DBA nội bộ")
+            or s.startswith("Bạn là chuyên gia AI AIOps/SRE/DBA nội bộ")
+        ):
+            out_sections.append(clean_sys)
+        elif clean_ltm and (
+            "# Facts đã kiểm chứng của workspace này" in s
+            or "## K1/K3 Compact Knowledge Invariants" in s
+            or "# K1/K3 Compact Knowledge Invariants" in s
+            or COMPACT_LTM_MARKER in s
+        ):
+            out_sections.append(clean_ltm)
+        elif clean_tg and (
+            s.startswith("Đọc SQL an toàn dùng native tool")
+            or s.startswith("Phân biệt biên thực thi:")
+        ):
+            out_sections.append(clean_tg)
+        else:
+            out_sections.append(sec)
+    return "\n\n---\n\n".join(out_sections)
+
+
+def _offload_historical_snapshot_ltm(ltm_text: str) -> tuple[str, list[str]]:
+    """Separate historical workspace snapshot facts from always-on LTM while preserving Owner/user facts."""
+    lines = ltm_text.splitlines()
+    kept: list[str] = []
+    offloaded: list[str] = []
+    in_hist = False
+    in_old_v1_compact = False
+    for ln in lines:
+        s = ln.strip()
+        if s.startswith("# Facts đã kiểm chứng"):
+            in_hist = True
+            in_old_v1_compact = False
+            offloaded.append(ln)
+            continue
+        if s == "## K1/K3 Compact Knowledge Invariants":
+            in_hist = False
+            in_old_v1_compact = True
+            kept.append(ln)
+            continue
+        if s.startswith("# ") or s == COMPACT_LTM_MARKER:
+            in_hist = False
+            in_old_v1_compact = False
+        if in_old_v1_compact:
+            if (
+                "HISTORICAL_NON_CURRENT_STATE" in s
+                or "Đọc SQL an toàn dùng native tool" in s
+                or "Tài liệu chi tiết nằm ở `memory/universal_*.md`" in s
+                or "Tài liệu chi tiết nằm ở memory/universal_*.md" in s
+            ):
+                continue
+            in_old_v1_compact = False
+        if in_hist:
+            if "(Ghi nhớ cho lượt sau)" in ln or "CORE_SMOKE_42" in ln:
+                kept.append(ln)
+            elif s:
+                offloaded.append(ln)
+            continue
+        kept.append(ln)
+    return "\n".join(kept).strip() + ("\n" if kept else ""), offloaded
+
+
 def merge_managed_agents_md(
     existing_agents: str,
     data_dir: Path,
@@ -955,10 +1036,35 @@ def materialize_knowledge(
     live_ltm_txt = live_ltm_path.read_text(encoding="utf-8", errors="replace") if (live_ltm_path and live_ltm_path.is_file()) else ""
     compact_add = (src_mem_dir / "always_on_compact_LTM.md").read_text(encoding="utf-8", errors="replace")
 
+    offloaded_hist: list[str] = []
+    if (src_mem_dir / "workspace_observations_20261226.md").is_file():
+        active_ltm_txt, off_a = _offload_historical_snapshot_ltm(active_ltm_txt)
+        live_ltm_txt, off_l = _offload_historical_snapshot_ltm(live_ltm_txt)
+        for ol in off_a + off_l:
+            if ol not in offloaded_hist:
+                offloaded_hist.append(ol)
+
     rec = reconcile_two_memories(active_ltm_txt, live_ltm_txt, compact_add)
     merged_ltm = rec["merged_text"]
 
+    sys_prompt_txt = (
+        (src_shared_dir / "systemprompt.md").read_text(encoding="utf-8", errors="replace")
+        if (src_shared_dir / "systemprompt.md").is_file()
+        else ""
+    )
+    tool_guidance_txt = (
+        (src_shared_dir / "tool_descriptions" / "tool_guidance.md").read_text(encoding="utf-8", errors="replace")
+        if (src_shared_dir / "tool_descriptions" / "tool_guidance.md").is_file()
+        else ""
+    )
     existing_agents = live_agents_path.read_text(encoding="utf-8", errors="replace") if (live_agents_path and live_agents_path.is_file()) else ""
+    if existing_agents:
+        existing_agents = _refresh_agents_prompt_and_memory(
+            existing_agents,
+            sys_prompt_txt=sys_prompt_txt,
+            tool_guidance_txt=tool_guidance_txt,
+            merged_ltm_txt=merged_ltm,
+        )
     merged_agents = merge_managed_agents_md(existing_agents, target_data_dir) if target_workspace else None
 
     exp_files = sorted(src_exp_dir.rglob("*.md")) if src_exp_dir.is_dir() else []
@@ -1041,7 +1147,13 @@ def materialize_knowledge(
         if src_scripts.is_dir():
             _copy_tree_tracked(src_scripts, harness_active / "scripts")
         for mod in mem_modules:
-            _stage_write(dst_mem / mod, (src_mem_dir / mod).read_bytes())
+            mod_bytes = (src_mem_dir / mod).read_bytes()
+            if mod == "workspace_observations_20261226.md" and offloaded_hist:
+                base_obs = mod_bytes.decode("utf-8", errors="replace").rstrip()
+                extra = [ln for ln in offloaded_hist if ln.strip() and ln.strip() not in base_obs]
+                if extra:
+                    mod_bytes = (base_obs + "\n\n## Archived Workspace Snapshot Facts (Migrated from LTM)\n" + "\n".join(extra) + "\n").encode("utf-8")
+            _stage_write(dst_mem / mod, mod_bytes)
         if src_exp_dir.is_dir():
             _copy_tree_tracked(src_exp_dir, dst_teacher_exp)
         if (src_shared_dir / "systemprompt.md").is_file():
@@ -1062,13 +1174,16 @@ def materialize_knowledge(
                 oc_path = target_workspace / "opencode.json"
                 try:
                     oc_cfg = json.loads(oc_path.read_text(encoding="utf-8"))
-                except Exception:
-                    oc_cfg = {}
+                except Exception as exc:
+                    oc_cfg = None
+                    plan["opencode_config_error"] = f"{type(exc).__name__}: {exc}"
                 if isinstance(oc_cfg, dict):
                     oc_cfg.setdefault("agent", {}).setdefault("build", {})["prompt"] = (
                         src_shared_dir / "build.prompt.md"
                     ).read_text(encoding="utf-8")
                     _stage_write(oc_path, (json.dumps(oc_cfg, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+                elif "opencode_config_error" not in plan:
+                    plan["opencode_config_error"] = "opencode.json root is not a JSON object"
             if dst_mem.is_dir():
                 _copy_tree_tracked(dst_mem, target_workspace / "memory")
             if (harness_active / "references").is_dir():
