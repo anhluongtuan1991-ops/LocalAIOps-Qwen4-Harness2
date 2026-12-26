@@ -2471,7 +2471,8 @@ def _sync_eval_workspace_opencode_config(eval_ws: Path, portal_oc_cfg: Path) -> 
         if not isinstance(dst_build, dict):
             dst_build = {}
             dst_agent["build"] = dst_build
-        for bk in ("prompt", "steps"):
+        build_keys = ("prompt", "steps") if has_existing else ("prompt", "steps", "permission")
+        for bk in build_keys:
             if bk in src_build:
                 dst_build[bk] = src_build[bk]
     tmp = eval_oc_cfg.with_name(f".opencode.json.tmp.{os.getpid()}.{threading.get_ident()}")

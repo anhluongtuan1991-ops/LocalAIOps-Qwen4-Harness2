@@ -149,6 +149,38 @@ def _sync_opencode_config(oc_cfg_path: Path, steps: int, build_prompt: str | Non
         oc_cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+def _merge_ordered_permission_rules(
+    existing_rules: Any,
+    *,
+    default_wildcard: str = "ask",
+    allows: tuple[str, ...] = (),
+    denies: tuple[str, ...] = (),
+) -> Any:
+    """Preserve scalar deny/ask, wildcard deny, and keep existing explicit deny/ask after new allows (OpenCode last-rule-wins)."""
+    if isinstance(existing_rules, str) and existing_rules.strip().lower() in ("deny", "ask"):
+        return existing_rules
+    orig = dict(existing_rules) if isinstance(existing_rules, dict) else {}
+    if orig.get("*") == "deny":
+        return orig
+
+    out: dict[str, Any] = {}
+    out["*"] = orig.get("*", default_wildcard)
+    for k, v in orig.items():
+        if k != "*" and v not in ("deny", "ask"):
+            out[k] = v
+    if orig.get("*") not in ("deny", "ask") or "*" not in orig:
+        for pat in allows:
+            if orig.get(pat) not in ("deny", "ask"):
+                out[pat] = "allow"
+    for pat in denies:
+        out[pat] = "deny"
+    # Re-apply existing explicit deny/ask rules last so last-matching-rule-wins never weakens them
+    for k, v in orig.items():
+        if k != "*" and v in ("deny", "ask"):
+            out[k] = v
+    return out
+
+
 def configure_portal_opencode_permissions(ws_dir: Path, data_dir: Path) -> Path:
     """Apply narrowly scoped external_directory read-allow for authorized Knowledge & protect shared knowledge from ordinary edits."""
     oc_cfg_path = ws_dir / "opencode.json"
@@ -156,13 +188,17 @@ def configure_portal_opencode_permissions(ws_dir: Path, data_dir: Path) -> Path:
     if oc_cfg_path.is_file():
         try:
             loaded = json.loads(oc_cfg_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                cfg = loaded
-        except (OSError, json.JSONDecodeError):
-            cfg = {}
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(f"INVALID_PORTAL_OPENCODE_CONFIG: {type(exc).__name__}: {exc}") from exc
+        if not isinstance(loaded, dict):
+            raise ValueError("INVALID_PORTAL_OPENCODE_CONFIG: opencode.json root must be a JSON object")
+        cfg = loaded
     perm = cfg.get("permission")
     if isinstance(perm, str):
         # Preserve scalar root permission (e.g., "deny" / "ask" / "allow") without widening.
+        pass
+    elif isinstance(perm, dict) and perm.get("*") in ("deny", "ask"):
+        # Preserve root wildcard deny/ask without adding allow rules that would override it.
         pass
     else:
         if not isinstance(perm, dict):
@@ -171,38 +207,31 @@ def configure_portal_opencode_permissions(ws_dir: Path, data_dir: Path) -> Path:
 
         lib_root = str((data_dir / "harness_library" / "aiops").resolve()).replace("\\", "/")
         teacher_root = str((data_dir / "knowledge_teacher" / "candidate_experiences").resolve()).replace("\\", "/")
-        ext_rules = perm.get("external_directory")
-        if isinstance(ext_rules, str) and ext_rules.strip().lower() in ("deny", "ask"):
-            pass
-        else:
-            if not isinstance(ext_rules, dict):
-                ext_rules = {"*": "ask"}
-            else:
-                ext_rules = dict(ext_rules)
-            ext_rules.setdefault("*", "ask")
-            for allow_pat in (
+        perm["external_directory"] = _merge_ordered_permission_rules(
+            perm.get("external_directory"),
+            default_wildcard="ask",
+            allows=(
                 f"{lib_root}/*",
                 f"{lib_root}/harnesses/*/*",
                 f"{lib_root}/**",
                 f"{teacher_root}/*",
                 f"{teacher_root}/*/*",
                 f"{teacher_root}/**",
-            ):
-                if ext_rules.get(allow_pat) not in ("deny", "ask"):
-                    ext_rules[allow_pat] = "allow"
-            perm["external_directory"] = ext_rules
+            ),
+        )
 
-        edit_rules = perm.get("edit")
-        if isinstance(edit_rules, str) and edit_rules.strip().lower() in ("deny", "ask"):
-            pass
-        else:
-            if not isinstance(edit_rules, dict):
-                edit_rules = {"*": "ask"}
-            else:
-                edit_rules = dict(edit_rules)
-            ws_abs = "/" + str(ws_dir).replace("\\", "/").lstrip("/")
-            data_abs = "/" + str(data_dir).replace("\\", "/").lstrip("/")
-            for protected in (
+        ws_abs = "/" + str(ws_dir).replace("\\", "/").lstrip("/")
+        data_abs = "/" + str(data_dir).replace("\\", "/").lstrip("/")
+        ws_str = str(ws_dir).replace("\\", "/").lstrip("/")
+        perm["edit"] = _merge_ordered_permission_rules(
+            perm.get("edit"),
+            default_wildcard="ask",
+            allows=(
+                "scratch/*", "scratch/**",
+                f"{ws_str}/scratch/*", f"{ws_str}/scratch/**",
+                f"/{ws_str}/scratch/*", f"/{ws_str}/scratch/**",
+            ),
+            denies=(
                 "references/*", "references/**",
                 "memory/*", "memory/**",
                 ".opencode/skills/*", ".opencode/skills/**",
@@ -216,17 +245,8 @@ def configure_portal_opencode_permissions(ws_dir: Path, data_dir: Path) -> Path:
                 f"{data_abs}/harness_active/*", f"{data_abs}/harness_active/**",
                 f"{data_abs}/harness_library/*", f"{data_abs}/harness_library/**",
                 f"{data_abs}/knowledge_teacher/*", f"{data_abs}/knowledge_teacher/**",
-            ):
-                edit_rules[protected] = "deny"
-            ws_str = str(ws_dir).replace("\\", "/").lstrip("/")
-            for scratch_pat in (
-                "scratch/*", "scratch/**",
-                f"{ws_str}/scratch/*", f"{ws_str}/scratch/**",
-                f"/{ws_str}/scratch/*", f"/{ws_str}/scratch/**",
-            ):
-                if edit_rules.get(scratch_pat) not in ("deny", "ask"):
-                    edit_rules[scratch_pat] = "allow"
-            perm["edit"] = edit_rules
+            ),
+        )
         perm.setdefault("db_read", "allow")
         perm.setdefault("ssh_read", "allow")
         cfg["permission"] = perm

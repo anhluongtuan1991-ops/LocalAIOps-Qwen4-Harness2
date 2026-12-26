@@ -93,6 +93,61 @@ class TestNativePermissionsAndMetadata(unittest.TestCase):
                 web_server._sync_eval_workspace_opencode_config(eval_ws, portal_ws / "opencode.json")
             self.assertEqual((eval_ws / "opencode.json").read_text(encoding="utf-8"), corrupt_txt)
 
+            # E. QA Case 1: Root wildcard {"*": "deny"} MUST NOT be overridden by db_read/ssh_read/edit allows
+            ws_wc = root / "ws_wc_deny"
+            ws_wc.mkdir()
+            (ws_wc / "opencode.json").write_text(json.dumps({"permission": {"*": "deny"}}), encoding="utf-8")
+            configure_portal_opencode_permissions(ws_wc, data_dir)
+            out_wc = json.loads((ws_wc / "opencode.json").read_text(encoding="utf-8"))
+            self.assertEqual(out_wc["permission"], {"*": "deny"})
+
+            # F. QA Case 2: Exact deny ("scratch/private.txt": "deny") MUST come AFTER "scratch/*": "allow" (OpenCode last-matching-rule-wins)
+            ws_exact = root / "ws_exact_deny"
+            ws_exact.mkdir()
+            (ws_exact / "opencode.json").write_text(
+                json.dumps({"permission": {"edit": {"scratch/private.txt": "deny"}}}),
+                encoding="utf-8",
+            )
+            configure_portal_opencode_permissions(ws_exact, data_dir)
+            out_exact = json.loads((ws_exact / "opencode.json").read_text(encoding="utf-8"))
+            edit_items = list(out_exact["permission"]["edit"].items())
+            idx_allow = next(i for i, (k, _) in enumerate(edit_items) if k == "scratch/*")
+            idx_deny = next(i for i, (k, _) in enumerate(edit_items) if k == "scratch/private.txt")
+            self.assertGreater(idx_deny, idx_allow, msg=f"Expected scratch/private.txt after scratch/*: {edit_items}")
+            # Simulate OpenCode evaluate() last-matching-rule-wins
+            import fnmatch
+            def _eval_oc(rules: dict, target: str) -> str:
+                matched = "ask"
+                for pat, act in rules.items():
+                    if fnmatch.fnmatchcase(target, pat):
+                        matched = act
+                return matched
+            self.assertEqual(_eval_oc(out_exact["permission"]["edit"], "scratch/private.txt"), "deny")
+            self.assertEqual(_eval_oc(out_exact["permission"]["edit"], "scratch/ok.txt"), "allow")
+            self.assertEqual(out_exact["permission"]["db_read"], "allow")
+            self.assertEqual(out_exact["permission"]["ssh_read"], "allow")
+
+            # Idempotence: second pass keeps exact same permission dict & order
+            configure_portal_opencode_permissions(ws_exact, data_dir)
+            out_exact_2 = json.loads((ws_exact / "opencode.json").read_text(encoding="utf-8"))
+            self.assertEqual(list(out_exact_2["permission"]["edit"].items()), edit_items)
+
+            # G. QA Case 3: Corrupt portal opencode.json MUST NOT be overwritten and raises ValueError
+            ws_bad = root / "ws_corrupt_portal"
+            ws_bad.mkdir()
+            (ws_bad / "opencode.json").write_text(corrupt_txt, encoding="utf-8")
+            with self.assertRaises(ValueError):
+                configure_portal_opencode_permissions(ws_bad, data_dir)
+            self.assertEqual((ws_bad / "opencode.json").read_text(encoding="utf-8"), corrupt_txt)
+
+            # H. QA Case 4: NEW eval_ws MUST preserve agent.build.permission from portal_live
+            new_eval_ws = root / "eval_ws_brand_new"
+            new_eval_ws.mkdir()
+            web_server._sync_eval_workspace_opencode_config(new_eval_ws, portal_ws / "opencode.json")
+            new_eval_cfg = json.loads((new_eval_ws / "opencode.json").read_text(encoding="utf-8"))
+            self.assertEqual(new_eval_cfg["permission"], portal_cfg["permission"])
+            self.assertEqual(new_eval_cfg["agent"]["build"]["permission"], portal_cfg["agent"]["build"]["permission"])
+
     def test_owner_suffix_retention_and_multipass_idempotence(self) -> None:
         suffix = f"OWNER_NOTE_{self._rand('keep')}"
         sec = "\n".join(
