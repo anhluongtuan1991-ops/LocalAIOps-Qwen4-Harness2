@@ -2415,8 +2415,50 @@ def _set_watcher_progress(**kwargs: Any) -> None:
 _WATCHER_STATE_LOCK = threading.RLock()
 
 
+_PERM_RANK = {"allow": 0, "ask": 1, "deny": 2}
+
+
+def _more_restrictive_action(a: str | None, b: str | None) -> str:
+    """Return the more restrictive OpenCode permission action (deny > ask > allow); unknown fails closed to deny."""
+    vals = [str(x).strip().lower() for x in (a, b) if x is not None and str(x).strip()]
+    if not vals:
+        return "deny"
+    return max(vals, key=lambda v: _PERM_RANK.get(v, 2))
+
+
+def _normalize_perm_rules(val: Any) -> dict[str, str]:
+    if isinstance(val, str):
+        return {"*": val.strip().lower() or "deny"}
+    if isinstance(val, dict):
+        return {str(k): str(v).strip().lower() or "deny" for k, v in val.items()}
+    return {"*": "deny"}
+
+
+def _intersect_opencode_permissions(existing_perm: Any, canonical_perm: Any) -> dict[str, Any]:
+    """Monotonically intersect permissions so sync never widens deny/ask to allow."""
+    ex = existing_perm if isinstance(existing_perm, dict) else {}
+    can = canonical_perm if isinstance(canonical_perm, dict) else {}
+    out: dict[str, Any] = {}
+    for tool_key in sorted(set(ex.keys()) | set(can.keys())):
+        if tool_key in ex and tool_key not in can:
+            out[tool_key] = ex[tool_key]
+            continue
+        if tool_key in can and tool_key not in ex:
+            out[tool_key] = can[tool_key]
+            continue
+        ex_rules = _normalize_perm_rules(ex[tool_key])
+        can_rules = _normalize_perm_rules(can[tool_key])
+        merged_rules: dict[str, str] = {}
+        for pat in sorted(set(ex_rules.keys()) | set(can_rules.keys())):
+            ex_act = ex_rules.get(pat, ex_rules.get("*"))
+            can_act = can_rules.get(pat, can_rules.get("*"))
+            merged_rules[pat] = _more_restrictive_action(ex_act, can_act)
+        out[tool_key] = merged_rules
+    return out
+
+
 def _sync_eval_workspace_opencode_config(eval_ws: Path, portal_oc_cfg: Path) -> None:
-    """Ensure evaluation workspace opencode.json matches portal_live provider, agent.build.prompt, experimental, and permission policy without widening access."""
+    """Sync provider, agent.build, experimental, and monotonic permissions from portal_live without widening deny/ask or copying secrets."""
     if portal_oc_cfg.is_dir():
         portal_oc_cfg = portal_oc_cfg / "opencode.json"
     if not portal_oc_cfg.is_file():
@@ -2425,15 +2467,24 @@ def _sync_eval_workspace_opencode_config(eval_ws: Path, portal_oc_cfg: Path) -> 
     if not isinstance(src_cfg, dict):
         return
     eval_oc_cfg = eval_ws / "opencode.json"
-    if not eval_oc_cfg.is_file():
-        dst_cfg = {}
+    has_existing = eval_oc_cfg.is_file()
+    if not has_existing:
+        dst_cfg: dict[str, Any] = {}
     else:
-        dst_cfg = json.loads(eval_oc_cfg.read_text(encoding="utf-8"))
+        try:
+            dst_cfg = json.loads(eval_oc_cfg.read_text(encoding="utf-8"))
+        except Exception as exc:
+            raise ValueError(f"INVALID_EVAL_OPENCODE_CONFIG: {type(exc).__name__}: {exc}") from exc
         if not isinstance(dst_cfg, dict):
-            dst_cfg = {}
-    for k in ("$schema", "provider", "experimental", "permission"):
+            raise ValueError("INVALID_EVAL_OPENCODE_CONFIG: opencode.json root must be a JSON object")
+    for k in ("$schema", "provider", "experimental"):
         if k in src_cfg:
             dst_cfg[k] = src_cfg[k]
+    if "permission" in src_cfg:
+        if has_existing and "permission" in dst_cfg:
+            dst_cfg["permission"] = _intersect_opencode_permissions(dst_cfg["permission"], src_cfg["permission"])
+        else:
+            dst_cfg["permission"] = src_cfg["permission"]
     src_build = (src_cfg.get("agent") or {}).get("build")
     if isinstance(src_build, dict):
         dst_cfg.setdefault("agent", {})["build"] = dict(src_build)

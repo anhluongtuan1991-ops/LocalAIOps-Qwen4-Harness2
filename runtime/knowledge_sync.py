@@ -757,20 +757,52 @@ def discover_research_notes(
     return out
 
 
+_GENERATED_CLI_HINT_LINES = {
+    "Truy cập danh mục và kết nối qua tài khoản mã hóa (không lộ mật khẩu):",
+    "- Đọc SQL an toàn (SELECT/CTE/DMV, không popup): dùng native tool `db_read(endpoint_id, sql)` hoặc CLI `python3 -m runtime.inventory exec-ro <endpoint_id> \"<SQL>\"` (LƯU Ý: `db_read` KHÔNG phải subcommand của `runtime.inventory`)",
+    "- Ghi/DDL SQL (cần Owner duyệt): `python3 -m runtime.inventory exec-rw <endpoint_id> \"<SQL>\"`",
+    "- Danh mục / kiểm tra / SSH / HTTP: `python3 -m runtime.inventory list|get|test|exec`",
+}
+
+
+def _strip_exact_generated_pointer_lines(sec: str) -> str | None:
+    """Remove only exact generated pointer header + boilerplate lines, preserving any Owner/custom lines in the section."""
+    kept: list[str] = []
+    for raw_ln in sec.splitlines():
+        st = raw_ln.strip()
+        if not st:
+            continue
+        if st in (
+            "# EXPERIENCE LIBRARY (ON-DEMAND)",
+            "# ON-DEMAND MEMORY MODULES",
+        ) or st.startswith("# TEACHER CANDIDATE EXPERIENCES (ON-DEMAND"):
+            continue
+        if (
+            st.startswith("Khi gặp tác vụ mới hoặc sự cố phức tạp, có thể chủ động đọc ")
+            or st.startswith("Tham khảo thêm hồ sơ thực chiến ứng viên tại ")
+            or st.startswith("Các module quy tắc chi tiết nằm trong thư mục `memory/`")
+        ):
+            continue
+        kept.append(raw_ln)
+    return "\n".join(kept).strip() or None
+
+
 def _refresh_agents_prompt_and_memory(
     existing_agents: str,
     *,
     sys_prompt_txt: str = "",
     tool_guidance_txt: str = "",
     merged_ltm_txt: str = "",
+    generated_inventory_lines: set[str] | None = None,
 ) -> str:
-    """Replace embedded legacy systemprompt/LTM/tool_guidance sections in AGENTS.md while preserving Owner/inventory/managed blocks."""
+    """Replace embedded legacy systemprompt/LTM/tool_guidance and exact proven generated lines while preserving all Owner/custom content."""
     if not existing_agents.strip():
         return existing_agents
     sections = existing_agents.split("\n\n---\n\n")
     clean_sys = sys_prompt_txt.replace("{env_summary}", "").strip()
     clean_tg = tool_guidance_txt.strip()
     clean_ltm = merged_ltm_txt.strip()
+    gen_inv = {ln.strip() for ln in (generated_inventory_lines or set()) if ln and ln.strip()}
 
     out_sections: list[str] = []
     for sec in sections:
@@ -797,17 +829,28 @@ def _refresh_agents_prompt_and_memory(
             or s.startswith("# TEACHER CANDIDATE EXPERIENCES (ON-DEMAND")
             or s.startswith("# ON-DEMAND MEMORY MODULES")
         ):
-            # Deduplicated: canonical pointers are emitted once in K3_KNOWLEDGE_POINTERS
-            continue
-        elif s.startswith("# CONFIGURED INVENTORY\n"):
-            # Move full system/endpoint dump to on-demand runtime.inventory CLI
-            out_sections.append(
+            remainder = _strip_exact_generated_pointer_lines(sec)
+            if remainder:
+                out_sections.append(remainder)
+        elif s.startswith("# CONFIGURED INVENTORY\n") or s == "# CONFIGURED INVENTORY":
+            preserved_lines: list[str] = []
+            for raw_ln in sec.splitlines()[1:]:
+                st = raw_ln.strip()
+                if not st:
+                    continue
+                if st in _GENERATED_CLI_HINT_LINES or st in gen_inv:
+                    continue
+                preserved_lines.append(raw_ln)
+            compact_block = (
                 "# CONFIGURED INVENTORY (ON-DEMAND)\n"
                 "Danh mục hệ thống nội bộ được tra cứu theo nhu cầu (on-demand):\n"
                 "- Liệt kê / chi tiết endpoint: `python3 -m runtime.inventory list|get|test|exec`\n"
                 "- Đọc SQL an toàn (SELECT/CTE/DMV, không popup): `db_read(endpoint_id, sql)` hoặc `python3 -m runtime.inventory exec-ro <endpoint_id> \"<SQL>\"`\n"
                 "- Ghi/DDL SQL (cần Owner duyệt): `python3 -m runtime.inventory exec-rw <endpoint_id> \"<SQL>\"`"
             )
+            if preserved_lines:
+                compact_block += "\n" + "\n".join(preserved_lines)
+            out_sections.append(compact_block)
         else:
             out_sections.append(sec)
     return "\n\n---\n\n".join(out_sections)
@@ -1165,6 +1208,7 @@ def materialize_knowledge(
     dry_run: bool = True,
     expected_hashes: dict[str, str | None] | None = None,
     _inject_failure_after_ltm: bool = False,
+    generated_inventory_lines: set[str] | None = None,
 ) -> dict[str, Any]:
     """Selectively materialize 22 Native Skills, 2-way reconciled Memory, AGENTS pointers, and 34 Teacher Experiences."""
     k1_root = repo_root / "knowledge" / "k1_isolated" / "arms"
@@ -1232,6 +1276,14 @@ def materialize_knowledge(
         if (src_shared_dir / "tool_descriptions" / "tool_guidance.md").is_file()
         else ""
     )
+    if generated_inventory_lines is None and (target_data_dir / "inventory.db").is_file():
+        try:
+            from .inventory import InventoryStore
+            inv_sum = InventoryStore(target_data_dir / "inventory.db").prompt_metadata_summary()
+            generated_inventory_lines = {ln.strip() for ln in inv_sum.splitlines() if ln.strip()}
+        except Exception:
+            generated_inventory_lines = None
+
     existing_agents = live_agents_path.read_text(encoding="utf-8", errors="replace") if (live_agents_path and live_agents_path.is_file()) else ""
     if existing_agents:
         existing_agents = _refresh_agents_prompt_and_memory(
@@ -1239,6 +1291,7 @@ def materialize_knowledge(
             sys_prompt_txt=sys_prompt_txt,
             tool_guidance_txt=tool_guidance_txt,
             merged_ltm_txt=merged_ltm,
+            generated_inventory_lines=generated_inventory_lines,
         )
     merged_agents = merge_managed_agents_md(existing_agents, target_data_dir) if target_workspace else None
 

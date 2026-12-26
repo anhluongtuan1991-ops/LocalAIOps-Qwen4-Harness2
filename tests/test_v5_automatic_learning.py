@@ -2246,29 +2246,150 @@ def test_qa_6d580b0_integrity_portal_materialize_and_eval_config(tmp_path):
     (ws / "AGENTS.md").write_text(legacy_agents, encoding="utf-8")
     (ws / "opencode.json").write_text(json.dumps({"permission": {"bash": {"*": "allow"}}, "agent": {"build": {"prompt": "old"}}}), encoding="utf-8")
 
-    m1 = materialize_knowledge(repo_root=repo_root, target_data_dir=tmp_path, target_workspace=ws, dry_run=False)
+    gen_lines = {f"- sys_{i}: host=10.0.0.{i} port=5432" for i in range(30)}
+    m1 = materialize_knowledge(
+        repo_root=repo_root,
+        target_data_dir=tmp_path,
+        target_workspace=ws,
+        dry_run=False,
+        generated_inventory_lines=gen_lines,
+    )
     assert m1["ok"] and m1["applied"]
     agents_1 = (ws / "AGENTS.md").read_text(encoding="utf-8")
     assert "Keep this Owner fact untouched." in agents_1
     assert "# EXPERIENCE LIBRARY (ON-DEMAND)" not in agents_1
-    assert "10.0.0.29" not in agents_1  # full 30-system dump moved on-demand
+    assert "10.0.0.29" not in agents_1
     assert "KNOWLEDGE SOURCES & ADMITTED EXPERIENCES (ON-DEMAND)" in agents_1
 
     oc_1 = json.loads((ws / "opencode.json").read_text(encoding="utf-8"))
     assert "trả lời trực tiếp" in oc_1["agent"]["build"]["prompt"]
 
     # Second pass must be byte-identical
-    m2 = materialize_knowledge(repo_root=repo_root, target_data_dir=tmp_path, target_workspace=ws, dry_run=False)
+    m2 = materialize_knowledge(
+        repo_root=repo_root,
+        target_data_dir=tmp_path,
+        target_workspace=ws,
+        dry_run=False,
+        generated_inventory_lines=gen_lines,
+    )
     assert m2["ok"] and (ws / "AGENTS.md").read_text(encoding="utf-8") == agents_1
 
-    # 3. _sync_eval_workspace_opencode_config keeps existing/resumed eval_ws in sync with portal_live without widening permissions
+    # 3. _sync_eval_workspace_opencode_config keeps existing/resumed eval_ws restrictive ask/deny permissions (never widens ask->allow)
     eval_ws = tmp_path / "eval_ws"
     eval_ws.mkdir(parents=True, exist_ok=True)
     (eval_ws / "opencode.json").write_text(json.dumps({"agent": {"build": {"prompt": "stale"}}, "permission": {"bash": {"*": "ask"}}}), encoding="utf-8")
     web_server._sync_eval_workspace_opencode_config(eval_ws, ws)
     ev_oc = json.loads((eval_ws / "opencode.json").read_text(encoding="utf-8"))
     assert ev_oc["agent"]["build"]["prompt"] == oc_1["agent"]["build"]["prompt"]
-    assert ev_oc["permission"] == oc_1["permission"]
+    assert ev_oc["permission"]["bash"]["*"] == "ask"
+
+
+def test_fa14c19_permission_monotonicity_and_lossless_owner_facts(tmp_path):
+    """F1 & F2 regression at fa14c19: permission monotonicity (deny>ask>allow) and lossless Owner facts inside legacy sections."""
+    import uuid
+    from runtime import web_server
+    from runtime.knowledge_sync import materialize_knowledge
+
+    rnd = uuid.uuid4().hex[:8]
+    portal_ws = tmp_path / "portal_live"
+    portal_ws.mkdir(parents=True, exist_ok=True)
+    portal_cfg = {
+        "provider": {"strata": {"models": {"qwen4": {}}}},
+        "agent": {"build": {"prompt": "canonical_prompt"}},
+        "experimental": {"continue_loop_on_deny": True},
+        "permission": {
+            "bash": {"*": "allow"},
+            "read": {"*": "deny"},
+            "external_directory": {"*": "ask"},
+        },
+    }
+    (portal_ws / "opencode.json").write_text(json.dumps(portal_cfg), encoding="utf-8")
+
+    # F1a: Existing eval_ws with deny/ask MUST NOT be widened to allow; canonical tightening (allow->deny) MUST apply
+    eval_ws = tmp_path / "eval_ws_existing"
+    eval_ws.mkdir(parents=True, exist_ok=True)
+    eval_cfg = {
+        "agent": {"build": {"prompt": "old"}},
+        "permission": {
+            "bash": {"*": "deny"},
+            "read": {"*": "allow"},
+            "external_directory": {"/lab/*": "allow"},
+        },
+    }
+    (eval_ws / "opencode.json").write_text(json.dumps(eval_cfg), encoding="utf-8")
+    web_server._sync_eval_workspace_opencode_config(eval_ws, portal_ws)
+    synced = json.loads((eval_ws / "opencode.json").read_text(encoding="utf-8"))
+    assert synced["permission"]["bash"]["*"] == "deny", synced
+    assert synced["permission"]["read"]["*"] == "deny", synced
+    assert synced["permission"]["external_directory"]["*"] == "ask", synced
+    assert synced["permission"]["external_directory"]["/lab/*"] == "ask", synced
+    assert synced["agent"]["build"]["prompt"] == "canonical_prompt"
+
+    # F1b: Corrupt eval_ws/opencode.json MUST fail closed without overwriting
+    corrupt_ws = tmp_path / "eval_ws_corrupt"
+    corrupt_ws.mkdir(parents=True, exist_ok=True)
+    (corrupt_ws / "opencode.json").write_text("{corrupt", encoding="utf-8")
+    try:
+        web_server._sync_eval_workspace_opencode_config(corrupt_ws, portal_ws)
+        raise AssertionError("Expected ValueError on corrupt eval opencode.json")
+    except ValueError:
+        pass
+    assert (corrupt_ws / "opencode.json").read_text(encoding="utf-8") == "{corrupt"
+
+    # F1c: New eval_ws inherits canonical portal_live/opencode.json
+    new_ws = tmp_path / "eval_ws_new"
+    new_ws.mkdir(parents=True, exist_ok=True)
+    web_server._sync_eval_workspace_opencode_config(new_ws, portal_ws)
+    assert json.loads((new_ws / "opencode.json").read_text(encoding="utf-8"))["permission"] == portal_cfg["permission"]
+
+    # F2: Owner facts embedded INSIDE legacy # CONFIGURED INVENTORY and the 3 pointer sections MUST be preserved!
+    repo_root = Path(__file__).resolve().parents[1]
+    owner_inv = f"Owner constraint inside inventory {rnd}: never touch db_{rnd} on holidays."
+    owner_exp = f"Owner note inside exp pointer {rnd}: check HAProxy first."
+    owner_tea = f"Owner note inside teacher pointer {rnd}: verify PG16."
+    owner_mem = f"Owner note inside memory pointer {rnd}: keep read-only."
+    legacy_agents = (
+        f"# EXPERIENCE LIBRARY (ON-DEMAND)\n"
+        f"Khi gặp tác vụ mới hoặc sự cố phức tạp, có thể chủ động đọc `/data/aiops-qwen4/harness_library/aiops/INDEX.md` (và các file `EXPERIENCE.md` liên quan) bằng công cụ `read` trước khi thực thi.\n"
+        f"{owner_exp}\n\n---\n\n"
+        f"# TEACHER CANDIDATE EXPERIENCES (ON-DEMAND, PROVENANCE=teacher_candidate)\n"
+        f"Tham khảo thêm hồ sơ thực chiến ứng viên tại `/data/aiops-qwen4/knowledge_teacher/candidate_experiences/INDEX.md` bằng công cụ `read` khi cần đối chiếu sự cố phức tạp.\n"
+        f"{owner_tea}\n\n---\n\n"
+        f"# ON-DEMAND MEMORY MODULES\n"
+        f"Các module quy tắc chi tiết nằm trong thư mục `memory/` (`universal_*.md`, `scoped_enterprise_ha_patterns.md`) — chỉ đọc bằng `read` khi tác vụ liên quan.\n"
+        f"{owner_mem}\n\n---\n\n"
+        f"# CONFIGURED INVENTORY\n"
+        f"- Exact generated sys line {rnd}\n"
+        f"{owner_inv}\n"
+        f"Truy cập danh mục và kết nối qua tài khoản mã hóa (không lộ mật khẩu):\n"
+        f"- Danh mục / kiểm tra / SSH / HTTP: `python3 -m runtime.inventory list|get|test|exec`"
+    )
+    (portal_ws / "AGENTS.md").write_text(legacy_agents, encoding="utf-8")
+    m1 = materialize_knowledge(
+        repo_root=repo_root,
+        target_data_dir=tmp_path,
+        target_workspace=portal_ws,
+        dry_run=False,
+        generated_inventory_lines={f"- Exact generated sys line {rnd}"},
+    )
+    assert m1["ok"] and m1["applied"]
+    out_agents = (portal_ws / "AGENTS.md").read_text(encoding="utf-8")
+    assert owner_inv in out_agents, "Owner constraint inside # CONFIGURED INVENTORY was deleted!"
+    assert owner_exp in out_agents, "Owner note inside # EXPERIENCE LIBRARY was deleted!"
+    assert owner_tea in out_agents, "Owner note inside # TEACHER CANDIDATE EXPERIENCES was deleted!"
+    assert owner_mem in out_agents, "Owner note inside # ON-DEMAND MEMORY MODULES was deleted!"
+    assert f"- Exact generated sys line {rnd}" not in out_agents
+    assert "Khi gặp tác vụ mới hoặc sự cố phức tạp" not in out_agents
+    # Idempotent 2nd pass
+    m2 = materialize_knowledge(
+        repo_root=repo_root,
+        target_data_dir=tmp_path,
+        target_workspace=portal_ws,
+        dry_run=False,
+        generated_inventory_lines={f"- Exact generated sys line {rnd}"},
+    )
+    assert m2["ok"] and (portal_ws / "AGENTS.md").read_text(encoding="utf-8") == out_agents
+
 
 
 
