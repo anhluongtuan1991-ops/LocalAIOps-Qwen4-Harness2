@@ -1238,6 +1238,32 @@ class Handler(BaseHTTPRequestHandler):
             from runtime.knowledge_sync import discover_research_notes
             self._send_json(200, {"ok": True, "research": discover_research_notes(DEFAULT_DATA_DIR)})
             return
+        if path == "/api/learning/archive":
+            # Read-only Owner/UI archive view (never injected into operational model context)
+            from runtime.knowledge_sync import discover_research_notes, discover_validated_scripts
+            try:
+                all_cands = AUTO_LEARNING_STORE.list_candidates()
+                archive_cands = []
+                for c in all_cands:
+                    ps = str(c.get("provenance_scope") or "").strip().lower() or "unknown"
+                    if ps not in ("operational", "operational_verified"):
+                        item = dict(c)
+                        item["provenance_scope"] = ps
+                        item["evaluation_scope"] = item.get("evaluation_scope") if ps in ("evaluation", "evaluation/test", "test") else None
+                        archive_cands.append(item)
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "candidates": archive_cands,
+                        "scripts": discover_validated_scripts(DEFAULT_DATA_DIR, scope="all"),
+                        "research": discover_research_notes(DEFAULT_DATA_DIR, scope="all"),
+                        "summary": AUTO_LEARNING_STORE.status_summary(),
+                    },
+                )
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error_code": "ARCHIVE_READ_FAILED", "error": str(exc)})
+            return
         if path == "/api/learning/candidates":
             qs = urllib.parse.parse_qs(parsed.query)
             st_filter = (qs.get("status") or [None])[0]
@@ -1249,6 +1275,8 @@ class Handler(BaseHTTPRequestHandler):
                     item = dict(c)
                     eff_p = str(item.get("provenance_scope") or "").strip().lower() or "unknown"
                     item["provenance_scope"] = eff_p
+                    if eff_p not in ("evaluation", "evaluation/test", "test"):
+                        item["evaluation_scope"] = None
                     if prov_filter:
                         pf = str(prov_filter).strip().lower()
                         if pf == "operational" and eff_p not in ("operational", "operational_verified"):
@@ -1537,33 +1565,64 @@ class Handler(BaseHTTPRequestHandler):
 
             if path == "/api/opencode/session":
                 # Native OpenCode session creation ingress used by Web UI (opencode-client.ts) and QA/IDE runners.
-                # Same-origin UI defaults to trusted 'operational' unless X-AIOPS-Provenance-Scope is provided.
-                origin = str(self.headers.get("Origin") or "").strip()
-                host = str(self.headers.get("Host") or "").strip()
-                if origin and host:
-                    orig_host = urllib.parse.urlparse(origin).netloc
-                    if orig_host and orig_host != host:
-                        self._send_json(403, {"ok": False, "error_code": "CROSS_ORIGIN_FORBIDDEN", "error": "Cross-origin session creation forbidden"})
+                # Normal Web UI ingress defaults to 'operational'. Client-supplied X-AIOPS-* scope headers
+                # are ONLY honored when _is_admin_mutation_allowed passes (never trust unauthenticated client headers).
+                hdr_prov = self.headers.get("X-AIOPS-Provenance-Scope")
+                hdr_eval = self.headers.get("X-AIOPS-Evaluation-Scope")
+                if hdr_prov is not None or hdr_eval is not None:
+                    allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
+                    if not allowed:
+                        self._send_json(code, err_body)
                         return
-                raw_prov = str(self.headers.get("X-AIOPS-Provenance-Scope") or "operational").strip().lower()
-                raw_eval = self.headers.get("X-AIOPS-Evaluation-Scope")
+                    raw_prov = str(hdr_prov or "unknown").strip().lower()
+                else:
+                    raw_prov = "operational"
+
                 if raw_prov not in ("operational", "operational_verified", "evaluation", "evaluation/test", "test", "unknown"):
                     self._send_json(400, {"ok": False, "error_code": "INVALID_PROVENANCE_SCOPE", "error": f"Unsupported provenance_scope: {raw_prov}"})
                     return
                 eff_eval: str | None = None
+                target_dir: str | None = None
+                qs_dict = urllib.parse.parse_qs(parsed.query)
                 if raw_prov in ("evaluation", "evaluation/test", "test"):
-                    from runtime.knowledge_sync import validate_evaluation_scope
-                    eff_eval = validate_evaluation_scope(raw_eval)
+                    from runtime.knowledge_sync import validate_evaluation_scope, refresh_portal_agents_pointers
+                    eff_eval = validate_evaluation_scope(hdr_eval)
                     if not eff_eval:
                         self._send_json(400, {"ok": False, "error_code": "INVALID_EVALUATION_SCOPE", "error": "X-AIOPS-Evaluation-Scope is required and must be a safe identifier"})
                         return
                     raw_prov = "evaluation"
+                    eval_ws = DEFAULT_DATA_DIR / "workspace" / "eval_scopes" / eff_eval
+                    h_dir = DEFAULT_DATA_DIR / "harness_active"
+                    if h_dir.is_dir():
+                        import shutil as _sh
+                        eval_ws.mkdir(parents=True, exist_ok=True)
+                        _sh.copytree(h_dir, eval_ws, dirs_exist_ok=True)
+                    else:
+                        eval_ws.mkdir(parents=True, exist_ok=True)
+                    if not (eval_ws / "AGENTS.md").is_file():
+                        portal_agents = DEFAULT_DATA_DIR / "workspace" / "portal_live" / "AGENTS.md"
+                        (eval_ws / "AGENTS.md").write_text(
+                            portal_agents.read_text(encoding="utf-8", errors="replace") if portal_agents.is_file() else "# Eval Workspace\n",
+                            encoding="utf-8",
+                        )
+                    refresh_portal_agents_pointers(
+                        DEFAULT_DATA_DIR,
+                        workspace_dir=eval_ws,
+                        auto_learning_store=AUTO_LEARNING_STORE,
+                        scope="evaluation",
+                        evaluation_scope=eff_eval,
+                    )
+                    target_dir = str(eval_ws)
                 else:
                     raw_prov = "operational" if raw_prov in ("operational", "operational_verified") else "unknown"
+                    target_dir = (qs_dict.get("directory") or [str(DEFAULT_DATA_DIR / "workspace" / "portal_live")])[0]
+
                 oc_url = os.environ.get("OPENCODE_SERVE_URL", "http://127.0.0.1:4096").rstrip("/")
                 raw_len = int(self.headers.get("Content-Length") or "0")
                 raw_body = self.rfile.read(raw_len) if raw_len > 0 else b"{}"
-                qs_suffix = f"?{parsed.query}" if parsed.query else ""
+                if raw_prov == "evaluation" and target_dir and "directory" not in qs_dict:
+                    qs_dict["directory"] = [target_dir]
+                qs_suffix = ("?" + urllib.parse.urlencode(qs_dict, doseq=True)) if qs_dict else ""
                 req = urllib.request.Request(
                     f"{oc_url}/session{qs_suffix}",
                     data=raw_body,
@@ -1576,7 +1635,10 @@ class Handler(BaseHTTPRequestHandler):
                         resp_obj = json.loads(resp_bytes.decode("utf-8", errors="replace"))
                         oc_id = str((resp_obj or {}).get("id") or "").strip()
                         if oc_id:
-                            _persist_session_scope(oc_id, raw_prov, eff_eval)
+                            p_res = _persist_session_scope(oc_id, raw_prov, eff_eval, directory=target_dir)
+                            if not p_res.get("ok"):
+                                self._send_json(409, p_res)
+                                return
                         self.send_response(r.status)
                         self.send_header("Content-Type", "application/json; charset=utf-8")
                         self.end_headers()
@@ -1586,18 +1648,15 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/learning/session-scopes":
-                origin = str(self.headers.get("Origin") or "").strip()
-                host = str(self.headers.get("Host") or "").strip()
-                same_origin = bool(not origin or not host or urllib.parse.urlparse(origin).netloc == host)
-                if not same_origin:
-                    allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
-                    if not allowed:
-                        self._send_json(code, err_body)
-                        return
+                allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
+                if not allowed:
+                    self._send_json(code, err_body)
+                    return
                 body = self._read_json()
                 sid = str(body.get("session_id") or "").strip()
                 raw_prov = str(body.get("provenance_scope") or "").strip().lower()
                 raw_eval = body.get("evaluation_scope")
+                dir_str = str(body.get("directory") or "").strip() or None
                 if not sid:
                     self._send_json(400, {"ok": False, "error_code": "MISSING_SESSION_ID", "error": "session_id is required"})
                     return
@@ -1614,7 +1673,7 @@ class Handler(BaseHTTPRequestHandler):
                     raw_prov = "evaluation"
                 elif raw_prov == "operational_verified":
                     raw_prov = "operational"
-                p_res = _persist_session_scope(sid, raw_prov, eff_eval)
+                p_res = _persist_session_scope(sid, raw_prov, eff_eval, directory=dir_str)
                 if not p_res.get("ok"):
                     self._send_json(409, p_res)
                     return
@@ -2340,43 +2399,68 @@ def _watcher_state_path() -> Path:
     return DEFAULT_DATA_DIR / "auto_learning" / "watcher_state.json"
 
 
+def _session_scopes_path() -> Path:
+    return DEFAULT_DATA_DIR / "auto_learning" / "session_scopes.json"
+
+
+def _load_session_scopes() -> dict[str, Any]:
+    with _WATCHER_STATE_LOCK:
+        sp = _session_scopes_path()
+        scopes: dict[str, Any] = {}
+        if sp.is_file():
+            try:
+                d = json.loads(sp.read_text(encoding="utf-8"))
+                if isinstance(d, dict):
+                    scopes = d
+            except Exception:
+                scopes = {}
+        # Read-only fallback for legacy session_scopes stored inside watcher_state.json
+        wp = _watcher_state_path()
+        if wp.is_file():
+            try:
+                wd = json.loads(wp.read_text(encoding="utf-8"))
+                if isinstance(wd, dict) and isinstance(wd.get("session_scopes"), dict):
+                    for k, v in wd["session_scopes"].items():
+                        if k not in scopes:
+                            scopes[k] = v
+            except Exception:
+                pass
+        return scopes
+
+
+def _save_session_scopes(scopes: dict[str, Any]) -> None:
+    with _WATCHER_STATE_LOCK:
+        sp = _session_scopes_path()
+        sp.parent.mkdir(parents=True, exist_ok=True)
+        tmp = sp.with_name(f".session_scopes.json.tmp.{os.getpid()}.{threading.get_ident()}")
+        tmp.write_text(json.dumps(scopes, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(sp)
+
+
 def _load_durable_watcher_state() -> dict[str, Any]:
     with _WATCHER_STATE_LOCK:
         p = _watcher_state_path()
-        if not p.is_file():
-            return {"sessions": {}}
-        try:
-            d = json.loads(p.read_text(encoding="utf-8"))
-            if isinstance(d, dict) and isinstance(d.get("sessions"), dict):
-                return d
-        except Exception:
-            pass
-        return {"sessions": {}}
+        out: dict[str, Any] = {"sessions": {}}
+        if p.is_file():
+            try:
+                d = json.loads(p.read_text(encoding="utf-8"))
+                if isinstance(d, dict) and isinstance(d.get("sessions"), dict):
+                    out = d
+            except Exception:
+                pass
+        out["session_scopes"] = _load_session_scopes()
+        return out
 
 
 def _save_durable_watcher_state(state: dict[str, Any]) -> None:
     with _WATCHER_STATE_LOCK:
         p = _watcher_state_path()
         p.parent.mkdir(parents=True, exist_ok=True)
-        merged = dict(state)
-        if p.is_file():
-            try:
-                disk = json.loads(p.read_text(encoding="utf-8"))
-                if isinstance(disk, dict):
-                    disk_scopes = disk.get("session_scopes") if isinstance(disk.get("session_scopes"), dict) else {}
-                    mem_scopes = merged.get("session_scopes") if isinstance(merged.get("session_scopes"), dict) else {}
-                    if disk_scopes or mem_scopes:
-                        combined = dict(disk_scopes)
-                        combined.update(mem_scopes)
-                        # Preserve any disk scope keys that were added concurrently after state was loaded
-                        for k, v in disk_scopes.items():
-                            if k not in mem_scopes:
-                                combined[k] = v
-                        merged["session_scopes"] = combined
-            except Exception:
-                pass
+        # Never write session_scopes from a potentially stale Watcher snapshot;
+        # session_scopes.json is the single authoritative store for scope bindings.
+        clean_state = {k: v for k, v in state.items() if k != "session_scopes"}
         tmp = p.with_name(f".watcher_state.json.tmp.{os.getpid()}.{threading.get_ident()}")
-        tmp.write_text(json.dumps(merged, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.write_text(json.dumps(clean_state, indent=2, ensure_ascii=False), encoding="utf-8")
         tmp.replace(p)
 
 
@@ -2398,32 +2482,45 @@ def _resolve_session_scope(session_scopes: dict[str, Any], session_id: str) -> t
     return ("unknown", None)
 
 
-def _persist_session_scope(session_id: str, provenance_scope: str, evaluation_scope: str | None = None) -> dict[str, Any]:
-    """Durably persist trusted session scope in watcher_state.json before the session can enter Watcher."""
+def _persist_session_scope(
+    session_id: str,
+    provenance_scope: str,
+    evaluation_scope: str | None = None,
+    *,
+    directory: str | None = None,
+) -> dict[str, Any]:
+    """Durably persist trusted session scope in session_scopes.json; immutable after trace/watcher/candidate/scope creation."""
     with _WATCHER_STATE_LOCK:
-        durable = _load_durable_watcher_state()
-        scopes = durable.setdefault("session_scopes", {})
+        scopes = _load_session_scopes()
         existing = scopes.get(session_id)
         if isinstance(existing, dict):
             ex_prov = str(existing.get("provenance_scope") or "").strip().lower()
             ex_eval = existing.get("evaluation_scope")
             if ex_prov == provenance_scope and ex_eval == evaluation_scope:
                 return {"ok": True, "idempotent": True}
+        durable = _load_durable_watcher_state()
         has_watcher = session_id in (durable.get("sessions") or {})
         raw_traces_dir = DEFAULT_DATA_DIR / "auto_learning" / "raw_traces"
         has_trace = raw_traces_dir.is_dir() and any(raw_traces_dir.glob(f"{session_id}_*.json"))
-        if (has_watcher or has_trace) and isinstance(existing, dict):
+        has_candidate = False
+        if AUTO_LEARNING_STORE is not None and hasattr(AUTO_LEARNING_STORE, "list_candidates"):
+            try:
+                has_candidate = any(c.get("session_id") == session_id for c in AUTO_LEARNING_STORE.list_candidates())
+            except Exception:
+                has_candidate = False
+        if has_watcher or has_trace or has_candidate or isinstance(existing, dict):
             return {
                 "ok": False,
                 "error_code": "SCOPE_IMMUTABLE_AFTER_TRACE",
-                "error": f"Cannot mutate provenance_scope for {session_id} after trace/watcher entry.",
+                "error": f"Cannot assign or mutate provenance_scope for {session_id} after trace/watcher/scope creation.",
             }
         scopes[session_id] = {
             "provenance_scope": provenance_scope,
             "evaluation_scope": evaluation_scope,
+            **({"directory": directory} if directory else {}),
             "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
-        _save_durable_watcher_state(durable)
+        _save_session_scopes(scopes)
         return {"ok": True}
 
 
@@ -2832,7 +2929,18 @@ def _auto_learning_watcher() -> None:
 
     while True:
         try:
-            st = _run_watcher_cycle(oc_url, qdir, durable, inference_durations, max_transient_retries=3)
+            watch_dirs = [ws_dir]
+            for sc_meta in (_load_session_scopes() or {}).values():
+                if isinstance(sc_meta, dict) and sc_meta.get("directory"):
+                    d_str = str(sc_meta["directory"]).strip()
+                    if d_str and d_str not in watch_dirs:
+                        watch_dirs.append(d_str)
+            st = "idle"
+            for wd in watch_dirs:
+                qd = urllib.parse.quote(wd, safe="")
+                st = _run_watcher_cycle(oc_url, qd, durable, inference_durations, max_transient_retries=3)
+                if st == "yielding_to_chat":
+                    break
             if st == "yielding_to_chat":
                 time.sleep(10)
                 continue

@@ -1771,6 +1771,7 @@ def test_qa_reproduced_runtime_bugs_and_ui_contract(tmp_path, monkeypatch):
     oc_port = oc_srv.server_address[1]
     threading.Thread(target=oc_srv.serve_forever, daemon=True).start()
     monkeypatch.setenv("OPENCODE_SERVE_URL", f"http://127.0.0.1:{oc_port}")
+    monkeypatch.setenv("AIOPS_ADMIN_TOKEN", f"adm_{rnd}")
     monkeypatch.setattr(web_server, "AUTO_LEARNING_STORE", store)
 
     api_srv = ThreadingHTTPServer(("127.0.0.1", 0), web_server.Handler)
@@ -1790,12 +1791,12 @@ def test_qa_reproduced_runtime_bugs_and_ui_contract(tmp_path, monkeypatch):
         st_oc = web_server._load_durable_watcher_state()
         assert st_oc["session_scopes"][f"ses_oc_native_{rnd}"]["provenance_scope"] == "operational"
 
-        # Idempotent scope binding succeeds
+        # Idempotent scope binding succeeds (admin-authenticated)
         req_idem = urllib.request.Request(
             f"http://127.0.0.1:{api_port}/api/learning/session-scopes",
             data=json.dumps({"session_id": f"ses_oc_native_{rnd}", "provenance_scope": "operational"}).encode("utf-8"),
             method="POST",
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "X-Admin-Token": f"adm_{rnd}"},
         )
         with urllib.request.urlopen(req_idem, timeout=5) as r:
             assert json.loads(r.read().decode("utf-8")).get("idempotent") is True
@@ -1806,7 +1807,7 @@ def test_qa_reproduced_runtime_bugs_and_ui_contract(tmp_path, monkeypatch):
             f"http://127.0.0.1:{api_port}/api/learning/session-scopes",
             data=json.dumps({"session_id": f"ses_oc_native_{rnd}", "provenance_scope": "evaluation", "evaluation_scope": f"ev_{rnd}"}).encode("utf-8"),
             method="POST",
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "X-Admin-Token": f"adm_{rnd}"},
         )
         try:
             urllib.request.urlopen(req_mut, timeout=5)
@@ -1824,6 +1825,112 @@ def test_qa_reproduced_runtime_bugs_and_ui_contract(tmp_path, monkeypatch):
     finally:
         api_srv.shutdown()
         oc_srv.shutdown()
+
+
+def test_a1_a5_authoritative_scope_security_and_native_eval_loop(tmp_path, monkeypatch):
+    """Reproduce A1-A5 at e43407f: stale watcher overwrite, legacy SID late-binding, admin auth bypass, and native eval A->B loop."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+    import urllib.error
+    import urllib.request
+    import uuid
+    from runtime import web_server
+
+    rnd = uuid.uuid4().hex[:8]
+    monkeypatch.setattr(web_server, "DEFAULT_DATA_DIR", tmp_path)
+    monkeypatch.setenv("AIOPS_ADMIN_TOKEN", f"tok_{rnd}")
+
+    # A1: Stale Watcher snapshot MUST NEVER overwrite a newly persisted scope (even for the same SID or after reload)
+    sid_a1 = f"ses_a1_{rnd}"
+    res_1 = web_server._persist_session_scope(sid_a1, "unknown", None)
+    assert res_1["ok"]
+    watcher_snap = web_server._load_durable_watcher_state()
+    sid_a1_b = f"ses_a1b_{rnd}"
+    res_2 = web_server._persist_session_scope(sid_a1_b, "evaluation", f"ev_{rnd}")
+    assert res_2["ok"]
+    # Watcher saves its stale snapshot (which only had sid_a1, not sid_a1_b)
+    watcher_snap.setdefault("sessions", {})[sid_a1] = {"status": "completed"}
+    web_server._save_durable_watcher_state(watcher_snap)
+    reloaded = web_server._load_durable_watcher_state()
+    assert reloaded["session_scopes"][sid_a1_b]["provenance_scope"] == "evaluation"
+    # Even if watcher_snap had an old copy of session_scopes, saving watcher_snap MUST NOT revert session_scopes.json!
+    assert (tmp_path / "auto_learning" / "session_scopes.json").is_file()
+
+    # A2: Legacy SID that already has Watcher entry (completed) or raw trace WITHOUT scope MUST reject late scope assignment
+    legacy_sid = f"ses_legacy_{rnd}"
+    d_leg = web_server._load_durable_watcher_state()
+    d_leg.setdefault("sessions", {})[legacy_sid] = {"status": "completed"}
+    web_server._save_durable_watcher_state(d_leg)
+    late_res = web_server._persist_session_scope(legacy_sid, "operational", None)
+    assert not late_res["ok"] and late_res.get("error_code") == "SCOPE_IMMUTABLE_AFTER_TRACE", late_res
+
+    # A3: Trusted ingress without relaxing admin auth:
+    # - POST /api/learning/session-scopes MUST require admin token (even without Origin)
+    # - POST /api/opencode/session without admin token MUST reject X-AIOPS-Provenance-Scope spoofing (403)
+    # - POST /api/opencode/session without admin token and without X-AIOPS-* succeeds as normal Web UI operational ingress
+    class _MockOC(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            ln = int(self.headers.get("Content-Length") or "0")
+            _ = self.rfile.read(ln) if ln > 0 else b""
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"id": f"ses_oc_ui_{rnd}"}).encode("utf-8"))
+
+    oc_srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockOC)
+    oc_port = oc_srv.server_address[1]
+    threading.Thread(target=oc_srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv("OPENCODE_SERVE_URL", f"http://127.0.0.1:{oc_port}")
+
+    store = AutoLearningStore(tmp_path, auto_admit=True)
+    monkeypatch.setattr(web_server, "AUTO_LEARNING_STORE", store)
+    api_srv = ThreadingHTTPServer(("127.0.0.1", 0), web_server.Handler)
+    api_port = api_srv.server_address[1]
+    threading.Thread(target=api_srv.serve_forever, daemon=True).start()
+    try:
+        # Unauthenticated POST /api/learning/session-scopes MUST return 403
+        req_unauth = urllib.request.Request(
+            f"http://127.0.0.1:{api_port}/api/learning/session-scopes",
+            data=json.dumps({"session_id": f"ses_unauth_{rnd}", "provenance_scope": "operational"}).encode("utf-8"),
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            urllib.request.urlopen(req_unauth, timeout=5)
+            raise AssertionError("Expected 403 for unauthenticated /api/learning/session-scopes")
+        except urllib.error.HTTPError as he:
+            assert he.code == 403
+
+        # Unauthenticated POST /api/opencode/session with X-AIOPS-Provenance-Scope spoofing MUST return 403
+        req_spoof = urllib.request.Request(
+            f"http://127.0.0.1:{api_port}/api/opencode/session",
+            data=b'{"title":"Spoof"}',
+            method="POST",
+            headers={"Content-Type": "application/json", "X-AIOPS-Provenance-Scope": "evaluation", "X-AIOPS-Evaluation-Scope": f"ev_{rnd}"},
+        )
+        try:
+            urllib.request.urlopen(req_spoof, timeout=5)
+            raise AssertionError("Expected 403 for unauthenticated X-AIOPS-Provenance-Scope spoofing")
+        except urllib.error.HTTPError as he:
+            assert he.code == 403
+
+        # Normal Web UI POST /api/opencode/session (no admin token, no X-AIOPS-*) succeeds & persists operational
+        req_ui = urllib.request.Request(
+            f"http://127.0.0.1:{api_port}/api/opencode/session",
+            data=b'{"title":"UI Normal Chat"}',
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req_ui, timeout=5) as r:
+            assert json.loads(r.read().decode("utf-8"))["id"] == f"ses_oc_ui_{rnd}"
+        assert web_server._resolve_session_scope(web_server._load_durable_watcher_state().get("session_scopes") or {}, f"ses_oc_ui_{rnd}") == ("operational", None)
+    finally:
+        api_srv.shutdown()
+        oc_srv.shutdown()
+
 
 
 

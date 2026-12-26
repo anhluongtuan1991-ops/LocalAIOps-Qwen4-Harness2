@@ -3316,6 +3316,12 @@ class AutoLearningStore:
                     unk_stored += 1
             teacher_dir = self.data_dir / "knowledge_teacher" / "candidate_experiences"
             teacher_cnt = len(list(teacher_dir.rglob("EXP-*.md"))) if teacher_dir.is_dir() else 0
+            from .knowledge_sync import _collect_verified_experience_catalog
+            op_usable_entries, op_skipped = _collect_verified_experience_catalog(
+                self.data_dir, auto_learning_store=self, scope="operational"
+            )
+            op_usable = len(op_usable_entries)
+            excluded_by_prov = [s for s in op_skipped if str(s).startswith(("non_operational_scope:", "unlinked_index_entry:"))]
             return {
                 "auto_reflection_enabled": auto_reflection_enabled,
                 "model_driven": True,
@@ -3335,6 +3341,7 @@ class AutoLearningStore:
                     "evaluation_archived": ev_archived,
                     "unknown_provenance": unk_stored,
                     "teacher_experiences": teacher_cnt,
+                    "excluded_by_provenance": len(excluded_by_prov),
                 },
                 "reflected_sessions_count": len(state.get("reflected_sessions") or {}),
                 "application_assessments_count": len(state.get("application_assessments") or {}),
