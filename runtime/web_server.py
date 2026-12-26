@@ -1292,12 +1292,6 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self._send_json(500, {"ok": False, "error_code": "LEARNING_METADATA_CORRUPT", "error": str(exc)})
             return
-        if path == "/api/grants":
-            qs = urllib.parse.parse_qs(parsed.query)
-            active_only = (qs.get("active_only") or [""])[0].strip().lower() in ("1", "true", "yes")
-            grants = INVENTORY.list_scoped_grants(active_only=active_only)
-            self._send_json(200, {"ok": True, "contract_version": "v1", "grants": grants, "count": len(grants)})
-            return
         if path.startswith("/api/learning/session-scopes/"):
             sid = urllib.parse.unquote(path.split("/api/learning/session-scopes/", 1)[1]).strip()
             durable = _load_durable_watcher_state()
@@ -1706,44 +1700,6 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_json(409, p_res)
                     return
                 self._send_json(200, {"ok": True, "session_id": sid, "provenance_scope": raw_prov, "evaluation_scope": eff_eval, **({"idempotent": True} if p_res.get("idempotent") else {})})
-                return
-
-            if path == "/api/grants":
-                allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
-                if not allowed:
-                    self._send_json(code, err_body)
-                    return
-                body = self._read_json()
-                try:
-                    grant = INVENTORY.create_scoped_grant(
-                        capability=str(body.get("capability") or "").strip(),
-                        group_ids=list(body.get("group_ids") or []),
-                        endpoint_ids=list(body.get("endpoint_ids") or []),
-                        allowed_databases=list(body.get("allowed_databases") or []),
-                        allowed_operations=list(body.get("allowed_operations") or []),
-                        reason=str(body.get("reason") or ""),
-                        granted_by=str(body.get("granted_by") or "owner"),
-                        expires_at=body.get("expires_at"),
-                        ttl_seconds=body.get("ttl_seconds"),
-                    )
-                except ValueError as exc:
-                    self._send_json(400, {"ok": False, "error_code": "INVALID_GRANT", "error": str(exc)})
-                    return
-                self._send_json(200, {"ok": True, "grant": grant})
-                return
-
-            if path.startswith("/api/grants/") and path.endswith("/revoke"):
-                allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
-                if not allowed:
-                    self._send_json(code, err_body)
-                    return
-                gid = urllib.parse.unquote(path[len("/api/grants/"):-len("/revoke")]).strip("/")
-                res = INVENTORY.revoke_scoped_grant(gid)
-                if not res.get("ok"):
-                    status = 404 if res.get("error_code") == "GRANT_NOT_FOUND" else 400
-                    self._send_json(status, res)
-                    return
-                self._send_json(200, res)
                 return
 
             if path == "/api/harness/improve":

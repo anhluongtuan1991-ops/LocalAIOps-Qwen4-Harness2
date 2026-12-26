@@ -106,19 +106,6 @@ class InventoryStore:
                     status TEXT NOT NULL,
                     detail TEXT NOT NULL
                 );
-                CREATE TABLE IF NOT EXISTS scoped_grants (
-                    id TEXT PRIMARY KEY,
-                    capability TEXT NOT NULL,
-                    group_ids_json TEXT NOT NULL DEFAULT '[]',
-                    endpoint_ids_json TEXT NOT NULL DEFAULT '[]',
-                    allowed_databases_json TEXT NOT NULL DEFAULT '[]',
-                    allowed_operations_json TEXT NOT NULL DEFAULT '[]',
-                    reason TEXT DEFAULT '',
-                    granted_by TEXT DEFAULT 'owner',
-                    created_at REAL NOT NULL,
-                    expires_at REAL,
-                    revoked_at REAL
-                );
                 """
             )
             conn.commit()
@@ -770,191 +757,6 @@ class InventoryStore:
         res["operation_category"] = cls.get("operation_category")
         return res
 
-    def create_scoped_grant(
-        self,
-        *,
-        capability: str,
-        group_ids: list[str] | None = None,
-        endpoint_ids: list[str] | None = None,
-        allowed_databases: list[str] | None = None,
-        allowed_operations: list[str] | None = None,
-        reason: str = "",
-        granted_by: str = "owner",
-        expires_at: float | None = None,
-        ttl_seconds: float | None = None,
-    ) -> dict[str, Any]:
-        cap = (capability or "").strip()
-        if not cap:
-            raise ValueError("capability is required")
-        gids = [str(g).strip() for g in (group_ids or []) if str(g).strip()]
-        eids = [str(e).strip() for e in (endpoint_ids or []) if str(e).strip()]
-        if not gids and not eids:
-            raise ValueError("At least one group_id or endpoint_id is required; wildcard global grants are forbidden")
-        if "*" in gids or "*" in eids:
-            raise ValueError("Wildcard '*' is forbidden in group_ids or endpoint_ids")
-        dbs = [str(d).strip() for d in (allowed_databases or []) if str(d).strip()]
-        ops = [str(o).strip().upper() for o in (allowed_operations or []) if str(o).strip()]
-        if cap == "db_write" and not ops:
-            ops = ["WRITE_DML"]
-        now = time.time()
-        eff_exp = float(expires_at) if expires_at is not None else ((now + float(ttl_seconds)) if ttl_seconds is not None else None)
-        gid = f"grant_{uuid.uuid4().hex[:10]}"
-        with contextlib.closing(self._conn()) as conn:
-            conn.execute(
-                """
-                INSERT INTO scoped_grants(
-                    id, capability, group_ids_json, endpoint_ids_json,
-                    allowed_databases_json, allowed_operations_json,
-                    reason, granted_by, created_at, expires_at, revoked_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
-                """,
-                (
-                    gid,
-                    cap,
-                    json.dumps(gids, ensure_ascii=False),
-                    json.dumps(eids, ensure_ascii=False),
-                    json.dumps(dbs, ensure_ascii=False),
-                    json.dumps(ops, ensure_ascii=False),
-                    (reason or "").strip(),
-                    (granted_by or "owner").strip(),
-                    now,
-                    eff_exp,
-                ),
-            )
-            conn.commit()
-        return {
-            "ok": True,
-            "id": gid,
-            "capability": cap,
-            "group_ids": gids,
-            "endpoint_ids": eids,
-            "allowed_databases": dbs,
-            "allowed_operations": ops,
-            "reason": (reason or "").strip(),
-            "granted_by": (granted_by or "owner").strip(),
-            "created_at": now,
-            "expires_at": eff_exp,
-            "revoked_at": None,
-            "is_active": (eff_exp is None or eff_exp > now),
-        }
-
-    def list_scoped_grants(self, *, active_only: bool = False) -> list[dict[str, Any]]:
-        now = time.time()
-        with contextlib.closing(self._conn()) as conn:
-            rows = conn.execute("SELECT * FROM scoped_grants ORDER BY created_at DESC").fetchall()
-        out: list[dict[str, Any]] = []
-        for r in rows:
-            exp = r["expires_at"]
-            rev = r["revoked_at"]
-            is_active = (rev is None) and (exp is None or float(exp) > now)
-            if active_only and not is_active:
-                continue
-            out.append({
-                "id": r["id"],
-                "capability": r["capability"],
-                "group_ids": json.loads(r["group_ids_json"] or "[]"),
-                "endpoint_ids": json.loads(r["endpoint_ids_json"] or "[]"),
-                "allowed_databases": json.loads(r["allowed_databases_json"] or "[]"),
-                "allowed_operations": json.loads(r["allowed_operations_json"] or "[]"),
-                "reason": r["reason"] or "",
-                "granted_by": r["granted_by"] or "owner",
-                "created_at": r["created_at"],
-                "expires_at": exp,
-                "revoked_at": rev,
-                "is_active": is_active,
-            })
-        return out
-
-    def revoke_scoped_grant(self, grant_id: str) -> dict[str, Any]:
-        gid = (grant_id or "").strip()
-        if not gid:
-            return {"ok": False, "error_code": "MISSING_GRANT_ID", "error": "grant_id is required"}
-        now = time.time()
-        with contextlib.closing(self._conn()) as conn:
-            row = conn.execute("SELECT id, revoked_at FROM scoped_grants WHERE id = ?", (gid,)).fetchone()
-            if not row:
-                return {"ok": False, "error_code": "GRANT_NOT_FOUND", "error": f"Grant '{gid}' not found"}
-            if row["revoked_at"] is None:
-                conn.execute("UPDATE scoped_grants SET revoked_at = ? WHERE id = ?", (now, gid))
-                conn.commit()
-        return {"ok": True, "id": gid, "revoked_at": row["revoked_at"] if row["revoked_at"] is not None else now}
-
-    def check_scoped_grant(
-        self,
-        capability: str,
-        *,
-        endpoint_id: str = "",
-        database: str = "",
-        operation: str = "",
-        grant_id: str | None = None,
-        now: float | None = None,
-    ) -> dict[str, Any]:
-        cap = (capability or "").strip()
-        eid = (endpoint_id or "").strip()
-        db = (database or "").strip()
-        op = (operation or "").strip().upper()
-        now_ts = float(now if now is not None else time.time())
-
-        pol: dict[str, Any] = {}
-        endpoint_group_ids: set[str] = set()
-        if eid:
-            pol = self.get_endpoint_policy(eid)
-            if not pol.get("exists") or not pol.get("enabled"):
-                return {"allowed": False, "error_code": "ENDPOINT_NOT_FOUND_OR_DISABLED", "reason": pol.get("reason", "Endpoint disabled or missing")}
-            if cap == "db_write" and not pol.get("write_allowed"):
-                return {"allowed": False, "error_code": "WRITE_NOT_ALLOWED_ON_ENDPOINT", "reason": pol.get("reason", "Endpoint/environment not in SQL pilot policy")}
-            with contextlib.closing(self._conn()) as conn:
-                row = conn.execute(
-                    "SELECT s.group_id FROM endpoints e JOIN systems s ON e.system_id = s.id WHERE e.id = ?",
-                    (eid,),
-                ).fetchone()
-                cur_gid = row["group_id"] if row else None
-                while cur_gid:
-                    endpoint_group_ids.add(cur_gid)
-                    prow = conn.execute("SELECT parent_id FROM groups WHERE id = ?", (cur_gid,)).fetchone()
-                    cur_gid = prow["parent_id"] if prow and prow["parent_id"] not in endpoint_group_ids else None
-
-        grants = [g for g in self.list_scoped_grants(active_only=False) if g["capability"] == cap]
-        if grant_id:
-            grants = [g for g in grants if g["id"] == grant_id]
-
-        saw_revoked = False
-        saw_expired = False
-        saw_db_mismatch = False
-        saw_op_mismatch = False
-        for g in grants:
-            target_match = (eid and eid in g["endpoint_ids"]) or bool(endpoint_group_ids & set(g["group_ids"]))
-            if not target_match:
-                continue
-            if g["revoked_at"] is not None:
-                saw_revoked = True
-                continue
-            if g["expires_at"] is not None and float(g["expires_at"]) <= now_ts:
-                saw_expired = True
-                continue
-            if op and g["allowed_operations"] and op not in {o.upper() for o in g["allowed_operations"]}:
-                saw_op_mismatch = True
-                continue
-            if db and g["allowed_databases"]:
-                if db.lower() not in {d.lower() for d in g["allowed_databases"]}:
-                    saw_db_mismatch = True
-                    continue
-            if db and pol.get("allowed_databases"):
-                if db.lower() not in {str(d).lower() for d in pol["allowed_databases"]}:
-                    saw_db_mismatch = True
-                    continue
-            return {"allowed": True, "grant_id": g["id"], "grant": g}
-
-        if saw_op_mismatch:
-            return {"allowed": False, "error_code": "GRANT_OPERATION_NOT_ALLOWED", "reason": f"Operation '{op}' is not permitted by active scoped grant"}
-        if saw_db_mismatch:
-            return {"allowed": False, "error_code": "GRANT_DATABASE_NOT_ALLOWED", "reason": f"Database '{db}' is not in active scoped grant scope"}
-        if saw_revoked:
-            return {"allowed": False, "error_code": "GRANT_REVOKED", "reason": "Matching scoped grant has been revoked"}
-        if saw_expired:
-            return {"allowed": False, "error_code": "GRANT_EXPIRED", "reason": "Matching scoped grant has expired"}
-        return {"allowed": False, "error_code": "SCOPED_GRANT_REQUIRED", "reason": "No active Owner scoped grant covers this target"}
-
     def exec_db_write(
         self,
         eid: str,
@@ -963,10 +765,8 @@ class InventoryStore:
         timeout_s: int = 60,
         plan_mode: str = "none",
         stats_io_time: bool = False,
-        require_grant: bool = False,
-        grant_id: str | None = None,
     ) -> dict[str, Any]:
-        """Execute a SQL statement on an enabled SQL endpoint (enforces policy + optional scoped_grant + called after native ASK)."""
+        """Execute a SQL statement on an enabled SQL endpoint (enforces policy + called after native ASK)."""
         pol = self.get_endpoint_policy(eid)
         if not pol.get("exists") or not pol.get("enabled"):
             return {"ok": False, "status": "BLOCKED", "error_code": "ENDPOINT_NOT_FOUND_OR_DISABLED", "error": pol.get("reason", "Endpoint disabled or missing")}
@@ -987,37 +787,6 @@ class InventoryStore:
                 "risk": scope.get("risk"),
                 "error": f"Blocked in db_write ({scope.get('error_code')}): {scope.get('reason')}",
             }
-        matched_grant_id: str | None = None
-        if require_grant or grant_id or os.environ.get("AIOPS_ENFORCE_SCOPED_GRANT", "").strip() == "1":
-            ref_dbs = list(scope.get("referenced_databases") or [])
-            if not ref_dbs and pol.get("allowed_databases"):
-                ref_dbs = [str(pol["allowed_databases"][0])]
-            op_cat = str(cls.get("operation_category") or "")
-            if not ref_dbs:
-                g_res = self.check_scoped_grant("db_write", endpoint_id=eid, database="", operation=op_cat, grant_id=grant_id)
-                if not g_res.get("allowed"):
-                    return {
-                        "ok": False,
-                        "status": "BLOCKED",
-                        "error_code": g_res.get("error_code") or "SCOPED_GRANT_REQUIRED",
-                        "operation_category": op_cat,
-                        "reason": g_res.get("reason"),
-                        "error": f"Blocked in db_write ({g_res.get('error_code')}): {g_res.get('reason')}",
-                    }
-                matched_grant_id = g_res.get("grant_id")
-            else:
-                for db_name in ref_dbs:
-                    g_res = self.check_scoped_grant("db_write", endpoint_id=eid, database=db_name, operation=op_cat, grant_id=grant_id)
-                    if not g_res.get("allowed"):
-                        return {
-                            "ok": False,
-                            "status": "BLOCKED",
-                            "error_code": g_res.get("error_code") or "SCOPED_GRANT_REQUIRED",
-                            "operation_category": op_cat,
-                            "reason": g_res.get("reason"),
-                            "error": f"Blocked in db_write ({g_res.get('error_code')}): {g_res.get('reason')}",
-                        }
-                    matched_grant_id = g_res.get("grant_id")
         res = self.exec_on_endpoint(
             eid,
             sql,
@@ -1027,8 +796,6 @@ class InventoryStore:
             stats_io_time=stats_io_time,
         )
         res["operation_category"] = cls.get("operation_category")
-        if matched_grant_id:
-            res["grant_id"] = matched_grant_id
         return res
 
     @staticmethod
@@ -1766,8 +1533,6 @@ if __name__ == "__main__":
     p_rw.add_argument("sql")
     p_rw.add_argument("--plan", choices=["none", "estimated", "actual"], default="none")
     p_rw.add_argument("--stats", action="store_true")
-    p_rw.add_argument("--require-grant", action="store_true")
-    p_rw.add_argument("--grant-id", default=None)
     p_ssh_ro = sub.add_parser("exec-ssh-ro")
     p_ssh_ro.add_argument("endpoint_id")
     p_ssh_ro.add_argument("command")
@@ -1792,6 +1557,6 @@ if __name__ == "__main__":
     elif args.cmd == "exec-ro":
         print(json.dumps(store.exec_db_read(args.endpoint_id, args.sql, plan_mode=args.plan, stats_io_time=args.stats), ensure_ascii=False, indent=2))
     elif args.cmd == "exec-rw":
-        print(json.dumps(store.exec_db_write(args.endpoint_id, args.sql, plan_mode=args.plan, stats_io_time=args.stats, require_grant=bool(args.require_grant), grant_id=args.grant_id), ensure_ascii=False, indent=2))
+        print(json.dumps(store.exec_db_write(args.endpoint_id, args.sql, plan_mode=args.plan, stats_io_time=args.stats), ensure_ascii=False, indent=2))
     elif args.cmd == "exec-ssh-ro":
         print(json.dumps(store.exec_ssh_read(args.endpoint_id, args.command, timeout_s=args.timeout), ensure_ascii=False, indent=2))
