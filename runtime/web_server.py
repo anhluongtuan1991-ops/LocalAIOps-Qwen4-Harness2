@@ -510,6 +510,8 @@ def collect_admin_status(headers: Any = None) -> dict[str, Any]:
                                 "session_id": p.get("sessionID"),
                                 "permission": p.get("permission"),
                                 "patterns": p.get("patterns") or [],
+                                "always": p.get("always") or [],
+                                "metadata": p.get("metadata") if isinstance(p.get("metadata"), dict) else {},
                                 "tool": p.get("tool"),
                             })
         except Exception:
@@ -1290,6 +1292,12 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self._send_json(500, {"ok": False, "error_code": "LEARNING_METADATA_CORRUPT", "error": str(exc)})
             return
+        if path == "/api/grants":
+            qs = urllib.parse.parse_qs(parsed.query)
+            active_only = (qs.get("active_only") or [""])[0].strip().lower() in ("1", "true", "yes")
+            grants = INVENTORY.list_scoped_grants(active_only=active_only)
+            self._send_json(200, {"ok": True, "contract_version": "v1", "grants": grants, "count": len(grants)})
+            return
         if path.startswith("/api/learning/session-scopes/"):
             sid = urllib.parse.unquote(path.split("/api/learning/session-scopes/", 1)[1]).strip()
             durable = _load_durable_watcher_state()
@@ -1698,6 +1706,44 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_json(409, p_res)
                     return
                 self._send_json(200, {"ok": True, "session_id": sid, "provenance_scope": raw_prov, "evaluation_scope": eff_eval, **({"idempotent": True} if p_res.get("idempotent") else {})})
+                return
+
+            if path == "/api/grants":
+                allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
+                if not allowed:
+                    self._send_json(code, err_body)
+                    return
+                body = self._read_json()
+                try:
+                    grant = INVENTORY.create_scoped_grant(
+                        capability=str(body.get("capability") or "").strip(),
+                        group_ids=list(body.get("group_ids") or []),
+                        endpoint_ids=list(body.get("endpoint_ids") or []),
+                        allowed_databases=list(body.get("allowed_databases") or []),
+                        allowed_operations=list(body.get("allowed_operations") or []),
+                        reason=str(body.get("reason") or ""),
+                        granted_by=str(body.get("granted_by") or "owner"),
+                        expires_at=body.get("expires_at"),
+                        ttl_seconds=body.get("ttl_seconds"),
+                    )
+                except ValueError as exc:
+                    self._send_json(400, {"ok": False, "error_code": "INVALID_GRANT", "error": str(exc)})
+                    return
+                self._send_json(200, {"ok": True, "grant": grant})
+                return
+
+            if path.startswith("/api/grants/") and path.endswith("/revoke"):
+                allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
+                if not allowed:
+                    self._send_json(code, err_body)
+                    return
+                gid = urllib.parse.unquote(path[len("/api/grants/"):-len("/revoke")]).strip("/")
+                res = INVENTORY.revoke_scoped_grant(gid)
+                if not res.get("ok"):
+                    status = 404 if res.get("error_code") == "GRANT_NOT_FOUND" else 400
+                    self._send_json(status, res)
+                    return
+                self._send_json(200, res)
                 return
 
             if path == "/api/harness/improve":
@@ -2434,31 +2480,8 @@ def _normalize_perm_rules(val: Any) -> dict[str, str]:
     return {"*": "deny"}
 
 
-def _intersect_opencode_permissions(existing_perm: Any, canonical_perm: Any) -> dict[str, Any]:
-    """Monotonically intersect permissions so sync never widens deny/ask to allow."""
-    ex = existing_perm if isinstance(existing_perm, dict) else {}
-    can = canonical_perm if isinstance(canonical_perm, dict) else {}
-    out: dict[str, Any] = {}
-    for tool_key in sorted(set(ex.keys()) | set(can.keys())):
-        if tool_key in ex and tool_key not in can:
-            out[tool_key] = ex[tool_key]
-            continue
-        if tool_key in can and tool_key not in ex:
-            out[tool_key] = can[tool_key]
-            continue
-        ex_rules = _normalize_perm_rules(ex[tool_key])
-        can_rules = _normalize_perm_rules(can[tool_key])
-        merged_rules: dict[str, str] = {}
-        for pat in sorted(set(ex_rules.keys()) | set(can_rules.keys())):
-            ex_act = ex_rules.get(pat, ex_rules.get("*"))
-            can_act = can_rules.get(pat, can_rules.get("*"))
-            merged_rules[pat] = _more_restrictive_action(ex_act, can_act)
-        out[tool_key] = merged_rules
-    return out
-
-
 def _sync_eval_workspace_opencode_config(eval_ws: Path, portal_oc_cfg: Path) -> None:
-    """Sync provider, agent.build, experimental, and monotonic permissions from portal_live without widening deny/ask or copying secrets."""
+    """Sync $schema, provider, experimental, and agent.build.{prompt,steps} without ever mutating existing permission or copying agent.build.permission."""
     if portal_oc_cfg.is_dir():
         portal_oc_cfg = portal_oc_cfg / "opencode.json"
     if not portal_oc_cfg.is_file():
@@ -2480,14 +2503,21 @@ def _sync_eval_workspace_opencode_config(eval_ws: Path, portal_oc_cfg: Path) -> 
     for k in ("$schema", "provider", "experimental"):
         if k in src_cfg:
             dst_cfg[k] = src_cfg[k]
-    if "permission" in src_cfg:
-        if has_existing and "permission" in dst_cfg:
-            dst_cfg["permission"] = _intersect_opencode_permissions(dst_cfg["permission"], src_cfg["permission"])
-        else:
-            dst_cfg["permission"] = src_cfg["permission"]
+    if not has_existing and "permission" in src_cfg:
+        dst_cfg["permission"] = src_cfg["permission"]
     src_build = (src_cfg.get("agent") or {}).get("build")
     if isinstance(src_build, dict):
-        dst_cfg.setdefault("agent", {})["build"] = dict(src_build)
+        dst_agent = dst_cfg.setdefault("agent", {})
+        if not isinstance(dst_agent, dict):
+            dst_agent = {}
+            dst_cfg["agent"] = dst_agent
+        dst_build = dst_agent.setdefault("build", {})
+        if not isinstance(dst_build, dict):
+            dst_build = {}
+            dst_agent["build"] = dst_build
+        for bk in ("prompt", "steps"):
+            if bk in src_build:
+                dst_build[bk] = src_build[bk]
     tmp = eval_oc_cfg.with_name(f".opencode.json.tmp.{os.getpid()}.{threading.get_ident()}")
     tmp.write_text(json.dumps(dst_cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     tmp.replace(eval_oc_cfg)

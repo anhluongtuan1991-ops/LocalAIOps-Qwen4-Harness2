@@ -2319,10 +2319,7 @@ def test_fa14c19_permission_monotonicity_and_lossless_owner_facts(tmp_path):
     (eval_ws / "opencode.json").write_text(json.dumps(eval_cfg), encoding="utf-8")
     web_server._sync_eval_workspace_opencode_config(eval_ws, portal_ws)
     synced = json.loads((eval_ws / "opencode.json").read_text(encoding="utf-8"))
-    assert synced["permission"]["bash"]["*"] == "deny", synced
-    assert synced["permission"]["read"]["*"] == "deny", synced
-    assert synced["permission"]["external_directory"]["*"] == "ask", synced
-    assert synced["permission"]["external_directory"]["/lab/*"] == "ask", synced
+    assert synced["permission"] == eval_cfg["permission"], synced
     assert synced["agent"]["build"]["prompt"] == "canonical_prompt"
 
     # F1b: Corrupt eval_ws/opencode.json MUST fail closed without overwriting

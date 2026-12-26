@@ -766,22 +766,28 @@ _GENERATED_CLI_HINT_LINES = {
 
 
 def _strip_exact_generated_pointer_lines(sec: str) -> str | None:
-    """Remove only exact generated pointer header + boilerplate lines, preserving any Owner/custom lines in the section."""
+    """Remove only exact generated pointer header + boilerplate lines, preserving any Owner/custom lines or suffixes in the section."""
+    exact_headers = {
+        "# EXPERIENCE LIBRARY (ON-DEMAND)",
+        "# ON-DEMAND MEMORY MODULES",
+        "# TEACHER CANDIDATE EXPERIENCES (ON-DEMAND)",
+        "# TEACHER CANDIDATE EXPERIENCES (ON-DEMAND, NON-AUTHORITATIVE)",
+        "# TEACHER CANDIDATE EXPERIENCES (ON-DEMAND, PROVENANCE=teacher_candidate)",
+    }
+    exact_boilerplate = {
+        "Khi gặp tác vụ mới hoặc sự cố phức tạp, có thể chủ động đọc `harness_library/aiops/INDEX.md` để tra cứu kinh nghiệm thực chiến đã kiểm chứng theo nhóm tác vụ.",
+        "Khi gặp tác vụ mới hoặc sự cố phức tạp, có thể chủ động đọc `/data/aiops-qwen4/harness_library/aiops/INDEX.md` (và các file `EXPERIENCE.md` liên quan) bằng công cụ `read` trước khi thực thi.",
+        "Tham khảo thêm hồ sơ thực chiến ứng viên tại `knowledge_teacher/candidate_experiences/INDEX.md` (chỉ đọc theo nhu cầu, không mặc định là sự thật hệ thống).",
+        "Tham khảo thêm hồ sơ thực chiến ứng viên tại `/data/aiops-qwen4/knowledge_teacher/candidate_experiences/INDEX.md` bằng công cụ `read` khi cần đối chiếu sự cố phức tạp.",
+        "Các module quy tắc chi tiết nằm trong thư mục `memory/` (`memory/*.md`), chỉ đọc theo nhu cầu.",
+        "Các module quy tắc chi tiết nằm trong thư mục `memory/` (`universal_*.md`, `scoped_enterprise_ha_patterns.md`) — chỉ đọc bằng `read` khi tác vụ liên quan.",
+    }
     kept: list[str] = []
     for raw_ln in sec.splitlines():
         st = raw_ln.strip()
         if not st:
             continue
-        if st in (
-            "# EXPERIENCE LIBRARY (ON-DEMAND)",
-            "# ON-DEMAND MEMORY MODULES",
-        ) or st.startswith("# TEACHER CANDIDATE EXPERIENCES (ON-DEMAND"):
-            continue
-        if (
-            st.startswith("Khi gặp tác vụ mới hoặc sự cố phức tạp, có thể chủ động đọc ")
-            or st.startswith("Tham khảo thêm hồ sơ thực chiến ứng viên tại ")
-            or st.startswith("Các module quy tắc chi tiết nằm trong thư mục `memory/`")
-        ):
+        if st in exact_headers or st in exact_boilerplate:
             continue
         kept.append(raw_ln)
     return "\n".join(kept).strip() or None

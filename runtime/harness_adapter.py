@@ -161,54 +161,75 @@ def configure_portal_opencode_permissions(ws_dir: Path, data_dir: Path) -> Path:
         except (OSError, json.JSONDecodeError):
             cfg = {}
     perm = cfg.get("permission")
-    if not isinstance(perm, dict):
-        perm = {}
+    if isinstance(perm, str):
+        # Preserve scalar root permission (e.g., "deny" / "ask" / "allow") without widening.
+        pass
+    else:
+        if not isinstance(perm, dict):
+            perm = {}
+            cfg["permission"] = perm
+
+        lib_root = str((data_dir / "harness_library" / "aiops").resolve()).replace("\\", "/")
+        teacher_root = str((data_dir / "knowledge_teacher" / "candidate_experiences").resolve()).replace("\\", "/")
+        ext_rules = perm.get("external_directory")
+        if isinstance(ext_rules, str) and ext_rules.strip().lower() in ("deny", "ask"):
+            pass
+        else:
+            if not isinstance(ext_rules, dict):
+                ext_rules = {"*": "ask"}
+            else:
+                ext_rules = dict(ext_rules)
+            ext_rules.setdefault("*", "ask")
+            for allow_pat in (
+                f"{lib_root}/*",
+                f"{lib_root}/harnesses/*/*",
+                f"{lib_root}/**",
+                f"{teacher_root}/*",
+                f"{teacher_root}/*/*",
+                f"{teacher_root}/**",
+            ):
+                if ext_rules.get(allow_pat) not in ("deny", "ask"):
+                    ext_rules[allow_pat] = "allow"
+            perm["external_directory"] = ext_rules
+
+        edit_rules = perm.get("edit")
+        if isinstance(edit_rules, str) and edit_rules.strip().lower() in ("deny", "ask"):
+            pass
+        else:
+            if not isinstance(edit_rules, dict):
+                edit_rules = {"*": "ask"}
+            else:
+                edit_rules = dict(edit_rules)
+            ws_abs = "/" + str(ws_dir).replace("\\", "/").lstrip("/")
+            data_abs = "/" + str(data_dir).replace("\\", "/").lstrip("/")
+            for protected in (
+                "references/*", "references/**",
+                "memory/*", "memory/**",
+                ".opencode/skills/*", ".opencode/skills/**",
+                "skills/*", "skills/**",
+                "LongTermMEMORY.md", "AGENTS.md",
+                f"{ws_abs}/references/*", f"{ws_abs}/references/**",
+                f"{ws_abs}/memory/*", f"{ws_abs}/memory/**",
+                f"{ws_abs}/.opencode/skills/*", f"{ws_abs}/.opencode/skills/**",
+                f"{ws_abs}/skills/*", f"{ws_abs}/skills/**",
+                f"{ws_abs}/LongTermMEMORY.md", f"{ws_abs}/AGENTS.md",
+                f"{data_abs}/harness_active/*", f"{data_abs}/harness_active/**",
+                f"{data_abs}/harness_library/*", f"{data_abs}/harness_library/**",
+                f"{data_abs}/knowledge_teacher/*", f"{data_abs}/knowledge_teacher/**",
+            ):
+                edit_rules[protected] = "deny"
+            ws_str = str(ws_dir).replace("\\", "/").lstrip("/")
+            for scratch_pat in (
+                "scratch/*", "scratch/**",
+                f"{ws_str}/scratch/*", f"{ws_str}/scratch/**",
+                f"/{ws_str}/scratch/*", f"/{ws_str}/scratch/**",
+            ):
+                if edit_rules.get(scratch_pat) not in ("deny", "ask"):
+                    edit_rules[scratch_pat] = "allow"
+            perm["edit"] = edit_rules
+        perm.setdefault("db_read", "allow")
+        perm.setdefault("ssh_read", "allow")
         cfg["permission"] = perm
-
-    lib_root = str((data_dir / "harness_library" / "aiops").resolve()).replace("\\", "/")
-    teacher_root = str((data_dir / "knowledge_teacher" / "candidate_experiences").resolve()).replace("\\", "/")
-    perm["external_directory"] = {
-        "*": "ask",
-        f"{lib_root}/*": "allow",
-        f"{lib_root}/harnesses/*/*": "allow",
-        f"{lib_root}/**": "allow",
-        f"{teacher_root}/*": "allow",
-        f"{teacher_root}/*/*": "allow",
-        f"{teacher_root}/**": "allow",
-    }
-
-    edit_rules = perm.get("edit")
-    if not isinstance(edit_rules, dict):
-        edit_rules = {"*": "ask"}
-    ws_abs = "/" + str(ws_dir).replace("\\", "/").lstrip("/")
-    data_abs = "/" + str(data_dir).replace("\\", "/").lstrip("/")
-    for protected in (
-        "references/*", "references/**",
-        "memory/*", "memory/**",
-        ".opencode/skills/*", ".opencode/skills/**",
-        "skills/*", "skills/**",
-        "LongTermMEMORY.md", "AGENTS.md",
-        f"{ws_abs}/references/*", f"{ws_abs}/references/**",
-        f"{ws_abs}/memory/*", f"{ws_abs}/memory/**",
-        f"{ws_abs}/.opencode/skills/*", f"{ws_abs}/.opencode/skills/**",
-        f"{ws_abs}/skills/*", f"{ws_abs}/skills/**",
-        f"{ws_abs}/LongTermMEMORY.md", f"{ws_abs}/AGENTS.md",
-        f"{data_abs}/harness_active/*", f"{data_abs}/harness_active/**",
-        f"{data_abs}/harness_library/*", f"{data_abs}/harness_library/**",
-        f"{data_abs}/knowledge_teacher/*", f"{data_abs}/knowledge_teacher/**",
-    ):
-        edit_rules[protected] = "deny"
-    ws_str = str(ws_dir).replace("\\", "/").lstrip("/")
-    for scratch_pat in (
-        "scratch/*", "scratch/**",
-        f"{ws_str}/scratch/*", f"{ws_str}/scratch/**",
-        f"/{ws_str}/scratch/*", f"/{ws_str}/scratch/**",
-    ):
-        edit_rules[scratch_pat] = "allow"
-    perm["edit"] = edit_rules
-    perm.setdefault("db_read", "allow")
-    perm.setdefault("ssh_read", "allow")
-    cfg["permission"] = perm
     # A03: Resolve actual runtime-allocated context bound to the active Strata provider port & model
     resolved_ctx: int | None = None
     env_ctx = os.environ.get("AIOPS_STRATA_CONTEXT", "").strip()
