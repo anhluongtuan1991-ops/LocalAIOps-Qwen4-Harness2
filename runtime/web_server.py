@@ -1605,14 +1605,28 @@ class Handler(BaseHTTPRequestHandler):
                             portal_agents.read_text(encoding="utf-8", errors="replace") if portal_agents.is_file() else "# Eval Workspace\n",
                             encoding="utf-8",
                         )
-                    refresh_portal_agents_pointers(
+                    ref_res = refresh_portal_agents_pointers(
                         DEFAULT_DATA_DIR,
                         workspace_dir=eval_ws,
                         auto_learning_store=AUTO_LEARNING_STORE,
                         scope="evaluation",
                         evaluation_scope=eff_eval,
                     )
+                    if not ref_res.get("ok"):
+                        self._send_json(500, {"ok": False, "error_code": "EVAL_CONTEXT_REFRESH_FAILED", "error": ref_res.get("error") or "Failed to refresh evaluation AGENTS.md"})
+                        return
                     target_dir = str(eval_ws)
+                    supplied_dir = str((qs_dict.get("directory") or [""])[0]).strip()
+                    if supplied_dir and Path(supplied_dir).resolve() != Path(target_dir).resolve():
+                        self._send_json(
+                            400,
+                            {
+                                "ok": False,
+                                "error_code": "EVALUATION_DIRECTORY_MISMATCH",
+                                "error": f"Conflicting directory '{supplied_dir}' for evaluation_scope '{eff_eval}'; expected '{target_dir}'.",
+                            },
+                        )
+                        return
                 else:
                     raw_prov = "operational" if raw_prov in ("operational", "operational_verified") else "unknown"
                     target_dir = (qs_dict.get("directory") or [str(DEFAULT_DATA_DIR / "workspace" / "portal_live")])[0]
@@ -1620,7 +1634,7 @@ class Handler(BaseHTTPRequestHandler):
                 oc_url = os.environ.get("OPENCODE_SERVE_URL", "http://127.0.0.1:4096").rstrip("/")
                 raw_len = int(self.headers.get("Content-Length") or "0")
                 raw_body = self.rfile.read(raw_len) if raw_len > 0 else b"{}"
-                if raw_prov == "evaluation" and target_dir and "directory" not in qs_dict:
+                if raw_prov == "evaluation" and target_dir:
                     qs_dict["directory"] = [target_dir]
                 qs_suffix = ("?" + urllib.parse.urlencode(qs_dict, doseq=True)) if qs_dict else ""
                 req = urllib.request.Request(
@@ -1639,6 +1653,9 @@ class Handler(BaseHTTPRequestHandler):
                             if not p_res.get("ok"):
                                 self._send_json(409, p_res)
                                 return
+                        if isinstance(resp_obj, dict) and raw_prov == "evaluation" and target_dir:
+                            resp_obj["directory"] = target_dir
+                            resp_bytes = json.dumps(resp_obj, ensure_ascii=False).encode("utf-8")
                         self.send_response(r.status)
                         self.send_header("Content-Type", "application/json; charset=utf-8")
                         self.end_headers()
@@ -2408,23 +2425,18 @@ def _load_session_scopes() -> dict[str, Any]:
         sp = _session_scopes_path()
         scopes: dict[str, Any] = {}
         if sp.is_file():
-            try:
-                d = json.loads(sp.read_text(encoding="utf-8"))
-                if isinstance(d, dict):
-                    scopes = d
-            except Exception:
-                scopes = {}
+            d = json.loads(sp.read_text(encoding="utf-8"))
+            if not isinstance(d, dict):
+                raise RuntimeError("session_scopes.json must be a JSON object")
+            scopes = d
         # Read-only fallback for legacy session_scopes stored inside watcher_state.json
         wp = _watcher_state_path()
         if wp.is_file():
-            try:
-                wd = json.loads(wp.read_text(encoding="utf-8"))
-                if isinstance(wd, dict) and isinstance(wd.get("session_scopes"), dict):
-                    for k, v in wd["session_scopes"].items():
-                        if k not in scopes:
-                            scopes[k] = v
-            except Exception:
-                pass
+            wd = json.loads(wp.read_text(encoding="utf-8"))
+            if isinstance(wd, dict) and isinstance(wd.get("session_scopes"), dict):
+                for k, v in wd["session_scopes"].items():
+                    if k not in scopes:
+                        scopes[k] = v
         return scopes
 
 
@@ -2456,8 +2468,31 @@ def _save_durable_watcher_state(state: dict[str, Any]) -> None:
     with _WATCHER_STATE_LOCK:
         p = _watcher_state_path()
         p.parent.mkdir(parents=True, exist_ok=True)
-        # Never write session_scopes from a potentially stale Watcher snapshot;
-        # session_scopes.json is the single authoritative store for scope bindings.
+        # F2: Losslessly migrate any legacy session_scopes from watcher_state.json (or state)
+        # into authoritative session_scopes.json BEFORE stripping session_scopes from watcher_state.json.
+        sp = _session_scopes_path()
+        auth_scopes: dict[str, Any] = {}
+        if sp.is_file():
+            d = json.loads(sp.read_text(encoding="utf-8"))
+            if not isinstance(d, dict):
+                raise RuntimeError("session_scopes.json must be a JSON object")
+            auth_scopes = d
+        legacy_scopes: dict[str, Any] = {}
+        if p.is_file():
+            wd = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(wd, dict) and isinstance(wd.get("session_scopes"), dict):
+                legacy_scopes.update(wd["session_scopes"])
+        if isinstance(state.get("session_scopes"), dict):
+            for k, v in state["session_scopes"].items():
+                if k not in legacy_scopes:
+                    legacy_scopes[k] = v
+        migrated_any = False
+        for k, v in legacy_scopes.items():
+            if k not in auth_scopes:
+                auth_scopes[k] = v
+                migrated_any = True
+        if migrated_any or (legacy_scopes and not sp.is_file()):
+            _save_session_scopes(auth_scopes)
         clean_state = {k: v for k, v in state.items() if k != "session_scopes"}
         tmp = p.with_name(f".watcher_state.json.tmp.{os.getpid()}.{threading.get_ident()}")
         tmp.write_text(json.dumps(clean_state, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -2748,7 +2783,7 @@ def _run_watcher_cycle(
                     current_stage="reflection",
                     current_started_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 )
-                prov_scope, eval_scope = _resolve_session_scope(durable.get("session_scopes") or {}, sid)
+                prov_scope, eval_scope = _resolve_session_scope(_load_session_scopes(), sid)
                 rec_res = AUTO_LEARNING_STORE.record_from_session(
                     sid,
                     msgs,
@@ -2756,6 +2791,17 @@ def _run_watcher_cycle(
                     provenance_scope=prov_scope,
                     evaluation_scope=eval_scope,
                 )
+                if prov_scope == "evaluation" and eval_scope and (rec_res.get("candidate") or {}).get("admission_status") == "ADMITTED":
+                    eval_ws = DEFAULT_DATA_DIR / "workspace" / "eval_scopes" / eval_scope
+                    if eval_ws.is_dir():
+                        from runtime.knowledge_sync import refresh_portal_agents_pointers
+                        refresh_portal_agents_pointers(
+                            DEFAULT_DATA_DIR,
+                            workspace_dir=eval_ws,
+                            auto_learning_store=AUTO_LEARNING_STORE,
+                            scope="evaluation",
+                            evaluation_scope=eval_scope,
+                        )
                 outcome = str(rec_res.get("outcome") or ("no_learning" if rec_res.get("eligible") is False else ("admitted" if rec_res.get("ok") else "failed")))
                 if rec_res.get("registry_sync_pending") or rec_res.get("registry_sync_error") or outcome == "registry_sync_failed":
                     cur_stage = "registry_sync"

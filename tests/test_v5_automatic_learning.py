@@ -644,10 +644,8 @@ def test_f06_f07_actual_watcher_cycle_prescan_isolation_checkpoint_and_requeue(t
         web_server.LEARNING_FAILED_SESSION_REVS.clear()
 
         durable = web_server._load_durable_watcher_state()
-        durable["session_scopes"] = {
-            "ses_adm": {"provenance_scope": "operational", "evaluation_scope": None},
-            "ses_reg": {"provenance_scope": "operational", "evaluation_scope": None},
-        }
+        web_server._persist_session_scope("ses_adm", "operational", None)
+        web_server._persist_session_scope("ses_reg", "operational", None)
         durations: list[float] = []
         idle_slots = lambda: {"status": "measured", "running": 0, "queued": 0}
         oc_url = f"http://127.0.0.1:{port}"
@@ -1062,10 +1060,8 @@ def test_durable_admission_and_registry_sync_stage_recovery(tmp_path: Path, monk
         web_server.LEARNING_PER_SESSION_ERRORS.clear()
         web_server.LEARNING_FAILED_SESSION_REVS.clear()
         durable = web_server._load_durable_watcher_state()
-        durable["session_scopes"] = {
-            "ses_adm": {"provenance_scope": "operational", "evaluation_scope": None},
-            "ses_reg": {"provenance_scope": "operational", "evaluation_scope": None},
-        }
+        web_server._persist_session_scope("ses_adm", "operational", None)
+        web_server._persist_session_scope("ses_reg", "operational", None)
 
         # Cycle 1: ses_adm fails admission, ses_reg fails registry_sync -> neither marked completed, not idle/100%
         st1 = web_server._run_watcher_cycle(f"http://127.0.0.1:{port}", "portal_live", durable, [], max_transient_retries=2, slot_status_fn=lambda: {"status": "measured", "running": 0, "queued": 0})
@@ -1930,6 +1926,203 @@ def test_a1_a5_authoritative_scope_security_and_native_eval_loop(tmp_path, monke
     finally:
         api_srv.shutdown()
         oc_srv.shutdown()
+
+
+def test_f1_f3_watcher_live_scope_legacy_migration_and_eval_directory(tmp_path, monkeypatch):
+    """F1-F3 regression: Watcher reads live session_scopes.json, lossless legacy migration, and eval directory consistency."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    import uuid
+    from runtime import web_server
+
+    rnd = uuid.uuid4().hex[:8]
+    monkeypatch.setattr(web_server, "DEFAULT_DATA_DIR", tmp_path)
+    monkeypatch.setenv("AIOPS_ADMIN_TOKEN", f"tok_{rnd}")
+    (tmp_path / "workspace" / "portal_live").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "workspace" / "portal_live" / "AGENTS.md").write_text("# Portal Live\n", encoding="utf-8")
+
+    # F2: Legacy watcher_state.json has session_scopes (plus conflicting key with session_scopes.json);
+    # first _save_durable_watcher_state MUST migrate legacy keys losslessly before stripping watcher_state.json,
+    # keeping authoritative session_scopes.json precedence!
+    leg_only_sid = f"ses_leg_only_{rnd}"
+    conflict_sid = f"ses_conflict_{rnd}"
+    auth_only_sid = f"ses_auth_only_{rnd}"
+    (tmp_path / "auto_learning").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "auto_learning" / "session_scopes.json").write_text(
+        json.dumps({
+            conflict_sid: {"provenance_scope": "evaluation", "evaluation_scope": f"auth_ev_{rnd}"},
+            auth_only_sid: {"provenance_scope": "operational", "evaluation_scope": None},
+        }),
+        encoding="utf-8",
+    )
+    (tmp_path / "auto_learning" / "watcher_state.json").write_text(
+        json.dumps({
+            "sessions": {},
+            "session_scopes": {
+                leg_only_sid: {"provenance_scope": "operational", "evaluation_scope": None},
+                conflict_sid: {"provenance_scope": "unknown", "evaluation_scope": None},
+            },
+        }),
+        encoding="utf-8",
+    )
+    # Normal first watcher save without any new session creation
+    durable_f2 = web_server._load_durable_watcher_state()
+    web_server._save_durable_watcher_state(durable_f2)
+    persisted_scopes = web_server._load_session_scopes()
+    assert leg_only_sid in persisted_scopes and persisted_scopes[leg_only_sid]["provenance_scope"] == "operational"
+    assert persisted_scopes[conflict_sid]["provenance_scope"] == "evaluation"
+    assert persisted_scopes[conflict_sid]["evaluation_scope"] == f"auth_ev_{rnd}"
+    assert auth_only_sid in persisted_scopes
+
+    # Corrupt session_scopes.json MUST fail closed (raise), not silently return {}
+    (tmp_path / "auto_learning" / "session_scopes.json").write_text("{corrupt_json", encoding="utf-8")
+    try:
+        web_server._load_session_scopes()
+        raise AssertionError("Expected fail-closed error on corrupt session_scopes.json")
+    except Exception:
+        pass
+    # Restore valid session_scopes.json
+    web_server._save_session_scopes(persisted_scopes)
+
+    # F1 & F3: Running watcher (with stale durable) + real HTTP session creations + eval directory check
+    seen_upstream_queries: list[str] = []
+    op_sid = f"ses_f1_op_{rnd}"
+    ev_sid = f"ses_f1_ev_{rnd}"
+    unreg_sid = f"ses_f1_unreg_{rnd}"
+    ev_scope = f"f3_ev_{rnd}"
+    created_idx = {"n": 0}
+
+    class _MockOC(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            if self.path.startswith("/session?"):
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps([
+                    {"id": op_sid, "title": "Op F1"},
+                    {"id": ev_sid, "title": "Ev F1"},
+                    {"id": unreg_sid, "title": "Unreg F1"},
+                ]).encode("utf-8"))
+                return
+            if "/message?" in self.path:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps([
+                    {"info": {"id": "m1", "role": "user"}, "parts": [{"id": "p1", "type": "text", "text": "check"}]},
+                    {"info": {"id": "m2", "role": "assistant", "finish": "stop"}, "parts": [{"id": "p2", "type": "text", "text": "ok"}]},
+                ]).encode("utf-8"))
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def do_POST(self):
+            ln = int(self.headers.get("Content-Length") or "0")
+            _ = self.rfile.read(ln) if ln > 0 else b""
+            seen_upstream_queries.append(self.path)
+            created_idx["n"] += 1
+            sid_out = op_sid if created_idx["n"] == 1 else ev_sid
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"id": sid_out}).encode("utf-8"))
+
+    oc_srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockOC)
+    oc_port = oc_srv.server_address[1]
+    threading.Thread(target=oc_srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv("OPENCODE_SERVE_URL", f"http://127.0.0.1:{oc_port}")
+
+    recorded_scopes: dict[str, tuple[str | None, str | None]] = {}
+
+    class _SpyStore(AutoLearningStore):
+        def record_from_session(self, session_id, messages, *, session_title="", provenance_scope=None, evaluation_scope=None):
+            recorded_scopes[session_id] = (provenance_scope, evaluation_scope)
+            return {"ok": True, "outcome": "no_learning", "eligible": False}
+
+    spy_store = _SpyStore(tmp_path, auto_admit=True)
+    monkeypatch.setattr(web_server, "AUTO_LEARNING_STORE", spy_store)
+
+    api_srv = ThreadingHTTPServer(("127.0.0.1", 0), web_server.Handler)
+    api_port = api_srv.server_address[1]
+    threading.Thread(target=api_srv.serve_forever, daemon=True).start()
+    try:
+        # Start Watcher snapshot BEFORE creating op_sid and ev_sid
+        stale_watcher_durable = web_server._load_durable_watcher_state()
+
+        # F3: Eval creation with conflicting directory=portal_live MUST be rejected (400)
+        req_bad_dir = urllib.request.Request(
+            f"http://127.0.0.1:{api_port}/api/opencode/session?directory=" + urllib.parse.quote(str(tmp_path / "workspace" / "portal_live")),
+            data=b'{"title":"Bad dir"}',
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "X-Admin-Token": f"tok_{rnd}",
+                "X-AIOPS-Provenance-Scope": "evaluation",
+                "X-AIOPS-Evaluation-Scope": ev_scope,
+            },
+        )
+        try:
+            urllib.request.urlopen(req_bad_dir, timeout=5)
+            raise AssertionError("Expected 400 EVALUATION_DIRECTORY_MISMATCH")
+        except urllib.error.HTTPError as he:
+            assert he.code == 400
+            assert json.loads(he.read().decode("utf-8")).get("error_code") == "EVALUATION_DIRECTORY_MISMATCH"
+
+        # Create normal UI operational session & authenticated evaluation session via real HTTP
+        with urllib.request.urlopen(
+            urllib.request.Request(
+                f"http://127.0.0.1:{api_port}/api/opencode/session",
+                data=b'{"title":"Op"}',
+                method="POST",
+                headers={"Content-Type": "application/json"},
+            ),
+            timeout=5,
+        ) as r:
+            assert json.loads(r.read().decode("utf-8"))["id"] == op_sid
+
+        with urllib.request.urlopen(
+            urllib.request.Request(
+                f"http://127.0.0.1:{api_port}/api/opencode/session",
+                data=b'{"title":"Ev"}',
+                method="POST",
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Admin-Token": f"tok_{rnd}",
+                    "X-AIOPS-Provenance-Scope": "evaluation",
+                    "X-AIOPS-Evaluation-Scope": ev_scope,
+                },
+            ),
+            timeout=5,
+        ) as r:
+            ev_resp = json.loads(r.read().decode("utf-8"))
+            assert ev_resp["id"] == ev_sid
+            expected_eval_ws = str(tmp_path / "workspace" / "eval_scopes" / ev_scope)
+            assert ev_resp.get("directory") == expected_eval_ws
+            assert urllib.parse.quote(expected_eval_ws, safe="") in seen_upstream_queries[-1]
+
+        # F1: Run watcher cycle using the STALE durable snapshot loaded before HTTP session creation!
+        web_server._run_watcher_cycle(
+            f"http://127.0.0.1:{oc_port}",
+            urllib.parse.quote(str(tmp_path / "workspace" / "portal_live"), safe=""),
+            stale_watcher_durable,
+            [],
+            slot_status_fn=lambda: {"status": "measured", "running": 0, "queued": 0},
+        )
+        assert recorded_scopes[op_sid] == ("operational", None), f"F1 failed for op_sid: {recorded_scopes}"
+        assert recorded_scopes[ev_sid] == ("evaluation", ev_scope), f"F1 failed for ev_sid: {recorded_scopes}"
+        assert recorded_scopes[unreg_sid] == ("unknown", None), f"F1 failed for unreg_sid: {recorded_scopes}"
+    finally:
+        api_srv.shutdown()
+        oc_srv.shutdown()
+
 
 
 
