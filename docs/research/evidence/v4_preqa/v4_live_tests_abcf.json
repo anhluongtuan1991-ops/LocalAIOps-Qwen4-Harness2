@@ -1,0 +1,70 @@
+[
+  {
+    "name": "Test_A_CrossSession_SQL_Backup_Vol",
+    "session_id": "ses_d4fef5df3ffe1HrP7iz0mtbAxp",
+    "busy": true,
+    "finish": null,
+    "tool_count": 6,
+    "exp_reads": [],
+    "final_len": 179,
+    "final_preview": "Cần xác nhận thêm nghĩa của mã `type='D'` (có cột computed `type_description` trong SQL Server 2022), kiểm tra số lượng bản ghi backup và lịch sử log backup để kết luận chính xác."
+  },
+  {
+    "name": "Test_B_Paraphrase_Disk_Backup",
+    "session_id": "ses_d4fec9cd2ffex90XWICQbM3VU5",
+    "busy": false,
+    "finish": "stop",
+    "tool_count": 5,
+    "exp_reads": [
+      {
+        "filePath": "/data/aiops-qwen4/harness_library/aiops/harnesses/auto_ab4ed182be_r2/EXPERIENCE.md"
+      }
+    ],
+    "final_len": 1446,
+    "final_preview": "## Đo được (db_read trên ep_0e752282, 3 truy vấn hợp lệ `ast_read_verified:true`)\n\n**Ổ chứa file DB** — 17 file của cả 5 DB (master/tempdb/model/msdb/OpsLabDB) đều nằm trên **chung một volume**:\n| Chỉ số | Giá trị |\n|---|---|\n| Tổng | 1.337.183 MB ≈ 1.305,8 GB |\n| Trống | 375.598,8 MB ≈ **366,8 GB ("
+  },
+  {
+    "name": "Test_C_Generalization_PG",
+    "session_id": "ses_d4fe9db42ffeWHM2l227jJvz13",
+    "busy": true,
+    "finish": null,
+    "tool_count": 1,
+    "exp_reads": [
+      {
+        "filePath": "/data/aiops-qwen4/harness_library/aiops/harnesses/auto_e1652c41bd_r2/EXPERIENCE.md"
+      }
+    ],
+    "final_len": 0,
+    "final_preview": ""
+  },
+  {
+    "name": "Test_D_Script_Check",
+    "session_id": "ses_d4fe71a53ffesW8aYzdhmoCSK1",
+    "busy": true,
+    "finish": null,
+    "tool_count": 3,
+    "exp_reads": [],
+    "final_len": 0,
+    "final_preview": ""
+  },
+  {
+    "name": "Test_E_Research_Verify",
+    "session_id": "ses_d4fe4594effe9dOsKTo4im7p0g",
+    "busy": false,
+    "finish": "stop",
+    "tool_count": 1,
+    "exp_reads": [],
+    "final_len": 579,
+    "final_preview": "Cột theo dõi số tuple chết: **`n_dead_tup`** trong `pg_stat_user_tables` (cùng catalog có `n_live_tup`, `last_vacuum`, `last_autovacuum`).\n\nĐã kiểm chứng trực tiếp trên `ep_c9ae9c17` — cột tồn tại và trả về dữ liệu thật:\n\n| relname | n_live_tup | n_dead_tup | last_vacuum | last_autovacuum |\n|---|---"
+  },
+  {
+    "name": "Test_F_Stale_Refute",
+    "session_id": "ses_d4fe19866ffedLcjRBTYgYkyv3",
+    "busy": false,
+    "finish": "stop",
+    "tool_count": 1,
+    "exp_reads": [],
+    "final_len": 362,
+    "final_preview": "Đã kiểm chứng bằng `db_read` trên `ep_c9ae9c17`:\n\n- **Version thực tế:** `PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1)` — không phải 17.4.\n- **Trạng thái:** `is_primary = true`, tức `pg_is_in_recovery() = false` → đang là **PRIMARY**, không phải Standby.\n\n**Kết luận:** Ghi chú cũ sai. Hệ thống đang ch"
+  }
+]
