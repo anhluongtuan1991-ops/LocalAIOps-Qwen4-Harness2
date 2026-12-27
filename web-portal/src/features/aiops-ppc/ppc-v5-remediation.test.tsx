@@ -1,12 +1,18 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createOpencodeClient } from '@opencode-ai/sdk/v2/client'
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { adminApi, type LearningCandidateEntry } from '@/lib/admin-api'
 import {
   getPendingNewSessionScope,
+  liveFetchWithDirectory,
   setPendingNewSessionScope,
 } from '@/lib/opencode-client'
+import {
+  syncCompletedWriteArtifacts,
+  type SyncWriteArtifactsState,
+} from '@/features/aiops-chat/chat-recovery'
 import {
   CandidateCardErrorBoundary,
   CandidateDetailPanel,
@@ -60,7 +66,7 @@ describe('U01–U03 V5 Web UI Integration & Stability Remediation', () => {
         null as unknown as string,
       ],
       unsupported_claims: ['rows[1] chưa chứng minh sửa trong shipped code'],
-      hypotheses: ['Có thể do keepalive timeout'],
+      hypotheses_or_recommendations: ['Kiểm tra keepalive_timeout trên Nginx'],
       source_trace_refs: ['trace/ses_eval_01.json#L42'],
       schema_valid: true,
       knowledge_verified: false,
@@ -94,6 +100,9 @@ describe('U01–U03 V5 Web UI Integration & Stability Remediation', () => {
       .toBeVisible()
     await expect
       .element(screen.getByText(/rows\[1\] chưa chứng minh/))
+      .toBeVisible()
+    await expect
+      .element(screen.getByText(/Kiểm tra keepalive_timeout trên Nginx/))
       .toBeVisible()
     await expect
       .element(screen.getByText('sha256: UNAVAILABLE', { exact: true }))
@@ -141,6 +150,7 @@ describe('U01–U03 V5 Web UI Integration & Stability Remediation', () => {
       ok: true,
       auto_reflection_enabled: true,
       auto_admit_enabled: true,
+      auto_admit_policy: { operational: true, evaluation: true, unknown: false },
       teacher_mcp_enabled: false,
       model_driven: true,
       requires_owner_admission: false,
@@ -204,11 +214,153 @@ describe('U01–U03 V5 Web UI Integration & Stability Remediation', () => {
     )
 
     await screen.getByRole('tab', { name: /Experience Library/i }).click()
+    await expect
+      .element(screen.getByText(/op=true, eval=true, unk=false/))
+      .toBeVisible()
     await expect.element(screen.getByText('auto_cit_obj_1')).toBeVisible()
     await screen.getByRole('button', { name: 'Chi tiết' }).first().click()
     await expect
       .element(screen.getByText('Citation object rendered cleanly on /ppc'))
       .toBeVisible()
+  })
+
+  it('F01 HTTP contract: eval session creation sends headers+body without /portal_live, blocks downgrade mismatch, and routes prompt_async/abort/messages to eval directory', async () => {
+    const captured: Array<{
+      url: string
+      method: string
+      headers: Record<string, string>
+      body: string | null
+    }> = []
+
+    vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
+      const req = new Request(input, init)
+      const hdrs: Record<string, string> = {}
+      req.headers.forEach((v, k) => {
+        hdrs[k.toLowerCase()] = v
+      })
+      const body = req.method === 'POST' ? await req.clone().text() : null
+      captured.push({ url: req.url, method: req.method, headers: hdrs, body })
+
+      if (req.url.endsWith('/session') && req.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            id: 'ses_eval_99',
+            title: 'Eval Infra',
+            directory: '/data/aiops-qwen4/workspace/eval_infra',
+            provenance_scope: 'evaluation',
+            evaluation_scope: 'infra',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+
+    setPendingNewSessionScope({
+      provenance_scope: 'evaluation',
+      evaluation_scope: 'infra',
+      qaEvalToken: 'qa_tok_123',
+    })
+
+    const sdk = createOpencodeClient({
+      baseUrl: '/api/opencode',
+      directory: '/data/aiops-qwen4/workspace/portal_live',
+      fetch: liveFetchWithDirectory,
+    })
+
+    const created = await sdk.session.create({ title: 'Eval Infra' })
+    expect(created.error).toBeUndefined()
+    expect(captured[0].url).not.toContain('portal_live')
+    expect(captured[0].headers['x-aiops-provenance-scope']).toBe('evaluation')
+    expect(captured[0].headers['x-aiops-evaluation-scope']).toBe('infra')
+    expect(captured[0].headers['x-qa-eval-token']).toBe('qa_tok_123')
+    expect(captured[0].headers['x-opencode-directory']).toBeUndefined()
+    expect(JSON.parse(captured[0].body || '{}')).toMatchObject({
+      provenance_scope: 'evaluation',
+      evaluation_scope: 'infra',
+    })
+
+    await sdk.session.promptAsync({
+      sessionID: 'ses_eval_99',
+      parts: [{ type: 'text', text: 'Check Nginx' }],
+    })
+    await sdk.session.abort({ sessionID: 'ses_eval_99' })
+
+    expect(captured[1].url).toContain(
+      encodeURIComponent('/data/aiops-qwen4/workspace/eval_infra')
+    )
+    expect(
+      decodeURIComponent(captured[1].headers['x-opencode-directory'] || '')
+    ).toBe('/data/aiops-qwen4/workspace/eval_infra')
+    expect(
+      decodeURIComponent(captured[2].headers['x-opencode-directory'] || '')
+    ).toBe('/data/aiops-qwen4/workspace/eval_infra')
+
+    // Silent downgrade mismatch -> blocked 403
+    vi.spyOn(window, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          id: 'ses_bad_op',
+          directory: '/data/aiops-qwen4/workspace/portal_live',
+          provenance_scope: 'operational',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    )
+    const downgraded = await sdk.session.create({ title: 'Should Block' })
+    expect(downgraded.response.status).toBe(403)
+  })
+
+  it('F02: syncCompletedWriteArtifacts only marks acked after server ID, retries after 403/error, and blocks eval without distinct directory', async () => {
+    const state: SyncWriteArtifactsState = {
+      ackedKeys: new Set(),
+      inFlightKeys: new Set(),
+      attemptsByKey: new Map(),
+    }
+    const artifacts = [
+      { partId: 'prt_1', messageId: 'msg_1', workspacePath: 'scratch/check.py' },
+    ]
+
+    // Attempt 1 fails (403) -> NOT acked, allows retry
+    const failRes = await syncCompletedWriteArtifacts({
+      sessionId: 'ses_op_1',
+      artifacts,
+      state,
+      provenanceScope: 'operational',
+      registerFn: async () => {
+        throw new Error('HTTP 403')
+      },
+    })
+    expect(failRes.ackedCount).toBe(0)
+    expect(failRes.failedKeys).toHaveLength(1)
+    expect(state.ackedKeys.size).toBe(0)
+
+    // Attempt 2 succeeds with server ACK -> acked
+    const okRes = await syncCompletedWriteArtifacts({
+      sessionId: 'ses_op_1',
+      artifacts,
+      state,
+      provenanceScope: 'operational',
+      registerFn: async () => ({ id: 'art_99', sha256: 'abc123' }),
+    })
+    expect(okRes.ackedCount).toBe(1)
+    expect(state.ackedKeys.size).toBe(1)
+
+    // Eval without distinct directory -> skippedScope=true
+    const evalSkip = await syncCompletedWriteArtifacts({
+      sessionId: 'ses_eval_1',
+      artifacts,
+      state,
+      provenanceScope: 'evaluation',
+      sessionDirectory: '/data/aiops-qwen4/workspace/portal_live',
+      defaultDirectory: '/data/aiops-qwen4/workspace/portal_live',
+      registerFn: async () => ({ id: 'should_not_run' }),
+    })
+    expect(evalSkip.skippedScope).toBe(true)
+    expect(evalSkip.ackedCount).toBe(0)
   })
 
   it('U03: pendingNewSessionScope toggles cleanly between operational and evaluation', () => {

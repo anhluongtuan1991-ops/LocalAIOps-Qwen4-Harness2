@@ -42,6 +42,8 @@ import {
 } from '@/lib/admin-api'
 import { fileLibraryApi } from '@/lib/file-library-api'
 import {
+  getSessionDirectory,
+  getSessionProvenanceScope,
   IS_ROUND_A_MOCK,
   OPENCODE_DIRECTORY,
   opencodeClient,
@@ -49,7 +51,9 @@ import {
 import { mockOpenCodeServer } from '@/mocks/opencode-mock-fetch'
 import {
   resolveThreeLayerStatus,
+  syncCompletedWriteArtifacts,
   useChatRecovery,
+  type SyncWriteArtifactsState,
   type ThreeLayerStatusInput,
 } from './chat-recovery'
 import {
@@ -1083,45 +1087,35 @@ export function AiopsChatPage() {
     ]
   )
 
-  const registeredWriteKeysRef = useRef<Set<string>>(new Set())
+  const writeSyncStateRef = useRef<SyncWriteArtifactsState>({
+    ackedKeys: new Set(),
+    inFlightKeys: new Set(),
+    attemptsByKey: new Map(),
+  })
   useEffect(() => {
     if (IS_ROUND_A_MOCK || !activeSessionId || completedWriteArtifacts.length === 0) {
       return
     }
-    const pending = completedWriteArtifacts.filter((art) => {
-      const key = `${activeSessionId}:${art.partId}:${art.workspacePath}`
-      return !registeredWriteKeysRef.current.has(key)
-    })
-    if (pending.length === 0) return
-
-    for (const art of pending) {
-      registeredWriteKeysRef.current.add(
-        `${activeSessionId}:${art.partId}:${art.workspacePath}`
-      )
-    }
-
     let cancelled = false
-    void Promise.allSettled(
-      pending.map((art) =>
-        fileLibraryApi.registerArtifact({
-          session_id: activeSessionId,
-          message_id: art.messageId,
-          workspace_path: art.workspacePath,
-        })
-      )
-    ).then((results) => {
-      if (cancelled) return
-      const anyOk = results.some(
-        (r) => r.status === 'fulfilled' && r.value !== null
-      )
-      if (anyOk) {
-        void queryClient.invalidateQueries({
-          queryKey: ['session-files', activeSessionId],
-        })
-        void queryClient.invalidateQueries({
-          queryKey: ['file-library'],
-        })
-      }
+    const prov = getSessionProvenanceScope(activeSessionId)
+    const dir = getSessionDirectory(activeSessionId)
+    void syncCompletedWriteArtifacts({
+      sessionId: activeSessionId,
+      artifacts: completedWriteArtifacts,
+      state: writeSyncStateRef.current,
+      provenanceScope: prov?.provenance_scope,
+      evaluationScope: prov?.evaluation_scope,
+      sessionDirectory: dir,
+      defaultDirectory: OPENCODE_DIRECTORY,
+      registerFn: (payload) => fileLibraryApi.registerArtifact(payload),
+    }).then((res) => {
+      if (cancelled || res.ackedCount === 0) return
+      void queryClient.invalidateQueries({
+        queryKey: ['session-files', activeSessionId],
+      })
+      void queryClient.invalidateQueries({
+        queryKey: ['file-library'],
+      })
     })
     return () => {
       cancelled = true

@@ -1864,6 +1864,19 @@ export function AiopsPpcPage() {
                         {String(learningStatus.requires_owner_admission ?? 'unknown')}
                       </span>
                     </Badge>
+                    {learningStatus.auto_admit_policy && (
+                      <Badge
+                        variant='outline'
+                        className='border-slate-200 bg-slate-50 text-slate-700'
+                      >
+                        auto_admit_policy:{' '}
+                        <span className='ml-1 font-mono font-semibold'>
+                          op={String(learningStatus.auto_admit_policy.operational ?? false)},
+                          eval={String(learningStatus.auto_admit_policy.evaluation ?? false)},
+                          unk={String(learningStatus.auto_admit_policy.unknown ?? false)}
+                        </span>
+                      </Badge>
+                    )}
                     {learningStatus.last_watcher_error ? (
                       <Badge variant='outline' className='border-rose-200 bg-rose-50 text-rose-700'>
                         watcher_error: {learningStatus.last_watcher_error}

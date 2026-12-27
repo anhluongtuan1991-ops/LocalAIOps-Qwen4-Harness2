@@ -115,6 +115,7 @@ export function AppSidebar() {
   const [showAllSessions, setShowAllSessions] = useState(false)
   const [hideSmokeSessions, setHideSmokeSessions] = useState(false)
   const [evalScopeText, setEvalScopeText] = useState('infra')
+  const [qaEvalTokenText, setQaEvalTokenText] = useState('')
   const pendingScope = useSyncExternalStore(
     subscribePendingNewSessionScope,
     getPendingNewSessionScope,
@@ -160,7 +161,10 @@ export function AppSidebar() {
                   setPendingNewSessionScope({
                     provenance_scope: nextMode,
                     ...(nextMode === 'evaluation'
-                      ? { evaluation_scope: evalScopeText }
+                      ? {
+                          evaluation_scope: evalScopeText,
+                          qaEvalToken: qaEvalTokenText,
+                        }
                       : {}),
                   })
                 }}
@@ -213,44 +217,88 @@ export function AppSidebar() {
             </ThreadListPrimitive.New>
             </div>
           {pendingScope.provenance_scope === 'evaluation' && (
-            <div className='mx-2 mb-1.5 flex items-center gap-1.5 rounded border border-violet-200 bg-violet-50/70 px-2 py-1 text-[10px] text-violet-900'>
-              <span className='shrink-0 font-medium'>Eval scope:</span>
-              <input
-                type='text'
-                value={evalScopeText}
-                onChange={(e) => {
-                  const val = e.target.value
-                  setEvalScopeText(val)
-                  setPendingNewSessionScope({
-                    provenance_scope: 'evaluation',
-                    evaluation_scope: val,
-                  })
-                }}
-                placeholder='infra / sql / v5'
-                aria-label='Evaluation scope'
-                className='min-w-0 flex-1 rounded border border-violet-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-800 outline-none focus:border-violet-400'
-              />
+            <div className='mx-2 mb-1.5 space-y-1 rounded border border-violet-200 bg-violet-50/70 px-2 py-1.5 text-[10px] text-violet-900'>
+              <div className='flex items-center gap-1.5'>
+                <span className='shrink-0 font-medium'>Eval scope:</span>
+                <input
+                  type='text'
+                  value={evalScopeText}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setEvalScopeText(val)
+                    setPendingNewSessionScope({
+                      provenance_scope: 'evaluation',
+                      evaluation_scope: val,
+                      qaEvalToken: qaEvalTokenText,
+                    })
+                  }}
+                  placeholder='infra / sql / v5'
+                  aria-label='Evaluation scope'
+                  className='min-w-0 flex-1 rounded border border-violet-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-800 outline-none focus:border-violet-400'
+                />
+              </div>
+              <div className='flex items-center gap-1.5'>
+                <span className='shrink-0 font-medium'>QA Token:</span>
+                <input
+                  type='password'
+                  value={qaEvalTokenText}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setQaEvalTokenText(val)
+                    setPendingNewSessionScope({
+                      provenance_scope: 'evaluation',
+                      evaluation_scope: evalScopeText,
+                      qaEvalToken: val,
+                    })
+                  }}
+                  placeholder='X-QA-Eval-Token (in-memory)'
+                  aria-label='QA Eval Token'
+                  className='min-w-0 flex-1 rounded border border-violet-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-800 outline-none focus:border-violet-400'
+                />
+              </div>
             </div>
           )}
           </div>
           {pendingScope.provenance_scope === 'evaluation' && (
-            <div className='mx-2 mb-1.5 flex items-center gap-1.5 rounded border border-violet-200 bg-violet-50/70 px-2 py-1 text-[10px] text-violet-900'>
-              <span className='shrink-0 font-medium'>Eval scope:</span>
-              <input
-                type='text'
-                value={evalScopeText}
-                onChange={(e) => {
-                  const val = e.target.value
-                  setEvalScopeText(val)
-                  setPendingNewSessionScope({
-                    provenance_scope: 'evaluation',
-                    evaluation_scope: val,
-                  })
-                }}
-                placeholder='infra / sql / v5'
-                aria-label='Evaluation scope'
-                className='min-w-0 flex-1 rounded border border-violet-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-800 outline-none focus:border-violet-400'
-              />
+            <div className='mx-2 mb-1.5 space-y-1 rounded border border-violet-200 bg-violet-50/70 px-2 py-1.5 text-[10px] text-violet-900'>
+              <div className='flex items-center gap-1.5'>
+                <span className='shrink-0 font-medium'>Eval scope:</span>
+                <input
+                  type='text'
+                  value={evalScopeText}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setEvalScopeText(val)
+                    setPendingNewSessionScope({
+                      provenance_scope: 'evaluation',
+                      evaluation_scope: val,
+                      qaEvalToken: qaEvalTokenText,
+                    })
+                  }}
+                  placeholder='infra / sql / v5'
+                  aria-label='Evaluation scope'
+                  className='min-w-0 flex-1 rounded border border-violet-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-800 outline-none focus:border-violet-400'
+                />
+              </div>
+              <div className='flex items-center gap-1.5'>
+                <span className='shrink-0 font-medium'>QA Token:</span>
+                <input
+                  type='password'
+                  value={qaEvalTokenText}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setQaEvalTokenText(val)
+                    setPendingNewSessionScope({
+                      provenance_scope: 'evaluation',
+                      evaluation_scope: evalScopeText,
+                      qaEvalToken: val,
+                    })
+                  }}
+                  placeholder='X-QA-Eval-Token (in-memory)'
+                  aria-label='QA Eval Token'
+                  className='min-w-0 flex-1 rounded border border-violet-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-800 outline-none focus:border-violet-400'
+                />
+              </div>
             </div>
           )}
 
@@ -260,23 +308,45 @@ export function AppSidebar() {
                 Hôm nay & 7 ngày trước
               </div>
           {pendingScope.provenance_scope === 'evaluation' && (
-            <div className='mx-2 mb-1.5 flex items-center gap-1.5 rounded border border-violet-200 bg-violet-50/70 px-2 py-1 text-[10px] text-violet-900'>
-              <span className='shrink-0 font-medium'>Eval scope:</span>
-              <input
-                type='text'
-                value={evalScopeText}
-                onChange={(e) => {
-                  const val = e.target.value
-                  setEvalScopeText(val)
-                  setPendingNewSessionScope({
-                    provenance_scope: 'evaluation',
-                    evaluation_scope: val,
-                  })
-                }}
-                placeholder='infra / sql / v5'
-                aria-label='Evaluation scope'
-                className='min-w-0 flex-1 rounded border border-violet-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-800 outline-none focus:border-violet-400'
-              />
+            <div className='mx-2 mb-1.5 space-y-1 rounded border border-violet-200 bg-violet-50/70 px-2 py-1.5 text-[10px] text-violet-900'>
+              <div className='flex items-center gap-1.5'>
+                <span className='shrink-0 font-medium'>Eval scope:</span>
+                <input
+                  type='text'
+                  value={evalScopeText}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setEvalScopeText(val)
+                    setPendingNewSessionScope({
+                      provenance_scope: 'evaluation',
+                      evaluation_scope: val,
+                      qaEvalToken: qaEvalTokenText,
+                    })
+                  }}
+                  placeholder='infra / sql / v5'
+                  aria-label='Evaluation scope'
+                  className='min-w-0 flex-1 rounded border border-violet-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-800 outline-none focus:border-violet-400'
+                />
+              </div>
+              <div className='flex items-center gap-1.5'>
+                <span className='shrink-0 font-medium'>QA Token:</span>
+                <input
+                  type='password'
+                  value={qaEvalTokenText}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setQaEvalTokenText(val)
+                    setPendingNewSessionScope({
+                      provenance_scope: 'evaluation',
+                      evaluation_scope: evalScopeText,
+                      qaEvalToken: val,
+                    })
+                  }}
+                  placeholder='X-QA-Eval-Token (in-memory)'
+                  aria-label='QA Eval Token'
+                  className='min-w-0 flex-1 rounded border border-violet-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-800 outline-none focus:border-violet-400'
+                />
+              </div>
             </div>
           )}
               <ThreadListPrimitive.Root
@@ -318,23 +388,45 @@ export function AppSidebar() {
               )}
             </div>
           {pendingScope.provenance_scope === 'evaluation' && (
-            <div className='mx-2 mb-1.5 flex items-center gap-1.5 rounded border border-violet-200 bg-violet-50/70 px-2 py-1 text-[10px] text-violet-900'>
-              <span className='shrink-0 font-medium'>Eval scope:</span>
-              <input
-                type='text'
-                value={evalScopeText}
-                onChange={(e) => {
-                  const val = e.target.value
-                  setEvalScopeText(val)
-                  setPendingNewSessionScope({
-                    provenance_scope: 'evaluation',
-                    evaluation_scope: val,
-                  })
-                }}
-                placeholder='infra / sql / v5'
-                aria-label='Evaluation scope'
-                className='min-w-0 flex-1 rounded border border-violet-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-800 outline-none focus:border-violet-400'
-              />
+            <div className='mx-2 mb-1.5 space-y-1 rounded border border-violet-200 bg-violet-50/70 px-2 py-1.5 text-[10px] text-violet-900'>
+              <div className='flex items-center gap-1.5'>
+                <span className='shrink-0 font-medium'>Eval scope:</span>
+                <input
+                  type='text'
+                  value={evalScopeText}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setEvalScopeText(val)
+                    setPendingNewSessionScope({
+                      provenance_scope: 'evaluation',
+                      evaluation_scope: val,
+                      qaEvalToken: qaEvalTokenText,
+                    })
+                  }}
+                  placeholder='infra / sql / v5'
+                  aria-label='Evaluation scope'
+                  className='min-w-0 flex-1 rounded border border-violet-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-800 outline-none focus:border-violet-400'
+                />
+              </div>
+              <div className='flex items-center gap-1.5'>
+                <span className='shrink-0 font-medium'>QA Token:</span>
+                <input
+                  type='password'
+                  value={qaEvalTokenText}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setQaEvalTokenText(val)
+                    setPendingNewSessionScope({
+                      provenance_scope: 'evaluation',
+                      evaluation_scope: evalScopeText,
+                      qaEvalToken: val,
+                    })
+                  }}
+                  placeholder='X-QA-Eval-Token (in-memory)'
+                  aria-label='QA Eval Token'
+                  className='min-w-0 flex-1 rounded border border-violet-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-800 outline-none focus:border-violet-400'
+                />
+              </div>
             </div>
           )}
           </ScrollArea>

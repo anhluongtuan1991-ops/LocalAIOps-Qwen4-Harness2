@@ -750,3 +750,109 @@ export function resolveThreeLayerStatus(
     },
   }
 }
+
+export interface WriteArtifactCandidate {
+  partId: string
+  messageId: string | null
+  workspacePath: string
+}
+
+export interface SyncWriteArtifactsState {
+  ackedKeys: Set<string>
+  inFlightKeys: Set<string>
+  attemptsByKey: Map<string, number>
+}
+
+export async function syncCompletedWriteArtifacts(params: {
+  sessionId: string
+  artifacts: WriteArtifactCandidate[]
+  state: SyncWriteArtifactsState
+  provenanceScope?: string
+  evaluationScope?: string
+  sessionDirectory?: string
+  defaultDirectory?: string
+  maxAttempts?: number
+  registerFn: (payload: {
+    session_id: string
+    message_id?: string | null
+    workspace_path: string
+    provenance_scope?: string
+    evaluation_scope?: string
+    directory?: string
+  }) => Promise<{ id: string; sha256?: string | null } | null>
+}): Promise<{ ackedCount: number; failedKeys: string[]; skippedScope: boolean }> {
+  const {
+    sessionId,
+    artifacts,
+    state,
+    provenanceScope,
+    evaluationScope,
+    sessionDirectory,
+    defaultDirectory,
+    maxAttempts = 2,
+    registerFn,
+  } = params
+
+  if (!sessionId || artifacts.length === 0) {
+    return { ackedCount: 0, failedKeys: [], skippedScope: false }
+  }
+
+  // Never copy/register evaluation artifacts without an explicit non-operational workspace directory
+  if (
+    provenanceScope === 'evaluation' &&
+    (!sessionDirectory || (defaultDirectory && sessionDirectory === defaultDirectory))
+  ) {
+    return { ackedCount: 0, failedKeys: [], skippedScope: true }
+  }
+
+  const pending = artifacts.filter((art) => {
+    const key = `${sessionId}:${art.partId}:${art.workspacePath}`
+    const attempts = state.attemptsByKey.get(key) ?? 0
+    return (
+      !state.ackedKeys.has(key) &&
+      !state.inFlightKeys.has(key) &&
+      attempts < maxAttempts
+    )
+  })
+
+  if (pending.length === 0) {
+    return { ackedCount: 0, failedKeys: [], skippedScope: false }
+  }
+
+  for (const art of pending) {
+    const key = `${sessionId}:${art.partId}:${art.workspacePath}`
+    state.inFlightKeys.add(key)
+    state.attemptsByKey.set(key, (state.attemptsByKey.get(key) ?? 0) + 1)
+  }
+
+  let ackedCount = 0
+  const failedKeys: string[] = []
+
+  await Promise.all(
+    pending.map(async (art) => {
+      const key = `${sessionId}:${art.partId}:${art.workspacePath}`
+      try {
+        const item = await registerFn({
+          session_id: sessionId,
+          message_id: art.messageId,
+          workspace_path: art.workspacePath,
+          ...(provenanceScope ? { provenance_scope: provenanceScope } : {}),
+          ...(evaluationScope ? { evaluation_scope: evaluationScope } : {}),
+          ...(sessionDirectory ? { directory: sessionDirectory } : {}),
+        })
+        if (item && item.id) {
+          state.ackedKeys.add(key)
+          ackedCount += 1
+        } else {
+          failedKeys.push(key)
+        }
+      } catch {
+        failedKeys.push(key)
+      } finally {
+        state.inFlightKeys.delete(key)
+      }
+    })
+  )
+
+  return { ackedCount, failedKeys, skippedScope: false }
+}

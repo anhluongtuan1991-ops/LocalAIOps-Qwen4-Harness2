@@ -13,6 +13,7 @@ export const OPENCODE_DIRECTORY =
 export interface NewSessionScopeConfig {
   provenance_scope: 'operational' | 'evaluation'
   evaluation_scope?: string
+  qaEvalToken?: string
 }
 
 let pendingNewSessionScope: NewSessionScopeConfig = {
@@ -31,6 +32,9 @@ export function setPendingNewSessionScope(next: NewSessionScopeConfig) {
     ...(next.evaluation_scope?.trim()
       ? { evaluation_scope: next.evaluation_scope.trim() }
       : {}),
+    ...(next.qaEvalToken?.trim()
+      ? { qaEvalToken: next.qaEvalToken.trim() }
+      : {}),
   }
   for (const fn of scopeListeners) fn()
 }
@@ -47,6 +51,7 @@ const sessionProvenanceMap = new Map<
   string,
   { provenance_scope: string; evaluation_scope?: string }
 >()
+const interactionSessionMap = new Map<string, string>()
 const sessionDirListeners = new Set<() => void>()
 let sessionDirVersion = 0
 
@@ -117,7 +122,18 @@ export function getSessionDirectory(
   return sessionId ? sessionDirectoryMap.get(sessionId) : undefined
 }
 
-const liveFetchWithDirectory: typeof fetch = async (input, init) => {
+export function setSessionRoutingMetadata(
+  sessionId: string,
+  meta: {
+    directory?: string
+    provenance_scope?: string
+    evaluation_scope?: string
+  }
+) {
+  updateSessionDirectories([{ id: sessionId, ...meta }])
+}
+
+export const liveFetchWithDirectory: typeof fetch = async (input, init) => {
   const req = new Request(input, init)
   const url = new URL(req.url, window.location.origin)
   const isSessionList =
@@ -141,9 +157,35 @@ const liveFetchWithDirectory: typeof fetch = async (input, init) => {
   const isSessionCreate =
     req.method === 'POST' && url.pathname.endsWith('/session')
 
-  if (isSessionCreate && pendingNewSessionScope.provenance_scope === 'evaluation') {
+  if (
+    isSessionCreate &&
+    pendingNewSessionScope.provenance_scope === 'evaluation'
+  ) {
+    const expectedEvalScope =
+      pendingNewSessionScope.evaluation_scope?.trim() || ''
+    if (!expectedEvalScope) {
+      return new Response(
+        JSON.stringify({
+          ok: false,
+          error: 'missing_evaluation_scope',
+          detail:
+            'Evaluation mode yêu cầu nhập evaluation_scope trước khi tạo phiên.',
+        }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      )
+    }
+
+    // Never send global portal_live directory on evaluation session creation
+    url.searchParams.delete('directory')
     const headers = new Headers(req.headers)
+    headers.delete('x-opencode-directory')
     headers.set('content-type', 'application/json')
+    headers.set('X-AIOPS-Provenance-Scope', 'evaluation')
+    headers.set('X-AIOPS-Evaluation-Scope', expectedEvalScope)
+    if (pendingNewSessionScope.qaEvalToken) {
+      headers.set('X-QA-Eval-Token', pendingNewSessionScope.qaEvalToken)
+    }
+
     let bodyObj: Record<string, unknown> = {}
     try {
       const rawText = await req.clone().text()
@@ -152,45 +194,121 @@ const liveFetchWithDirectory: typeof fetch = async (input, init) => {
       bodyObj = {}
     }
     bodyObj.provenance_scope = 'evaluation'
-    if (pendingNewSessionScope.evaluation_scope) {
-      bodyObj.evaluation_scope = pendingNewSessionScope.evaluation_scope
-    }
+    bodyObj.evaluation_scope = expectedEvalScope
+
     const res = await fetch(url.toString(), {
       method: 'POST',
       headers,
       body: JSON.stringify(bodyObj),
       signal: req.signal,
     })
-    if (res.ok) {
-      try {
-        const created = await res.clone().json()
-        updateSessionDirectories([created])
-      } catch {
-        // ignore non-JSON
+    if (!res.ok) {
+      return res
+    }
+    try {
+      const created = (await res.clone().json()) as {
+        id?: unknown
+        directory?: unknown
+        provenance_scope?: unknown
+        evaluation_scope?: unknown
       }
+      const validId = typeof created.id === 'string' && created.id.length > 0
+      const validProv = created.provenance_scope === 'evaluation'
+      const validScope =
+        !created.evaluation_scope ||
+        created.evaluation_scope === expectedEvalScope
+      const validDir =
+        typeof created.directory === 'string' &&
+        created.directory.trim().length > 0 &&
+        (!OPENCODE_DIRECTORY || created.directory !== OPENCODE_DIRECTORY)
+
+      if (!validId || !validProv || !validScope || !validDir) {
+        return new Response(
+          JSON.stringify({
+            ok: false,
+            error: 'eval_scope_mismatch',
+            detail:
+              'Server không xác nhận đúng provenance_scope=evaluation hoặc workspace riêng; chặn chạy inference.',
+          }),
+          { status: 403, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      updateSessionDirectories([created])
+    } catch {
+      return new Response(
+        JSON.stringify({
+          ok: false,
+          error: 'eval_scope_unverified',
+          detail: 'Không đọc được metadata scope từ phản hồi tạo phiên QA.',
+        }),
+        { status: 502, headers: { 'Content-Type': 'application/json' } }
+      )
     }
     return res
   }
 
-  if (!OPENCODE_DIRECTORY) {
-    return fetch(req)
-  }
-  const sessionReadMatch =
-    req.method === 'GET'
-      ? url.pathname.match(/\/session\/([^/]+)(?:\/message)?$/)
-      : null
-  const sessionKnownDir = sessionReadMatch?.[1]
-    ? getSessionDirectory(sessionReadMatch[1])
+  const sessionScopedMatch = url.pathname.match(
+    /\/session\/([^/]+)(?:\/(?:message|prompt_async|abort|revert|unrevert|fork|shell|command|share|summarize))?$/
+  )
+  const interactionMatch = url.pathname.match(
+    /\/(?:permission|question)\/([^/]+)\/(?:reply|reject)$/
+  )
+  const resolvedSid =
+    sessionScopedMatch?.[1] ??
+    (interactionMatch?.[1]
+      ? interactionSessionMap.get(interactionMatch[1])
+      : undefined)
+  const sessionKnownDir = resolvedSid
+    ? getSessionDirectory(resolvedSid)
     : undefined
   const targetDirectory = sessionKnownDir || OPENCODE_DIRECTORY
-  if (sessionKnownDir || !url.searchParams.has('directory')) {
-    url.searchParams.set('directory', targetDirectory)
+
+  if (targetDirectory) {
+    if (sessionKnownDir || !url.searchParams.has('directory')) {
+      url.searchParams.set('directory', targetDirectory)
+    }
   }
   const headers = new Headers(req.headers)
-  if (sessionKnownDir || !headers.has('x-opencode-directory')) {
+  if (targetDirectory && (sessionKnownDir || !headers.has('x-opencode-directory'))) {
     headers.set('x-opencode-directory', encodeURIComponent(targetDirectory))
   }
-  return fetch(new Request(url.toString(), req), { headers })
+
+  const res = await fetch(new Request(url.toString(), req), { headers })
+  if (res.ok && req.method === 'GET') {
+    if (url.pathname.match(/\/session\/[^/]+$/)) {
+      try {
+        const data = await res.clone().json()
+        updateSessionDirectories([data])
+      } catch {
+        // ignore
+      }
+    } else if (
+      url.pathname.endsWith('/permission') ||
+      url.pathname.endsWith('/question')
+    ) {
+      try {
+        const list = await res.clone().json()
+        if (Array.isArray(list)) {
+          for (const item of list) {
+            if (
+              item &&
+              typeof item === 'object' &&
+              typeof (item as { id?: unknown }).id === 'string' &&
+              typeof (item as { sessionID?: unknown }).sessionID === 'string'
+            ) {
+              interactionSessionMap.set(
+                (item as { id: string }).id,
+                (item as { sessionID: string }).sessionID
+              )
+            }
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+  return res
 }
 
 /**

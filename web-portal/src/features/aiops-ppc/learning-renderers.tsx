@@ -220,7 +220,10 @@ export function CandidateDetailPanel({
         tone='rose'
       />
 
-      <SafeValueList title='Giả thuyết (Hypotheses):' items={cand.hypotheses} />
+      <SafeValueList
+        title='Giả thuyết / Khuyến nghị (Hypotheses / Recommendations):'
+        items={cand.hypotheses_or_recommendations ?? cand.hypotheses}
+      />
 
       <SafeValueList
         title='Tham chiếu trace nguồn (Source trace refs):'

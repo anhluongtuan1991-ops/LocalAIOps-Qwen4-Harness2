@@ -136,6 +136,12 @@ export interface LearningStatusResponse {
   lossless_chunked_trace?: boolean
   auto_promote?: boolean
   auto_admit_enabled?: boolean
+  auto_admit_policy?: {
+    operational?: boolean
+    evaluation?: boolean
+    unknown?: boolean
+    [key: string]: unknown
+  } | null
   requires_owner_admission?: boolean
   live_reflect_501_preserved?: boolean
   teacher_mcp_enabled?: boolean
@@ -410,6 +416,7 @@ export interface LearningCandidateEntry {
   semantic_relation?: string | null
   unsupported_claims?: Array<string | Record<string, unknown>>
   hypotheses?: Array<string | Record<string, unknown>>
+  hypotheses_or_recommendations?: Array<string | Record<string, unknown>>
   source_trace_refs?: Array<string | Record<string, unknown>>
   version?: string | number
   sha256?: string

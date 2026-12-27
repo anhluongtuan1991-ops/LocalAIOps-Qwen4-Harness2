@@ -355,6 +355,9 @@ export const fileLibraryApi = {
     message_id?: string | null
     workspace_path: string
     filename?: string
+    provenance_scope?: string
+    evaluation_scope?: string
+    directory?: string
   }): Promise<FileAssetRecord | null> {
     if (IS_ROUND_A_MOCK) return null
     const res = await fetch('/api/library/artifacts', {
@@ -369,6 +372,9 @@ export const fileLibraryApi = {
       ok?: boolean
       item?: Record<string, unknown>
     }
-    return data.item ? normalizeServerAsset(data.item) : null
+    if (!data.ok || !data.item || !data.item.id) {
+      throw new Error('Core chưa xác nhận ID artifact sau khi đồng bộ')
+    }
+    return normalizeServerAsset(data.item)
   },
 }
