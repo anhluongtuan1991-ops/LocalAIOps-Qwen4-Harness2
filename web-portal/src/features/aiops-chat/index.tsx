@@ -49,7 +49,7 @@ import {
 import { mockOpenCodeServer } from '@/mocks/opencode-mock-fetch'
 import {
   resolveThreeLayerStatus,
-  shouldReconcileSession,
+  useChatRecovery,
   type ThreeLayerStatusInput,
 } from './chat-recovery'
 import {
@@ -645,7 +645,7 @@ export function AiopsChatPage() {
   const {
     data: statusData,
     isError: isStatusError,
-    dataUpdatedAt: statusUpdatedAt,
+    isFetched: isStatusFetched,
   } = useQuery({
     queryKey: ['admin-status'],
     queryFn: () => adminApi.getStatus(),
@@ -665,7 +665,7 @@ export function AiopsChatPage() {
   const {
     data: monitorTelemetry,
     isError: isTelemetryError,
-    dataUpdatedAt: telemetryUpdatedAt,
+    isFetched: isTelemetryFetched,
   } = useQuery({
     queryKey: ['admin-monitor-telemetry'],
     queryFn: () => adminApi.getMonitorTelemetry(),
@@ -781,13 +781,19 @@ export function AiopsChatPage() {
     )
   )
 
-  const { data: polledPermissions = [] } = useQuery({
+  const {
+    data: polledPermissions = [],
+    isFetched: isPolledPermissionsFetched,
+    isError: isPolledPermissionsError,
+  } = useQuery({
     queryKey: ['opencode-pending-permissions', activeSessionId ?? ''],
     enabled: !IS_ROUND_A_MOCK && Boolean(activeSessionId),
     queryFn: async () => {
       const res = await opencodeClient.permission.list()
-      const items = Array.isArray(res.data) ? res.data : []
-      return items
+      if (res.error || !Array.isArray(res.data)) {
+        throw new Error('Failed to list permissions')
+      }
+      return res.data
         .map(normalizePolledPermission)
         .filter((x): x is NonNullable<typeof x> => x !== null)
     },
@@ -795,13 +801,19 @@ export function AiopsChatPage() {
       hasRunningToolInThread || allPermissions.length > 0 ? 2000 : 4000,
   })
 
-  const { data: polledQuestions = [] } = useQuery({
+  const {
+    data: polledQuestions = [],
+    isFetched: isPolledQuestionsFetched,
+    isError: isPolledQuestionsError,
+  } = useQuery({
     queryKey: ['opencode-pending-questions', activeSessionId ?? ''],
     enabled: !IS_ROUND_A_MOCK && Boolean(activeSessionId),
     queryFn: async () => {
       const res = await opencodeClient.question.list()
-      const items = Array.isArray(res.data) ? res.data : []
-      return items
+      if (res.error || !Array.isArray(res.data)) {
+        throw new Error('Failed to list questions')
+      }
+      return res.data
         .map(normalizePolledQuestion)
         .filter((x): x is NonNullable<typeof x> => x !== null)
     },
@@ -813,13 +825,15 @@ export function AiopsChatPage() {
     data: sessionStatusMap,
     isError: isSessionStatusError,
     isFetched: isSessionStatusFetched,
-    dataUpdatedAt: sessionStatusUpdatedAt,
   } = useQuery({
     queryKey: ['opencode-session-status', activeSessionId ?? ''],
     enabled: !IS_ROUND_A_MOCK && Boolean(activeSessionId),
     queryFn: async () => {
       const res = await opencodeClient.session.status()
-      return (res.data ?? {}) as Record<string, { type?: string }>
+      if (res.error || !res.data || typeof res.data !== 'object') {
+        throw new Error('Failed to fetch OpenCode session status')
+      }
+      return res.data as Record<string, { type?: string }>
     },
     refetchInterval: () =>
       typeof document !== 'undefined' && document.visibilityState !== 'visible'
@@ -838,138 +852,67 @@ export function AiopsChatPage() {
 
   const activeSessionPermissions = useMemo(() => {
     if (!activeSessionId) return []
-    const byId = new Map<string, (typeof allPermissions)[number]>()
+    const sseById = new Map<string, (typeof allPermissions)[number]>()
     for (const p of allPermissions) {
-      if (p.sessionId === activeSessionId) byId.set(p.id, p)
+      if (p.sessionId === activeSessionId) sseById.set(p.id, p)
     }
+    if (!IS_ROUND_A_MOCK && isPolledPermissionsFetched && !isPolledPermissionsError) {
+      return polledPermissions
+        .filter((p) => p.sessionId === activeSessionId)
+        .map((p) => {
+          const sse = sseById.get(p.id)
+          if (!sse) return p
+          const hasSseMeta = sse.metadata && Object.keys(sse.metadata).length > 0
+          return {
+            ...sse,
+            ...p,
+            metadata: hasSseMeta ? sse.metadata : p.metadata,
+            toolInput: sse.toolInput ?? p.toolInput,
+            title: sse.title ?? p.title,
+          }
+        })
+    }
+    const byId = new Map(sseById)
     for (const p of polledPermissions) {
       if (p.sessionId === activeSessionId && !byId.has(p.id)) byId.set(p.id, p)
     }
     return Array.from(byId.values())
-  }, [activeSessionId, allPermissions, polledPermissions])
+  }, [
+    activeSessionId,
+    allPermissions,
+    isPolledPermissionsError,
+    isPolledPermissionsFetched,
+    polledPermissions,
+  ])
 
   const activeSessionQuestions = useMemo(() => {
     if (!activeSessionId) return []
-    const byId = new Map<string, (typeof allQuestions)[number]>()
+    const sseById = new Map<string, (typeof allQuestions)[number]>()
     for (const q of allQuestions) {
-      if (q.sessionID === activeSessionId) byId.set(q.id, q)
+      if (q.sessionID === activeSessionId) sseById.set(q.id, q)
     }
+    if (!IS_ROUND_A_MOCK && isPolledQuestionsFetched && !isPolledQuestionsError) {
+      return polledQuestions
+        .filter((q) => q.sessionID === activeSessionId)
+        .map((q) => sseById.get(q.id) ?? q)
+    }
+    const byId = new Map(sseById)
     for (const q of polledQuestions) {
       if (q.sessionID === activeSessionId && !byId.has(q.id)) byId.set(q.id, q)
     }
     return Array.from(byId.values())
-  }, [activeSessionId, allQuestions, polledQuestions])
+  }, [
+    activeSessionId,
+    allQuestions,
+    isPolledQuestionsError,
+    isPolledQuestionsFetched,
+    polledQuestions,
+  ])
 
-  const [isOnline, setIsOnline] = useState(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  )
-  const [isSyncing, setIsSyncing] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const submittingRef = useRef(false)
   const activeSessionIdRef = useRef(activeSessionId)
   activeSessionIdRef.current = activeSessionId
-
-  const lastActivityMsRef = useRef(Date.now())
-  const lastRefreshMsRef = useRef(0)
-  const refreshInFlightRef = useRef(false)
-  const refreshBackoffMsRef = useRef(0)
-  const prevServerStatusRef = useRef<string | undefined>(undefined)
-
-  useEffect(() => {
-    lastActivityMsRef.current = Date.now()
-  }, [
-    activeSessionId,
-    threadState.messageOrder.length,
-    threadState.runState.type,
-    lastThreadMsg?.parts?.length,
-    (lastThreadMsg?.info as { time?: { completed?: number } } | undefined)?.time
-      ?.completed,
-    activeSessionPermissions.length,
-    activeSessionQuestions.length,
-  ])
-
-  const triggerSafeRefresh = useCallback(
-    async (_reason: string) => {
-      const sessionAtCall = activeSessionIdRef.current
-      if (
-        IS_ROUND_A_MOCK ||
-        !sessionAtCall ||
-        !runtimeRefresh ||
-        refreshInFlightRef.current
-      ) {
-        return
-      }
-      const now = Date.now()
-      if (
-        refreshBackoffMsRef.current > 0 &&
-        now - lastRefreshMsRef.current < refreshBackoffMsRef.current
-      ) {
-        return
-      }
-      if (now - lastRefreshMsRef.current < 1200) {
-        return
-      }
-
-      refreshInFlightRef.current = true
-      lastRefreshMsRef.current = now
-      setIsSyncing(true)
-      try {
-        await runtimeRefresh()
-        if (activeSessionIdRef.current !== sessionAtCall) return
-        refreshBackoffMsRef.current = 0
-        void queryClient.invalidateQueries({
-          queryKey: ['opencode-session-status', sessionAtCall],
-        })
-        void queryClient.invalidateQueries({
-          queryKey: ['opencode-pending-permissions', sessionAtCall],
-        })
-        void queryClient.invalidateQueries({
-          queryKey: ['opencode-pending-questions', sessionAtCall],
-        })
-      } catch {
-        refreshBackoffMsRef.current =
-          refreshBackoffMsRef.current === 0
-            ? 2000
-            : Math.min(refreshBackoffMsRef.current * 2, 15_000)
-      } finally {
-        refreshInFlightRef.current = false
-        setIsSyncing(false)
-      }
-    },
-    [queryClient, runtimeRefresh]
-  )
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    const onOnline = () => {
-      setIsOnline(true)
-      void triggerSafeRefresh('network_online')
-    }
-    const onOffline = () => setIsOnline(false)
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void triggerSafeRefresh('visibility_resume')
-      }
-    }
-    window.addEventListener('online', onOnline)
-    window.addEventListener('offline', onOffline)
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => {
-      window.removeEventListener('online', onOnline)
-      window.removeEventListener('offline', onOffline)
-      document.removeEventListener('visibilitychange', onVisibility)
-    }
-  }, [triggerSafeRefresh])
-
-  useEffect(() => {
-    prevServerStatusRef.current = undefined
-    refreshBackoffMsRef.current = 0
-    if (IS_ROUND_A_MOCK || !activeSessionId) return
-    const timer = window.setTimeout(() => {
-      void triggerSafeRefresh('session_switch')
-    }, 120)
-    return () => window.clearTimeout(timer)
-  }, [activeSessionId, triggerSafeRefresh])
 
   const currServerStatus = activeSessionId
     ? sessionStatusMap?.[activeSessionId]?.type
@@ -987,85 +930,67 @@ export function AiopsChatPage() {
     return false
   }, [lastThreadMsg, threadState.messageOrder.length])
 
-  useEffect(() => {
-    if (IS_ROUND_A_MOCK || !activeSessionId) return
-    const reason = shouldReconcileSession({
-      activeSessionId,
-      isMock: IS_ROUND_A_MOCK,
-      isStreaming,
-      isLocalIncomplete,
-      prevServerStatus: prevServerStatusRef.current,
-      currServerStatus,
-      sessionStatusMapLoaded: isSessionStatusFetched && !isSessionStatusError,
-      nowMs: Date.now(),
-      lastActivityMs: lastActivityMsRef.current,
-      lastRefreshMs: lastRefreshMsRef.current,
-    })
-    prevServerStatusRef.current = currServerStatus
-    if (reason) {
-      void triggerSafeRefresh(reason)
+  const activitySignature = useMemo(() => {
+    const parts = lastThreadMsg?.parts ?? []
+    let textLen = 0
+    const toolStates: string[] = []
+    for (const p of parts) {
+      if (p.type === 'text' || p.type === 'reasoning') {
+        textLen += (p.text ?? '').length
+      } else if (p.type === 'tool') {
+        toolStates.push(p.state?.status ?? '')
+      }
     }
+    const info = lastThreadMsg?.info as
+      | { time?: { completed?: number }; finish?: string }
+      | undefined
+    return `${threadState.messageOrder.length}:${threadState.runState.type}:${parts.length}:${textLen}:${toolStates.join(',')}:${info?.time?.completed ?? ''}:${info?.finish ?? ''}:${activeSessionPermissions.length}:${activeSessionQuestions.length}`
   }, [
-    activeSessionId,
-    currServerStatus,
-    isLocalIncomplete,
-    isSessionStatusError,
-    isSessionStatusFetched,
-    isStreaming,
-    triggerSafeRefresh,
+    activeSessionPermissions.length,
+    activeSessionQuestions.length,
+    lastThreadMsg,
+    threadState.messageOrder.length,
+    threadState.runState.type,
   ])
 
-  useEffect(() => {
-    if (
-      IS_ROUND_A_MOCK ||
-      !activeSessionId ||
-      (!isStreaming && !isSessionBusyOnServer && !isLocalIncomplete)
-    ) {
-      return
-    }
-    const timer = window.setInterval(() => {
-      if (
-        typeof document !== 'undefined' &&
-        document.visibilityState !== 'visible'
-      ) {
-        return
-      }
-      const reason = shouldReconcileSession({
-        activeSessionId,
-        isMock: IS_ROUND_A_MOCK,
-        isStreaming,
-        isLocalIncomplete,
-        prevServerStatus: prevServerStatusRef.current,
-        currServerStatus,
-        sessionStatusMapLoaded: isSessionStatusFetched && !isSessionStatusError,
-        nowMs: Date.now(),
-        lastActivityMs: lastActivityMsRef.current,
-        lastRefreshMs: lastRefreshMsRef.current,
+  const onAfterRefresh = useCallback(
+    (sessionAtCall: string) => {
+      void queryClient.invalidateQueries({
+        queryKey: ['opencode-session-status', sessionAtCall],
       })
-      if (reason) {
-        void triggerSafeRefresh(reason)
-      }
-    }, 3000)
-    return () => window.clearInterval(timer)
-  }, [
-    activeSessionId,
-    currServerStatus,
-    isLocalIncomplete,
-    isSessionBusyOnServer,
-    isSessionStatusError,
-    isSessionStatusFetched,
+      void queryClient.invalidateQueries({
+        queryKey: ['opencode-pending-permissions', sessionAtCall],
+      })
+      void queryClient.invalidateQueries({
+        queryKey: ['opencode-pending-questions', sessionAtCall],
+      })
+    },
+    [queryClient]
+  )
+
+  const { isOnline, isSyncing, triggerSafeRefresh } = useChatRecovery({
+    activeSessionId: activeSessionId || undefined,
+    isMock: IS_ROUND_A_MOCK,
     isStreaming,
-    triggerSafeRefresh,
-  ])
+    isSubmitting,
+    isLocalIncomplete,
+    currServerStatus,
+    sessionStatusMapLoaded: isSessionStatusFetched && !isSessionStatusError,
+    activitySignature,
+    runtimeRefresh,
+    onAfterRefresh,
+  })
 
-  const lastDataUpdatedMs = useMemo(() => {
-    const vals = [statusUpdatedAt, sessionStatusUpdatedAt, telemetryUpdatedAt].filter(
-      (v): v is number => typeof v === 'number' && v > 0
-    )
-    return vals.length > 0 ? Math.max(...vals) : null
-  }, [sessionStatusUpdatedAt, statusUpdatedAt, telemetryUpdatedAt])
+  const statusReachable = isStatusFetched
+    ? !isStatusError && statusData?.api_reachable !== false
+    : null
+  const sessionStatusReachable = isSessionStatusFetched
+    ? !isSessionStatusError
+    : null
+  const telemetryReachable = isTelemetryFetched
+    ? !isTelemetryError && monitorTelemetry?.api_reachable !== false
+    : null
 
-  const [nowTickMs, setNowTickMs] = useState(() => Date.now())
   const threeLayerStatus = useMemo(
     () =>
       resolveThreeLayerStatus({
@@ -1073,11 +998,13 @@ export function AiopsChatPage() {
         isMock: IS_ROUND_A_MOCK,
         isOnline,
         isSyncing,
-        statusError: isStatusError,
-        sessionStatusError: isSessionStatusError,
-        telemetryError: isTelemetryError,
-        lastDataUpdatedMs,
-        nowMs: nowTickMs,
+        statusReachable,
+        sessionStatusReachable,
+        telemetryReachable,
+        metricsStale: monitorTelemetry?.metrics_stale ?? null,
+        metricsStatus: monitorTelemetry?.metrics_status ?? null,
+        sourceTimeIso: monitorTelemetry?.source_time ?? null,
+        checkedAtIso: monitorTelemetry?.checked_at ?? null,
         modelName:
           activeSessionModel.modelID ||
           monitorTelemetry?.model ||
@@ -1107,24 +1034,26 @@ export function AiopsChatPage() {
       activeSessionQuestions.length,
       currServerStatus,
       isOnline,
-      isSessionStatusError,
-      isStatusError,
       isStreaming,
       isSubmitting,
       isSyncing,
-      isTelemetryError,
-      lastDataUpdatedMs,
       lastThreadMsg,
       monitorTelemetry?.active_requests,
+      monitorTelemetry?.checked_at,
       monitorTelemetry?.live_correlation_session_id,
       monitorTelemetry?.live_phase,
+      monitorTelemetry?.metrics_stale,
+      monitorTelemetry?.metrics_status,
       monitorTelemetry?.model,
       monitorTelemetry?.parallel,
       monitorTelemetry?.prompt_read,
       monitorTelemetry?.prompt_total,
       monitorTelemetry?.queued_requests,
-      nowTickMs,
+      monitorTelemetry?.source_time,
+      sessionStatusReachable,
+      statusReachable,
       telemetry?.active_model,
+      telemetryReachable,
       threadState.messageOrder.length,
       threadState.runState.type,
     ]
@@ -1145,7 +1074,6 @@ export function AiopsChatPage() {
     }
     const timer = window.setInterval(() => {
       const now = Date.now()
-      setNowTickMs(now)
       if (turnStartMsRef.current !== null) {
         setElapsedSeconds(
           Math.max(0, Math.floor((now - turnStartMsRef.current) / 1000))
@@ -1331,6 +1259,7 @@ export function AiopsChatPage() {
     }
     submittingRef.current = true
     setIsSubmitting(true)
+    const sessionAtSubmit = activeSessionId
     try {
       const activeTargets = selectedTargets.filter((t) =>
         trimmed.includes(`@${t.displayName}`)
@@ -1348,13 +1277,19 @@ export function AiopsChatPage() {
         filename: string
       }> = []
       try {
-        const sub = await prepareSubmissionPayload(activeSessionId)
+        const sub = await prepareSubmissionPayload(sessionAtSubmit)
+        if (activeSessionIdRef.current !== sessionAtSubmit) {
+          toast.warning(
+            'Đã chuyển phiên trong lúc tải tệp — giữ nguyên nháp để tránh gửi nhầm phiên.'
+          )
+          return
+        }
         filePrefix = sub.contextPrefix
         fileParts = sub.fileParts
         if (sub.uploadedAssetIds.length > 0) {
           pendingAssetIdsRef.current = {
             ids: sub.uploadedAssetIds,
-            sessionIdAtUpload: activeSessionId,
+            sessionIdAtUpload: sessionAtSubmit,
           }
         }
       } catch (err) {

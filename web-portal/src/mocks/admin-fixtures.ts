@@ -10,6 +10,8 @@ export interface AdminStatus {
   owner_ingress_verified?: boolean
   opencode_busy_count?: number | null
   opencode_pending_count?: number | null
+  api_reachable?: boolean
+  ai_chat_status?: string | null
 }
 
 export interface TelemetrySnapshot {

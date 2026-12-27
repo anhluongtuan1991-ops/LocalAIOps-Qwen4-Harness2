@@ -1,8 +1,11 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+
 export interface ReconcileCheckInput {
   activeSessionId: string | undefined
   isMock: boolean
   isStreaming: boolean
   isLocalIncomplete: boolean
+  turnPendingReconcile?: boolean
   prevServerStatus: string | undefined
   currServerStatus: string | undefined
   sessionStatusMapLoaded: boolean
@@ -26,6 +29,7 @@ export function shouldReconcileSession(
     isMock,
     isStreaming,
     isLocalIncomplete,
+    turnPendingReconcile = false,
     prevServerStatus,
     currServerStatus,
     sessionStatusMapLoaded,
@@ -43,7 +47,7 @@ export function shouldReconcileSession(
   const isNowBusy =
     currServerStatus === 'busy' || currServerStatus === 'retry'
 
-  if (wasBusy && !isNowBusy && (isStreaming || isLocalIncomplete)) {
+  if (sessionStatusMapLoaded && !isNowBusy && (turnPendingReconcile || wasBusy)) {
     return 'status_transition_to_idle'
   }
 
@@ -68,17 +72,265 @@ export function shouldReconcileSession(
   return null
 }
 
+export interface UseChatRecoveryOptions {
+  activeSessionId: string | undefined
+  isMock: boolean
+  isStreaming: boolean
+  isSubmitting: boolean
+  isLocalIncomplete: boolean
+  currServerStatus: string | undefined
+  sessionStatusMapLoaded: boolean
+  activitySignature: string
+  runtimeRefresh: (() => Promise<void>) | undefined
+  onAfterRefresh?: (sessionId: string) => void
+  cooldownMs?: number
+}
+
+export function useChatRecovery(options: UseChatRecoveryOptions) {
+  const {
+    activeSessionId,
+    isMock,
+    isStreaming,
+    isSubmitting,
+    isLocalIncomplete,
+    currServerStatus,
+    sessionStatusMapLoaded,
+    activitySignature,
+    runtimeRefresh,
+    onAfterRefresh,
+    cooldownMs = 1200,
+  } = options
+
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  )
+  const [isSyncing, setIsSyncing] = useState(false)
+
+  const activeSessionIdRef = useRef(activeSessionId)
+  activeSessionIdRef.current = activeSessionId
+  const currServerStatusRef = useRef(currServerStatus)
+  currServerStatusRef.current = currServerStatus
+  const isStreamingRef = useRef(isStreaming)
+  isStreamingRef.current = isStreaming
+  const onAfterRefreshRef = useRef(onAfterRefresh)
+  onAfterRefreshRef.current = onAfterRefresh
+  const runtimeRefreshRef = useRef(runtimeRefresh)
+  runtimeRefreshRef.current = runtimeRefresh
+
+  const lastActivityMsRef = useRef(Date.now())
+  const lastRefreshMsRef = useRef(0)
+  const refreshInFlightRef = useRef(false)
+  const refreshBackoffMsRef = useRef(0)
+  const prevServerStatusRef = useRef<string | undefined>(undefined)
+  const turnPendingReconcileRef = useRef(false)
+  const deferredTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    lastActivityMsRef.current = Date.now()
+  }, [activeSessionId, activitySignature])
+
+  useEffect(() => {
+    if (
+      !isMock &&
+      activeSessionId &&
+      (currServerStatus === 'busy' ||
+        currServerStatus === 'retry' ||
+        isStreaming ||
+        isSubmitting)
+    ) {
+      turnPendingReconcileRef.current = true
+    }
+  }, [activeSessionId, currServerStatus, isMock, isStreaming, isSubmitting])
+
+  const triggerSafeRefresh = useCallback(
+    async (_reason: string): Promise<boolean> => {
+      const sessionAtCall = activeSessionIdRef.current
+      const refreshFn = runtimeRefreshRef.current
+      if (isMock || !sessionAtCall || !refreshFn) {
+        return false
+      }
+      if (refreshInFlightRef.current) {
+        return false
+      }
+      const now = Date.now()
+      const minWait = Math.max(cooldownMs, refreshBackoffMsRef.current)
+      const elapsed = now - lastRefreshMsRef.current
+      if (lastRefreshMsRef.current > 0 && elapsed < minWait) {
+        if (
+          deferredTimerRef.current === null &&
+          typeof window !== 'undefined'
+        ) {
+          const delay = minWait - elapsed + 20
+          deferredTimerRef.current = window.setTimeout(() => {
+            deferredTimerRef.current = null
+            if (turnPendingReconcileRef.current && activeSessionIdRef.current) {
+              void triggerSafeRefresh('deferred_cooldown')
+            }
+          }, delay)
+        }
+        return false
+      }
+
+      refreshInFlightRef.current = true
+      lastRefreshMsRef.current = now
+      setIsSyncing(true)
+      try {
+        await refreshFn()
+        if (activeSessionIdRef.current !== sessionAtCall) return false
+        refreshBackoffMsRef.current = 0
+        if (
+          currServerStatusRef.current !== 'busy' &&
+          currServerStatusRef.current !== 'retry' &&
+          !isStreamingRef.current
+        ) {
+          turnPendingReconcileRef.current = false
+        }
+        onAfterRefreshRef.current?.(sessionAtCall)
+        return true
+      } catch {
+        refreshBackoffMsRef.current =
+          refreshBackoffMsRef.current === 0
+            ? 2000
+            : Math.min(refreshBackoffMsRef.current * 2, 15_000)
+        return false
+      } finally {
+        refreshInFlightRef.current = false
+        setIsSyncing(false)
+      }
+    },
+    [cooldownMs, isMock]
+  )
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onOnline = () => {
+      setIsOnline(true)
+      void triggerSafeRefresh('network_online')
+    }
+    const onOffline = () => setIsOnline(false)
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void triggerSafeRefresh('visibility_resume')
+      }
+    }
+    window.addEventListener('online', onOnline)
+    window.addEventListener('offline', onOffline)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener('offline', onOffline)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [triggerSafeRefresh])
+
+  useEffect(() => {
+    prevServerStatusRef.current = undefined
+    turnPendingReconcileRef.current = false
+    refreshBackoffMsRef.current = 0
+    if (deferredTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(deferredTimerRef.current)
+      deferredTimerRef.current = null
+    }
+    if (isMock || !activeSessionId) return
+    const timer = window.setTimeout(() => {
+      void triggerSafeRefresh('session_switch')
+    }, 80)
+    return () => window.clearTimeout(timer)
+  }, [activeSessionId, isMock, triggerSafeRefresh])
+
+  useEffect(() => {
+    if (isMock || !activeSessionId) return
+    const reason = shouldReconcileSession({
+      activeSessionId,
+      isMock,
+      isStreaming,
+      isLocalIncomplete,
+      turnPendingReconcile: turnPendingReconcileRef.current,
+      prevServerStatus: prevServerStatusRef.current,
+      currServerStatus,
+      sessionStatusMapLoaded,
+      nowMs: Date.now(),
+      lastActivityMs: lastActivityMsRef.current,
+      lastRefreshMs: lastRefreshMsRef.current,
+    })
+    prevServerStatusRef.current = currServerStatus
+    if (reason) {
+      void triggerSafeRefresh(reason)
+    }
+  }, [
+    activeSessionId,
+    currServerStatus,
+    isLocalIncomplete,
+    isMock,
+    isStreaming,
+    sessionStatusMapLoaded,
+    triggerSafeRefresh,
+  ])
+
+  useEffect(() => {
+    const isServerBusy =
+      currServerStatus === 'busy' || currServerStatus === 'retry'
+    if (
+      isMock ||
+      !activeSessionId ||
+      (!isStreaming && !isServerBusy && !isLocalIncomplete && !turnPendingReconcileRef.current)
+    ) {
+      return
+    }
+    const timer = window.setInterval(() => {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState !== 'visible'
+      ) {
+        return
+      }
+      const reason = shouldReconcileSession({
+        activeSessionId,
+        isMock,
+        isStreaming,
+        isLocalIncomplete,
+        turnPendingReconcile: turnPendingReconcileRef.current,
+        prevServerStatus: prevServerStatusRef.current,
+        currServerStatus,
+        sessionStatusMapLoaded,
+        nowMs: Date.now(),
+        lastActivityMs: lastActivityMsRef.current,
+        lastRefreshMs: lastRefreshMsRef.current,
+      })
+      if (reason) {
+        void triggerSafeRefresh(reason)
+      }
+    }, 3000)
+    return () => window.clearInterval(timer)
+  }, [
+    activeSessionId,
+    currServerStatus,
+    isLocalIncomplete,
+    isMock,
+    isStreaming,
+    sessionStatusMapLoaded,
+    triggerSafeRefresh,
+  ])
+
+  return {
+    isOnline,
+    isSyncing,
+    triggerSafeRefresh,
+  }
+}
+
 export interface ThreeLayerStatusInput {
   activeSessionId: string | undefined
   isMock: boolean
   isOnline: boolean
   isSyncing: boolean
-  statusError: boolean
-  sessionStatusError: boolean
-  telemetryError: boolean
-  lastDataUpdatedMs: number | null
-  nowMs: number
-  staleThresholdMs?: number
+  statusReachable: boolean | null
+  sessionStatusReachable: boolean | null
+  telemetryReachable: boolean | null
+  metricsStale: boolean | null
+  metricsStatus: string | null
+  sourceTimeIso: string | null
+  checkedAtIso: string | null
   // Infra layer
   modelName: string | null
   activeRequests: number | null
@@ -117,7 +369,7 @@ export interface ThreeLayerStatusInput {
 
 export interface ThreeLayerStatus {
   connection: {
-    state: 'connected' | 'syncing' | 'disconnected' | 'stale'
+    state: 'connected' | 'syncing' | 'disconnected' | 'stale' | 'unknown'
     label: string
     updatedAtText: string | null
   }
@@ -135,8 +387,10 @@ export interface ThreeLayerStatus {
   }
 }
 
-function formatTimeShort(ms: number | null): string | null {
-  if (!ms || !Number.isFinite(ms)) return null
+function formatIsoTimeShort(iso: string | null): string | null {
+  if (!iso) return null
+  const ms = Date.parse(iso)
+  if (!Number.isFinite(ms)) return null
   try {
     return new Date(ms).toLocaleTimeString('vi-VN', {
       hour: '2-digit',
@@ -151,27 +405,47 @@ function formatTimeShort(ms: number | null): string | null {
 export function resolveThreeLayerStatus(
   input: ThreeLayerStatusInput
 ): ThreeLayerStatus {
-  const staleThresholdMs = input.staleThresholdMs ?? 30_000
-  const updatedAtText = formatTimeShort(input.lastDataUpdatedMs)
+  const updatedAtText =
+    formatIsoTimeShort(input.sourceTimeIso) ??
+    formatIsoTimeShort(input.checkedAtIso)
 
-  // 1. Connection layer
-  let connState: ThreeLayerStatus['connection']['state'] = 'connected'
-  let connLabel = 'Đã kết nối'
-  if (!input.isOnline || (input.statusError && input.sessionStatusError)) {
+  // 1. Connection & Freshness layer (strictly separates reachability from telemetry freshness)
+  let connState: ThreeLayerStatus['connection']['state'] = 'unknown'
+  let connLabel = 'Chưa xác minh'
+  if (input.isMock) {
+    connState = 'connected'
+    connLabel = 'Mock Vòng A'
+  } else if (
+    !input.isOnline ||
+    (input.statusReachable === false && input.sessionStatusReachable === false)
+  ) {
     connState = 'disconnected'
     connLabel = 'Mất kết nối'
+  } else if (
+    input.statusReachable === null &&
+    input.sessionStatusReachable === null
+  ) {
+    connState = 'unknown'
+    connLabel = 'Chưa xác minh'
   } else if (input.isSyncing) {
     connState = 'syncing'
     connLabel = 'Đang đồng bộ lại'
+  } else if (input.statusReachable === false || input.sessionStatusReachable === false) {
+    connState = 'stale'
+    connLabel = 'Mất một phần trạng thái'
   } else if (
-    input.telemetryError ||
-    input.statusError ||
-    input.sessionStatusError ||
-    (input.lastDataUpdatedMs !== null &&
-      input.nowMs - input.lastDataUpdatedMs > staleThresholdMs)
+    input.telemetryReachable === false ||
+    input.metricsStale === true ||
+    input.metricsStatus === 'stale'
   ) {
     connState = 'stale'
     connLabel = 'Dữ liệu cũ'
+  } else if (input.telemetryReachable === true && input.metricsStale === null) {
+    connState = 'stale'
+    connLabel = 'Đã kết nối (chưa rõ độ tươi)'
+  } else {
+    connState = 'connected'
+    connLabel = 'Đã kết nối'
   }
 
   // 2. Infra layer (system-wide, never attributed to a specific session unless correlated)
@@ -370,7 +644,7 @@ export function resolveThreeLayerStatus(
       }
     }
 
-    if (input.sessionStatusError && !input.serverSessionStatus) {
+    if (input.sessionStatusReachable === false && !input.serverSessionStatus) {
       return {
         connection: { state: connState, label: connLabel, updatedAtText },
         infra: { model, slotText, queuedText, phaseText },

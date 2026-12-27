@@ -83,14 +83,15 @@ const liveFetchWithDirectory: typeof fetch = async (input, init) => {
     req.method === 'GET'
       ? url.pathname.match(/\/session\/([^/]+)(?:\/message)?$/)
       : null
-  const targetDirectory =
-    (sessionReadMatch?.[1] && getSessionDirectory(sessionReadMatch[1])) ||
-    OPENCODE_DIRECTORY
-  if (!url.searchParams.has('directory')) {
+  const sessionKnownDir = sessionReadMatch?.[1]
+    ? getSessionDirectory(sessionReadMatch[1])
+    : undefined
+  const targetDirectory = sessionKnownDir || OPENCODE_DIRECTORY
+  if (sessionKnownDir || !url.searchParams.has('directory')) {
     url.searchParams.set('directory', targetDirectory)
   }
   const headers = new Headers(req.headers)
-  if (!headers.has('x-opencode-directory')) {
+  if (sessionKnownDir || !headers.has('x-opencode-directory')) {
     headers.set('x-opencode-directory', encodeURIComponent(targetDirectory))
   }
   return fetch(new Request(url.toString(), req), { headers })

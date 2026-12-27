@@ -427,7 +427,11 @@ export interface MonitorTelemetryData {
   ppc_running: boolean | null
   active_requests: number | null
   queued_requests: number | null
-  sample_timestamp?: string | null
+  api_reachable?: boolean
+  metrics_status?: string | null
+  metrics_stale?: boolean | null
+  source_time_epoch?: number | null
+  session_correlation_supported?: boolean | null
   live_correlation_session_id?: string | null
   tok_s: number | null
   tok_s_mean: number | null
@@ -646,96 +650,143 @@ export async function fetchOpenCodeProviderContextLimit(
   return lim.context
 }
 
+export function parseAdminStatus(
+  data: Record<string, unknown> | null
+): AdminStatus {
+  if (!data) {
+    return {
+      lock_state: 'unknown',
+      holder: null,
+      detail:
+        'Endpoint /api/admin/status chưa khả dụng (khóa gửi chat live fail-closed)',
+      updated_at: new Date().toISOString(),
+      is_mock: false,
+      owner_ingress_verified: false,
+      opencode_busy_count: null,
+      opencode_pending_count: null,
+      api_reachable: false,
+      ai_chat_status: 'unknown',
+    }
+  }
+  if (typeof data.lock_state === 'string') {
+    return {
+      lock_state: data.lock_state as AdminLockState,
+      holder: (data.holder as AdminStatus['holder']) ?? null,
+      detail: String(data.detail ?? ''),
+      updated_at: String(data.updated_at ?? new Date().toISOString()),
+      is_mock: false,
+      owner_ingress_verified: data.owner_ingress_verified === true,
+      opencode_busy_count:
+        typeof data.chat_busy_count === 'number'
+          ? data.chat_busy_count
+          : typeof data.opencode_busy_count === 'number'
+            ? data.opencode_busy_count
+            : null,
+      opencode_pending_count:
+        typeof data.opencode_pending_count === 'number'
+          ? data.opencode_pending_count
+          : null,
+      api_reachable: true,
+      ai_chat_status:
+        typeof data.ai_chat_status === 'string' ? data.ai_chat_status : null,
+    }
+  }
+  if (typeof data.status === 'string') {
+    const exclusive = data.chat_live_exclusive === true
+    const ocUp = data.opencode_serve_up === true
+    const strataUp = data.strata_up === true
+    const ppcRunning = data.ppc_running === true
+    const ownerVerified = data.owner_ingress_verified === true
+    const aiChatStatus =
+      typeof data.ai_chat_status === 'string' ? data.ai_chat_status : null
+    if (ppcRunning || data.status === 'busy') {
+      return {
+        lock_state: 'busy',
+        holder: 'ppc',
+        detail: 'Đang có tác vụ PPC/Inference chạy trên máy chủ',
+        updated_at: new Date().toISOString(),
+        is_mock: false,
+        owner_ingress_verified: ownerVerified,
+        api_reachable: true,
+        ai_chat_status: aiChatStatus,
+      }
+    }
+    const sesStatuses =
+      data.opencode_session_statuses &&
+      typeof data.opencode_session_statuses === 'object'
+        ? (data.opencode_session_statuses as Record<string, unknown>)
+        : null
+    const sesStatusKnown = sesStatuses?.status !== 'unknown'
+    const busyCount: number | null =
+      typeof data.chat_busy_count === 'number'
+        ? data.chat_busy_count
+        : typeof data.opencode_busy_count === 'number'
+          ? data.opencode_busy_count
+          : sesStatusKnown && Array.isArray(data.opencode_busy_sessions)
+            ? data.opencode_busy_sessions.length
+            : null
+    const pendObj =
+      data.opencode_pending_permissions &&
+      typeof data.opencode_pending_permissions === 'object'
+        ? (data.opencode_pending_permissions as Record<string, unknown>)
+        : null
+    const pendKnown = pendObj?.status !== 'unknown'
+    const pendingCount: number | null =
+      pendKnown && typeof pendObj?.count === 'number' ? pendObj.count : null
+
+    if (exclusive && ocUp && strataUp && data.status === 'idle') {
+      const parallelLabel =
+        typeof data.parallel === 'number' ? `, parallel=${data.parallel}` : ''
+      return {
+        lock_state: 'idle',
+        holder: 'chat',
+        detail: `Mode Chat Live (:8443 → :4096${parallelLabel})`,
+        updated_at: new Date().toISOString(),
+        is_mock: false,
+        owner_ingress_verified: ownerVerified,
+        opencode_busy_count: busyCount,
+        opencode_pending_count: pendingCount,
+        api_reachable: true,
+        ai_chat_status: aiChatStatus,
+      }
+    }
+    return {
+      lock_state: 'unknown',
+      holder: null,
+      detail: !exclusive
+        ? 'Chưa bật mode Chat Live độc quyền (chat_live_exclusive=false)'
+        : !ocUp
+          ? 'OpenCode Serve (:4096) chưa sẵn sàng'
+          : !strataUp
+            ? 'Strata inference (:8080) chưa sẵn sàng'
+            : 'Không xác định được trạng thái sẵn sàng',
+      updated_at: new Date().toISOString(),
+      is_mock: false,
+      owner_ingress_verified: ownerVerified,
+      opencode_busy_count: busyCount,
+      opencode_pending_count: pendingCount,
+      api_reachable: true,
+      ai_chat_status: aiChatStatus,
+    }
+  }
+  return {
+    lock_state: 'unknown',
+    holder: null,
+    detail:
+      'Endpoint /api/admin/status chưa khả dụng (khóa gửi chat live fail-closed)',
+    updated_at: new Date().toISOString(),
+    is_mock: false,
+    owner_ingress_verified: false,
+    api_reachable: true,
+    ai_chat_status: 'unknown',
+  }
+}
+
 export const adminApi = {
   async getStatus(): Promise<AdminStatus> {
     if (!IS_ROUND_A_MOCK) {
       const data = await fetchAdminJson<Record<string, unknown>>('/status')
-      if (data && typeof data.lock_state === 'string') {
-        return {
-          lock_state: data.lock_state as AdminLockState,
-          holder: (data.holder as AdminStatus['holder']) ?? null,
-          detail: String(data.detail ?? ''),
-          updated_at: String(data.updated_at ?? new Date().toISOString()),
-          is_mock: false,
-          owner_ingress_verified: data.owner_ingress_verified === true,
-        }
-      }
-      if (data && typeof data.status === 'string') {
-        const exclusive = data.chat_live_exclusive === true
-        const ocUp = data.opencode_serve_up === true
-        const strataUp = data.strata_up === true
-        const ppcRunning = data.ppc_running === true
-        const ownerVerified = data.owner_ingress_verified === true
-        if (ppcRunning || data.status === 'busy') {
-          return {
-            lock_state: 'busy',
-            holder: 'ppc',
-            detail: 'Đang có tác vụ PPC/Inference chạy trên máy chủ',
-            updated_at: new Date().toISOString(),
-            is_mock: false,
-            owner_ingress_verified: ownerVerified,
-          }
-        }
-        if (exclusive && ocUp && strataUp && data.status === 'idle') {
-          const sesStatuses =
-            data.opencode_session_statuses &&
-            typeof data.opencode_session_statuses === 'object'
-              ? (data.opencode_session_statuses as Record<string, unknown>)
-              : null
-          const sesStatusKnown = sesStatuses?.status !== 'unknown'
-          const busyCount: number | null =
-            typeof data.opencode_busy_count === 'number'
-              ? data.opencode_busy_count
-              : sesStatusKnown && Array.isArray(data.opencode_busy_sessions)
-                ? data.opencode_busy_sessions.length
-                : null
-          const pendObj =
-            data.opencode_pending_permissions &&
-            typeof data.opencode_pending_permissions === 'object'
-              ? (data.opencode_pending_permissions as Record<string, unknown>)
-              : null
-          const pendKnown = pendObj?.status !== 'unknown'
-          const pendingCount: number | null =
-            pendKnown && typeof pendObj?.count === 'number'
-              ? pendObj.count
-              : null
-          const parallelLabel =
-            typeof data.parallel === 'number' ? `, parallel=${data.parallel}` : ''
-          return {
-            lock_state: 'idle',
-            holder: 'chat',
-            detail: `Mode Chat Live (:8443 → :4096${parallelLabel})`,
-            updated_at: new Date().toISOString(),
-            is_mock: false,
-            owner_ingress_verified: ownerVerified,
-            opencode_busy_count: busyCount,
-            opencode_pending_count: pendingCount,
-          }
-        }
-        return {
-          lock_state: 'unknown',
-          holder: null,
-          detail: !exclusive
-            ? 'Chưa bật mode Chat Live độc quyền (chat_live_exclusive=false)'
-            : !ocUp
-              ? 'OpenCode Serve (:4096) chưa sẵn sàng'
-              : !strataUp
-                ? 'Strata inference (:8080) chưa sẵn sàng'
-                : 'Không xác định được trạng thái sẵn sàng',
-          updated_at: new Date().toISOString(),
-          is_mock: false,
-          owner_ingress_verified: ownerVerified,
-        }
-      }
-      return {
-        lock_state: 'unknown',
-        holder: null,
-        detail:
-          'Endpoint /api/admin/status chưa khả dụng (khóa gửi chat live fail-closed)',
-        updated_at: new Date().toISOString(),
-        is_mock: false,
-        owner_ingress_verified: false,
-      }
+      return parseAdminStatus(data)
     }
     return { ...store.status }
   },
@@ -835,6 +886,17 @@ export const adminApi = {
         live_state: null,
         live_phase: null,
         strata_ok: tel && typeof tel.strata_ok === 'boolean' ? tel.strata_ok : false,
+        api_reachable: Boolean(tel),
+        metrics_status: tel ? strOrNull(tel.metrics_status) : 'disconnected',
+        metrics_stale:
+          tel && typeof tel.metrics_stale === 'boolean'
+            ? tel.metrics_stale
+            : null,
+        source_time_epoch: tel ? numOrNull(tel.source_time) : null,
+        session_correlation_supported:
+          tel && typeof tel.session_correlation_supported === 'boolean'
+            ? tel.session_correlation_supported
+            : null,
         model: null,
         engine_version: null,
         parallel: null,
@@ -1086,6 +1148,19 @@ export const adminApi = {
             ? st.ppc_running
             : null
       const liveState = strOrNull(live?.state)
+      const metricsStatus = strOrNull(tel.metrics_status)
+      const metricsStale =
+        typeof tel.metrics_stale === 'boolean' ? tel.metrics_stale : null
+      const sourceTimeEpoch =
+        numOrNull(tel.source_time) ?? numOrNull(sm?.time)
+      const sourceTimeIso =
+        sourceTimeEpoch !== null
+          ? new Date(sourceTimeEpoch * 1000).toISOString()
+          : strOrNull(tel.source_time)
+      const sessionCorrSupported =
+        typeof tel.session_correlation_supported === 'boolean'
+          ? tel.session_correlation_supported
+          : null
       const isGenerating =
         liveState === 'generating' ||
         liveState === 'reading' ||
@@ -1102,14 +1177,22 @@ export const adminApi = {
           : null
 
       return {
-        connection_state: isGenerating
-          ? 'busy'
-          : strataOk === true
-            ? 'ready'
-            : 'stale',
+        connection_state:
+          metricsStale === true || metricsStatus === 'stale'
+            ? 'stale'
+            : isGenerating
+              ? 'busy'
+              : strataOk === true
+                ? 'ready'
+                : 'stale',
         live_state: liveState,
         live_phase: strOrNull(live?.phase),
         strata_ok: strataOk,
+        api_reachable: true,
+        metrics_status: metricsStatus,
+        metrics_stale: metricsStale,
+        source_time_epoch: sourceTimeEpoch,
+        session_correlation_supported: sessionCorrSupported,
         model: strOrNull(tel.model) ?? strOrNull(engine?.model),
         engine_version: strOrNull(engine?.version) ?? strOrNull(engine?.engine),
         parallel: numOrNull(tel.parallel) ?? numOrNull(st?.parallel),
@@ -1121,13 +1204,11 @@ export const adminApi = {
         ppc_running: ppcRunning,
         active_requests: numOrNull(live?.running),
         queued_requests: numOrNull(live?.queued),
-        sample_timestamp:
-          strOrNull(live?.sample_time) ??
-          strOrNull(tel.sample_time) ??
-          strOrNull(tel.timestamp),
         live_correlation_session_id:
-          strOrNull(live?.session_id) ??
-          strOrNull(live?.correlation_session_id),
+          sessionCorrSupported === true
+            ? strOrNull(live?.session_id) ??
+              strOrNull(live?.correlation_session_id)
+            : null,
         tok_s: numOrNull(live?.tok_s),
         tok_s_mean: numOrNull(live?.tok_s_mean),
         prefill_tok_s_mean: numOrNull(live?.prefill_tok_s_mean),
@@ -1178,11 +1259,8 @@ export const adminApi = {
         recent_requests: recentRequests,
         mcp_servers: mcpServers,
         source_label: strOrNull(sm?.source) ?? 'strata_native_metrics',
-        source_time:
-          typeof sm?.time === 'number'
-            ? new Date(sm.time * 1000).toISOString()
-            : null,
-        checked_at: checkedAt,
+        source_time: sourceTimeIso,
+        checked_at: strOrNull(tel.checked_at) ?? checkedAt,
         is_mock: false,
       }
     }
