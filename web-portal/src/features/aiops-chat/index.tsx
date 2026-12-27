@@ -12,11 +12,13 @@ import {
   useOpenCodeThreadState,
 } from '@assistant-ui/react-opencode'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import {
   AlertTriangle,
   FileText,
   PanelRight,
   Paperclip,
+  RefreshCw,
   SendHorizontal,
   ShieldAlert,
   Slash,
@@ -45,6 +47,11 @@ import {
   opencodeClient,
 } from '@/lib/opencode-client'
 import { mockOpenCodeServer } from '@/mocks/opencode-mock-fetch'
+import {
+  resolveThreeLayerStatus,
+  shouldReconcileSession,
+  type ThreeLayerStatusInput,
+} from './chat-recovery'
 import {
   CATALOG_TABS,
   EvidenceSplitPanel,
@@ -301,6 +308,11 @@ export function resolveAiStateBadge(
 export function AiopsChatPage() {
   const aui = useAui()
   const isRunning = useAuiState((s) => s.thread.isRunning)
+  const runtimeRefresh = useAuiState(
+    (s) =>
+      (s.thread.extras as { refresh?: () => Promise<void> } | undefined)
+        ?.refresh
+  )
   const session = useOpenCodeSession()
   const threadState = useOpenCodeThreadState()
   const { pending: allPermissions } = useOpenCodePermissions()
@@ -630,21 +642,39 @@ export function AiopsChatPage() {
     [openCatalogTab, openTerminalCommand]
   )
 
-  const { data: statusData } = useQuery({
+  const {
+    data: statusData,
+    isError: isStatusError,
+    dataUpdatedAt: statusUpdatedAt,
+  } = useQuery({
     queryKey: ['admin-status'],
     queryFn: () => adminApi.getStatus(),
-    refetchInterval: 5000,
+    refetchInterval: () =>
+      typeof document !== 'undefined' && document.visibilityState !== 'visible'
+        ? false
+        : 5000,
+    refetchIntervalInBackground: false,
   })
 
   const { data: telemetry } = useQuery({
     queryKey: ['admin-telemetry'],
     queryFn: () => adminApi.getTelemetry(),
+    staleTime: 15_000,
   })
 
-  const { data: monitorTelemetry } = useQuery({
+  const {
+    data: monitorTelemetry,
+    isError: isTelemetryError,
+    dataUpdatedAt: telemetryUpdatedAt,
+  } = useQuery({
     queryKey: ['admin-monitor-telemetry'],
     queryFn: () => adminApi.getMonitorTelemetry(),
-    staleTime: 30_000,
+    staleTime: 5_000,
+    refetchInterval: () =>
+      typeof document !== 'undefined' && document.visibilityState !== 'visible'
+        ? false
+        : 10_000,
+    refetchIntervalInBackground: false,
   })
 
   const activeSessionModel = useMemo(() => {
@@ -779,19 +809,31 @@ export function AiopsChatPage() {
       hasRunningToolInThread || allQuestions.length > 0 ? 2000 : 4000,
   })
 
-  const { data: sessionStatusMap } = useQuery({
+  const {
+    data: sessionStatusMap,
+    isError: isSessionStatusError,
+    isFetched: isSessionStatusFetched,
+    dataUpdatedAt: sessionStatusUpdatedAt,
+  } = useQuery({
     queryKey: ['opencode-session-status', activeSessionId ?? ''],
     enabled: !IS_ROUND_A_MOCK && Boolean(activeSessionId),
     queryFn: async () => {
       const res = await opencodeClient.session.status()
       return (res.data ?? {}) as Record<string, { type?: string }>
     },
-    refetchInterval:
-      hasRunningToolInThread || isStreaming ? 2000 : 5000,
+    refetchInterval: () =>
+      typeof document !== 'undefined' && document.visibilityState !== 'visible'
+        ? false
+        : hasRunningToolInThread || isStreaming
+          ? 2000
+          : 5000,
+    refetchIntervalInBackground: false,
   })
 
   const isSessionBusyOnServer = Boolean(
-    activeSessionId && sessionStatusMap?.[activeSessionId]?.type === 'busy'
+    activeSessionId &&
+      (sessionStatusMap?.[activeSessionId]?.type === 'busy' ||
+        sessionStatusMap?.[activeSessionId]?.type === 'retry')
   )
 
   const activeSessionPermissions = useMemo(() => {
@@ -817,6 +859,301 @@ export function AiopsChatPage() {
     }
     return Array.from(byId.values())
   }, [activeSessionId, allQuestions, polledQuestions])
+
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  )
+  const [isSyncing, setIsSyncing] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const submittingRef = useRef(false)
+  const activeSessionIdRef = useRef(activeSessionId)
+  activeSessionIdRef.current = activeSessionId
+
+  const lastActivityMsRef = useRef(Date.now())
+  const lastRefreshMsRef = useRef(0)
+  const refreshInFlightRef = useRef(false)
+  const refreshBackoffMsRef = useRef(0)
+  const prevServerStatusRef = useRef<string | undefined>(undefined)
+
+  useEffect(() => {
+    lastActivityMsRef.current = Date.now()
+  }, [
+    activeSessionId,
+    threadState.messageOrder.length,
+    threadState.runState.type,
+    lastThreadMsg?.parts?.length,
+    (lastThreadMsg?.info as { time?: { completed?: number } } | undefined)?.time
+      ?.completed,
+    activeSessionPermissions.length,
+    activeSessionQuestions.length,
+  ])
+
+  const triggerSafeRefresh = useCallback(
+    async (_reason: string) => {
+      const sessionAtCall = activeSessionIdRef.current
+      if (
+        IS_ROUND_A_MOCK ||
+        !sessionAtCall ||
+        !runtimeRefresh ||
+        refreshInFlightRef.current
+      ) {
+        return
+      }
+      const now = Date.now()
+      if (
+        refreshBackoffMsRef.current > 0 &&
+        now - lastRefreshMsRef.current < refreshBackoffMsRef.current
+      ) {
+        return
+      }
+      if (now - lastRefreshMsRef.current < 1200) {
+        return
+      }
+
+      refreshInFlightRef.current = true
+      lastRefreshMsRef.current = now
+      setIsSyncing(true)
+      try {
+        await runtimeRefresh()
+        if (activeSessionIdRef.current !== sessionAtCall) return
+        refreshBackoffMsRef.current = 0
+        void queryClient.invalidateQueries({
+          queryKey: ['opencode-session-status', sessionAtCall],
+        })
+        void queryClient.invalidateQueries({
+          queryKey: ['opencode-pending-permissions', sessionAtCall],
+        })
+        void queryClient.invalidateQueries({
+          queryKey: ['opencode-pending-questions', sessionAtCall],
+        })
+      } catch {
+        refreshBackoffMsRef.current =
+          refreshBackoffMsRef.current === 0
+            ? 2000
+            : Math.min(refreshBackoffMsRef.current * 2, 15_000)
+      } finally {
+        refreshInFlightRef.current = false
+        setIsSyncing(false)
+      }
+    },
+    [queryClient, runtimeRefresh]
+  )
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onOnline = () => {
+      setIsOnline(true)
+      void triggerSafeRefresh('network_online')
+    }
+    const onOffline = () => setIsOnline(false)
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void triggerSafeRefresh('visibility_resume')
+      }
+    }
+    window.addEventListener('online', onOnline)
+    window.addEventListener('offline', onOffline)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener('offline', onOffline)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [triggerSafeRefresh])
+
+  useEffect(() => {
+    prevServerStatusRef.current = undefined
+    refreshBackoffMsRef.current = 0
+    if (IS_ROUND_A_MOCK || !activeSessionId) return
+    const timer = window.setTimeout(() => {
+      void triggerSafeRefresh('session_switch')
+    }, 120)
+    return () => window.clearTimeout(timer)
+  }, [activeSessionId, triggerSafeRefresh])
+
+  const currServerStatus = activeSessionId
+    ? sessionStatusMap?.[activeSessionId]?.type
+    : undefined
+
+  const isLocalIncomplete = useMemo(() => {
+    if (threadState.messageOrder.length === 0) return false
+    if (lastThreadMsg?.info?.role === 'user') return true
+    if (
+      lastThreadMsg?.info?.role === 'assistant' &&
+      !(lastThreadMsg.info as { time?: { completed?: number } }).time?.completed
+    ) {
+      return true
+    }
+    return false
+  }, [lastThreadMsg, threadState.messageOrder.length])
+
+  useEffect(() => {
+    if (IS_ROUND_A_MOCK || !activeSessionId) return
+    const reason = shouldReconcileSession({
+      activeSessionId,
+      isMock: IS_ROUND_A_MOCK,
+      isStreaming,
+      isLocalIncomplete,
+      prevServerStatus: prevServerStatusRef.current,
+      currServerStatus,
+      sessionStatusMapLoaded: isSessionStatusFetched && !isSessionStatusError,
+      nowMs: Date.now(),
+      lastActivityMs: lastActivityMsRef.current,
+      lastRefreshMs: lastRefreshMsRef.current,
+    })
+    prevServerStatusRef.current = currServerStatus
+    if (reason) {
+      void triggerSafeRefresh(reason)
+    }
+  }, [
+    activeSessionId,
+    currServerStatus,
+    isLocalIncomplete,
+    isSessionStatusError,
+    isSessionStatusFetched,
+    isStreaming,
+    triggerSafeRefresh,
+  ])
+
+  useEffect(() => {
+    if (
+      IS_ROUND_A_MOCK ||
+      !activeSessionId ||
+      (!isStreaming && !isSessionBusyOnServer && !isLocalIncomplete)
+    ) {
+      return
+    }
+    const timer = window.setInterval(() => {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState !== 'visible'
+      ) {
+        return
+      }
+      const reason = shouldReconcileSession({
+        activeSessionId,
+        isMock: IS_ROUND_A_MOCK,
+        isStreaming,
+        isLocalIncomplete,
+        prevServerStatus: prevServerStatusRef.current,
+        currServerStatus,
+        sessionStatusMapLoaded: isSessionStatusFetched && !isSessionStatusError,
+        nowMs: Date.now(),
+        lastActivityMs: lastActivityMsRef.current,
+        lastRefreshMs: lastRefreshMsRef.current,
+      })
+      if (reason) {
+        void triggerSafeRefresh(reason)
+      }
+    }, 3000)
+    return () => window.clearInterval(timer)
+  }, [
+    activeSessionId,
+    currServerStatus,
+    isLocalIncomplete,
+    isSessionBusyOnServer,
+    isSessionStatusError,
+    isSessionStatusFetched,
+    isStreaming,
+    triggerSafeRefresh,
+  ])
+
+  const lastDataUpdatedMs = useMemo(() => {
+    const vals = [statusUpdatedAt, sessionStatusUpdatedAt, telemetryUpdatedAt].filter(
+      (v): v is number => typeof v === 'number' && v > 0
+    )
+    return vals.length > 0 ? Math.max(...vals) : null
+  }, [sessionStatusUpdatedAt, statusUpdatedAt, telemetryUpdatedAt])
+
+  const [nowTickMs, setNowTickMs] = useState(() => Date.now())
+  const threeLayerStatus = useMemo(
+    () =>
+      resolveThreeLayerStatus({
+        activeSessionId: activeSessionId || undefined,
+        isMock: IS_ROUND_A_MOCK,
+        isOnline,
+        isSyncing,
+        statusError: isStatusError,
+        sessionStatusError: isSessionStatusError,
+        telemetryError: isTelemetryError,
+        lastDataUpdatedMs,
+        nowMs: nowTickMs,
+        modelName:
+          activeSessionModel.modelID ||
+          monitorTelemetry?.model ||
+          telemetry?.active_model ||
+          null,
+        activeRequests: monitorTelemetry?.active_requests ?? null,
+        parallelSlots: monitorTelemetry?.parallel ?? null,
+        queuedRequests: monitorTelemetry?.queued_requests ?? null,
+        livePhase: monitorTelemetry?.live_phase ?? null,
+        promptRead: monitorTelemetry?.prompt_read ?? null,
+        promptTotal: monitorTelemetry?.prompt_total ?? null,
+        liveCorrelationSessionId:
+          monitorTelemetry?.live_correlation_session_id ?? null,
+        activePermissionsCount: activeSessionPermissions.length,
+        activeQuestionsCount: activeSessionQuestions.length,
+        serverSessionStatus: currServerStatus,
+        isSubmitting,
+        isStreaming,
+        runStateType: threadState.runState.type,
+        messageOrderLength: threadState.messageOrder.length,
+        lastMsg: lastThreadMsg as ThreeLayerStatusInput['lastMsg'],
+      }),
+    [
+      activeSessionId,
+      activeSessionModel.modelID,
+      activeSessionPermissions.length,
+      activeSessionQuestions.length,
+      currServerStatus,
+      isOnline,
+      isSessionStatusError,
+      isStatusError,
+      isStreaming,
+      isSubmitting,
+      isSyncing,
+      isTelemetryError,
+      lastDataUpdatedMs,
+      lastThreadMsg,
+      monitorTelemetry?.active_requests,
+      monitorTelemetry?.live_correlation_session_id,
+      monitorTelemetry?.live_phase,
+      monitorTelemetry?.model,
+      monitorTelemetry?.parallel,
+      monitorTelemetry?.prompt_read,
+      monitorTelemetry?.prompt_total,
+      monitorTelemetry?.queued_requests,
+      nowTickMs,
+      telemetry?.active_model,
+      threadState.messageOrder.length,
+      threadState.runState.type,
+    ]
+  )
+
+  const turnStartMsRef = useRef<number | null>(null)
+  const [elapsedSeconds, setElapsedSeconds] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (!threeLayerStatus.session.isActive) {
+      turnStartMsRef.current = null
+      setElapsedSeconds(null)
+      return
+    }
+    if (turnStartMsRef.current === null) {
+      turnStartMsRef.current = Date.now()
+      setElapsedSeconds(0)
+    }
+    const timer = window.setInterval(() => {
+      const now = Date.now()
+      setNowTickMs(now)
+      if (turnStartMsRef.current !== null) {
+        setElapsedSeconds(
+          Math.max(0, Math.floor((now - turnStartMsRef.current) / 1000))
+        )
+      }
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [threeLayerStatus.session.isActive])
 
   const aiStateBadge = useMemo(() => {
     const lastId = threadState.messageOrder[threadState.messageOrder.length - 1]
@@ -983,59 +1320,71 @@ export function AiopsChatPage() {
 
   const handleSendWithTargets = useCallback(async () => {
     const trimmed = draftText.trim()
-    if ((!trimmed && attachments.length === 0) || isBusyLock || isStreaming) {
+    if (
+      (!trimmed && attachments.length === 0) ||
+      isBusyLock ||
+      isStreaming ||
+      isSessionBusyOnServer ||
+      submittingRef.current
+    ) {
       return
     }
-
-    const activeTargets = selectedTargets.filter((t) =>
-      trimmed.includes(`@${t.displayName}`)
-    )
-    const targetPrefix =
-      activeTargets.length > 0
-        ? `[Target được chọn từ danh mục: ${activeTargets.map((t) => `${t.label} (${t.kind}:${t.id})`).join(', ')}] `
-        : ''
-    let filePrefix = ''
-    let fileParts: Array<{
-      type: 'file'
-      sourceType: 'id'
-      data: string
-      mimeType: string
-      filename: string
-    }> = []
+    submittingRef.current = true
+    setIsSubmitting(true)
     try {
-      const sub = await prepareSubmissionPayload(activeSessionId)
-      filePrefix = sub.contextPrefix
-      fileParts = sub.fileParts
-      if (sub.uploadedAssetIds.length > 0) {
-        pendingAssetIdsRef.current = {
-          ids: sub.uploadedAssetIds,
-          sessionIdAtUpload: activeSessionId,
-        }
-      }
-    } catch (err) {
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : 'Không thể đính kèm tệp. Dữ liệu nháp vẫn được giữ nguyên.'
+      const activeTargets = selectedTargets.filter((t) =>
+        trimmed.includes(`@${t.displayName}`)
       )
-      return
-    }
+      const targetPrefix =
+        activeTargets.length > 0
+          ? `[Target được chọn từ danh mục: ${activeTargets.map((t) => `${t.label} (${t.kind}:${t.id})`).join(', ')}] `
+          : ''
+      let filePrefix = ''
+      let fileParts: Array<{
+        type: 'file'
+        sourceType: 'id'
+        data: string
+        mimeType: string
+        filename: string
+      }> = []
+      try {
+        const sub = await prepareSubmissionPayload(activeSessionId)
+        filePrefix = sub.contextPrefix
+        fileParts = sub.fileParts
+        if (sub.uploadedAssetIds.length > 0) {
+          pendingAssetIdsRef.current = {
+            ids: sub.uploadedAssetIds,
+            sessionIdAtUpload: activeSessionId,
+          }
+        }
+      } catch (err) {
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : 'Không thể đính kèm tệp. Dữ liệu nháp vẫn được giữ nguyên.'
+        )
+        return
+      }
 
-    aui.thread().append({
-      role: 'user',
-      content: [
-        ...fileParts,
-        {
-          type: 'text',
-          text: `${targetPrefix}${filePrefix}${trimmed || 'Đã đính kèm tập tin để phân tích.'}`,
-        },
-      ] as unknown as Array<{ type: 'text'; text: string }>,
-    })
-    setDraftText('')
-    setSelectedTargets([])
-    setMentionTrigger(null)
-    setMentionIndex(0)
-    clearAttachments()
+      aui.thread().append({
+        role: 'user',
+        content: [
+          ...fileParts,
+          {
+            type: 'text',
+            text: `${targetPrefix}${filePrefix}${trimmed || 'Đã đính kèm tập tin để phân tích.'}`,
+          },
+        ] as unknown as Array<{ type: 'text'; text: string }>,
+      })
+      setDraftText('')
+      setSelectedTargets([])
+      setMentionTrigger(null)
+      setMentionIndex(0)
+      clearAttachments()
+    } finally {
+      submittingRef.current = false
+      setIsSubmitting(false)
+    }
   }, [
     activeSessionId,
     attachments.length,
@@ -1043,6 +1392,7 @@ export function AiopsChatPage() {
     clearAttachments,
     draftText,
     isBusyLock,
+    isSessionBusyOnServer,
     isStreaming,
     prepareSubmissionPayload,
     selectedTargets,
@@ -1087,6 +1437,109 @@ export function AiopsChatPage() {
       </Header>
 
       <Main fixed fluid className='flex flex-col bg-white p-0'>
+        <div
+          data-testid='chat-three-layer-status'
+          className='flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-slate-100 bg-slate-50/70 px-4 py-1.5 text-[11px] text-slate-600 md:px-6'
+        >
+          <div className='flex flex-wrap items-center gap-x-3 gap-y-1'>
+            <span className='inline-flex items-center gap-1.5'>
+              <span
+                className={`size-1.5 rounded-full ${
+                  threeLayerStatus.connection.state === 'connected'
+                    ? 'bg-emerald-500'
+                    : threeLayerStatus.connection.state === 'syncing'
+                      ? 'bg-sky-500 animate-pulse'
+                      : threeLayerStatus.connection.state === 'stale'
+                        ? 'bg-amber-500'
+                        : 'bg-rose-500'
+                }`}
+              />
+              <span className='font-medium text-slate-700'>
+                {threeLayerStatus.connection.label}
+              </span>
+              {threeLayerStatus.connection.updatedAtText && (
+                <span className='text-slate-400'>
+                  ({threeLayerStatus.connection.updatedAtText})
+                </span>
+              )}
+              {!IS_ROUND_A_MOCK &&
+                (threeLayerStatus.connection.state === 'disconnected' ||
+                  threeLayerStatus.connection.state === 'stale') && (
+                  <button
+                    type='button'
+                    onClick={() => void triggerSafeRefresh('manual_sync')}
+                    className='inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-0 text-[10px] font-medium text-slate-700 hover:bg-slate-100'
+                  >
+                    <RefreshCw className='size-2.5' />
+                    Đồng bộ
+                  </button>
+                )}
+            </span>
+
+            <span className='text-slate-300'>|</span>
+
+            <span className='inline-flex flex-wrap items-center gap-1.5'>
+              <span className='font-medium text-slate-700'>
+                {threeLayerStatus.infra.model}
+              </span>
+              <span className='text-slate-400'>·</span>
+              <span>{threeLayerStatus.infra.slotText}</span>
+              {threeLayerStatus.infra.queuedText && (
+                <>
+                  <span className='text-slate-400'>·</span>
+                  <span className='text-amber-700'>
+                    {threeLayerStatus.infra.queuedText}
+                  </span>
+                </>
+              )}
+              {threeLayerStatus.infra.phaseText && (
+                <>
+                  <span className='text-slate-400'>·</span>
+                  <span className='text-sky-700'>
+                    {threeLayerStatus.infra.phaseText}
+                  </span>
+                </>
+              )}
+              <Link
+                to='/monitor'
+                className='ml-0.5 text-sky-700 underline-offset-2 hover:underline'
+              >
+                Monitor
+              </Link>
+            </span>
+          </div>
+
+          {threeLayerStatus.session.label && (
+            <div className='flex flex-wrap items-center gap-1.5'>
+              <span className='text-slate-400'>Phiên:</span>
+              <span
+                className={`font-medium ${
+                  threeLayerStatus.session.tone === 'error'
+                    ? 'text-rose-700'
+                    : threeLayerStatus.session.tone === 'warning'
+                      ? 'text-amber-700'
+                      : threeLayerStatus.session.tone === 'success'
+                        ? 'text-emerald-700'
+                        : threeLayerStatus.session.tone === 'info'
+                          ? 'text-sky-700'
+                          : 'text-slate-700'
+                }`}
+              >
+                {threeLayerStatus.session.label}
+              </span>
+              {threeLayerStatus.session.detail && (
+                <span className='max-w-[260px] truncate text-slate-500'>
+                  ({threeLayerStatus.session.detail})
+                </span>
+              )}
+              {elapsedSeconds !== null && (
+                <span className='font-mono text-[10px] text-slate-500'>
+                  · {elapsedSeconds}s
+                </span>
+              )}
+            </div>
+          )}
+        </div>
         <OpenSidePanelContext.Provider value={panelActions}>
           <div className='flex min-h-0 flex-1 overflow-hidden'>
             <ThreadPrimitive.Root className='flex min-w-0 flex-1 flex-col bg-white'>
@@ -1604,6 +2057,8 @@ export function AiopsChatPage() {
                           }`}
                           disabled={
                             isBusyLock ||
+                            isSubmitting ||
+                            isSessionBusyOnServer ||
                             (!draftText.trim() && attachments.length === 0)
                           }
                           onClick={() => void handleSendWithTargets()}

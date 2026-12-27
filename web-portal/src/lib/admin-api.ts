@@ -427,6 +427,8 @@ export interface MonitorTelemetryData {
   ppc_running: boolean | null
   active_requests: number | null
   queued_requests: number | null
+  sample_timestamp?: string | null
+  live_correlation_session_id?: string | null
   tok_s: number | null
   tok_s_mean: number | null
   prefill_tok_s_mean: number | null
@@ -682,8 +684,8 @@ export const adminApi = {
               : null
           const sesStatusKnown = sesStatuses?.status !== 'unknown'
           const busyCount: number | null =
-            sesStatusKnown && typeof sesStatuses?.count === 'number'
-              ? sesStatuses.count
+            typeof data.opencode_busy_count === 'number'
+              ? data.opencode_busy_count
               : sesStatusKnown && Array.isArray(data.opencode_busy_sessions)
                 ? data.opencode_busy_sessions.length
                 : null
@@ -697,11 +699,12 @@ export const adminApi = {
             pendKnown && typeof pendObj?.count === 'number'
               ? pendObj.count
               : null
+          const parallelLabel =
+            typeof data.parallel === 'number' ? `, parallel=${data.parallel}` : ''
           return {
             lock_state: 'idle',
             holder: 'chat',
-            detail:
-              'Mode Chat Live độc quyền (:8443 → :4096, parallel=1; PPC & chat cũ tạm HOLD)',
+            detail: `Mode Chat Live (:8443 → :4096${parallelLabel})`,
             updated_at: new Date().toISOString(),
             is_mock: false,
             owner_ingress_verified: ownerVerified,
@@ -1116,13 +1119,15 @@ export const adminApi = {
             ? st.opencode_serve_up
             : null,
         ppc_running: ppcRunning,
-        active_requests:
-          liveState === 'generating' || liveState === 'reading'
-            ? 1
-            : liveState === 'idle'
-              ? 0
-              : null,
+        active_requests: numOrNull(live?.running),
         queued_requests: numOrNull(live?.queued),
+        sample_timestamp:
+          strOrNull(live?.sample_time) ??
+          strOrNull(tel.sample_time) ??
+          strOrNull(tel.timestamp),
+        live_correlation_session_id:
+          strOrNull(live?.session_id) ??
+          strOrNull(live?.correlation_session_id),
         tok_s: numOrNull(live?.tok_s),
         tok_s_mean: numOrNull(live?.tok_s_mean),
         prefill_tok_s_mean: numOrNull(live?.prefill_tok_s_mean),
