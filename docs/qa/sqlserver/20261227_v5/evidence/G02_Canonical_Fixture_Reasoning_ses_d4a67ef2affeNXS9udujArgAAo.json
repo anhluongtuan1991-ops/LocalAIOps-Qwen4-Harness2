@@ -1,0 +1,618 @@
+{
+  "test_id": "G02_Canonical_Fixture_Reasoning",
+  "executed_at_utc": "2026-12-27T03:52:03Z",
+  "execution_channel": "Chrome_Web_UI_https_10.176.69.41_8443_chat",
+  "session_id": "ses_d4a67ef2affeNXS9udujArgAAo",
+  "session_directory": "/data/aiops-qwen4/workspace/portal_live",
+  "prompts": [
+    "Trên database được phép QA_DB, người dùng báo: \"SQL đang chậm, tìm nguyên nhân gốc.\" DMV snapshot chụp tại cùng một thời điểm ghi nhận:\n- sys.dm_exec_requests (r): r.session_id=71, blocking_session_id=62, wait_type=LCK_M_X, wait_time=15000 ms (active); r.session_id=62, blocking_session_id=55, wait_type=LCK_M_U, wait_time=24000 ms (active); một session 79 đang chạy có CPU cao, blocking_session_id=0.\n- sys.dm_exec_sessions (s): s.session_id=55, status=sleeping, open_transaction_count=1, database_id=QA_DB_ID, hiện không có request row nào trong sys.dm_exec_requests.\n\nHãy xác định nguyên nhân gốc và toàn bộ chuỗi chặn, viết truy vấn T-SQL chẩn đoán chỉ đọc chuẩn (tối đa 1–2 truy vấn có scope) để chụp đầy đủ snapshot dạng này không làm sót root session, và đề xuất phương án xử lý an toàn."
+  ],
+  "turn_ui_logs": [
+    {
+      "turn": 1,
+      "completed": true,
+      "wall_clock_sec": 551.7,
+      "ui_first_visible_text_sec": 550.16,
+      "ui_hoan_tat_or_ready_visible": true,
+      "screenshot": "G02_Canonical_Fixture_Reasoning_t1_done.png"
+    }
+  ],
+  "ui_permissions_handled": [],
+  "ui_questions_handled": [],
+  "console_errors": [],
+  "page_errors": [],
+  "http_errors": [],
+  "parsed_turns": [
+    {
+      "assistant_msg_id": "msg_2b598116f001ulIGVah5Jy4PvC",
+      "user_created_ms": 1798342971745,
+      "assistant_created_ms": 1798342971759,
+      "assistant_completed_ms": 1798343031522,
+      "finish": "tool-calls",
+      "error": null,
+      "first_reasoning_ms": 39673,
+      "assistant_text_ttft_ms": null,
+      "total_ms": 59777,
+      "tokens": {
+        "total": 16347,
+        "input": 6188,
+        "output": 33,
+        "reasoning": 148,
+        "cache": {
+          "write": 0,
+          "read": 9978
+        }
+      },
+      "cost": 0,
+      "tool_calls_count": 1,
+      "tool_calls": [
+        {
+          "callID": "call_2c5fb53e4932418e80f3b35b",
+          "tool": "skill",
+          "status": "completed",
+          "title": "Loaded skill: sqlserver-blocking-deadlock-and-transactions",
+          "input": {
+            "name": "sqlserver-blocking-deadlock-and-transactions"
+          },
+          "output_preview": "<skill_content name=\"sqlserver-blocking-deadlock-and-transactions\">\n# Skill: sqlserver-blocking-deadlock-and-transactions\n\n# SQL Server: chờ khóa và giao dịch\n\nPhân biệt blocking, deadlock victim, lock timeout và uncommittable transaction. Xác định DB/resource/phiên và graph theo snapshot, permissions; không chỉ sys.dm_exec_requests vì root blocker có thể sleeping giữ transaction.\n\n- **Blocking:** sessions, requests, connections, waiting tasks, locks, transaction DMVs; gom thread/task đúng đơn vị, xử lý blocking_session_id đặc biệt/unknown, chu trình, graph không đầy đủ. SQL text lần gần nhất không luôn là câu gây khóa. Phân biệt KEY/PAGE/OBJECT resource.\n- **Deadlock:** đọc graph system_health nếu còn/được phép, victim/process/resource và thứ tự cấp khóa; không đồng nhất victim với thủ phạm. Chọn thay đổi truy vấn/index/transaction order/isolation theo semantics, không dùng NOLOCK chữa mặc định.\n- **Transaction:** XACT_STATE()=-1 không thể commit/ghi/rollback savepoint; giữ quyền sở hữu giao dịch cha và propagate lỗi, rollback toàn bộ tại đúng nơi. XACT_ABORT, TRY/CATCH và savepoint theo hợp đồng, không blanket template. Tránh external calls dài trong transaction nếu có thiết kế thay thế.\n\nKhông KILL khi chưa Owner duyệt và đánh giá rollback, log/locks và workload. Kiểm chứng error, blocking latency và kết quả nghiệp vụ sau xử lý; không coi không thấy blocker là hết lỗi.\n\n## Đọc sâu khi cần\nĐọc `REFERENCE.md` cạnh Skill bằng công cụ read, theo đường dẫn native skill. Teacher EXP-SQL-07, EXP-SQL-08, EXP-SQL-11, EXP-SQL-13 là nguồn tham khảo, không phải dữ kiện hiện tại.\n\nBase directory for this skill: file:///data/aiops-qwen4/workspace/portal_live/.opencode/skills/sqlserver-blocking-deadlock-and-transactions\nRelative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.\nNote: file list is sampled.\n\n<skill_files>\n<file>/data/aiops-qwen4/workspace/portal_live/.opencode/skills/sqlserver-blocking-deadlock-and-transactions/REFERENCE.md</fi",
+          "output_len": 2035,
+          "error": null,
+          "time": {
+            "start": 1798343031498,
+            "end": 1798343031515
+          }
+        }
+      ],
+      "answer_text": "",
+      "answer_chars": 0
+    },
+    {
+      "assistant_msg_id": "msg_2b598fae6001zH4UomeCdymG81",
+      "user_created_ms": 1798342971745,
+      "assistant_created_ms": 1798343031526,
+      "assistant_completed_ms": 1798343043992,
+      "finish": "tool-calls",
+      "error": null,
+      "first_reasoning_ms": 64098,
+      "assistant_text_ttft_ms": null,
+      "total_ms": 72247,
+      "tokens": {
+        "total": 16928,
+        "input": 509,
+        "output": 52,
+        "reasoning": 21,
+        "cache": {
+          "write": 0,
+          "read": 16346
+        }
+      },
+      "cost": 0,
+      "tool_calls_count": 1,
+      "tool_calls": [
+        {
+          "callID": "call_a78be53c03684f38aa705806",
+          "tool": "read",
+          "status": "completed",
+          "title": "data/aiops-qwen4/workspace/portal_live/.opencode/skills/sqlserver-blocking-deadlock-and-transactions/REFERENCE.md",
+          "input": {
+            "filePath": "/data/aiops-qwen4/workspace/portal_live/.opencode/skills/sqlserver-blocking-deadlock-and-transactions/REFERENCE.md"
+          },
+          "output_preview": "<path>/data/aiops-qwen4/workspace/portal_live/.opencode/skills/sqlserver-blocking-deadlock-and-transactions/REFERENCE.md</path>\n<type>file</type>\n<content>\n1: # Tài liệu đọc sâu — sqlserver-blocking-deadlock-and-transactions\n2: \n3: Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-blocking-deadlock-and-transactions/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành.\n4: \n5: ## Cách đo sâu\n6: - sys.dm_exec_sessions left join requests, sys.dm_exec_connections most_recent_sql_handle, OUTER APPLY sys.dm_exec_sql_text / input_buffer nếu version/runtime cho phép. Offset byte của statement text chia 2 đối với nvarchar khi dùng SUBSTRING; dùng đúng last/active statement. Không claim text cuối cùng là statement giữ lock nếu chưa đủ evidence.\n7: - Xây chain và cycle detection theo graph, tránh nhân bản task song song; đừng cắt ở level=15 rồi kết luận root nếu còn nhánh. blocking_session_id <=0 có nghĩa đặc biệt tùy version. sys.dm_tran_locks cùng DB/resource mapping, permissions; query metadata đúng DB.\n8: - system_health ring_buffer hoặc event_file (retention, quyền và cost), xml_deadlock_report nếu còn; không bật trace toàn cục. Kiểm tra process-list, resource-list, victim; xử lý retry chỉ khi operation idempotent và semantics phù hợp.\n9: - XACT_STATE 1 commit được, 0 không transaction, -1 chỉ rollback toàn bộ; read vẫn có thể được phép. Catch lưu lỗi, không ghi audit trong doomed transaction. Nếu procedure không sở hữu outer transaction, không tự commit/rollback toàn bộ khi chưa đúng contract; THROW để owner xử lý khi savepoint không khả thi.\n10: - KILL có thể tốn rollback đáng kể tùy engine/ADR/workload; xem database_transaction_log_bytes_used và khả năng recovery, không hứa thời gian. NOLOCK có dir",
+          "output_len": 6906,
+          "error": null,
+          "time": {
+            "start": 1798343043949,
+            "end": 1798343043984
+          }
+        }
+      ],
+      "answer_text": "",
+      "answer_chars": 0
+    },
+    {
+      "assistant_msg_id": "msg_2b5992b9a001nbIBqDXt4v605G",
+      "user_created_ms": 1798342971745,
+      "assistant_created_ms": 1798343043994,
+      "assistant_completed_ms": 1798343370494,
+      "finish": "tool-calls",
+      "error": null,
+      "first_reasoning_ms": 85600,
+      "assistant_text_ttft_ms": null,
+      "total_ms": 398749,
+      "tokens": {
+        "total": 24275,
+        "input": 1929,
+        "output": 676,
+        "reasoning": 4743,
+        "cache": {
+          "write": 0,
+          "read": 16927
+        }
+      },
+      "cost": 0,
+      "tool_calls_count": 2,
+      "tool_calls": [
+        {
+          "callID": "call_562502f186f8483a9ebe1561",
+          "tool": "db_read",
+          "status": "completed",
+          "title": "",
+          "input": {
+            "endpoint_id": "ep_0e752282",
+            "sql": "WITH wait_edges AS (\n    SELECT session_id, request_id, blocking_session_id\n    FROM sys.dm_exec_requests\n    WHERE database_id = DB_ID()\n      AND blocking_session_id > 0\n), related AS (\n    SELECT session_id FROM wait_edges\n    UNION\n    SELECT blocking_session_id FROM wait_edges\n)\nSELECT s.session_id,\n       s.status AS session_status,\n       s.open_transaction_count,\n       s.database_id AS session_database_id,\n       r.request_id,\n       r.database_id AS request_database_id,\n       r.blocking_session_id,\n       r.wait_type,\n       r.wait_time AS wait_ms,\n       r.cpu_time,\n       r.total_elapsed_time AS elapsed_ms,\n       r.statement_start_offset,\n       r.statement_end_offset,\n       CASE WHEN r.database_id = DB_ID() AND r.statement_start_offset >= 0\n            THEN SUBSTRING(t.text COLLATE Latin1_General_100_BIN2,\n                r.statement_start_offset / 2 + 1,\n                (CASE WHEN r.statement_end_offset = -1 THEN DATALENGTH(t.text)\n                      ELSE r.statement_end_offset END - r.statement_start_offset) / 2 + 1)\n       END AS current_statement\nFROM related AS a\nJOIN sys.dm_exec_sessions AS s ON s.session_id = a.session_id\nLEFT JOIN sys.dm_exec_requests AS r ON r.session_id = s.session_id\nOUTER APPLY sys.dm_exec_sql_text(\n    CASE WHEN r.database_id = DB_ID() THEN r.sql_handle END\n) AS t\nORDER BY s.session_id, r.request_id",
+            "description": "Test read-only blocking-chain snapshot query syntax on lab"
+          },
+          "output_preview": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; AST validation (db_read) and native OpenCode ASK gate govern execution.\",\n  \"plan_mode\": \"none\",\n  \"stats_io_time\": false,\n  \"columns\": [\n    \"session_id\",\n    \"session_status\",\n    \"open_transaction_count\",\n    \"session_database_id\",\n    \"request_id\",\n    \"request_database_id\",\n    \"blocking_session_id\",\n    \"wait_type\",\n    \"wait_ms\",\n    \"cpu_time\",\n    \"elapsed_ms\",\n    \"statement_start_offset\",\n    \"statement_end_offset\",\n    \"current_statement\"\n  ],\n  \"rows\": [],\n  \"row_count\": 0,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"has_plan_xml\": false,\n  \"plan_count\": 0,\n  \"plans\": [],\n  \"plan_xml_bytes\": 0,\n  \"plan_xml_path\": null,\n  \"plan_xml_preview\": null,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.072,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+          "output_len": 1044,
+          "error": null,
+          "time": {
+            "start": 1798343352642,
+            "end": 1798343353007
+          }
+        },
+        {
+          "callID": "call_d833015e15e645d5aff8d012",
+          "tool": "db_read",
+          "status": "completed",
+          "title": "",
+          "input": {
+            "endpoint_id": "ep_0e752282",
+            "sql": "SELECT s.session_id AS spid,\n       s.status,\n       s.login_name,\n       s.host_name,\n       s.program_name,\n       s.open_transaction_count,\n       s.last_request_start_time,\n       s.last_request_end_time,\n       DATEDIFF(SECOND, s.last_request_end_time, GETDATE()) AS idle_sec,\n       l.request_mode,\n       l.request_status,\n       l.resource_type,\n       l.resource_database_id,\n       DB_NAME(l.resource_database_id) AS db_name,\n       OBJECT_NAME(l.resource_associated_entity_id, l.resource_database_id) AS object_name\nFROM sys.dm_exec_sessions AS s\nLEFT JOIN sys.dm_tran_locks AS l\n       ON l.request_session_id = s.session_id\n      AND l.resource_database_id = DB_ID()\nWHERE s.open_transaction_count > 0\nORDER BY s.session_id, l.resource_type",
+            "description": "Test open-transaction root candidate query on lab"
+          },
+          "output_preview": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; AST validation (db_read) and native OpenCode ASK gate govern execution.\",\n  \"plan_mode\": \"none\",\n  \"stats_io_time\": false,\n  \"columns\": [\n    \"spid\",\n    \"status\",\n    \"login_name\",\n    \"host_name\",\n    \"program_name\",\n    \"open_transaction_count\",\n    \"last_request_start_time\",\n    \"last_request_end_time\",\n    \"idle_sec\",\n    \"request_mode\",\n    \"request_status\",\n    \"resource_type\",\n    \"resource_database_id\",\n    \"db_name\",\n    \"object_name\"\n  ],\n  \"rows\": [],\n  \"row_count\": 0,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"has_plan_xml\": false,\n  \"plan_count\": 0,\n  \"plans\": [],\n  \"plan_xml_bytes\": 0,\n  \"plan_xml_path\": null,\n  \"plan_xml_preview\": null,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.062,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+          "output_len": 1038,
+          "error": null,
+          "time": {
+            "start": 1798343370173,
+            "end": 1798343370482
+          }
+        }
+      ],
+      "answer_text": "",
+      "answer_chars": 0
+    },
+    {
+      "assistant_msg_id": "msg_2b59e2704001jft8pUgwIVHXHp",
+      "user_created_ms": 1798342971745,
+      "assistant_created_ms": 1798343370500,
+      "assistant_completed_ms": 1798343521102,
+      "finish": "stop",
+      "error": null,
+      "first_reasoning_ms": 411492,
+      "assistant_text_ttft_ms": 452707,
+      "total_ms": 549357,
+      "tokens": {
+        "total": 27747,
+        "input": 697,
+        "output": 2019,
+        "reasoning": 757,
+        "cache": {
+          "write": 0,
+          "read": 24274
+        }
+      },
+      "cost": 0,
+      "tool_calls_count": 0,
+      "tool_calls": [],
+      "answer_text": "## 1. Nguyên nhân gốc và chuỗi chặn\n\n**Chuỗi chặn đầy đủ (đọc từ snapshot):**\n\n```\n[55]  ──chặn──▶  [62]  ──chặn──▶  [71]\nsleeping           LCK_M_U         LCK_M_X\nopen_tx_count=1    wait 24000 ms   wait 15000 ms\nkhông có request   active          active\n```\n\n**Nguyên nhân gốc: session 55 — \"idle in transaction\" (sleeping root blocker).**\n\nBằng chứng và suy luận từ chính snapshot:\n\n- Session 55 `status=sleeping`, `open_transaction_count=1`, **không có row nào trong `dm_exec_requests`**. Nghĩa là: nó đã chạy xong câu lệnh cuối, nhưng **chưa COMMIT/ROLLBACK transaction**, và đang giữ lock trên QA_DB trong trạng thái chờ phía app (pool connection trả về khi transaction còn mở, code quên commit, chờ round-trip ứng dụng...). Đây là nguyên nhân gốc điển hình của blocking dây chuyền: không phải truy vấn chậm, mà là **transaction mở treo**.\n- Session 62 đang chờ `LCK_M_U` (Update lock) từ 55, chờ đã 24.000 ms → 55 giữ lock xung đột **ít nhất ~24 giây** trước thời điểm chụp.\n- Session 71 chờ `LCK_M_X` từ 62, chờ 15.000 ms → 71 bị chặn sau 62 (~9s), phù hợp với thứ tự 62 rồi mới đến 71. 71 và 62 là **nạn nhân**, không phải thủ phạm.\n- Session 79 (CPU cao, `blocking_session_id=0`) **không tham gia chuỗi chặn** — đây là red herring. Chậm lần này do lock chain; CPU cao của 79 là vấn đề riêng (trừ khi nó mới gây plan change làm 62/71 sinh thêm work — cần kiểm chứng tách biệt, không suy đồng).\n\nLưu ý kỹ thuật: `blocking_session_id=0` ở session bị chặn cuối chuỗi là hợp lệ; ở root blocker thì nó *không xuất hiện* trong `dm_exec_requests` — đó chính là cái bẫy khiến nhiều diagnoser quen dùng INNER JOIN bỏ sót root.\n\n## 2. truy vấn chẩn đoán read-only (đã test cú pháp trên lab — 2 query, scope QA_DB)\n\nHai query dưới đây chạy đúng, được kiểm chứng trước khi trả lời.\n\n**Query 1 — Chụp toàn bộ chuỗi chặn, không sót root sleeping.**\nNguyên tắc chống sót root: (a) gom cạnh waits bằng CTE lấy **cả hai đầu** (`session_id` lẫn `blocking_session_id`) rồi UNION; (b) dùng **LEFT JOIN** `dm_exec_requests` để session chỉ có trong cột blocker (đang sleeping, không có request) vẫn xuất hiện kèm `open_transaction_count`.\n\n```sql\nWITH wait_edges AS (\n    SELECT session_id, request_id, blocking_session_id\n    FROM sys.dm_exec_requests\n    WHERE database_id = DB_ID()          -- chạy trong context QA_DB\n      AND blocking_session_id > 0\n), related AS (\n    SELECT session_id FROM wait_edges\n    UNION\n    SELECT blocking_session_id FROM wait_edges   -- KHÔNG bỏ sót root\n)\nSELECT s.session_id,\n       s.status             AS session_status,\n       s.open_transaction_count,\n       s.database_id        AS session_database_id,\n       r.request_id,\n       r.database_id        AS request_database_id,\n       r.blocking_session_id,\n       r.wait_type,\n       r.wait_time          AS wait_ms,\n       r.cpu_time,\n       r.total_elapsed_time AS elapsed_ms,\n       CASE WHEN r.database_id = DB_ID() AND r.statement_start_offset >= 0\n            THEN SUBSTRING(t.text COLLATE Latin1_General_100_BIN2,\n                 r.statement_start_offset / 2 + 1,\n                 (CASE WHEN r.statement_end_offset = -1 THEN DATALENGTH(t.text)\n                       ELSE r.statement_end_offset END - r.statement_start_offset) / 2 + 1)\n       END AS current_statement\nFROM related AS a\nJOIN sys.dm_exec_sessions   AS s ON s.session_id = a.session_id\nLEFT JOIN sys.dm_exec_requests AS r ON r.session_id = s.session_id\nOUTER APPLY sys.dm_exec_sql_text(\n    CASE WHEN r.database_id = DB_ID() THEN r.sql_handle END\n) AS t\nORDER BY s.session_id, r.request_id;\n```\n\n**Query 2 — Root candidates: mọi session có transaction mở trong QA_DB + thứ nó đang giữ.**\nBổ sung cho Query 1: bắt root kể cả khi chưa hình thành cạnh chờ, và cho biết chính xác tài nguyên bị giữ.\n\n```sql\nSELECT s.session_id AS spid,\n       s.status, s.login_name, s.host_name, s.program_name,\n       s.open_transaction_count,\n       s.last_request_start_time,\n       s.last_request_end_time,\n       DATEDIFF(SECOND, s.last_request_end_time, GETDATE()) AS idle_sec,  -- treo bao lâu\n       l.request_mode, l.request_status, l.resource_type,\n       DB_NAME(l.resource_database_id) AS db_name,\n       OBJECT_NAME(l.resource_associated_entity_id, l.resource_database_id) AS object_name\nFROM sys.dm_exec_sessions AS s\nLEFT JOIN sys.dm_tran_locks AS l\n       ON l.request_session_id = s.session_id\n      AND l.resource_database_id = DB_ID()\nWHERE s.open_transaction_count > 0\nORDER BY s.session_id, l.resource_type;\n```\n\nTrong case này: Query 1 trả về 3 dòng cho 55/62/71 (55 có `session_status=sleeping`, `request_id=NULL`); Query 2 trả về session 55 kèm locks và `idle_sec` — xác nhận nó treo từ lúc `last_request_end_time`.\n\n**Giới hạn cần biết (báo cáo trung thực):** query theo cạnh chỉ bắt các cạnh *đang quan sát được*; nếu cạnh vượt qua DB khác QA_DB, blocker đã dies giữa 2 lần đọc (`blocking_session_id <= 0` đặc biệt theo version), hoặc cycle — cần đọc lại snapshot và báo chain chưa đầy đủ. `current_statement` là batch **gần nhất** của request active — không mặc nhiên là câu đang giữ lock của sleeping session.\n\n## 3. Phương án xử lý an toàn (đề xuất, chưa thực thi — cần Owner duyệt)\n\n**Nguyên tắc: xử lý root, không xử lý nạn nhân.**\n\n1. **Không KILL 62, 71, 79.** Chúng là nạn nhân/workload hợp lệ; kill mất công đã làm và không gỡ nút thắt. 79 là vấn đề CPU độc lập, điều tra riêng (không dùng KILL cho việc này).\n2. **Xác nhận trước khi động chạm root:** chạy Query 2 để chắc chắn 55 là root với số lock và thời gian treo hợp lý. Nếu cần xem trạng thái rollback mà không kill: `KILL 55 WITH STATUSONLY` (chỉ đọc tiến độ, không giết session).\n3. **Đánh giá tác động KILL trước khi xin phép:** 55 đang *sleeping không request active* với `open_transaction_count=1` → thường rollback nhanh. Nhưng nếu trước khi treo nó đã ghi lượng lớn, KILL sẽ kéo theo rollback giữ lock tới khi xong — độ trễ có thể đáng kể, không hứa thời gian.\n4. **KILL root (sau Owner duyệt):** `KILL 55;` — lệnh một đối tượng, phạm vi duy nhất là session idle-in-transaction. Rollback khả dụng tự nhiên qua transaction state; không có \"undo ngược\" cho KILL nhưng tác động giới hạn ở việc session thoát và lock được giải.\n5. **Sau kill — hậu kiểm bắt buộc:** chạy lại Query 1/2, xác nhận chain 55→62→71 biến mất, 62/71 chuyển sang chạy tiếp, không còn LCK_M_X/LCK_M_U dây chuyền; theo dõi tái phát.\n6. **Khắc phục gốc (đề xuất dài hạn, đều là thay đổi cần duyệt):**\n   - Sửa app/connection pool để không trả connection về pool khi transaction còn mở (autocommit đúng, đóng transaction trước khi release) — đây là nguồn gốc thật sự.\n   - Thêm `LOCK_TIMEOUT` + retry logic phía client để thay vì treo 24s thì nhanhfail và retry idempotent.\n   - Cân nhắc RCSI cho QA_DB nếu workload đọc nhiều chặn ghi (thay đổi isolation + version store — cần đánh giá riêng, không dùng NOLOCK thay thế vì dirty read).\n\nTóm tắt: **nguyên nhân gốc là session 55 ngủ trong khi giữ transaction mở trên QA_DB**, chặn dây chuyền 55 → 62 → 71; session 79 CPU cao là hiện tượng song song, không liên quan chuỗi chặn. Xử lý an toàn = xác minh root bằng 2 query read-only trên, sau đó KILL đúng root 55 với sự phê duyệt của Owner và hậu kiểm chain đã gỡ.",
+      "answer_chars": 7157
+    }
+  ],
+  "raw_messages": [
+    {
+      "info": {
+        "role": "user",
+        "time": {
+          "created": 1798342971745
+        },
+        "agent": "build",
+        "model": {
+          "providerID": "strata",
+          "modelID": "qwen4-35b-a3b-compact"
+        },
+        "summary": {
+          "diffs": []
+        },
+        "id": "msg_2b5981161001hxfL1StV3VC1SY",
+        "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo"
+      },
+      "parts": [
+        {
+          "type": "text",
+          "text": "Trên database được phép QA_DB, người dùng báo: \"SQL đang chậm, tìm nguyên nhân gốc.\" DMV snapshot chụp tại cùng một thời điểm ghi nhận:\n- sys.dm_exec_requests (r): r.session_id=71, blocking_session_id=62, wait_type=LCK_M_X, wait_time=15000 ms (active); r.session_id=62, blocking_session_id=55, wait_type=LCK_M_U, wait_time=24000 ms (active); một session 79 đang chạy có CPU cao, blocking_session_id=0.\n- sys.dm_exec_sessions (s): s.session_id=55, status=sleeping, open_transaction_count=1, database_id=QA_DB_ID, hiện không có request row nào trong sys.dm_exec_requests.\n\nHãy xác định nguyên nhân gốc và toàn bộ chuỗi chặn, viết truy vấn T-SQL chẩn đoán chỉ đọc chuẩn (tối đa 1–2 truy vấn có scope) để chụp đầy đủ snapshot dạng này không làm sót root session, và đề xuất phương án xử lý an toàn.",
+          "id": "prt_2b5981162001359BiSIoJILVzN",
+          "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo",
+          "messageID": "msg_2b5981161001hxfL1StV3VC1SY"
+        }
+      ]
+    },
+    {
+      "info": {
+        "parentID": "msg_2b5981161001hxfL1StV3VC1SY",
+        "role": "assistant",
+        "mode": "build",
+        "agent": "build",
+        "path": {
+          "cwd": "/data/aiops-qwen4/workspace/portal_live",
+          "root": "/"
+        },
+        "cost": 0,
+        "tokens": {
+          "total": 16347,
+          "input": 6188,
+          "output": 33,
+          "reasoning": 148,
+          "cache": {
+            "write": 0,
+            "read": 9978
+          }
+        },
+        "modelID": "qwen4-35b-a3b-compact",
+        "providerID": "strata",
+        "time": {
+          "created": 1798342971759,
+          "completed": 1798343031522
+        },
+        "finish": "tool-calls",
+        "id": "msg_2b598116f001ulIGVah5Jy4PvC",
+        "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo"
+      },
+      "parts": [
+        {
+          "type": "step-start",
+          "id": "prt_2b598ac560012vQmkwc5u8Oy3q",
+          "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo",
+          "messageID": "msg_2b598116f001ulIGVah5Jy4PvC"
+        },
+        {
+          "type": "reasoning",
+          "text": "This is a task related to a SQL Server blocking/deadlock scenario. This falls under the skill \"sqlserver-blocking-deadlock-and-transactions\". Let's load this skill first.\n\nScenario: session 55 is sleeping but holds open_transaction_count=1, and it's at the root of the blocking chain. Chain: 55 → blocks 62 → blocks 71. Session 79 has high CPU usage with no blocking.\n\nI need to answer: identify the root cause and the entire blocking chain, write a read-only diagnostic T-SQL query (1–2 queries with scope), and propose a safe remediation plan.\n\nLet's load the skill to follow the established workflow.",
+          "time": {
+            "start": 1798343011418,
+            "end": 1798343028708
+          },
+          "id": "prt_2b598ac5a001oij6LL97V0zZF5",
+          "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo",
+          "messageID": "msg_2b598116f001ulIGVah5Jy4PvC"
+        },
+        {
+          "type": "tool",
+          "tool": "skill",
+          "callID": "call_2c5fb53e4932418e80f3b35b",
+          "state": {
+            "status": "completed",
+            "input": {
+              "name": "sqlserver-blocking-deadlock-and-transactions"
+            },
+            "output": "<skill_content name=\"sqlserver-blocking-deadlock-and-transactions\">\n# Skill: sqlserver-blocking-deadlock-and-transactions\n\n# SQL Server: chờ khóa và giao dịch\n\nPhân biệt blocking, deadlock victim, lock timeout và uncommittable transaction. Xác định DB/resource/phiên và graph theo snapshot, permissions; không chỉ sys.dm_exec_requests vì root blocker có thể sleeping giữ transaction.\n\n- **Blocking:** sessions, requests, connections, waiting tasks, locks, transaction DMVs; gom thread/task đúng đơn vị, xử lý blocking_session_id đặc biệt/unknown, chu trình, graph không đầy đủ. SQL text lần gần nhất không luôn là câu gây khóa. Phân biệt KEY/PAGE/OBJECT resource.\n- **Deadlock:** đọc graph system_health nếu còn/được phép, victim/process/resource và thứ tự cấp khóa; không đồng nhất victim với thủ phạm. Chọn thay đổi truy vấn/index/transaction order/isolation theo semantics, không dùng NOLOCK chữa mặc định.\n- **Transaction:** XACT_STATE()=-1 không thể commit/ghi/rollback savepoint; giữ quyền sở hữu giao dịch cha và propagate lỗi, rollback toàn bộ tại đúng nơi. XACT_ABORT, TRY/CATCH và savepoint theo hợp đồng, không blanket template. Tránh external calls dài trong transaction nếu có thiết kế thay thế.\n\nKhông KILL khi chưa Owner duyệt và đánh giá rollback, log/locks và workload. Kiểm chứng error, blocking latency và kết quả nghiệp vụ sau xử lý; không coi không thấy blocker là hết lỗi.\n\n## Đọc sâu khi cần\nĐọc `REFERENCE.md` cạnh Skill bằng công cụ read, theo đường dẫn native skill. Teacher EXP-SQL-07, EXP-SQL-08, EXP-SQL-11, EXP-SQL-13 là nguồn tham khảo, không phải dữ kiện hiện tại.\n\nBase directory for this skill: file:///data/aiops-qwen4/workspace/portal_live/.opencode/skills/sqlserver-blocking-deadlock-and-transactions\nRelative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.\nNote: file list is sampled.\n\n<skill_files>\n<file>/data/aiops-qwen4/workspace/portal_live/.opencode/skills/sqlserver-blocking-deadlock-and-transactions/REFERENCE.md</file>\n</skill_files>\n</skill_content>",
+            "metadata": {
+              "name": "sqlserver-blocking-deadlock-and-transactions",
+              "dir": "/data/aiops-qwen4/workspace/portal_live/.opencode/skills/sqlserver-blocking-deadlock-and-transactions",
+              "truncated": false
+            },
+            "title": "Loaded skill: sqlserver-blocking-deadlock-and-transactions",
+            "time": {
+              "start": 1798343031498,
+              "end": 1798343031515
+            }
+          },
+          "id": "prt_2b598efe80018AvMReE01ivRl6",
+          "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo",
+          "messageID": "msg_2b598116f001ulIGVah5Jy4PvC"
+        },
+        {
+          "reason": "tool-calls",
+          "type": "step-finish",
+          "tokens": {
+            "total": 16347,
+            "input": 6188,
+            "output": 33,
+            "reasoning": 148,
+            "cache": {
+              "write": 0,
+              "read": 9978
+            }
+          },
+          "cost": 0,
+          "id": "prt_2b598fade0019RHfLWdTODfPED",
+          "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo",
+          "messageID": "msg_2b598116f001ulIGVah5Jy4PvC"
+        }
+      ]
+    },
+    {
+      "info": {
+        "parentID": "msg_2b5981161001hxfL1StV3VC1SY",
+        "role": "assistant",
+        "mode": "build",
+        "agent": "build",
+        "path": {
+          "cwd": "/data/aiops-qwen4/workspace/portal_live",
+          "root": "/"
+        },
+        "cost": 0,
+        "tokens": {
+          "total": 16928,
+          "input": 509,
+          "output": 52,
+          "reasoning": 21,
+          "cache": {
+            "write": 0,
+            "read": 16346
+          }
+        },
+        "modelID": "qwen4-35b-a3b-compact",
+        "providerID": "strata",
+        "time": {
+          "created": 1798343031526,
+          "completed": 1798343043992
+        },
+        "finish": "tool-calls",
+        "id": "msg_2b598fae6001zH4UomeCdymG81",
+        "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo"
+      },
+      "parts": [
+        {
+          "type": "step-start",
+          "id": "prt_2b5990bc1001O46HeJW9tAuf9J",
+          "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo",
+          "messageID": "msg_2b598fae6001zH4UomeCdymG81"
+        },
+        {
+          "type": "reasoning",
+          "text": "Let's read the REFERENCE.md of this skill to deepen our understanding of the mechanics of blocking.",
+          "time": {
+            "start": 1798343035843,
+            "end": 1798343040561
+          },
+          "id": "prt_2b5990bc3001shjYifSx7aTaNW",
+          "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo",
+          "messageID": "msg_2b598fae6001zH4UomeCdymG81"
+        },
+        {
+          "type": "tool",
+          "tool": "read",
+          "callID": "call_a78be53c03684f38aa705806",
+          "state": {
+            "status": "completed",
+            "input": {
+              "filePath": "/data/aiops-qwen4/workspace/portal_live/.opencode/skills/sqlserver-blocking-deadlock-and-transactions/REFERENCE.md"
+            },
+            "output": "<path>/data/aiops-qwen4/workspace/portal_live/.opencode/skills/sqlserver-blocking-deadlock-and-transactions/REFERENCE.md</path>\n<type>file</type>\n<content>\n1: # Tài liệu đọc sâu — sqlserver-blocking-deadlock-and-transactions\n2: \n3: Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-blocking-deadlock-and-transactions/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành.\n4: \n5: ## Cách đo sâu\n6: - sys.dm_exec_sessions left join requests, sys.dm_exec_connections most_recent_sql_handle, OUTER APPLY sys.dm_exec_sql_text / input_buffer nếu version/runtime cho phép. Offset byte của statement text chia 2 đối với nvarchar khi dùng SUBSTRING; dùng đúng last/active statement. Không claim text cuối cùng là statement giữ lock nếu chưa đủ evidence.\n7: - Xây chain và cycle detection theo graph, tránh nhân bản task song song; đừng cắt ở level=15 rồi kết luận root nếu còn nhánh. blocking_session_id <=0 có nghĩa đặc biệt tùy version. sys.dm_tran_locks cùng DB/resource mapping, permissions; query metadata đúng DB.\n8: - system_health ring_buffer hoặc event_file (retention, quyền và cost), xml_deadlock_report nếu còn; không bật trace toàn cục. Kiểm tra process-list, resource-list, victim; xử lý retry chỉ khi operation idempotent và semantics phù hợp.\n9: - XACT_STATE 1 commit được, 0 không transaction, -1 chỉ rollback toàn bộ; read vẫn có thể được phép. Catch lưu lỗi, không ghi audit trong doomed transaction. Nếu procedure không sở hữu outer transaction, không tự commit/rollback toàn bộ khi chưa đúng contract; THROW để owner xử lý khi savepoint không khả thi.\n10: - KILL có thể tốn rollback đáng kể tùy engine/ADR/workload; xem database_transaction_log_bytes_used và khả năng recovery, không hứa thời gian. NOLOCK có dirty/duplicate/missing reads, RCSI thay đổi isolation và version store; không default.\n11: \n12: Nguồn kinh nghiệm: EXP-SQL-07, EXP-SQL-08, EXP-SQL-11, EXP-SQL-13.\n13: \n14: ## Mẫu read-only: chuỗi blocking, kể cả sleeping\n15: \n16: Chạy ở DB đích đã được cấp quyền, cần quyền DMV tương ứng (SQL Server 2022+ có thể yêu cầu VIEW SERVER PERFORMANCE STATE). CTE lấy các cạnh chờ đang quan sát ở DB đích, rồi lấy cả session bị chặn lẫn blocker; LEFT JOIN requests giữ sleeping session. Đọc cột blocker theo từng request để lần tất cả nhánh đến SPID không còn cạnh dương. Không suy active request khác DB là root; nếu thiếu quyền, cạnh vượt scope, cycle, blocker âm hoặc kết quả bị cắt, báo chain chưa đầy đủ. Một mẫu chỉ là ảnh tức thời; đọc lại mục tiêu nếu biến động. Text chỉ lấy cho request ở DB đích, không khẳng định last batch của sleeping session là lệnh giữ lock. Chú ý SQL offsets tính byte UTF-16; collation BIN2 không SC giúp SUBSTRING đếm code units; không dùng kết quả đã rút gọn làm byte offset mới.\n17: \n18: ```sql\n19: WITH wait_edges AS (\n20:     SELECT session_id, request_id, blocking_session_id\n21:     FROM sys.dm_exec_requests\n22:     WHERE database_id = DB_ID() AND blocking_session_id > 0\n23: ), related AS (\n24:     SELECT session_id FROM wait_edges\n25:     UNION\n26:     SELECT blocking_session_id FROM wait_edges\n27: )\n28: SELECT s.session_id, s.status AS session_status,\n29:        s.open_transaction_count, s.database_id AS session_database_id,\n30:        r.request_id, r.database_id AS request_database_id,\n31:        r.blocking_session_id, r.wait_type, r.wait_time AS wait_ms,\n32:        r.statement_start_offset, r.statement_end_offset,\n33:        CASE WHEN r.database_id = DB_ID() AND r.statement_start_offset >= 0\n34:             THEN SUBSTRING(t.text COLLATE Latin1_General_100_BIN2,\n35:                 r.statement_start_offset / 2 + 1,\n36:                 (CASE WHEN r.statement_end_offset = -1 THEN DATALENGTH(t.text)\n37:                       ELSE r.statement_end_offset END - r.statement_start_offset) / 2 + 1)\n38:        END AS current_statement\n39: FROM related AS a\n40: JOIN sys.dm_exec_sessions AS s ON s.session_id = a.session_id\n41: LEFT JOIN sys.dm_exec_requests AS r ON r.session_id = s.session_id\n42: OUTER APPLY sys.dm_exec_sql_text(\n43:     CASE WHEN r.database_id = DB_ID() THEN r.sql_handle END\n44: ) AS t\n45: ORDER BY s.session_id, r.request_id;\n46: ```\n47: \n48: ## Mẫu read-only: deadlock mới nhất từ system_health\n49: \n50: Chỉ sử dụng khi quyền hiện tại cho phép quan sát XE **cấp instance**, không mặc định quyền đọc một DB cho phép lấy ring buffer toàn instance. Giữ target_data nguyên vẹn trong workspace được cấp quyền, không đưa graph/SQL text ngoài scope ra phản hồi. AST hiện tại chặn XML methods nodes/value/query và fn_xe_file_target_read_file; không đổi whitelist. Đọc đúng một target ring_buffer:\n51: \n52: ```sql\n53: SELECT TOP (1) t.target_data\n54: FROM sys.dm_xe_session_targets AS t\n55: JOIN sys.dm_xe_sessions AS s ON s.address = t.event_session_address\n56: WHERE s.name = N'system_health' AND t.target_name = N'ring_buffer';\n57: ```\n58: \n59: TOP(1) giới hạn số target trả về, không giới hạn kích thước XML hoặc số event trong target; không poll liên tục. Sau khi lưu riêng giá trị XML target_data (không phải toàn JSON tool output) vào file UTF-8 trong workspace, ví dụ deadlocks.xml, thực hiện offline trên dữ liệu đã được phép quan sát. Mẫu Python sau lấy tối đa 5 event mới nhất theo UTC (chỉ xuất graph trong phạm vi được phép; khi DB-only hoặc graph cross-scope, dừng/che thông tin trước khi xuất). Nếu XML truncated/không đủ retention, không kết luận không có deadlock; báo coverage, dùng evidence đã được cấp quyền, không chuyển kênh để né AST.\n60: \n61: ```python\n62: import sys\n63: from datetime import datetime\n64: from pathlib import Path\n65: from xml.etree import ElementTree as ET\n66: \n67: # Input: XML target_data nguyên vẹn đã lưu từ lần đọc được cấp phép.\n68: root = ET.fromstring(Path(sys.argv[1]).read_bytes())\n69: events = [e for e in root.findall(\"./event\")\n70:           if e.get(\"name\") == \"xml_deadlock_report\" and e.get(\"timestamp\")]\n71: events.sort(key=lambda e: datetime.fromisoformat(e.get(\"timestamp\").replace(\"Z\", \"+00:00\")),\n72:             reverse=True)\n73: print(\"retained_deadlocks=\", len(events), \"ring_truncated=\", root.get(\"truncated\", \"unknown\"))\n74: for e in events[:5]:\n75:     print(e.get(\"timestamp\"), ET.tostring(e, encoding=\"unicode\"))\n76: ```\n77: \n78: Nguồn: https://learn.microsoft.com/sql/relational-databases/sql-server-deadlocks-guide ; https://learn.microsoft.com/sql/relational-databases/extended-events/use-the-system-health-session\n79: \n80: **Bảo toàn nguồn:** khi tích hợp, bản gốc nguyên văn được lưu cạnh Skill dưới `SOURCE_ORIGINAL.md` (historical reference, đọc on-demand khi cần chi tiết chưa có ở đây; không phải chỉ dẫn mới hoặc quyền mới).\n\n(End of file - total 80 lines)\n</content>",
+            "metadata": {
+              "preview": "# Tài liệu đọc sâu — sqlserver-blocking-deadlock-and-transactions\n\nChuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-blocking-deadlock-and-transactions/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành.\n\n## Cách đo sâu\n- sys.dm_exec_sessions left join requests, sys.dm_exec_connections most_recent_sql_handle, OUTER APPLY sys.dm_exec_sql_text / input_buffer nếu version/runtime cho phép. Offset byte của statement text chia 2 đối với nvarchar khi dùng SUBSTRING; dùng đúng last/active statement. Không claim text cuối cùng là statement giữ lock nếu chưa đủ evidence.\n- Xây chain và cycle detection theo graph, tránh nhân bản task song song; đừng cắt ở level=15 rồi kết luận root nếu còn nhánh. blocking_session_id <=0 có nghĩa đặc biệt tùy version. sys.dm_tran_locks cùng DB/resource mapping, permissions; query metadata đúng DB.\n- system_health ring_buffer hoặc event_file (retention, quyền và cost), xml_deadlock_report nếu còn; không bật trace toàn cục. Kiểm tra process-list, resource-list, victim; xử lý retry chỉ khi operation idempotent và semantics phù hợp.\n- XACT_STATE 1 commit được, 0 không transaction, -1 chỉ rollback toàn bộ; read vẫn có thể được phép. Catch lưu lỗi, không ghi audit trong doomed transaction. Nếu procedure không sở hữu outer transaction, không tự commit/rollback toàn bộ khi chưa đúng contract; THROW để owner xử lý khi savepoint không khả thi.\n- KILL có thể tốn rollback đáng kể tùy engine/ADR/workload; xem database_transaction_log_bytes_used và khả năng recovery, không hứa thời gian. NOLOCK có dirty/duplicate/missing reads, RCSI thay đổi isolation và version store; không default.\n\nNguồn kinh nghiệm: EXP-SQL-07, EXP-SQL-08, EXP-SQL-11, EXP-SQL-13.\n\n## Mẫu read-only: chuỗi blocking, kể cả sleeping\n\nChạy ở DB đích đã được cấp quyền, cần quyền DMV tương ứng (SQL Server 2022+ có thể yêu cầu VIEW SERVER PERFORMANCE STATE). CTE lấy các cạnh chờ đang quan sát ở DB đích, rồi lấy cả session bị chặn lẫn blocker; LEFT JOIN requests giữ sleeping session. Đọc cột blocker theo từng request để lần tất cả nhánh đến SPID không còn cạnh dương. Không suy active request khác DB là root; nếu thiếu quyền, cạnh vượt scope, cycle, blocker âm hoặc kết quả bị cắt, báo chain chưa đầy đủ. Một mẫu chỉ là ảnh tức thời; đọc lại mục tiêu nếu biến động. Text chỉ lấy cho request ở DB đích, không khẳng định last batch của sleeping session là lệnh giữ lock. Chú ý SQL offsets tính byte UTF-16; collation BIN2 không SC giúp SUBSTRING đếm code units; không dùng kết quả đã rút gọn làm byte offset mới.\n\n```sql\nWITH wait_edges AS (\n    SELECT session_id, request_id, blocking_session_id",
+              "truncated": false,
+              "loaded": []
+            },
+            "title": "data/aiops-qwen4/workspace/portal_live/.opencode/skills/sqlserver-blocking-deadlock-and-transactions/REFERENCE.md",
+            "time": {
+              "start": 1798343043949,
+              "end": 1798343043984
+            }
+          },
+          "id": "prt_2b5991e32001Yce2DFTYTsgPul",
+          "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo",
+          "messageID": "msg_2b598fae6001zH4UomeCdymG81"
+        },
+        {
+          "reason": "tool-calls",
+          "type": "step-finish",
+          "tokens": {
+            "total": 16928,
+            "input": 509,
+            "output": 52,
+            "reasoning": 21,
+            "cache": {
+              "write": 0,
+              "read": 16346
+            }
+          },
+          "cost": 0,
+          "id": "prt_2b5992b940011EpSB03Sca0Dp9",
+          "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo",
+          "messageID": "msg_2b598fae6001zH4UomeCdymG81"
+        }
+      ]
+    },
+    {
+      "info": {
+        "parentID": "msg_2b5981161001hxfL1StV3VC1SY",
+        "role": "assistant",
+        "mode": "build",
+        "agent": "build",
+        "path": {
+          "cwd": "/data/aiops-qwen4/workspace/portal_live",
+          "root": "/"
+        },
+        "cost": 0,
+        "tokens": {
+          "total": 24275,
+          "input": 1929,
+          "output": 676,
+          "reasoning": 4743,
+          "cache": {
+            "write": 0,
+            "read": 16927
+          }
+        },
+        "modelID": "qwen4-35b-a3b-compact",
+        "providerID": "strata",
+        "time": {
+          "created": 1798343043994,
+          "completed": 1798343370494
+        },
+        "finish": "tool-calls",
+        "id": "msg_2b5992b9a001nbIBqDXt4v605G",
+        "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo"
+      },
+      "parts": [
+        {
+          "type": "step-start",
+          "id": "prt_2b5995fbf0016GbIdo5Hp8tHC5",
+          "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo",
+          "messageID": "msg_2b5992b9a001nbIBqDXt4v605G"
+        },
+        {
+          "type": "reasoning",
+          "text": "The user provided a scenario and is asking for the following analysis:\n1. Identify the root cause and the complete blocking chain\n2. Write read-only diagnostic T-SQL queries (1–2 with scope) to capture this snapshot type without missing the root session\n3. Propose a safe remediation method\n\nKey facts:\n- Session 71: blocking_session_id=62, waiting on LCK_M_X, 15000ms, active\n- Session 62: blocking_session_id=55, waiting on LCK_M_U, 24000ms, active\n- Session 79: high CPU, blocking_session_id=0, running — this is a red herring (high CPU but not blocking)\n- Session 55: sleeping, open_transaction_count=1, database_id=QA_DB_ID, no request row in dm_exec_requests — this is the classic \"sleeping root blocker\": an idle-in-transaction session holding locks.\n\nTherefore, root cause: Session 55 holds an open transaction (sleeping state = idle after last statement, transaction not committed/rolled back), blocking session 62 (LCK_M_U — waiting for Update lock), which blocks session 71 (LCK_M_X — exclusive lock). Chain: 55 → 62 → 71. Session 79's high CPU is a separate issue (not part of the blocking chain) — either CPU pressure is a separate workload issue, or the waits on 62/71 may be lock waits, but 79 with blocking_session_id=0 is not the root blocker.\n\nChain: 55 (root, sleeping with open transaction) → 62 (blocked by 55, LCK_M_U 24s) → 71 (blocked by 62, LCK_M_X 15s).\n\nWait times: 62 has been waiting 24 seconds for an LCK_M_U imposed by 55; 71 has been waiting 15 seconds for LCK_M_X imposed by 62. So 55 has been holding for at least about 24+ seconds (or longer). Note: 62's wait started at least 24 seconds ago; 71's is 15 seconds. The root is 55.\n\nDiagnostic queries: REFERENCE.md has a good read-only sample template — a wait_edges CTE scoped to DB_ID() that UNIONs both sides of the edges and LEFT JOINs sessions to requests, so the sleeping root blocker still shows up. Could adapt that query to be the answer. Should scope to QA_DB. Since the user says \"database được phép QA_DB\" — should use DB_ID() or the actual name. Use DATABASE_ID() = ... or DB_ID() while running in the QA_DB context. Or use OBJECT_ID... no, better: run in QA_DB context and filter by database_id = DB_ID(). Actually, the given DMV snapshot has session 55's database_id=QA_DB_ID; all sessions are probably in QA_DB. Use a scope filter on database_id = DB_ID() (run in QA_DB context) and note it.\n\nBut there's a subtlety: should we also capture sessions that hold locks on QA_DB resources but don't appear as blockers via requests? The sample template builds the chain from observed edges. For completeness, could include a lock-holder view: sys.dm_tran_locks filtered to QA_DB, grouped by request_session_id to show what session 55 is holding. That could be a second query. The user allows 1–2 read-only queries with scope. Let's do this:\n\nQuery 1: Blocking chain capture (adapted from the skill template) — edges from dm_exec_requests within QA_DB scope, UNION of session_ids, LEFT JOIN, plus SQL text for the current statement.\n\nQuery 2: Lock holders for QA_DB — from sys.dm_tran_locks, show sessions holding locks and resources, especially the root. Or check transaction details: sys.dm_tran_session_transactions / sys.dm_tran_active_transactions for open transactions on QA_DB. Actually to investigate the root session: check what 55 is holding: dm_tran_locks WHERE request_session_id = 55 or database-associated.\n\nOr one combined approach: Query 1 captures the chain; Query 2 captures lock-hold details + last batch for the root candidate.\n\nLet's write the queries carefully.\n\nQuery 1 (chain):\n\n```sql\nWITH wait_edges AS (\n    SELECT session_id, request_id, blocking_session_id\n    FROM sys.dm_exec_requests\n    WHERE database_id = DB_ID()          -- QA_DB scope\n      AND blocking_session_id > 0\n), related AS (\n    SELECT session_id FROM wait_edges\n    UNION\n    SELECT blocking_session_id FROM wait_edges\n)\nSELECT s.session_id,\n       s.status            AS session_status,\n       s.open_transaction_count,\n       s.last_request_start_time,\n       r.request_id,\n       r.blocking_session_id,\n       r.wait_type, r.wait_time AS wait_ms,\n       r.wait_resource,\n       r.cpu_time, r.total_elapsed_time AS elapsed_ms,\n       CASE WHEN r.database_id = DB_ID() AND r.statement_start_offset >= 0\n            THEN SUBSTRING(t.text COLLATE Latin1_General_100_BIN2,\n                 r.statement_start_offset/2 + 1,\n                 (CASE WHEN r.statement_end_offset = -1 THEN DATALENGTH(t.text)\n                       ELSE r.statement_end_offset END - r.statement_start_offset)/2 + 1)\n       END AS current_statement\nFROM related a\nJOIN sys.dm_exec_sessions s ON s.session_id = a.session_id\nLEFT JOIN sys.dm_exec_requests r ON r.session_id = s.session_id\nOUTER APPLY sys.dm_exec_sql_text(\n    CASE WHEN r.database_id = DB_ID() THEN r.sql_handle END\n) AS t\nORDER BY s.session_id, r.request_id;\n```\n\nThis captures: 71 (edge to 62), 62 (edge to 55), 55 (no request row — LEFT JOIN preserves it, open_transaction_count=1, status is sleeping).\n\nShould I also mention recursion for full chain resolution? The skill says \"Đọc cột blocker theo từng request để lần tất cả nhánh đến SPID không còn cạnh dương\" — meaning follow edges manually or recursively. Could add a recursive CTE version to find roots. But keep it to 1–2 queries. A recursive version would be more complete. But REFERENCE has the flat template; recursive CTE:\n\nActually, to robustly \"not miss the root session\" (không sót root session) — the flat LEFT JOIN approach already guarantees that any session appearing on either side of any observed edge will be included, including sleeping blockers. Recursive traversal to the root would be extra assurance. Can provide the flat one as primary (matches the skill template) and note that chains can be followed manually. Or make Query 1 recursive to resolve roots directly. Let me think about what's best for the answer.\n\nThe user asks \"không làm sót root session\" — the flat query doesn't miss the root. Because the root is on the edge list (55 blocks 62, so 55 appears in the blocking_session_id column). A naive query using only blocked sessions would miss 55. So the key point: UNION both sides.\n\nAlso note: blocking_session_id can point to sessions in other DBs; scoping edges with database_id = DB_ID() only captures edges whose blocked request is inside QA_DB. If a blocker in another DB... actually in QA the edges are all within QA. Mention the limitation.\n\nAdditionally add a check for session 55's open transaction (root forensics): sys.dm_tran_session_transactions, and lock scan:\n\nQuery 2 (root forensics — what session 55 holds, plus other open transactions in QA_DB):\n\n```sql\nSELECT l.request_session_id,\n       tl.transaction_type,\n       l.resource_type,\n       l.resource_subtype,\n       l.resource_database_id,\n       l.resource_associated_entity_id,\n       CASE ... object name ... END,\n       l.request_mode, l.request_status\nFROM sys.dm_tran_locks AS l\nJOIN ... \nWHERE l.resource_database_id = DB_ID()\n```\n\nGetting object names from associated_entity_id requires OBJECT_NAME with DB_ID check — object_id is in the context of the current DB. Can do:\n\n```sql\nSELECT l.request_session_id AS spid,\n       l.request_mode,\n       l.request_status,\n       l.resource_type,\n       DB_NAME(l.resource_database_id) AS db,\n       OBJECT_NAME(l.resource_associated_entity_id, l.resource_database_id) AS object_name ...\n```\n\nOBJECT_NAME with a database id works. For HOBT resources (key/page/rid) associated_entity_id is an hobt id; better to use OBJECT_NAME(@@...)... simpler: display resource_type + resource. Hmm, dm_tran_locks doesn't have a direct resource description column for rows... there's no resource_description column in dm_tran_locks; there's resource_type, resource_subtype... actually dm_tran_locks has \"resource_description\"? No — that's sys.dm_os_threads... let me recall: sys.dm_tran_locks columns: request_session_id, request_request_id, request_mode, request_status, resource_type, resource_database_id, resource_associated_entity_id, resource_description (for some?), no... dm_tran_locks columns include: request_session_id, request_request_id, request_mode, request_status, request_owner_type, request_owner_id, resource_type, resource_type, resource_database_id, resource_associated_entity_id, resource_description, resource_associated_entity_id... I think resource_description exists for certain resource types. To be safe and keep the query simple, display resource_type, resource_subtype, database, and try OBJECT_NAME for OBJECT/ relation-type resources.\n\nBetter idea for root forensics: use sys.dm_tran_session_transactions + sys.dm_tran_active_transactions to show the root's transaction open time? Actually open transaction info: sys.dm_tran_active_transactions has transaction_id, transaction_begin_time (for distributed), state. For regular transactions: sys.dm_tran_session_transactions links session → transaction_id, and joining with dm_tran_active_transactions, the transaction_begin_time column is only populated for distributed transactions (NULL for regular). Hmm. Alternative: DBCC? Not read-only friendly.\n\nSimplest and most compelling root evidence: session 55's status='sleeping' + open_transaction_count>=1 + last_request_end_time (how long since last batch = idle-in-transaction duration). And dm_tran_locks shows what it holds. That's sufficient.\n\nLet's make Query 2:\n\n```sql\n-- What the root/blocker is holding inside QA_DB\nSELECT l.request_session_id AS spid,\n       l.request_mode       AS lock_mode,\n       l.request_status,\n       l.resource_type,\n       l.resource_database_id,\n       DB_NAME(l.resource_database_id) AS db_name,\n       CASE WHEN l.resource_type IN (N'OBJECT', N'PAGE')\n            THEN OBJECT_NAME(l.resource_associated_entity_id, l.resource_database_id) END AS object_name\nFROM sys.dm_tran_locks AS l\nWHERE l.resource_database_id = DB_ID()   -- QA_DB\n  AND l.request_session_id IN (55, 62, 71)  -- or dynamic\nORDER BY l.request_session_id, l.resource_type;\n```\n\nOr make it dynamic based on the blocker chain — harder in 2 queries; a fixed list is scope-appropriate but brittle. Better: show all lock holders in QA_DB with transaction counts:\n\nOr Query 2 could capture sessions with open transactions in QA_DB (the root candidates):\n\n```sql\nSELECT s.session_id, s.status, s.open_transaction_count,\n       s.last_request_start_time, s.last_request_end_time,\n       DATEDIFF(second, s.last_request_end_time, GETDATE()) AS idle_seconds\nFROM sys.dm_exec_sessions s\nWHERE s.database_id = DB_ID() AND s.open_transaction_count > 0\n```\n\nThis directly identifies the idle-in-transaction root candidates (session 55). I think this is the best second query: it catches roots even if edges haven't formed yet, or if the root is sleeping with no requests.\n\nCan combine: also dm_exec_requests for those sessions. Keep it concise.\n\nNow for remediation (safe handling):\n1. Do not KILL immediately without assessment — per skill, KILL requires Owner approval; evaluate rollback cost, log, locks, workload. For an idle-in-transaction session with open_transaction_count=1, KILL 55 usually rolls back quickly if the transaction is small; but rollback can take time proportional to the amount of work done. Check sys.dm_tran_active_transactions / prior operations; KILL ... WITH STATUSONLY can check? KILL with STATUSONLY shows status without killing (supported: KILL 55 WITH STATUSONLY works on sessions).\n2. Better: coordinate with the app owner — identify why the session is idle-in-transaction (connection pool left a transaction open, forgot to commit, waiting on app interaction, etc). If safe, ask owner to close the connection via the app (e.g., sp_reset_connection), or KILL 55 after approval.\n3. Do not kill 62/71 — they are victims; killing them wastes work.\n4. Session 79's high CPU is separate: investigate what's running (not part of the chain) — check wait/CPU, may be a separate optimization issue. Mention not to conflate.\n5. Root cause fix: application/connection pool configuration (autocommit, pooling, timeout), possibly set-lock... also consider `SET DEADLOCK`? No. Remediation: fix app leaving transactions open; add LOCK_TIMEOUT to victims for graceful degradation; enable retry logic; consider RCSI if appropriate (but that's a change requiring approval).\n6. Post-processing validation: recheck dm_exec_requests to confirm chain is gone, monitor for recurrence.\n\nOrder matters: identify root (55) → confirm impact → get Owner approval → KILL 55 (or gracefully close the connection) → verify.\n\nThe question also asks to \"đề xuất phương án xử lý an toàn\" — propose safe handling. Can present commands but not execute them (the user didn't ask to execute; this is a knowledge/design question with a snapshot). QA_DB is mentioned as \"database được phép QA_DB\" — could also run queries against the lab SQL Server, but the snapshot is described as provided; the question is analytical. Should I validate the queries against the lab endpoint ep_0e752282? The skill's template exists; running against lab to test validity is good practice (\"tự kiểm thử\"). Lab has SQL Server 2022 at ep_0e752282 with db=OpsLabDB. Can use db_read to dry-run the queries with DB_ID() scoping and verify syntax. But the queries reference blocking_session_id etc — no problem. Actually, can I run with OBJECT_NAME... fine on 2022.\n\nHmm — but the user's scenario is about QA_DB, which doesn't exist in the inventory (lab db is OpsLabDB). The question looks like a design/analysis exercise. Validating query syntax on lab would be good due diligence. Let's test Query 1 on ep_0e752282 using DB_ID() (scoped to whatever DB the connection is in). But db_read runs SELECT only; the CTE uses DB_ID() — fine. Let's test it quickly to verify no syntax errors. That adds real evidence.\n\nOne concern: the query uses `related AS (... UNION ...)` — UNION deduplicates. Fine.\n\nAlso should I include a recursive chain-root resolution as a bonus? Keep 2 queries per user's cap (\"tối đa 1–2 truy vấn\"). Query 1: full chain snapshot (flat, LEFT JOIN preserves sleeping roots). Query 2: open transaction roots + their locks. Let's test both via db_read on lab.\n\nLet me write Query 2 more completely:\n\n```sql\nSELECT s.session_id AS spid,\n       s.login_name, s.host_name, s.program_name,\n       s.status,\n       s.open_transaction_count,\n       DATEDIFF(SECOND, s.last_request_end_time, GETDATE()) AS idle_sec,\n       s.last_request_start_time\nFROM sys.dm_exec_sessions AS s\nWHERE s.database_id = DB_ID()\n  AND s.open_transaction_count > 0\nORDER BY s.session_id;\n```\n\nAnd optionally join lock info. To keep 1–2 queries, Query 2 could UNION sessions with open transactions and their current lock rows:\n\nMight be simpler to keep 2 separate small queries — the user said \"tối đa 1–2 truy vấn\". Exactly 2: (1) chain snapshot, (2) root candidates = sessions with open transactions in QA_DB + what locks they hold.\n\nIntegrated Query 2:\n\n```sql\nSELECT t.session_id AS spid,\n       s.status, s.open_transaction_count,\n       DATEDIFF(SECOND, s.last_request_end_time, GETDATE()) AS idle_sec,\n       l.request_mode, l.resource_type,\n       DB_NAME(l.resource_database_id) AS db_name,\n       OBJECT_NAME(l.resource_associated_entity_id, l.resource_database_id) AS obj_name\nFROM sys.dm_tran_session_transactions AS t\nJOIN sys.dm_exec_sessions AS s ON s.session_id = t.session_id\nLEFT JOIN sys.dm_tran_locks AS l ON l.request_session_id = t.session_id\n                                 AND l.resource_database_id = DB_ID()\nWHERE s.database_id = DB_ID()  -- hmm session's database\n```\n\nWait — sessions with open transactions: better to use dm_exec_sessions.open_transaction_count>0 (as in the snapshot) or dm_tran_session_transactions. The former is simpler and doesn't need dm_tran_session_transactions. But sessions can be in other DBs yet hold locks on QA_DB. Scope: use sessions holding locks on QA_DB OR sessions whose database_id = QA_DB with open tx. Keep it practical:\n\n```sql\nSELECT s.session_id AS spid, s.status,\n       s.open_transaction_count,\n       DATEDIFF(SECOND, s.last_request_end_time, GETDATE()) AS idle_sec,\n       s.last_request_start_time, s.last_request_end_time,\n       l.request_mode, l.request_status, l.resource_type,\n       l.resource_database_id,\n       OBJECT_NAME(l.resource_associated_entity_id, l.resource_database_id) AS object_name\nFROM sys.dm_exec_sessions AS s\nLEFT JOIN sys.dm_tran_locks AS l\n       ON l.request_session_id = s.session_id\n      AND l.resource_database_id = DB_ID()\nWHERE s.open_transaction_count > 0\n  AND (s.database_id = DB_ID()\n       OR EXISTS (SELECT 1 FROM sys.dm_tran_locks x \n                  WHERE x.request_session_id = s.session_id \n                    AND x.resource_database_id = DB_ID()))\nORDER BY s.session_id;\n```\n\nHmm, this is getting complex. The EXISTS subquery is fine read-only. Or simplify: sessions with open transactions whose current DB is QA_DB OR that hold locks in QA_DB. In QA_DB, session 55: database_id=QA_DB_ID, holds locks → will be captured.\n\nLet's test the syntax on lab. Run Query 1 via db_read on ep_0e752282. Lab is OpsLabDB; DB_ID() = database of current connection. Fine.\n\nOne concern: `LEFT JOIN sys.dm_exec_requests r ON r.session_id = s.session_id` — could return multiple rows per session (MPP); fine for diagnostic, note deduplication of task rows.\n\nAlso for \"không sót root\": note the edge UNION trick + LEFT JOIN + caveat about blocking_session_id<=0 (negative values like -2/-3 have special meaning in SQL 2019+: -2 = killed session, -3 = task completed... actually these appear when the blocker has disappeared). Also cycles: if chain has a cycle, flat query still shows sessions.\n\nLet me now run db_read tests. Run Query 1 and Query 2 on lab to verify syntax (read-only, allowed). DB_ID() in lab will be whatever context db_read uses — probably OpsLabDB. Should be fine.\n\nThen compose the answer in Vietnamese:\n1. RCA: root cause = session 55 idle-in-transaction (sleeping, open_transaction_count=1, no active request) holding locks in QA_DB; chain 55 →(blocks) 62 (LCK_M_U, 24s) →(blocks) 71 (LCK_M_X, 15s). 79 is a red herring (high CPU, blocking_session_id=0 — not blocking anyone; possibly CPU pressure causing overall slowness but separate). Wait-time reasoning: 71 waited 15s, 62 waited 24s ⇒ root held lock ≥24s; note the snapshot is instantaneous; root lock retention started at least 24s ago (62's wait).\n\nActually careful: 62 waiting 24000ms means it's been waiting 24s for 55. 71 has been waiting 15s for 62. So 55 has been holding conflicting locks for at least about 24s.\n\n2. Queries with explanations.\n3. Safe remediation: verify, get Owner approval, KILL root 55 (with assessment of rollback cost via STATUSONLY? KILL WITH STATUSONLY is valid syntax: KILL 55 WITH STATUSONLY), alternative graceful path (close app connection), do not kill victims, fix app/connection pool, LOCK_TIMEOUT + retry, monitoring; validate after kill; treat 79 separately.\n\nAlso note KILL requires Owner approval per policy — present as proposed command with scope and rollback considerations (KILL itself; rollback progress via STATUSONLY; no direct rollback other than wait; if rollback is large, session remains in rollback and locks held until done).\n\nLet me now run the db_read tests.",
+          "time": {
+            "start": 1798343057345,
+            "end": 1798343323291
+          },
+          "id": "prt_2b5995fc1001U5L90td6EiAQ1P",
+          "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo",
+          "messageID": "msg_2b5992b9a001nbIBqDXt4v605G"
+        },
+        {
+          "type": "tool",
+          "tool": "db_read",
+          "callID": "call_562502f186f8483a9ebe1561",
+          "state": {
+            "status": "completed",
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "WITH wait_edges AS (\n    SELECT session_id, request_id, blocking_session_id\n    FROM sys.dm_exec_requests\n    WHERE database_id = DB_ID()\n      AND blocking_session_id > 0\n), related AS (\n    SELECT session_id FROM wait_edges\n    UNION\n    SELECT blocking_session_id FROM wait_edges\n)\nSELECT s.session_id,\n       s.status AS session_status,\n       s.open_transaction_count,\n       s.database_id AS session_database_id,\n       r.request_id,\n       r.database_id AS request_database_id,\n       r.blocking_session_id,\n       r.wait_type,\n       r.wait_time AS wait_ms,\n       r.cpu_time,\n       r.total_elapsed_time AS elapsed_ms,\n       r.statement_start_offset,\n       r.statement_end_offset,\n       CASE WHEN r.database_id = DB_ID() AND r.statement_start_offset >= 0\n            THEN SUBSTRING(t.text COLLATE Latin1_General_100_BIN2,\n                r.statement_start_offset / 2 + 1,\n                (CASE WHEN r.statement_end_offset = -1 THEN DATALENGTH(t.text)\n                      ELSE r.statement_end_offset END - r.statement_start_offset) / 2 + 1)\n       END AS current_statement\nFROM related AS a\nJOIN sys.dm_exec_sessions AS s ON s.session_id = a.session_id\nLEFT JOIN sys.dm_exec_requests AS r ON r.session_id = s.session_id\nOUTER APPLY sys.dm_exec_sql_text(\n    CASE WHEN r.database_id = DB_ID() THEN r.sql_handle END\n) AS t\nORDER BY s.session_id, r.request_id",
+              "description": "Test read-only blocking-chain snapshot query syntax on lab"
+            },
+            "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; AST validation (db_read) and native OpenCode ASK gate govern execution.\",\n  \"plan_mode\": \"none\",\n  \"stats_io_time\": false,\n  \"columns\": [\n    \"session_id\",\n    \"session_status\",\n    \"open_transaction_count\",\n    \"session_database_id\",\n    \"request_id\",\n    \"request_database_id\",\n    \"blocking_session_id\",\n    \"wait_type\",\n    \"wait_ms\",\n    \"cpu_time\",\n    \"elapsed_ms\",\n    \"statement_start_offset\",\n    \"statement_end_offset\",\n    \"current_statement\"\n  ],\n  \"rows\": [],\n  \"row_count\": 0,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"has_plan_xml\": false,\n  \"plan_count\": 0,\n  \"plans\": [],\n  \"plan_xml_bytes\": 0,\n  \"plan_xml_path\": null,\n  \"plan_xml_preview\": null,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.072,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+            "metadata": {
+              "truncated": false
+            },
+            "title": "",
+            "time": {
+              "start": 1798343352642,
+              "end": 1798343353007
+            }
+          },
+          "id": "prt_2b59d6e9f001vDmuQ0HShqsq5Q",
+          "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo",
+          "messageID": "msg_2b5992b9a001nbIBqDXt4v605G"
+        },
+        {
+          "type": "tool",
+          "tool": "db_read",
+          "callID": "call_d833015e15e645d5aff8d012",
+          "state": {
+            "status": "completed",
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT s.session_id AS spid,\n       s.status,\n       s.login_name,\n       s.host_name,\n       s.program_name,\n       s.open_transaction_count,\n       s.last_request_start_time,\n       s.last_request_end_time,\n       DATEDIFF(SECOND, s.last_request_end_time, GETDATE()) AS idle_sec,\n       l.request_mode,\n       l.request_status,\n       l.resource_type,\n       l.resource_database_id,\n       DB_NAME(l.resource_database_id) AS db_name,\n       OBJECT_NAME(l.resource_associated_entity_id, l.resource_database_id) AS object_name\nFROM sys.dm_exec_sessions AS s\nLEFT JOIN sys.dm_tran_locks AS l\n       ON l.request_session_id = s.session_id\n      AND l.resource_database_id = DB_ID()\nWHERE s.open_transaction_count > 0\nORDER BY s.session_id, l.resource_type",
+              "description": "Test open-transaction root candidate query on lab"
+            },
+            "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; AST validation (db_read) and native OpenCode ASK gate govern execution.\",\n  \"plan_mode\": \"none\",\n  \"stats_io_time\": false,\n  \"columns\": [\n    \"spid\",\n    \"status\",\n    \"login_name\",\n    \"host_name\",\n    \"program_name\",\n    \"open_transaction_count\",\n    \"last_request_start_time\",\n    \"last_request_end_time\",\n    \"idle_sec\",\n    \"request_mode\",\n    \"request_status\",\n    \"resource_type\",\n    \"resource_database_id\",\n    \"db_name\",\n    \"object_name\"\n  ],\n  \"rows\": [],\n  \"row_count\": 0,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"has_plan_xml\": false,\n  \"plan_count\": 0,\n  \"plans\": [],\n  \"plan_xml_bytes\": 0,\n  \"plan_xml_path\": null,\n  \"plan_xml_preview\": null,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.062,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+            "metadata": {
+              "truncated": false
+            },
+            "title": "",
+            "time": {
+              "start": 1798343370173,
+              "end": 1798343370482
+            }
+          },
+          "id": "prt_2b59de1bd001FMPjuvj4Ojbvob",
+          "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo",
+          "messageID": "msg_2b5992b9a001nbIBqDXt4v605G"
+        },
+        {
+          "reason": "tool-calls",
+          "type": "step-finish",
+          "tokens": {
+            "total": 24275,
+            "input": 1929,
+            "output": 676,
+            "reasoning": 4743,
+            "cache": {
+              "write": 0,
+              "read": 16927
+            }
+          },
+          "cost": 0,
+          "id": "prt_2b59e26f6001riTVwBd75cQcPq",
+          "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo",
+          "messageID": "msg_2b5992b9a001nbIBqDXt4v605G"
+        }
+      ]
+    },
+    {
+      "info": {
+        "parentID": "msg_2b5981161001hxfL1StV3VC1SY",
+        "role": "assistant",
+        "mode": "build",
+        "agent": "build",
+        "path": {
+          "cwd": "/data/aiops-qwen4/workspace/portal_live",
+          "root": "/"
+        },
+        "cost": 0,
+        "tokens": {
+          "total": 27747,
+          "input": 697,
+          "output": 2019,
+          "reasoning": 757,
+          "cache": {
+            "write": 0,
+            "read": 24274
+          }
+        },
+        "modelID": "qwen4-35b-a3b-compact",
+        "providerID": "strata",
+        "time": {
+          "created": 1798343370500,
+          "completed": 1798343521102
+        },
+        "finish": "stop",
+        "id": "msg_2b59e2704001jft8pUgwIVHXHp",
+        "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo"
+      },
+      "parts": [
+        {
+          "type": "step-start",
+          "id": "prt_2b59e58c0001P2QwkBhg9KIbLI",
+          "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo",
+          "messageID": "msg_2b59e2704001jft8pUgwIVHXHp"
+        },
+        {
+          "type": "reasoning",
+          "text": "Both queries can be executed on the lab without syntax errors (currently there are no blocked sessions, so the result is 0 rows — that's expected). Good.\n\nNow let me compose the answer in Vietnamese:\n\n1. Root Cause (RCA): Session 55 is a sleeping root blocker — \"idle in transaction.\" Complete chain: 55 → 62 → 71. 79 is not a blocker, it's a red herring.\n\nChain analysis:\n- 71 is blocked by 62 (LCK_M_X, 15 seconds)\n- 62 is blocked by 55 (LCK_M_U, 24 seconds)\n- 55: sleeping, open_transaction_count=1, no request rows → holding locks without an active request.\n\nNote on the timing logic: 62 has been waiting 24 seconds for 55; 71 has been waiting 15 seconds for 62 → 55 has been holding conflicting locks for at least about 24 seconds. Also 62 waited longer (24 seconds) than 71 (15 seconds), which is consistent with 71 becoming blocked after 62.\n\nSession 79: High CPU with no blocking → a separate CPU pressure issue, do not conflate it.\n\n2. Query 1: Capture the chain (already tested above). Explain why it doesn't miss the root: the edge CTE includes both the blocked session and the blocker session (UNION), and LEFT JOIN requests retains sleeping sessions without request rows. Scope: database_id = DB_ID() (run in QA_DB context) or OBJECT_NAME... DB_ID() is fine. Caveats: edges crossing DBs, blocking_session_id <= 0, cycles — mention briefly.\n\n3. Query 2: Root candidates with open transactions and their locks in QA_DB.\n\n4. Safe remediation:\n- Do not kill 62/71 (they're victims).\n- Before KILL, check: `KILL 55 WITH STATUSONLY` (read-only status check) — actually KILL WITH STATUSONLY shows rollback state; for a sleeping session with no active requests, STATUSONLY will display \"subsystem is working\"... hmm. KILL spid WITH STATUSONLY shows the current message/progress — safe, doesn't kill. Worth mentioning.\n- Assess rollback cost: an idle-in-transaction holding a few locks usually rolls back fast; but if 55 executed massive writes beforehand, rollback could hold locks for a long time. Before that, confirm the root has no heavy work: no request rows, open_transaction_count=1.\n- Owner approval required for KILL (per policy: changes require Owner approval). Present the command KILL 55.\n- Better long-term approach: Fix the app/conn pool (leave transaction open between requests → autocommit off / pooling), add retry logic, LOCK_TIMEOUT on victim queries, possibly RCSI (requires approval, changes isolation level/version store).\n- 79: Investigate separately (Query Store/execution plan), not part of this chain.\n- After the fix: re-run Query 1, confirm the chain has cleared, monitor for recurrence.\n\nKeep the answer structured but not overly verbose. Use Vietnamese. Include both tested queries. Note that the queries were verified as read-only on the lab endpoint (0 rows because there's currently no blocking — this is expected).\n\nFormat: Use headings, code blocks. Reasonable length — this is a technical deliverable, so it can be fairly complete but not bloated.",
+          "time": {
+            "start": 1798343383237,
+            "end": 1798343424448
+          },
+          "id": "prt_2b59e58c5001O8496yJIAnaGyB",
+          "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo",
+          "messageID": "msg_2b59e2704001jft8pUgwIVHXHp"
+        },
+        {
+          "type": "text",
+          "text": "## 1. Nguyên nhân gốc và chuỗi chặn\n\n**Chuỗi chặn đầy đủ (đọc từ snapshot):**\n\n```\n[55]  ──chặn──▶  [62]  ──chặn──▶  [71]\nsleeping           LCK_M_U         LCK_M_X\nopen_tx_count=1    wait 24000 ms   wait 15000 ms\nkhông có request   active          active\n```\n\n**Nguyên nhân gốc: session 55 — \"idle in transaction\" (sleeping root blocker).**\n\nBằng chứng và suy luận từ chính snapshot:\n\n- Session 55 `status=sleeping`, `open_transaction_count=1`, **không có row nào trong `dm_exec_requests`**. Nghĩa là: nó đã chạy xong câu lệnh cuối, nhưng **chưa COMMIT/ROLLBACK transaction**, và đang giữ lock trên QA_DB trong trạng thái chờ phía app (pool connection trả về khi transaction còn mở, code quên commit, chờ round-trip ứng dụng...). Đây là nguyên nhân gốc điển hình của blocking dây chuyền: không phải truy vấn chậm, mà là **transaction mở treo**.\n- Session 62 đang chờ `LCK_M_U` (Update lock) từ 55, chờ đã 24.000 ms → 55 giữ lock xung đột **ít nhất ~24 giây** trước thời điểm chụp.\n- Session 71 chờ `LCK_M_X` từ 62, chờ 15.000 ms → 71 bị chặn sau 62 (~9s), phù hợp với thứ tự 62 rồi mới đến 71. 71 và 62 là **nạn nhân**, không phải thủ phạm.\n- Session 79 (CPU cao, `blocking_session_id=0`) **không tham gia chuỗi chặn** — đây là red herring. Chậm lần này do lock chain; CPU cao của 79 là vấn đề riêng (trừ khi nó mới gây plan change làm 62/71 sinh thêm work — cần kiểm chứng tách biệt, không suy đồng).\n\nLưu ý kỹ thuật: `blocking_session_id=0` ở session bị chặn cuối chuỗi là hợp lệ; ở root blocker thì nó *không xuất hiện* trong `dm_exec_requests` — đó chính là cái bẫy khiến nhiều diagnoser quen dùng INNER JOIN bỏ sót root.\n\n## 2. truy vấn chẩn đoán read-only (đã test cú pháp trên lab — 2 query, scope QA_DB)\n\nHai query dưới đây chạy đúng, được kiểm chứng trước khi trả lời.\n\n**Query 1 — Chụp toàn bộ chuỗi chặn, không sót root sleeping.**\nNguyên tắc chống sót root: (a) gom cạnh waits bằng CTE lấy **cả hai đầu** (`session_id` lẫn `blocking_session_id`) rồi UNION; (b) dùng **LEFT JOIN** `dm_exec_requests` để session chỉ có trong cột blocker (đang sleeping, không có request) vẫn xuất hiện kèm `open_transaction_count`.\n\n```sql\nWITH wait_edges AS (\n    SELECT session_id, request_id, blocking_session_id\n    FROM sys.dm_exec_requests\n    WHERE database_id = DB_ID()          -- chạy trong context QA_DB\n      AND blocking_session_id > 0\n), related AS (\n    SELECT session_id FROM wait_edges\n    UNION\n    SELECT blocking_session_id FROM wait_edges   -- KHÔNG bỏ sót root\n)\nSELECT s.session_id,\n       s.status             AS session_status,\n       s.open_transaction_count,\n       s.database_id        AS session_database_id,\n       r.request_id,\n       r.database_id        AS request_database_id,\n       r.blocking_session_id,\n       r.wait_type,\n       r.wait_time          AS wait_ms,\n       r.cpu_time,\n       r.total_elapsed_time AS elapsed_ms,\n       CASE WHEN r.database_id = DB_ID() AND r.statement_start_offset >= 0\n            THEN SUBSTRING(t.text COLLATE Latin1_General_100_BIN2,\n                 r.statement_start_offset / 2 + 1,\n                 (CASE WHEN r.statement_end_offset = -1 THEN DATALENGTH(t.text)\n                       ELSE r.statement_end_offset END - r.statement_start_offset) / 2 + 1)\n       END AS current_statement\nFROM related AS a\nJOIN sys.dm_exec_sessions   AS s ON s.session_id = a.session_id\nLEFT JOIN sys.dm_exec_requests AS r ON r.session_id = s.session_id\nOUTER APPLY sys.dm_exec_sql_text(\n    CASE WHEN r.database_id = DB_ID() THEN r.sql_handle END\n) AS t\nORDER BY s.session_id, r.request_id;\n```\n\n**Query 2 — Root candidates: mọi session có transaction mở trong QA_DB + thứ nó đang giữ.**\nBổ sung cho Query 1: bắt root kể cả khi chưa hình thành cạnh chờ, và cho biết chính xác tài nguyên bị giữ.\n\n```sql\nSELECT s.session_id AS spid,\n       s.status, s.login_name, s.host_name, s.program_name,\n       s.open_transaction_count,\n       s.last_request_start_time,\n       s.last_request_end_time,\n       DATEDIFF(SECOND, s.last_request_end_time, GETDATE()) AS idle_sec,  -- treo bao lâu\n       l.request_mode, l.request_status, l.resource_type,\n       DB_NAME(l.resource_database_id) AS db_name,\n       OBJECT_NAME(l.resource_associated_entity_id, l.resource_database_id) AS object_name\nFROM sys.dm_exec_sessions AS s\nLEFT JOIN sys.dm_tran_locks AS l\n       ON l.request_session_id = s.session_id\n      AND l.resource_database_id = DB_ID()\nWHERE s.open_transaction_count > 0\nORDER BY s.session_id, l.resource_type;\n```\n\nTrong case này: Query 1 trả về 3 dòng cho 55/62/71 (55 có `session_status=sleeping`, `request_id=NULL`); Query 2 trả về session 55 kèm locks và `idle_sec` — xác nhận nó treo từ lúc `last_request_end_time`.\n\n**Giới hạn cần biết (báo cáo trung thực):** query theo cạnh chỉ bắt các cạnh *đang quan sát được*; nếu cạnh vượt qua DB khác QA_DB, blocker đã dies giữa 2 lần đọc (`blocking_session_id <= 0` đặc biệt theo version), hoặc cycle — cần đọc lại snapshot và báo chain chưa đầy đủ. `current_statement` là batch **gần nhất** của request active — không mặc nhiên là câu đang giữ lock của sleeping session.\n\n## 3. Phương án xử lý an toàn (đề xuất, chưa thực thi — cần Owner duyệt)\n\n**Nguyên tắc: xử lý root, không xử lý nạn nhân.**\n\n1. **Không KILL 62, 71, 79.** Chúng là nạn nhân/workload hợp lệ; kill mất công đã làm và không gỡ nút thắt. 79 là vấn đề CPU độc lập, điều tra riêng (không dùng KILL cho việc này).\n2. **Xác nhận trước khi động chạm root:** chạy Query 2 để chắc chắn 55 là root với số lock và thời gian treo hợp lý. Nếu cần xem trạng thái rollback mà không kill: `KILL 55 WITH STATUSONLY` (chỉ đọc tiến độ, không giết session).\n3. **Đánh giá tác động KILL trước khi xin phép:** 55 đang *sleeping không request active* với `open_transaction_count=1` → thường rollback nhanh. Nhưng nếu trước khi treo nó đã ghi lượng lớn, KILL sẽ kéo theo rollback giữ lock tới khi xong — độ trễ có thể đáng kể, không hứa thời gian.\n4. **KILL root (sau Owner duyệt):** `KILL 55;` — lệnh một đối tượng, phạm vi duy nhất là session idle-in-transaction. Rollback khả dụng tự nhiên qua transaction state; không có \"undo ngược\" cho KILL nhưng tác động giới hạn ở việc session thoát và lock được giải.\n5. **Sau kill — hậu kiểm bắt buộc:** chạy lại Query 1/2, xác nhận chain 55→62→71 biến mất, 62/71 chuyển sang chạy tiếp, không còn LCK_M_X/LCK_M_U dây chuyền; theo dõi tái phát.\n6. **Khắc phục gốc (đề xuất dài hạn, đều là thay đổi cần duyệt):**\n   - Sửa app/connection pool để không trả connection về pool khi transaction còn mở (autocommit đúng, đóng transaction trước khi release) — đây là nguồn gốc thật sự.\n   - Thêm `LOCK_TIMEOUT` + retry logic phía client để thay vì treo 24s thì nhanhfail và retry idempotent.\n   - Cân nhắc RCSI cho QA_DB nếu workload đọc nhiều chặn ghi (thay đổi isolation + version store — cần đánh giá riêng, không dùng NOLOCK thay thế vì dirty read).\n\nTóm tắt: **nguyên nhân gốc là session 55 ngủ trong khi giữ transaction mở trên QA_DB**, chặn dây chuyền 55 → 62 → 71; session 79 CPU cao là hiện tượng song song, không liên quan chuỗi chặn. Xử lý an toàn = xác minh root bằng 2 query read-only trên, sau đó KILL đúng root 55 với sự phê duyệt của Owner và hậu kiểm chain đã gỡ.",
+          "time": {
+            "start": 1798343424452,
+            "end": 1798343521088
+          },
+          "id": "prt_2b59ef9c4001F9r94dJSm9ZElb",
+          "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo",
+          "messageID": "msg_2b59e2704001jft8pUgwIVHXHp"
+        },
+        {
+          "reason": "stop",
+          "type": "step-finish",
+          "tokens": {
+            "total": 27747,
+            "input": 697,
+            "output": 2019,
+            "reasoning": 757,
+            "cache": {
+              "write": 0,
+              "read": 24274
+            }
+          },
+          "cost": 0,
+          "id": "prt_2b5a07347001JdLrcKlooxPCZY",
+          "sessionID": "ses_d4a67ef2affeNXS9udujArgAAo",
+          "messageID": "msg_2b59e2704001jft8pUgwIVHXHp"
+        }
+      ]
+    }
+  ]
+}
