@@ -257,6 +257,76 @@ class TestNativePermissionsAndMetadata(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_evaluation_workspace_provisioning_parity_and_isolation(self) -> None:
+        import hashlib
+        from runtime.knowledge_sync import materialize_knowledge, provision_evaluation_workspace
+
+        repo_root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            data_dir = root / "data"
+            portal_ws = data_dir / "workspace" / "portal_live"
+            portal_ws.mkdir(parents=True, exist_ok=True)
+            (portal_ws / "opencode.json").write_text(
+                json.dumps(
+                    {
+                        "permission": {"db_read": "allow", "ssh_read": "allow", "bash": {"*": "ask"}},
+                        "agent": {"build": {"steps": 120, "permission": {"edit": {"scratch/*": "allow"}}}},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            m_res = materialize_knowledge(repo_root=repo_root, target_data_dir=data_dir, target_workspace=portal_ws, dry_run=False)
+            self.assertTrue(m_res["ok"] and m_res["applied"])
+
+            # Seed an operational experience that MUST NOT leak into eval_ws
+            op_exp = data_dir / "harness_library" / "aiops" / "harnesses" / "op_secret_1" / "EXPERIENCE.md"
+            op_exp.parent.mkdir(parents=True, exist_ok=True)
+            op_exp.write_text("# Operational Secret Lesson\n", encoding="utf-8")
+            (data_dir / "harness_library" / "aiops" / "INDEX.md").write_text("- op_secret_1: Secret operational cue\n", encoding="utf-8")
+
+            eval_scope = self._rand("eval_p1")
+            eval_ws = data_dir / "workspace" / "eval_scopes" / eval_scope
+
+            # 1. Brand-new eval workspace provisioning
+            res1 = provision_evaluation_workspace(data_dir, eval_scope, eval_ws=eval_ws, repo_root=repo_root)
+            web_server._sync_eval_workspace_opencode_config(eval_ws, portal_ws / "opencode.json")
+            self.assertTrue(res1["ok"])
+            self.assertEqual(res1["skills_count"], 22)
+            self.assertTrue((eval_ws / ".opencode" / "tools" / "db.ts").is_file())
+            self.assertTrue((eval_ws / ".opencode" / "tools" / "ssh.ts").is_file())
+            self.assertTrue((eval_ws / ".opencode" / "plugins" / "artifact-provenance-v3.ts").is_file())
+            for rel, expected_sha in (
+                (".opencode/tools/db.ts", hashlib.sha256((repo_root / "runtime" / "opencode_tools" / "db.ts").read_bytes()).hexdigest()),
+                (".opencode/tools/ssh.ts", hashlib.sha256((repo_root / "runtime" / "opencode_tools" / "ssh.ts").read_bytes()).hexdigest()),
+                (".opencode/plugins/artifact-provenance-v3.ts", hashlib.sha256((repo_root / "runtime" / "opencode_plugins" / "artifact-provenance.ts").read_bytes()).hexdigest()),
+            ):
+                self.assertEqual(res1["provisioned_hashes"][rel], expected_sha)
+            agents_txt = (eval_ws / "AGENTS.md").read_text(encoding="utf-8")
+            self.assertNotIn("op_secret_1", agents_txt)
+            self.assertFalse((eval_ws / "harnesses" / "op_secret_1").exists())
+
+            # 2. Resumed eval workspace preserves custom ordered permission untouched & is idempotent
+            custom_perm = {"edit": {"scratch/*": "deny", "scratch/ok.txt": "allow"}}
+            custom_agent_perm = {"bash": {"*": "deny"}}
+            (eval_ws / "opencode.json").write_text(
+                json.dumps({"permission": custom_perm, "agent": {"build": {"prompt": "old", "permission": custom_agent_perm}}}),
+                encoding="utf-8",
+            )
+            res2 = provision_evaluation_workspace(data_dir, eval_scope, eval_ws=eval_ws, repo_root=repo_root)
+            web_server._sync_eval_workspace_opencode_config(eval_ws, portal_ws / "opencode.json")
+            self.assertTrue(res2["ok"])
+            self.assertEqual(res2["skills_count"], 22)
+            synced_cfg = json.loads((eval_ws / "opencode.json").read_text(encoding="utf-8"))
+            self.assertEqual(list(synced_cfg["permission"]["edit"].items()), [("scratch/*", "deny"), ("scratch/ok.txt", "allow")])
+            self.assertEqual(synced_cfg["agent"]["build"]["permission"], custom_agent_perm)
+
+            # 3. Missing approved asset fails closed before inference (never silently falls back)
+            bad_repo = root / "bad_repo"
+            bad_repo.mkdir()
+            with self.assertRaises(RuntimeError):
+                provision_evaluation_workspace(data_dir, self._rand("eval_fail"), repo_root=bad_repo)
+
 
 if __name__ == "__main__":
     unittest.main()

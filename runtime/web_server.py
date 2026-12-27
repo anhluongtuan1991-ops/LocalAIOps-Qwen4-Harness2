@@ -1587,38 +1587,25 @@ class Handler(BaseHTTPRequestHandler):
                 target_dir: str | None = None
                 qs_dict = urllib.parse.parse_qs(parsed.query)
                 if raw_prov in ("evaluation", "evaluation/test", "test"):
-                    from runtime.knowledge_sync import validate_evaluation_scope, refresh_portal_agents_pointers
+                    from runtime.knowledge_sync import provision_evaluation_workspace, validate_evaluation_scope
                     eff_eval = validate_evaluation_scope(hdr_eval)
                     if not eff_eval:
                         self._send_json(400, {"ok": False, "error_code": "INVALID_EVALUATION_SCOPE", "error": "X-AIOPS-Evaluation-Scope is required and must be a safe identifier"})
                         return
                     raw_prov = "evaluation"
                     eval_ws = DEFAULT_DATA_DIR / "workspace" / "eval_scopes" / eff_eval
-                    h_dir = DEFAULT_DATA_DIR / "harness_active"
-                    if h_dir.is_dir():
-                        import shutil as _sh
-                        eval_ws.mkdir(parents=True, exist_ok=True)
-                        _sh.copytree(h_dir, eval_ws, dirs_exist_ok=True)
-                    else:
-                        eval_ws.mkdir(parents=True, exist_ok=True)
+                    try:
+                        provision_evaluation_workspace(
+                            DEFAULT_DATA_DIR,
+                            eff_eval,
+                            eval_ws=eval_ws,
+                            auto_learning_store=AUTO_LEARNING_STORE,
+                        )
+                    except Exception as exc:
+                        self._send_json(500, {"ok": False, "error_code": "EVAL_PROVISION_FAILED", "error": str(exc)})
+                        return
                     portal_oc_cfg = DEFAULT_DATA_DIR / "workspace" / "portal_live" / "opencode.json"
                     _sync_eval_workspace_opencode_config(eval_ws, portal_oc_cfg)
-                    if not (eval_ws / "AGENTS.md").is_file():
-                        portal_agents = DEFAULT_DATA_DIR / "workspace" / "portal_live" / "AGENTS.md"
-                        (eval_ws / "AGENTS.md").write_text(
-                            portal_agents.read_text(encoding="utf-8", errors="replace") if portal_agents.is_file() else "# Eval Workspace\n",
-                            encoding="utf-8",
-                        )
-                    ref_res = refresh_portal_agents_pointers(
-                        DEFAULT_DATA_DIR,
-                        workspace_dir=eval_ws,
-                        auto_learning_store=AUTO_LEARNING_STORE,
-                        scope="evaluation",
-                        evaluation_scope=eff_eval,
-                    )
-                    if not ref_res.get("ok"):
-                        self._send_json(500, {"ok": False, "error_code": "EVAL_CONTEXT_REFRESH_FAILED", "error": ref_res.get("error") or "Failed to refresh evaluation AGENTS.md"})
-                        return
                     target_dir = str(eval_ws)
                     supplied_dir = str((qs_dict.get("directory") or [""])[0]).strip()
                     if supplied_dir and Path(supplied_dir).resolve() != Path(target_dir).resolve():
@@ -2042,26 +2029,18 @@ class Handler(BaseHTTPRequestHandler):
 
                         eff_staging_dir: Path | None = h_dir
                         if ses_prov == "evaluation" and ses_eval:
-                            import shutil as _sh
                             from runtime.harness_adapter import build_opencode_agents_md
-                            from runtime.knowledge_sync import merge_managed_agents_md
-                            ws.mkdir(parents=True, exist_ok=True)
-                            _sh.copytree(h_dir, ws, dirs_exist_ok=True)
-                            for folder in ("skills", "plugin", "sub_agents"):
-                                src_sub = h_dir / folder
-                                if src_sub.is_dir():
-                                    dst_sub = ws / ".opencode" / folder
-                                    dst_sub.parent.mkdir(parents=True, exist_ok=True)
-                                    _sh.copytree(src_sub, dst_sub, dirs_exist_ok=True)
+                            from runtime.knowledge_sync import provision_evaluation_workspace
                             base_agents = build_opencode_agents_md(h_dir, inventory=INVENTORY) or ""
-                            scoped_agents = merge_managed_agents_md(
-                                base_agents,
+                            provision_evaluation_workspace(
                                 DEFAULT_DATA_DIR,
+                                ses_eval,
+                                eval_ws=ws,
                                 auto_learning_store=AUTO_LEARNING_STORE,
-                                scope="evaluation",
-                                evaluation_scope=ses_eval,
+                                fallback_agents_text=base_agents,
                             )
-                            (ws / "AGENTS.md").write_text(scoped_agents, encoding="utf-8")
+                            portal_oc_cfg = DEFAULT_DATA_DIR / "workspace" / "portal_live" / "opencode.json"
+                            _sync_eval_workspace_opencode_config(ws, portal_oc_cfg)
                             eff_staging_dir = None
 
                         def _on_oc_event(ev: dict[str, Any]) -> None:

@@ -2146,6 +2146,103 @@ def compute_harness_integrity(
     }
 
 
+def provision_evaluation_workspace(
+    data_dir: Path,
+    evaluation_scope: str,
+    *,
+    eval_ws: Path | None = None,
+    repo_root: Path | None = None,
+    auto_learning_store: Any = None,
+    fallback_agents_text: str = "",
+) -> dict[str, Any]:
+    """Provision an isolated evaluation workspace with 22 Skills+REFERENCE, memory/references, approved tools/plugin, and scoped AGENTS.md."""
+    eff_eval = validate_evaluation_scope(evaluation_scope)
+    if not eff_eval:
+        raise ValueError(f"INVALID_EVALUATION_SCOPE: {evaluation_scope!r}")
+
+    ws = eval_ws or (data_dir / "workspace" / "eval_scopes" / eff_eval)
+    ws.mkdir(parents=True, exist_ok=True)
+    h_dir = data_dir / "harness_active"
+    r_root = repo_root or Path(__file__).resolve().parent.parent
+
+    # 1. Sync approved knowledge folders from harness_active (never copying operational Experience/candidates)
+    if h_dir.is_dir():
+        for folder in ("skills", "memory", "references", "scripts"):
+            src_f = h_dir / folder
+            if src_f.is_dir():
+                shutil.copytree(src_f, ws / folder, dirs_exist_ok=True)
+        src_skills = h_dir / "skills"
+        if src_skills.is_dir():
+            oc_skills = ws / ".opencode" / "skills"
+            oc_skills.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(src_skills, oc_skills, dirs_exist_ok=True)
+
+    # 2. Provision ONLY approved canonical OpenCode tools & provenance plugin from repo runtime
+    approved_assets = (
+        (r_root / "runtime" / "opencode_tools" / "db.ts", ws / ".opencode" / "tools" / "db.ts"),
+        (r_root / "runtime" / "opencode_tools" / "ssh.ts", ws / ".opencode" / "tools" / "ssh.ts"),
+        (r_root / "runtime" / "opencode_plugins" / "artifact-provenance.ts", ws / ".opencode" / "plugins" / "artifact-provenance-v3.ts"),
+    )
+    provisioned_hashes: dict[str, str] = {}
+    for src_p, dst_p in approved_assets:
+        if not src_p.is_file():
+            raise RuntimeError(f"MISSING_APPROVED_EVAL_ASSET: {src_p}")
+        src_bytes = src_p.read_bytes()
+        src_sha = hashlib.sha256(src_bytes).hexdigest()
+        dst_p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dst_p.with_name(f".{dst_p.name}.tmp.{os.getpid()}")
+        tmp.write_bytes(src_bytes)
+        tmp.replace(dst_p)
+        dst_sha = hashlib.sha256(dst_p.read_bytes()).hexdigest()
+        if dst_sha != src_sha:
+            raise RuntimeError(f"EVAL_ASSET_HASH_MISMATCH: {dst_p}")
+        provisioned_hashes[str(dst_p.relative_to(ws)).replace("\\", "/")] = dst_sha
+
+    # 3. Reuse approved @opencode-ai/plugin dependency from portal_live/.opencode without cloning node_modules
+    portal_oc = data_dir / "workspace" / "portal_live" / ".opencode"
+    if (portal_oc / "package.json").is_file():
+        (ws / ".opencode").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(portal_oc / "package.json", ws / ".opencode" / "package.json")
+    portal_nm = portal_oc / "node_modules"
+    eval_nm = ws / ".opencode" / "node_modules"
+    if portal_nm.is_dir() and not eval_nm.exists() and not eval_nm.is_symlink():
+        try:
+            os.symlink(portal_nm, eval_nm, target_is_directory=True)
+        except OSError:
+            pass
+
+    # 4. Ensure AGENTS.md exists and refresh evaluation-scoped pointers (no operational Experience)
+    agents_p = ws / "AGENTS.md"
+    if not agents_p.is_file():
+        if fallback_agents_text:
+            agents_p.write_text(fallback_agents_text, encoding="utf-8")
+        else:
+            portal_agents = data_dir / "workspace" / "portal_live" / "AGENTS.md"
+            agents_p.write_text(
+                portal_agents.read_text(encoding="utf-8", errors="replace") if portal_agents.is_file() else "# Eval Workspace\n",
+                encoding="utf-8",
+            )
+    ref_res = refresh_portal_agents_pointers(
+        data_dir,
+        workspace_dir=ws,
+        auto_learning_store=auto_learning_store,
+        scope="evaluation",
+        evaluation_scope=eff_eval,
+    )
+    if not ref_res.get("ok"):
+        raise RuntimeError(ref_res.get("error") or "EVAL_CONTEXT_REFRESH_FAILED")
+
+    skills_cnt = len(list_skills_in_dir(ws / ".opencode" / "skills", rel_prefix=".opencode/skills"))
+    return {
+        "ok": True,
+        "evaluation_scope": eff_eval,
+        "workspace": str(ws),
+        "skills_count": skills_cnt,
+        "provisioned_hashes": provisioned_hashes,
+        "agents_refresh": ref_res,
+    }
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Materialize K3 Native Knowledge (dry-run by default).")
     ap.add_argument("--repo-root", default=str(Path(__file__).resolve().parent.parent))
