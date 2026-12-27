@@ -51,7 +51,14 @@ const sessionProvenanceMap = new Map<
   string,
   { provenance_scope: string; evaluation_scope?: string }
 >()
-const hydratedScopeSessions = new Set<string>()
+const authoritativeSessionMap = new Map<
+  string,
+  {
+    provenance_scope: 'operational' | 'evaluation'
+    evaluation_scope?: string
+    directory: string
+  }
+>()
 const inflightHydrationMap = new Map<
   string,
   Promise<{
@@ -132,6 +139,33 @@ export function getSessionDirectory(
   return sessionId ? sessionDirectoryMap.get(sessionId) : undefined
 }
 
+export function getAuthoritativeSessionScope(
+  sessionId: string | undefined
+) {
+  return sessionId ? authoritativeSessionMap.get(sessionId) : undefined
+}
+
+function recordAuthoritativeSession(
+  sessionId: string,
+  meta: {
+    provenance_scope: 'operational' | 'evaluation'
+    evaluation_scope?: string
+    directory: string
+  }
+) {
+  authoritativeSessionMap.set(sessionId, meta)
+  updateSessionDirectories([
+    {
+      id: sessionId,
+      directory: meta.directory,
+      provenance_scope: meta.provenance_scope,
+      ...(meta.evaluation_scope
+        ? { evaluation_scope: meta.evaluation_scope }
+        : {}),
+    },
+  ])
+}
+
 export function setSessionRoutingMetadata(
   sessionId: string,
   meta: {
@@ -140,13 +174,28 @@ export function setSessionRoutingMetadata(
     evaluation_scope?: string
   }
 ) {
-  updateSessionDirectories([{ id: sessionId, ...meta }])
+  if (
+    (meta.provenance_scope === 'operational' ||
+      meta.provenance_scope === 'evaluation') &&
+    typeof meta.directory === 'string' &&
+    meta.directory.trim()
+  ) {
+    recordAuthoritativeSession(sessionId, {
+      provenance_scope: meta.provenance_scope,
+      ...(meta.evaluation_scope
+        ? { evaluation_scope: meta.evaluation_scope }
+        : {}),
+      directory: meta.directory.trim(),
+    })
+  } else {
+    updateSessionDirectories([{ id: sessionId, ...meta }])
+  }
 }
 
 export function resetSessionClientCachesForTest() {
   sessionDirectoryMap.clear()
   sessionProvenanceMap.clear()
-  hydratedScopeSessions.clear()
+  authoritativeSessionMap.clear()
   inflightHydrationMap.clear()
   interactionSessionMap.clear()
 }
@@ -158,17 +207,13 @@ export async function ensureSessionScopeHydrated(sessionId: string): Promise<{
   directory?: string
 }> {
   if (!sessionId) return { ok: false }
-  if (
-    hydratedScopeSessions.has(sessionId) &&
-    sessionProvenanceMap.has(sessionId) &&
-    sessionDirectoryMap.has(sessionId)
-  ) {
-    const prov = sessionProvenanceMap.get(sessionId)
+  const cachedAuth = authoritativeSessionMap.get(sessionId)
+  if (cachedAuth) {
     return {
       ok: true,
-      provenance_scope: prov?.provenance_scope,
-      evaluation_scope: prov?.evaluation_scope,
-      directory: sessionDirectoryMap.get(sessionId),
+      provenance_scope: cachedAuth.provenance_scope,
+      evaluation_scope: cachedAuth.evaluation_scope,
+      directory: cachedAuth.directory,
     }
   }
   const existingPromise = inflightHydrationMap.get(sessionId)
@@ -181,6 +226,7 @@ export async function ensureSessionScopeHydrated(sessionId: string): Promise<{
         { headers: { Accept: 'application/json' } }
       )
       if (!res.ok) {
+        authoritativeSessionMap.delete(sessionId)
         return { ok: false }
       }
       const data = (await res.json()) as {
@@ -190,28 +236,45 @@ export async function ensureSessionScopeHydrated(sessionId: string): Promise<{
         evaluation_scope?: unknown
         directory?: unknown
       }
+      if (data.ok !== true) {
+        authoritativeSessionMap.delete(sessionId)
+        return { ok: false }
+      }
+      if (
+        typeof data.session_id === 'string' &&
+        data.session_id !== sessionId
+      ) {
+        authoritativeSessionMap.delete(sessionId)
+        return { ok: false }
+      }
+
       const prov =
         typeof data.provenance_scope === 'string'
           ? data.provenance_scope
           : undefined
       const evScope =
-        typeof data.evaluation_scope === 'string'
-          ? data.evaluation_scope
+        typeof data.evaluation_scope === 'string' && data.evaluation_scope.trim()
+          ? data.evaluation_scope.trim()
           : undefined
       const dir =
         typeof data.directory === 'string' && data.directory.trim()
           ? data.directory.trim()
           : undefined
-      if (prov || dir) {
-        updateSessionDirectories([
-          {
-            id: sessionId,
-            ...(dir ? { directory: dir } : {}),
-            ...(prov ? { provenance_scope: prov } : {}),
-            ...(evScope ? { evaluation_scope: evScope } : {}),
-          },
-        ])
-        hydratedScopeSessions.add(sessionId)
+
+      const isValidOperational =
+        prov === 'operational' && Boolean(dir)
+      const isValidEvaluation =
+        prov === 'evaluation' &&
+        Boolean(dir) &&
+        Boolean(evScope) &&
+        (!OPENCODE_DIRECTORY || dir !== OPENCODE_DIRECTORY)
+
+      if (isValidOperational || isValidEvaluation) {
+        recordAuthoritativeSession(sessionId, {
+          provenance_scope: prov as 'operational' | 'evaluation',
+          ...(evScope ? { evaluation_scope: evScope } : {}),
+          directory: dir as string,
+        })
         return {
           ok: true,
           provenance_scope: prov,
@@ -219,8 +282,25 @@ export async function ensureSessionScopeHydrated(sessionId: string): Promise<{
           directory: dir,
         }
       }
-      return { ok: false }
+
+      // Unknown / null directory / mismatched scope: do NOT trust cached listing directory
+      authoritativeSessionMap.delete(sessionId)
+      if (prov) {
+        updateSessionDirectories([
+          {
+            id: sessionId,
+            provenance_scope: prov,
+            ...(evScope ? { evaluation_scope: evScope } : {}),
+          },
+        ])
+      }
+      return {
+        ok: false,
+        provenance_scope: prov,
+        evaluation_scope: evScope,
+      }
     } catch {
+      authoritativeSessionMap.delete(sessionId)
       return { ok: false }
     } finally {
       inflightHydrationMap.delete(sessionId)
@@ -331,8 +411,11 @@ export const liveFetchWithDirectory: typeof fetch = async (input, init) => {
           { status: 403, headers: { 'Content-Type': 'application/json' } }
         )
       }
-      hydratedScopeSessions.add(created.id as string)
-      updateSessionDirectories([created])
+      recordAuthoritativeSession(created.id as string, {
+        provenance_scope: 'evaluation',
+        evaluation_scope: expectedEvalScope,
+        directory: (created.directory as string).trim(),
+      })
     } catch {
       return new Response(
         JSON.stringify({
@@ -357,23 +440,34 @@ export const liveFetchWithDirectory: typeof fetch = async (input, init) => {
     (interactionMatch?.[1]
       ? interactionSessionMap.get(interactionMatch[1])
       : undefined)
-  if (
-    resolvedSid &&
-    (!getSessionDirectory(resolvedSid) || !getSessionProvenanceScope(resolvedSid))
-  ) {
+  if (resolvedSid && !authoritativeSessionMap.has(resolvedSid)) {
     await ensureSessionScopeHydrated(resolvedSid)
   }
-  const sessionKnownDir = resolvedSid
-    ? getSessionDirectory(resolvedSid)
+  const authScope = resolvedSid
+    ? authoritativeSessionMap.get(resolvedSid)
     : undefined
-  const sessionKnownProv = resolvedSid
-    ? getSessionProvenanceScope(resolvedSid)
-    : undefined
+  const sessionKnownDir =
+    authScope?.directory ??
+    (resolvedSid ? getSessionDirectory(resolvedSid) : undefined)
+
+  // Strictly block ALL mutations/inference on any session without Core-verified authoritative scope
+  if (resolvedSid && req.method !== 'GET' && !authScope) {
+    return new Response(
+      JSON.stringify({
+        ok: false,
+        error: 'session_scope_unresolved',
+        detail:
+          'Chưa xác minh được scope/directory hợp lệ của phiên từ Core; chặn thao tác mutation/inference (lịch sử vẫn đọc được).',
+      }),
+      { status: 403, headers: { 'Content-Type': 'application/json' } }
+    )
+  }
 
   if (
     resolvedSid &&
-    sessionKnownProv?.provenance_scope === 'evaluation' &&
-    (!sessionKnownDir || (OPENCODE_DIRECTORY && sessionKnownDir === OPENCODE_DIRECTORY))
+    authScope?.provenance_scope === 'evaluation' &&
+    (!authScope.directory ||
+      (OPENCODE_DIRECTORY && authScope.directory === OPENCODE_DIRECTORY))
   ) {
     return new Response(
       JSON.stringify({
@@ -386,24 +480,7 @@ export const liveFetchWithDirectory: typeof fetch = async (input, init) => {
     )
   }
 
-  if (
-    resolvedSid &&
-    req.method !== 'GET' &&
-    !sessionKnownDir &&
-    (!sessionKnownProv || sessionKnownProv.provenance_scope === 'unknown')
-  ) {
-    return new Response(
-      JSON.stringify({
-        ok: false,
-        error: 'session_scope_unresolved',
-        detail:
-          'Chưa xác minh được scope/directory của phiên từ Core; chặn thao tác mutation/inference.',
-      }),
-      { status: 403, headers: { 'Content-Type': 'application/json' } }
-    )
-  }
-
-  const targetDirectory = sessionKnownDir || OPENCODE_DIRECTORY
+  const targetDirectory = authScope?.directory ?? sessionKnownDir ?? OPENCODE_DIRECTORY
 
   if (targetDirectory) {
     if (sessionKnownDir || !url.searchParams.has('directory')) {

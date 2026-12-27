@@ -445,6 +445,103 @@ describe('U01–U03 V5 Web UI Integration & Stability Remediation', () => {
     expect(unkRes.response.status).toBe(403)
   })
 
+  it('R3.1: cached directory from GET /experimental/session does NOT bypass Core unknown (200) or 404 guard on mutation, keeps history readable, and avoids redundant GETs when operational is verified', async () => {
+    const sdk = createOpencodeClient({
+      baseUrl: '/api/opencode',
+      directory: '/data/aiops-qwen4/workspace/portal_live',
+      fetch: liveFetchWithDirectory,
+    })
+
+    let upstreamMutationCalls = 0
+    let opScopeGetCount = 0
+
+    vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
+      const req = new Request(input, init)
+      if (req.url.includes('/experimental/session')) {
+        return new Response(
+          JSON.stringify([
+            { id: 'ses_old', directory: '/data/aiops-qwen4/workspace/portal_live' },
+            { id: 'ses_404', directory: '/data/aiops-qwen4/workspace/portal_live' },
+            { id: 'ses_op_ok', directory: '/data/aiops-qwen4/workspace/portal_live' },
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      if (req.url.includes('/api/learning/session-scopes/ses_old')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            session_id: 'ses_old',
+            provenance_scope: 'unknown',
+            evaluation_scope: null,
+            directory: null,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      if (req.url.includes('/api/learning/session-scopes/ses_404')) {
+        return new Response(
+          JSON.stringify({ ok: false, error: 'not_found' }),
+          { status: 404, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      if (req.url.includes('/api/learning/session-scopes/ses_op_ok')) {
+        opScopeGetCount += 1
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            session_id: 'ses_op_ok',
+            provenance_scope: 'operational',
+            evaluation_scope: null,
+            directory: '/data/aiops-qwen4/workspace/portal_live',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      if (req.method !== 'GET') {
+        upstreamMutationCalls += 1
+      }
+      return new Response(JSON.stringify([]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+
+    // 1. Native list caches directory=/portal_live for ses_old & ses_404
+    await sdk.experimental.session.list()
+
+    // 2. ses_old returns 200 unknown -> prompt_async MUST be blocked 403, 0 upstream mutations
+    const oldPrompt = await sdk.session.promptAsync({
+      sessionID: 'ses_old',
+      parts: [{ type: 'text', text: 'Should be blocked' }],
+    })
+    expect(oldPrompt.response.status).toBe(403)
+    expect(upstreamMutationCalls).toBe(0)
+
+    // 3. ses_404 returns 404 -> prompt_async MUST be blocked 403, 0 upstream mutations
+    const notFoundPrompt = await sdk.session.promptAsync({
+      sessionID: 'ses_404',
+      parts: [{ type: 'text', text: 'Should be blocked' }],
+    })
+    expect(notFoundPrompt.response.status).toBe(403)
+    expect(upstreamMutationCalls).toBe(0)
+
+    // 4. Read-only history GET for ses_old remains readable (200)
+    const oldHistory = await sdk.session.messages({ sessionID: 'ses_old' })
+    expect(oldHistory.response.status).toBe(200)
+
+    // 5. Verified operational session succeeds and caches authoritative scope (1 GET only)
+    const opPrompt = await sdk.session.promptAsync({
+      sessionID: 'ses_op_ok',
+      parts: [{ type: 'text', text: 'Alo' }],
+    })
+    expect(opPrompt.response.status).toBe(200)
+    const opAbort = await sdk.session.abort({ sessionID: 'ses_op_ok' })
+    expect(opAbort.response.status).toBe(200)
+    expect(opScopeGetCount).toBe(1)
+    expect(upstreamMutationCalls).toBe(2)
+  })
+
   it('F02 mounted: artifact sync holds unknown scope, fails on 403 without fake ACK, retries and invalidates query on 200 ACK', async () => {
     const qc = new QueryClient()
     const invalidateSpy = vi.spyOn(qc, 'invalidateQueries')

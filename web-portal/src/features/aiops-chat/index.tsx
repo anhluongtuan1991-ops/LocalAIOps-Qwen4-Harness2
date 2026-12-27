@@ -43,8 +43,7 @@ import {
 import { fileLibraryApi } from '@/lib/file-library-api'
 import {
   ensureSessionScopeHydrated,
-  getSessionDirectory,
-  getSessionProvenanceScope,
+  getAuthoritativeSessionScope,
   IS_ROUND_A_MOCK,
   OPENCODE_DIRECTORY,
   opencodeClient,
@@ -1099,22 +1098,18 @@ export function AiopsChatPage() {
     }
     let cancelled = false
     void (async () => {
-      if (
-        !getSessionProvenanceScope(activeSessionId) ||
-        !getSessionDirectory(activeSessionId)
-      ) {
+      if (!getAuthoritativeSessionScope(activeSessionId)) {
         await ensureSessionScopeHydrated(activeSessionId)
       }
       if (cancelled) return
-      const prov = getSessionProvenanceScope(activeSessionId)
-      const dir = getSessionDirectory(activeSessionId)
+      const auth = getAuthoritativeSessionScope(activeSessionId)
       const res = await syncCompletedWriteArtifacts({
         sessionId: activeSessionId,
         artifacts: completedWriteArtifacts,
         state: writeSyncStateRef.current,
-        provenanceScope: prov?.provenance_scope,
-        evaluationScope: prov?.evaluation_scope,
-        sessionDirectory: dir,
+        provenanceScope: auth?.provenance_scope,
+        evaluationScope: auth?.evaluation_scope,
+        sessionDirectory: auth?.directory,
         defaultDirectory: OPENCODE_DIRECTORY,
         registerFn: (payload) => fileLibraryApi.registerArtifact(payload),
       })
