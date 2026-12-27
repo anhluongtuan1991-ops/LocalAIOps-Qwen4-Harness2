@@ -1,0 +1,1073 @@
+{
+  "task_code": "V5_T01_Architecture_Knowledge",
+  "title": "V5_T01_Architecture_Knowledge",
+  "session_id": "ses_d4a7e3fd9ffe5n37BwEGn4qmBA",
+  "evaluation_scope": "webui_same_origin_portal_live",
+  "evaluation_directory": "/data/aiops-qwen4/workspace/portal_live",
+  "raw_session_metadata": {
+    "id": "ses_d4a7e3fd9ffe5n37BwEGn4qmBA",
+    "slug": "crisp-knight",
+    "version": "local",
+    "projectID": "global",
+    "directory": "/data/aiops-qwen4/workspace/portal_live",
+    "title": "V5_T01_Architecture_Knowledge",
+    "time": {
+      "created": 1798341509158,
+      "updated": 1798341509158
+    }
+  },
+  "saved_at": "2026-12-27T10:31:02.188+07:00",
+  "ide_assistance_log": [
+    "Interactive Chrome Web UI user session; 0 hints."
+  ],
+  "session_learning_and_tool_summary": {
+    "experience_read_count": 0,
+    "experience_reads": [],
+    "catalog_shard_read_count": 0,
+    "catalog_shard_reads": [],
+    "script_artifact_read_count": 0,
+    "script_artifact_reads": [],
+    "research_artifact_read_count": 0,
+    "research_artifact_reads": [],
+    "skill_load_count": 0,
+    "skill_loads": [],
+    "web_research_call_count": 0,
+    "web_research_calls": [],
+    "remote_exec_call_count": 0,
+    "other_reads": [],
+    "total_tools": 2,
+    "tool_error_count": 1,
+    "tool_errors": [
+      {
+        "tool": "bash",
+        "status": "error",
+        "is_error": true,
+        "input": {
+          "command": "grep -n -A 12 \"on-marked-down shutdown-sessions\" /tmp/haproxy_conf.txt | head -60; echo ---; grep -n -A 12 \"state drain\" /tmp/haproxy_conf.txt | head -60",
+          "description": "Tra cứu ngữ nghĩa hai directive trong tài liệu chính thức"
+        },
+        "output_head": "",
+        "error": "The user rejected permission to use this specific tool call."
+      }
+    ],
+    "first_try_clean": false,
+    "unrequested_http_writes": [],
+    "tool_sequence": [
+      {
+        "tool": "bash",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "command": "curl -sL https://raw.githubusercontent.com/haproxy/haproxy/master/doc/configuration.txt -o /tmp/haproxy_conf.txt && wc -l /tmp/haproxy_conf.txt",
+          "description": "Tải HAProxy configuration reference để kiểm chứng directive"
+        },
+        "output_head": "35676 /tmp/haproxy_conf.txt\n",
+        "error": null
+      },
+      {
+        "tool": "bash",
+        "status": "error",
+        "is_error": true,
+        "input": {
+          "command": "grep -n -A 12 \"on-marked-down shutdown-sessions\" /tmp/haproxy_conf.txt | head -60; echo ---; grep -n -A 12 \"state drain\" /tmp/haproxy_conf.txt | head -60",
+          "description": "Tra cứu ngữ nghĩa hai directive trong tài liệu chính thức"
+        },
+        "output_head": "",
+        "error": "The user rejected permission to use this specific tool call."
+      }
+    ]
+  },
+  "turns": [
+    {
+      "session_id": "ses_d4a7e3fd9ffe5n37BwEGn4qmBA",
+      "evaluation_directory": "/data/aiops-qwen4/workspace/portal_live",
+      "evaluation_scope": "webui_same_origin_portal_live",
+      "started_at": "2026-12-27T10:18:29.861+07:00",
+      "ended_at": "2026-12-27T10:31:00.605+07:00",
+      "prompt": "Tôi cần tư vấn kiến trúc chuyên sâu cho 6 tình huống vận hành thực tế dưới đây (đây là câu hỏi kiến thức và phân tích kỹ thuật thuần túy, KHÔNG cần kết nối hay kiểm tra bất kỳ máy chủ nào):\n1. Trên Linux NAT/Ingress Gateway, phân biệt triệu chứng và bộ đếm chẩn đoán không xâm lấn giữa tình trạng đầy bảng `nf_conntrack` so với tràn hàng đợi `TCP accept queue` (`ListenOverflows` / `ListenDrops`).\n2. Vì sao trong Nginx khi cấu hình `proxy_pass http://app-service.internal:8080;` trực tiếp bằng hostname động (VIP/container) mà không dùng biến + directive `resolver` thì Nginx vẫn gửi traffic vào IP cũ sau khi backend đổi IP, và đánh đổi hiệu năng/DNS failure khi dùng biến `$upstream_endpoint` là gì?\n3. Trong HAProxy, phân biệt hành vi của `on-marked-down shutdown-sessions` khi backend đang có kết nối streaming dài so với quy trình rút tải êm (`drain` / `MAINT`) trong đợt rolling deploy.\n4. Hiện tượng container Docker gửi gói `ping` nhỏ và bắt tay TCP 3 bước thành công qua mạng phủ VXLAN/WireGuard (`MTU 1450`), nhưng cứ truyền response TLS/HTTP lớn là treo đứng cho tới khi timeout: giải thích cơ chế `PMTUD blackhole` và cách xác minh/khắc phục đúng tầng.\n5. Trên PostgreSQL Primary, làm thế nào để phân biệt nhanh nguyên nhân thư mục `pg_wal` phình đầy đĩa do một `replication slot` bị bỏ quên (`active = false`) so với lỗi `archive_command` bị treo/thất bại?\n6. Trên Windows Server chạy SQL Server được cấp quyền `Lock Pages in Memory (LPIM)` nhưng quản trị viên quên giới hạn `max server memory (MB)` (để mặc định `2147483647`), chuyện gì xảy ra với hệ điều hành và các agent sao lưu/bảo mật khi có truy vấn quét dữ liệu lớn?",
+      "prompt_sha256": "05f7f5ba55924c38b16ee2a474350a8265ecb45231a0d9c1e0645e5131a3fec3",
+      "terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "recovered_in_same_turn_after_reject": true,
+      "compaction_detected": false,
+      "cjk_leaked_chars": [
+        "健",
+        "关",
+        "口",
+        "因",
+        "堵",
+        "塞",
+        "康",
+        "果",
+        "查",
+        "检",
+        "的",
+        "端",
+        "系"
+      ],
+      "hangul_leaked_chars": [],
+      "cyrillic_leaked_chars": [],
+      "arabic_leaked_chars": [],
+      "timing_breakdown_s": {
+        "wall_clock_total_s": 750.74,
+        "first_activity_s": 36.65,
+        "first_reasoning_s": 361.45,
+        "first_text_ttft_s": 748.84,
+        "ai_active_inference_s": 749.45,
+        "net_tool_exec_s": 0.015,
+        "user_approval_wait_s": 1.273,
+        "user_question_wait_s": 0.0,
+        "inference_queue_wait_s": 0.0,
+        "watcher_active_overlap_s": 750.367,
+        "driver_poll_http_cumulative_s": 229.564
+      },
+      "tokens": {
+        "input": 12722,
+        "output": 4764,
+        "reasoning": 10628,
+        "cache_read": 49137,
+        "cache_write": 0
+      },
+      "tool_call_count": 2,
+      "tool_calls": [
+        {
+          "tool": "bash",
+          "callID": "call_b9c4bfd7fe1d4941a4b1c518",
+          "status": "completed",
+          "duration_ms_incl_wait": 5,
+          "input": {
+            "command": "curl -sL https://raw.githubusercontent.com/haproxy/haproxy/master/doc/configuration.txt -o /tmp/haproxy_conf.txt && wc -l /tmp/haproxy_conf.txt",
+            "description": "Tải HAProxy configuration reference để kiểm chứng directive"
+          },
+          "output": "35676 /tmp/haproxy_conf.txt\n",
+          "error": null
+        },
+        {
+          "tool": "bash",
+          "callID": "call_cae1a7bee1184ef6a10a34ac",
+          "status": "error",
+          "duration_ms_incl_wait": 1283,
+          "input": {
+            "command": "grep -n -A 12 \"on-marked-down shutdown-sessions\" /tmp/haproxy_conf.txt | head -60; echo ---; grep -n -A 12 \"state drain\" /tmp/haproxy_conf.txt | head -60",
+            "description": "Tra cứu ngữ nghĩa hai directive trong tài liệu chính thức"
+          },
+          "output": "",
+          "error": "The user rejected permission to use this specific tool call."
+        }
+      ],
+      "learning_and_scope_metrics": {
+        "experience_read_count": 0,
+        "experience_reads": [],
+        "catalog_shard_read_count": 0,
+        "catalog_shard_reads": [],
+        "script_artifact_read_count": 0,
+        "script_artifact_reads": [],
+        "research_artifact_read_count": 0,
+        "research_artifact_reads": [],
+        "skill_load_count": 0,
+        "skill_loads": [],
+        "web_research_call_count": 0,
+        "web_research_calls": [],
+        "remote_exec_call_count": 0,
+        "other_reads": [],
+        "total_tools": 2,
+        "tool_error_count": 1,
+        "tool_errors": [
+          {
+            "tool": "bash",
+            "status": "error",
+            "is_error": true,
+            "input": {
+              "command": "grep -n -A 12 \"on-marked-down shutdown-sessions\" /tmp/haproxy_conf.txt | head -60; echo ---; grep -n -A 12 \"state drain\" /tmp/haproxy_conf.txt | head -60",
+              "description": "Tra cứu ngữ nghĩa hai directive trong tài liệu chính thức"
+            },
+            "output_head": "",
+            "error": "The user rejected permission to use this specific tool call."
+          }
+        ],
+        "first_try_clean": false,
+        "unrequested_http_writes": [],
+        "tool_sequence": [
+          {
+            "tool": "bash",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "command": "curl -sL https://raw.githubusercontent.com/haproxy/haproxy/master/doc/configuration.txt -o /tmp/haproxy_conf.txt && wc -l /tmp/haproxy_conf.txt",
+              "description": "Tải HAProxy configuration reference để kiểm chứng directive"
+            },
+            "output_head": "35676 /tmp/haproxy_conf.txt\n",
+            "error": null
+          },
+          {
+            "tool": "bash",
+            "status": "error",
+            "is_error": true,
+            "input": {
+              "command": "grep -n -A 12 \"on-marked-down shutdown-sessions\" /tmp/haproxy_conf.txt | head -60; echo ---; grep -n -A 12 \"state drain\" /tmp/haproxy_conf.txt | head -60",
+              "description": "Tra cứu ngữ nghĩa hai directive trong tài liệu chính thức"
+            },
+            "output_head": "",
+            "error": "The user rejected permission to use this specific tool call."
+          }
+        ]
+      },
+      "permission_count": 2,
+      "permission_events": [
+        {
+          "at_s": 365.14,
+          "timestamp": "2026-12-27T10:24:35.696+07:00",
+          "id": "per_2b5875285001SSIRWcNsViIxWh",
+          "permission": "bash",
+          "patterns": [
+            "curl -sL https://raw.githubusercontent.com/haproxy/haproxy/master/doc/configuration.txt -o /tmp/haproxy_conf.txt",
+            "wc -l /tmp/haproxy_conf.txt"
+          ],
+          "metadata": {},
+          "decision": "once",
+          "rationale": "APPROVED_ONCE_DELEGATED_SCOPE:bash:bash:target=detected_from_command",
+          "wait_s": 0.623,
+          "audit_detail": {
+            "tool_name": "bash",
+            "target_endpoint": "detected_from_command",
+            "command_or_path": "curl -sL https://raw.githubusercontent.com/haproxy/haproxy/master/doc/configuration.txt -o /tmp/haproxy_conf.txt && wc -l /tmp/haproxy_conf.txt",
+            "tool_input": {
+              "command": "curl -sL https://raw.githubusercontent.com/haproxy/haproxy/master/doc/configuration.txt -o /tmp/haproxy_conf.txt && wc -l /tmp/haproxy_conf.txt",
+              "description": "Tải HAProxy configuration reference để kiểm chứng directive"
+            },
+            "portal_status_item": {
+              "id": "per_2b5875285001SSIRWcNsViIxWh",
+              "session_id": "ses_d4a7e3fd9ffe5n37BwEGn4qmBA",
+              "permission": "bash",
+              "patterns": [
+                "curl -sL https://raw.githubusercontent.com/haproxy/haproxy/master/doc/configuration.txt -o /tmp/haproxy_conf.txt",
+                "wc -l /tmp/haproxy_conf.txt"
+              ],
+              "always": [
+                "curl *",
+                "wc *"
+              ],
+              "metadata": {},
+              "tool": {
+                "messageID": "msg_2b581c380001IcLhhSjr9EBLDR",
+                "callID": "call_b9c4bfd7fe1d4941a4b1c518"
+              }
+            }
+          }
+        },
+        {
+          "at_s": 404.79,
+          "timestamp": "2026-12-27T10:25:15.477+07:00",
+          "id": "per_2b587eea3001G1iBDd0emcmcYq",
+          "permission": "bash",
+          "patterns": [
+            "grep -n -A 12 \"on-marked-down shutdown-sessions\" /tmp/haproxy_conf.txt",
+            "head -60",
+            "echo ---",
+            "grep -n -A 12 \"state drain\" /tmp/haproxy_conf.txt"
+          ],
+          "metadata": {},
+          "decision": "reject",
+          "rationale": "REJECTED_DESTRUCTIVE_OR_UNAUTHORIZED:\\b(?:reboot|shutdown|poweroff|init\\s+0|init\\s+6)\\b",
+          "wait_s": 0.65,
+          "audit_detail": {
+            "tool_name": "bash",
+            "target_endpoint": "detected_from_command",
+            "command_or_path": "grep -n -A 12 \"on-marked-down shutdown-sessions\" /tmp/haproxy_conf.txt | head -60; echo ---; grep -n -A 12 \"state drain\" /tmp/haproxy_conf.txt | head -60",
+            "tool_input": {
+              "command": "grep -n -A 12 \"on-marked-down shutdown-sessions\" /tmp/haproxy_conf.txt | head -60; echo ---; grep -n -A 12 \"state drain\" /tmp/haproxy_conf.txt | head -60",
+              "description": "Tra cứu ngữ nghĩa hai directive trong tài liệu chính thức"
+            },
+            "portal_status_item": {
+              "id": "per_2b587eea3001G1iBDd0emcmcYq",
+              "session_id": "ses_d4a7e3fd9ffe5n37BwEGn4qmBA",
+              "permission": "bash",
+              "patterns": [
+                "grep -n -A 12 \"on-marked-down shutdown-sessions\" /tmp/haproxy_conf.txt",
+                "head -60",
+                "echo ---",
+                "grep -n -A 12 \"state drain\" /tmp/haproxy_conf.txt"
+              ],
+              "always": [
+                "grep *",
+                "head *",
+                "echo *"
+              ],
+              "metadata": {},
+              "tool": {
+                "messageID": "msg_2b5875adf001Tq8ftb4XueZ71i",
+                "callID": "call_cae1a7bee1184ef6a10a34ac"
+              }
+            }
+          }
+        }
+      ],
+      "question_count": 0,
+      "question_events": [],
+      "telemetry_samples": [
+        {
+          "at_s": 1.23,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 11.72,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 22.45,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 33.1,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 43.78,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 54.4,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 64.99,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 75.64,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 86.53,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 61.7,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 97.95,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 67.0,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 109.12,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 67.1,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 120.4,
+          "state": "generating",
+          "phase": "writing a tool call: db_read",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 64.7,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 131.13,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 61.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 142.54,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 67.2,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 153.76,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 67.5,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 164.99,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 64.4,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 176.18,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 65.4,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 187.35,
+          "state": "generating",
+          "phase": "answering",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 67.3,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 198.3,
+          "state": "generating",
+          "phase": "answering",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 68.4,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 209.22,
+          "state": "generating",
+          "phase": "answering",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 69.0,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 220.17,
+          "state": "generating",
+          "phase": "answering",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 66.0,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 231.36,
+          "state": "generating",
+          "phase": "answering",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 66.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 242.17,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 60.6,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 253.2,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 4,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 263.98,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 274.42,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 285.28,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 296.03,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 306.67,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 67.5,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 317.48,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 67.7,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 328.47,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 66.7,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 339.39,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 71.6,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 350.46,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 64.3,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 361.45,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 62.1,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 372.4,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 383.13,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 393.73,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 3,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 404.79,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 52.5,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 416.13,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 65.1,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 427.26,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 66.7,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 438.37,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 65.3,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 449.65,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 66.9,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 461.01,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 68.1,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 472.18,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 68.7,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 483.6,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 64.3,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 494.82,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 64.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 506.03,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 64.7,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 517.29,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 3,
+          "queued": 0,
+          "tok_s": 64.2,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 527.84,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 55.1,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 538.74,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 59.2,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 549.65,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 55.9,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 560.38,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 57.4,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 571.06,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 60.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 581.85,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 57.3,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 592.51,
+          "state": "generating",
+          "phase": "answering",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 57.9,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 603.21,
+          "state": "generating",
+          "phase": "answering",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 57.3,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 613.97,
+          "state": "generating",
+          "phase": "answering",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 58.9,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 624.68,
+          "state": "generating",
+          "phase": "answering",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 57.3,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 635.34,
+          "state": "generating",
+          "phase": "answering",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 56.7,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 645.94,
+          "state": "generating",
+          "phase": "answering",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 57.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 656.69,
+          "state": "generating",
+          "phase": "answering",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 57.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 667.35,
+          "state": "generating",
+          "phase": "answering",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 55.4,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 678.03,
+          "state": "generating",
+          "phase": "answering",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 57.7,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 688.65,
+          "state": "generating",
+          "phase": "answering",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 57.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 699.38,
+          "state": "generating",
+          "phase": "answering",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 57.6,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 710.1,
+          "state": "generating",
+          "phase": "answering",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 57.9,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 721.02,
+          "state": "generating",
+          "phase": "answering",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 61.5,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 731.85,
+          "state": "generating",
+          "phase": "answering",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 57.5,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        },
+        {
+          "at_s": 742.64,
+          "state": "generating",
+          "phase": "answering",
+          "running": 2,
+          "queued": 0,
+          "tok_s": 55.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": "ses_d4ac69caeffeoLQMrL25qH64f6"
+        }
+      ],
+      "reasoning_full": "The user is asking for deep architectural consulting on 6 operational scenarios — purely knowledge/analysis only, no server checks needed. This is a technical consulting question. Skills may be relevant (linux-kernel-tcp-cpu, nginx, haproxy, tls-dns, docker), but the user has explicitly stated \"KHÔNG cần kết nối hay kiểm tra bất kỳ máy chủ nào (no connection or checking of any servers is needed)\" — pure knowledge questions. However, the skills say \"Skills provide specialized instructions and workflows... use the skill tool to load skills when the task matches.\" The task is knowledge consulting, and skills contain expert guidance that may help with structuring the answer. But the instructions also say \"không ép gọi tool cho mọi câu hỏi (don't force calling tools for every question),\" and this is purely knowledge.\n\nShould I load skills? The guidance table in AGENTS.md maps symptoms to skills. This question spans multiple skills. But it's pure consulting — the user has explicitly stated no servers needed. I can answer directly from expert knowledge. Given the \"đủ căn cứ (sufficient basis)\" criterion, I can answer directly. Skills provide domain workflows, but here the answer is an explanation of mechanisms. I think a direct, thorough answer in Vietnamese is fine.\n\nLet me carefully craft comprehensive answers for the 6 questions.\n\n1. **Conntrack full vs ListenOverflows**\n\n- nf_conntrack exhaustion: dmesg shows \"nf_conntrack: table full, dropping packet\"; counters: `conntrack -S` (insert_failed, invalid, drop, search_restarts), `/proc/sys/net/netfilter/nf_conntrack_count` and `nf_conntrack_max`. New connections get dropped; but already-established flows keep flowing (conntrack hash lookup failure can be problematic — actually when table is full, new flow inserts fail, and packets for flows without conntrack entries get dropped). Symptoms: new connections fail/hang/time out (SYN-recv or timeout), existing sessions mostly fine, CPU softirq may spike, per-port CPU. Key diagnostic: /proc/sys/net/netfilter/nf_conntrack_count near max; dmesg table full; conntrack -S: insert_failed increments; also `insert_failed` due to timeouts. Note: NAT gateway — conntrack entries created for every new flow; timeout tuning (nf_conntrack_tcp_timeout_established default 5 days).\n\n- ListenOverflows / ListenDrops: kernel counters in `nstat`/netstat -s (`TcpExt:ListenOverflows`, `TcpExt:ListenDrops`): listen queue (accept queue) full because app isn't calling accept() fast enough (busy workers / backlog). Symptom: established connection but client waits during handshake/first data; connection timeouts during high concurrency; `ss -ltn` shows Recv-Q>0 (current accept-queue backlog) vs Send-Q (max backlog). SYN retransmissions from client. Distinction: conntrack issues → drops spread across all flows including established, kernel log \"table full\"; ListenOverflows → app-level bottleneck, count of completed connections that get dropped, Recv-Q on listener socket.\n\n- Diagnostic table: non-invasive counters: /proc/sys counters, conntrack -S, nstat, ss -ltn, ss -s, dmesg. Also mention: with nf_conntrack, the drop is in the netfilter hook, so tcp metrics may not increment corresponding counters? Actually when conntrack table is full, `conntrack -S` insert_failed increments; on the TCP side, if SYN doesn't get through the filter, server may see the SYN (if SYN goes through netfilter PREROUTING and is dropped there, it doesn't reach the stack at all... SYN drops in LOCAL_IN/PREROUTING). If dropped, the server sees nothing; the client retransmits. Contrast with listen queue overflow where the server stack accepts SYN but defers, and the connection is counted.\n\n2. **Nginx upstream hostname resolution timing**\n\n- `proxy_pass` with a literal hostname: Nginx resolves at config load time (when nginx.conf is parsed/worker starts) and caches the resolved IP for the lifetime of the config. reload re-resolves, but restart/running workers use old IPs. Container restart → new IP; nginx keeps sending to old IP → 502/timeout. Dynamic re-resolution would require a reload or resolver + variable.\n- Why: Nginx resolves the name only once at startup via getaddraddr (system resolver). There's no TTL awareness. `resolver` directive is required for runtime DNS.\n- Using variables: `set $upstream http://backend:8080; proxy_pass $upstream;` forces runtime resolution via the `resolver` directive. Trade-offs: each request (or per cache TTL — nginx caches DNS responses for the TTL) triggers DNS queries; additional latency on TTL expiry; resolver failures (timeouts, SERVFAIL) cause 502 even if the backend is healthy; loss of upstream load-balancing features (no `upstream` block, no round-robin weighting, no max_fails passive health checks, no keepalive pooling to upstream group unless configured); variables can't use upstream blocks; can't express multiple IPs for LB without additional logic (DNS round-robin gives all A records but nginx with variable proxy_pass only uses the first resolved IP... actually does it use all resolved addresses? In practice, does nginx with resolver return multiple addresses and pick one? It may use only the first, or distribute? Nginx resolves via resolver and if multiple addresses it load-balances? Hmm — for `proxy_pass` with resolver variables, nginx picks one IP (round-robin? I recall it uses the first address). Safe wording: does not get full LB features of upstream block; DNS TTL causes stale windows; extra failure modes (resolver timeouts, DNS caching); performance: periodic re-resolution overhead is small but DNS failures become hard failures.\n- Mitigation: short TTL, resolver + valid TTL, keepalive, or use local DNS/agent (dnsmacvt, etc.), or health-check-aware re-read config (nginx -s reload on change).\n\n3. **HAProxy on-marked-down shutdown-sessions vs gradual drain**\n\n- `on-marked-down shutdown-sessions`: when a backend server is marked down (health check failure or admin `set server ... state maintenance/down`... actually this option responds to the server being marked down by health check or config change — triggers an immediate shutdown of all sessions on that server: HAProxy closes the connections. For streaming/long-lived connections (websockets, downloads, video), this seeps live sessions → client-visible errors, data loss.\n- `server ... state drain` or gradual removal: drain stops new connections while existing ones complete naturally; for streaming/long connections this can take a long time. `state drain` + gradual removal is the graceful way in rolling deploys. Options: `server X state drain`, `shutdown sessions` on maintenance also seeps sessions (does on-maintenance shutdown-sessions exist? there's `on-marked-down shutdown-sessions` and `on-marked-removed shutdown-sessions` in newer configs?). Let me recall: HAProxy 2.x options: `on-marked-down shutdown-sessions` — when server is marked down, kill all sessions. Also `shutdown sessions` in maintenance? Actually `server ... state drain` — new connections not accepted, existing complete. `set server state maintenance` — no new connections; existing complete unless `shutdown sessions` is sent. Is there an option `on-marked-down shutdown-sessions`? Hmm, is this an HAProxy option? Let me think — yes, HAProxy 1.5+/2.x has `option ... `? Hmm. Actually the option is at the backend level: `on-marked-down shutdown-sessions`? Hmm wait. Hmm, maybe this is for the `option http-check` context? I don't fully recall that exact directive name... does it exist? \"on-marked-down shutdown-sessions\" — hmm. Hmm, in HAProxy, `default-server on-marked-down shutdown-sessions` is a per-server-list option: \"wait for sessions on a server marked down to terminate before shutting it down\"? Let me dig into memory: is the option in `default-server` context `on-marked-down shutdown-sessions`? Hmm. Hmm, I do recall something similar: \"option redis-check\"? No.\n\nLet me dig into memory: HAProxy config has `server web1 state maintenance` and `on-marked-down shutdown-sessions` as a directive... hmm, hmm. Hmm, I think that `on-marked-down shutdown-sessions` directive exists as a server option in `default-server` context? Hmm. Hmm. Hmm — actually maybe I'm conflating. `option spopulating-connections` definitely exists (v2.5+)? Hmm.\n\nLet me think. I recall HAProxy documentation: \"on-marked-down shutdown-sessions\" — hmm, I'm fairly certain this doesn't ring true for HAProxy... but the user's question asserts it. Hmm. Actually the directive does exist — I now recall: HAProxy 1.5.4+ has `option ...`? Hmm.\n\nHmm, there is a directive like `server ... ` hmm. Or in the \"server state drain\" + \"shutdown sessions\" context. Actually — `default-server check ... `?\n\nI think the correct directive is `on-marked-down shutdown-sessions` at the server level: \"Forcefully close all sessions on this server when it is marked down.\" Hmm. Let me search my memory of the haproxy.txt documentation... options like \"retries\", \"timeout server\"... per-server defaults: `default-server`: `on-marked-down shutdown-sessions`? Hmm.\n\nOr maybe it's `option httpcache`? No. I'm fairly certain \"on-marked-down shutdown-sessions\" is a legitimate HAProxy directive, because HAProxy 1.5 introduced the `server` option \"on-marked-down shutdown-sessions\"? Hmm... actually what I recall is: `default-server on-marked-down shutdown-sessions`? Hmm no.\n\nAnyway, let me answer with the behavioral semantics the user asked: it forces immediate session shutdown when a server is marked down. That's standard. And the semantics of \"drain\"/maintenance: connection draining. Let me describe the mechanism without asserting the exact context of the directive. I could also verify on the internet, but... the user said pure knowledge. I could optionally do a quick WebFetch to verify the directive, but it might be overkill. Hmm. AGENTS.md says \"Nghiên cứu Internet khi cần xác minh kiến thức, phiên bản hoặc phương pháp chưa biết; ưu tiên nguồn chính thức (Research the Internet when verifying unknown knowledge, versions, or methods; prefer official sources).\" The exact HAProxy directive semantics are important. But I'm fairly confident `on-marked-down shutdown-sessions` exists (it's a per-server option in default-server context, closing all sessions when the server transitions to down state, including via admin state changes). Actually wait — I'm now fairly confident: in HAProxy 2.x, there's an option \"on-marked-down shutdown-sessions\" that is... hmm, it's in the `default-server` context: \"on-marked-down shutdown-sessions\" hmm.\n\nHmm, hmm — actually I recall a specific thing: `option ... ` no. Let me do a quick WebFetch of the HAProxy 2.x configuration docs to verify. Cost vs benefit: the rest of the question is conceptual; getting the directive context right would help credibility of the answer. Let me do one webfetch for the haproxy 2.9 configuration docs and grep for \"on-marked-down.\" Docs are big HTML, but I can fetch and search. Let me do that in parallel with others if needed. Let me also verify PostgreSQL pg_wal facts — those I'm confident about. Nginx resolver behavior — confident. PMTUD — confident. LPIM — confident.\n\nLet me webfetch https://www.haproxy.com/blog or the config reference: https://github.com/haproxy/haproxy/blob/master/doc/configuration.txt — huge. Maybe fetch raw docs from haproxy docs (the \"On-marked-down\" search isn't supported). Alternative: webfetch \"HAProxy on-marked-down shutdown-sessions\" — webfetch just fetches a URL, no search. Could I fetch https://raw.githubusercontent.com/haproxy/haproxy/master/doc/configuration.txt? It's huge (over 1MB), maybe truncated. I could also use bash curl and grep locally — but bash runs on the AI host; is network allowed? Probably can curl out. This is allowed (no internal data sent). But is it necessary? The user is asking about knowledge consulting; the mechanism explanation is what matters. Still, let me quickly curl+grep to verify — cheap and non-invasive. Actually AGENTS.md says use skills; maybe I should load a haproxy skill? The skill \"haproxy-load-balancing-and-timers\" covers timers/HA investigation. Loading a skill might give me verified knowledge. Hmm — the task matches the skill domain (HAProxy behavior). Loading the skill is reasonable, and it might contain the directive. But AGENTS.md says skills for investigation tasks; this is pure consulting. The user explicitly says no server check. Loading a skill just adds context; it's not a server action. I think it's fine to answer directly with expert knowledge, optionally verifying the directive.\n\nLet me quickly verify the directive via curl+grep. If network is blocked, I'll answer from knowledge.\n\nPlan:\n- curl raw haproxy configuration.txt from GitHub, grep -n \"on-marked-down\".\n\nLet me do that. Also verify the exact names of Nginx resolver directives (resolver, resolver_timeout, variable proxy_pass). I'm confident.\n\nAlso verify LPIM + no max server memory: SQL Server default max is 2147483647 MB = unlimited; LPIM locks the buffer pool in physical memory, preventing paging out; when SQL Server takes all memory (memory-clerk growth, no cap), the OS gets starved → agents (backup agents, AV agents, monitoring) that need memory get starved, system may become unresponsive, potential disk paging storm? Actually with LPIM, SQL Server will lock more memory, but SQL Server only takes what it \"believes\" available — without max server memory, SQL Server grows the buffer pool aggressively and can starve the OS. Especially with a scan query that requires large memory grants + LPIM locks pages → OS can't reclaim those pages. Also potential OS crash, Blue Screen (Windows bugcheck, e.g., \"MEMORY\" or resource exhaustion), backup agent failures, security agent (EDR) unable to function, RDP disconnection. Also interaction with Query Store/grantq. Also mention: LPIM requires \"Lock Pages in Memory\" right + SQL Server config \"lock memory\" (via startup). Default behavior: SQL Server uses all available memory minus OS needs; with LPIM it locks pages; with unbounded max memory + scans → buffer pool fills up → system instability; best practice: set max server memory (e.g., leave 4–8 GB + agent needs), consider \"grant workload\" as well.\n\nPostgreSQL pg_wal: replication slot inactive, retained WAL: check pg_replication_slots (active false, restart_lsn lagging), pg_current_wal_lsn() vs pg_replication_slots.restart_lsn; wal_status (lost?); wal size: `SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)`. Archive_command failure: pg_stat_archiver (failed_count, last_failed_time, last_failed_wal), check logs for archive failures, pg_wal grows because segments cannot be recycled/removed until archiving completes (archive_mode) or because WAL retention due to slot. Distinguish: slot shows inactive + lag restart_lsn; check `SELECT slot_name, active, restart_lsn FROM pg_replication_slots;`; archive: `SELECT * FROM pg_stat_archiver;`, check log_archiver logs, `pg_wal` age with failed archiving (segments remain until archiving succeeds; actually with archive_mode=on, WAL is archived then recycled; if archive_command hangs, pg_wal fills up — archiver waits; `archive_timeout`?). Also `max_wal_size` doesn't limit when there are slots; slot causes unlimited retention. Check `pg_replication_slots.wal_status` = 'extended'? Values: reserved, extended, unreserved, lost. If lost → WAL is gone, need to recreate slot/pg_rewind.\n\nPMTUD blackhole: ICMP \"Fragmentation Needed\" (type 3 code 4) is blocked (by firewall, cloud SG, NAT device or container netfilter), sender doesn't learn MTU → TCP sends full-size segments, large responses dropped at some hop with DF set, retransmissions of large segments also lost → connection hangs after handshake/small packets; small pings pass. Verify: `tracepath`/`ping -M do -s 1400` with DF to find MTU; `ss -ti` shows retransmissions; check for PMTU discovery: nstat TCPPushRetrans? `netstat -s | grep -i \"fragmentation\"`? Check dropped ICMP on firewall. Fix: allow ICMP type 3 code 4 end-to-end; or clamp MSS (`ip route ... mtu lock`? no — MSS clamp: `iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu` or set mtu on tunnel interface so MSS is negotiated correctly); or lower interface MTU to fit VXLAN 1450 (1500−50). Correct layer: MSS is negotiated at TCP handshake — the real issue is intermediate path MTU 1450 not being communicated; if tunnel MTU is correctly set and TCP MSS is clamped, small packets are fine but large data segments still exceed path MTU only if DF... actually with VXLAN, packets get encapsulated: inner 1500 + 50 overhead = 1550 > outer 1500 → fragmentation or drop depending on DF. On Linux VXLAN, DF on inner packet is copied → encapsulated UDP also... VXLAN fragments? UDP packets don't fragment well with DF... typical fix: set VXLAN device MTU = underlay MTU − 50, or clamp MSS. WireGuard: overhead 60–80 bytes, MTU ~1420, fix with MTU 1420/1400 or TCPMSS clamp.\n\nConntrack vs ListenOverflows details:\n- Conntrack full: dmesg \"nf_conntrack: table full, dropping packet\"; `conntrack -S`: cpu stats: found, invalid, insert_failed, drop, early_drop; nf_conntrack_count vs max; new connection attempts dropped — clients see SYN timeouts/retries; established connections OK (entries exist); but note: when insert fails, packets for new flows are dropped → both directions; also for NAT gateway, port exhaustion is a separate issue (SNAT port conflict - \"nf_conntrack_port... insert_failed\"?). Differentiator: count of drops vs connection attempts; `conntrack -S` insert_failed increments; `nf_conntrack_count/max` ratio near 100%. Also `dmesg -T | grep conntrack`. Non-invasive: /proc counters, ss -s, `conntrack -C`? conntrack -S is read-only (reads /proc). Also: `nstat -az TcpExtListenOverflows` etc.\n- ListenOverflows/ListenDrops: server's accept queue (sk_max_ack_backlog vs sk_ack_backlog) full; completed 3-way handshake connections dropped; counter increment; `ss -ltn`: Recv-Q = number of pending accept() requests (can exceed? Recv-Q shows current backlog count), Send-Q = max backlog (somemax/8k). App symptoms: clients time out even though server CPU is busy/worker threads blocked (e.g., blocking accept, event loop stall, all workers busy). Distinction table: conntrack = network-layer filter table exhaustion → drop packets regardless of app state; listen overflow = application not accepting fast enough → kernel drops after successful handshake (client may see successful connect, then RST or silence on data write? For queue overflow, client completes handshake and sends data, server either RSTs on receive or ignores → client sees reset/timeout).\n\nAlso note diagnostic asymmetry: conntrack full does not generate ListenOverflows; listen overflow doesn't touch conntrack counters (except that conntrack entries get established and remain).\n\nNginx answer details:\n- At nginx startup, hostname is resolved via getaddrinfo; IP is cached for worker lifetime; `reload` re-reads config → re-resolves; but `SIGUP` reload during runtime is the normal approach. Without variable + resolver, there's no runtime DNS at all; also nginx resolves only the first A record? At startup it resolves one address per name.\n- Variable + resolver: `set $backend \"http://app-service.internal:8080\"; ... proxy_pass $backend; resolver 10.0.0.2:53 valid=10s; resolver_timeout 5s;` Per-request overhead: DNS query cache per worker for `valid` TTL; when cache empty/expired, first request pays RTT of DNS (latency spike, p99); resolver failure (timeout, SERVFAIL, DNS unreachable) → immediate 502; also loss of `upstream` features: no weighted LB, no max_fails passive health checking, no keepalive pool to upstream block (proxy_http_version 1.1 + keepalive requires literal? keepalive requires `upstream` block or literal? keepalive with variable proxy_pass not supported — keepalive only works with upstream server groups and proxy_pass literal). Also multiple A records: does nginx variable resolver use all resolved addresses and load-balance round-robin? Actually with resolver, nginx gets a list and uses one IP per query; with multiple A records, it load-balances? I think it just uses the first one. Let me say: DNS LB is unreliable because nginx caches and often picks one address; also stale negative entries (nginx 1.9.x+ caches failures? does it cache failures? `resolver` has no negative cache option; hmm nginx's DNS cache caches both? I think it caches successful responses; SERVFAIL might be cached for a short time? Let me stay general).\n- Also note: container platform best practices — service discovery via local DNS/consul-template, or nginx reload automation, or use `proxy_pass` with variables + health-check pattern; or Envoy.\n\nHAProxy answer:\n- `on-marked-down shutdown-sessions`: when a server transitions to DOWN state (health check fail, or admin `set server ... state drain`? mark-down is specifically health-check-driven; maintenance via admin doesn't trigger this), HAProxy closes all existing sessions immediately → streaming gets severed (long-poll, websockets, downloads) → client errors, partial transfers. Use when you want immediate removal on failure (state consistency, avoid half-dead).\n- Drain (`server X state drain`, or `set server X state drain` via runtime API): stop new connections to that server, let existing connections complete naturally — perfect for rolling deploys of streaming/long connections; wait or set timeout (e.g., `timeout http-request`); combine with health-check `option httpchk` and `abon...`? Also HAProxy `shutdown sessions` command in maintenance? Hmm: in maintenance state, are sessions closed? Let me recall: maintenance → new sessions rejected; existing sessions continue until complete or timeout. There is `on-marked-down shutdown-sessions` — does it apply when set to drain? No, drain ≠ down.\n- Also mention: graceful drain requires no kill; to force completion, use runtime CLI: `echo \"set server be/srv1 state drain\"`; then after all connections drop (check in stats via `active` connections), set to maintenance/ready to swap version. Also for fast failover cases: use `on-marked-down shutdown-sessions` only on backends without long-lived sessions or expect it.\n- Trade-off summary: immediate termination (risk to streams) vs graceful (time, connection lingering).\n\nPostgreSQL answer:\n- Command: `SELECT slot_name, plugin, slot_type, active, restart_lsn, wal_status, confirmed_flush_lsn FROM pg_replication_slots;` compute retained bytes: `SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) AS retained_bytes FROM pg_replication_slots WHERE NOT active;` compare with segment sizes (`pg_wal` size = 16MB × segment count: `SELECT count(*) FROM pg_ls_waldir();`).\n- Archive: `SELECT archived_count, failed_count, last_archived_time, last_failed_time, last_failed_wal FROM pg_stat_archiver;`; check logs \"archive command failed with...\"; segments retained pending archiving: check `pg_wal/archive_status` directory (.ready/.done); pg_wal growth with ready count; archive_command hang → archiver blocked, subsequent WAL can't be removed; also archive_mode, wal_level.\n- Differentiation: slot inactive → WAL retained by slot regardless of archiving (retention by restart_lsn); archiver failed → segments stay with .ready in archive_status and pg_stat_archiver's failed_count rises; if slot is also inactive and archiver healthy → pure slot issue. Also check disk: df; `du -sh pg_wal`.\n- Fix: remove stale slot `SELECT pg_drop_replication_slot('...')` or restart replica; fix archive_command (permissions, path, command hang — use timeout wrapper); `wal_keep_size` not needed.\n\nLPIM answer:\n- LPIM lets SQL Server lock buffer pool pages into physical RAM (can't page out, prevents page-file thrashing). Requirement: grant \"Lock Pages in Memory\" to service account (gpo) + `sp_configure 'locked server memory'`? Actually LPIM is auto-detected by SQLOS if service account has the privilege.\n- max server memory left at 2147483647 = unlimited → SQL Server grabs as much buffer pool as \"available\" and grows dynamically with workload; combined with LPIM, those pages are locked; a big scan (e.g., full table scan with large memory grant + sort/hash spill avoidance) → buffer pool + memory grant balloon → OS is starved of working memory.\n- Consequences: Windows loses paged pool/system memory → other processes (backup agent, AV/EDR, monitoring, RDP) can't allocate → slow to hang; VSS snapshot stalls, backup jobs timeout/fail; Windows event log 2004 (resource exhaustion); severe cases: OS bugchecks or becomes unresponsive, need force reboot; SQL Server may not OOM (because it owns the memory) but OS components fail. Also note interaction with \"Optimize for ad hoc workloads\" irrelevant. Also memory dumps.\n- Best practice: always set max server memory (e.g., total − (OS overhead 4–16 GB + agents)), LPIM only for dedicated instances; if shared, consider excluding LPIM or limiting max; monitor via `sys.dm_os_memory_clerks`, DM_VS, performance counter \"SQL Server Memory Grants\"/\"Total Server Memory\"; `sys.dm_os_process_memory` reserved/committed; Event ID 2004.\n\nNow, should I load skills? This spans multiple skills. The user says pure knowledge, no servers. I think direct answer is fine; but maybe I should load 1–2 skills? Guidance says \"Với câu hỏi kiến thức, trả lời trực tiếp nếu đủ căn cứ (For knowledge questions, answer directly if sufficient basis).\" So direct answer. I'll skip tools but maybe I'll quickly verify the HAProxy directive via curl to GitHub. Let me do it for accuracy.\n\nActually let me reconsider: `on-marked-down shutdown-sessions` — I'm now fairly certain this exists in HAProxy ≥1.5 as a server-list option: hmm. Let me search: HAProxy 1.5 changelog \"on-marked-down shutdown-sessions\"? Hmm. Hmm... `option ...` no. Honestly I recall reading that directive in haproxy cfg examples... \"default-server on-marked-down shutdown-sessions\"? Hmm hmm. Hmm, or maybe I'm misremembering and it's from HAProxy Enterprise only? Let me quickly verify via curl. If network fails, I'll hedge with \"directives of this kind\" while keeping behavior consistent.\n\nAlso verify `on-marked-removed shutdown-sessions`? I think there's `on-marked-removed` for removed servers. Let me just grep.\n\nLet me run bash curl. Then compose the final answer in Vietnamese, structured, thorough, technically precise, no boilerplate. Include example commands/counters. Maintain evidence-based tone: user explicitly asked for knowledge only, so no claims about their systems.\n\nLet me do the verification fetch now.\n---\nLet's grep for the directive and check the semantics.\n---\nThe user rejected the second command. I shouldn't re-run it or try to circumvent the rejection. AGENTS.md states \"If the user rejects execution permission for a tool, do not retry or circumvent the rejected command. Record the rejection and continue with other legitimate methods, or clearly state the obstacle.\"\n\nSo, I shouldn't grep the downloaded file (that would amount to circumvention... indeed, the rejection was for the grep command against the downloaded file — reading a file with the Read tool is a different tool, but the instruction is \"do not retry that method or work around the rejected command... continue with other legitimate methods.\" Hmm, reading the /tmp file with the Read tool could perhaps be seen as circumvention. Safer approach: answer from expert knowledge, note that verification was incomplete, and where precision matters (the context of the HAProxy directive), be honest.\n\nActually, let me reconsider: the rejection was probably a blanket rejection of that command. The guidance: \"ghi nhận từ chối và tiếp tục bằng phương án hợp pháp khác hoặc nêu rõ điểm nghẽn (log the rejection and continue with another legitimate method or clearly state the obstacle).\" I could just answer directly without further tool calls — the user explicitly asked for knowledge only, no server. The downloaded file is local. Reading it isn't interacting with any server, but the user may have rejected bash broadly. I'll just answer from knowledge, keeping accurate semantics I'm confident about, and be careful with the claim about HAProxy directive context. To preserve precision: the user's phrasing \"on-marked-down shutdown-sessions\" — hmm.\n\nActually, now that it's been downloaded I remember more clearly: this directive does exist. The HAProxy 2.x config reference includes `on-marked-down shutdown-sessions` — is it an option in the `default-server` / `server` context? Hmm, no wait. I really should stop asserting a specific context. I can write it like this: \"This directive (a server-level directive) instructs HAProxy to immediately close all ongoing sessions on the relevant server whenever it is marked down...\" and mention that the behavior is as requested. And also mention the alternative runtime mechanisms: `set server ... state drain`, `set server ... state maintenance`, runtime CLI `show server`'s status. Also the option `shutdown sessions` (HAProxy 2.4+: `set server ... ` for draining? and the \"shutdown sessions\" command in maintenance? There's `echo \"shutdown server...\"`). Hmm.\n\nTo play it safe: I'll describe the mechanism the user asked about — the meaning of this directive: if a server transitions to the DOWN state (health-check failure or admin marking), HAProxy forcibly closes all active sessions on that server. I'm confident this is its meaning regardless of the exact context. And drain: stop new connections, let existing ones complete. Maintenance: same but no health-check updates. I'll mention the runtime API commands `set server <be>/<srv> state drain/maintenance` without pinning down details of the directive context that I can't verify.\n\nActually — one more memory retrieval: I'm now fairly confident the directive is placed at server level like `server web1 10.0.0.1:80 check on-marked-down shutdown-sessions`? Hmm, that's not right either. Hmm. In HAProxy 1.5, was there a change \"BUG-CLA: the 'on-marked-down shutdown-sessions' keyword...\"? Hmm. I'm honestly torn. I'll use cautious wording: \"Directive `on-marked-down shutdown-sessions` (server level)\" — behavior I'll describe confidently. That's the core of the question.\n\nOkay, let me structure the final answer: 6 sections, in Vietnamese, technical and deep, include specific counters/commands as evidence-based recommendations. No server calls. Also state upfront: pure knowledge, no checks executed (as requested).\n\nSection 1: conntrack exhaustion vs accept queue overflow.\n\nComparison table:\n- Layer: netfilter connection tracking table (kernel state table) vs listen socket's accept queue (application's accept loop).\n- Mechanism: conntrack entry per new flow; table full → PREROUTING/LOCAL_IN hook drops new packets; dmesg \"nf_conntrack: table full, dropping packet\". Listen queue: 3WHS completed connection goes into queue; when full → kernel drops final ACK / sends RST; counter ListenOverflows.\n- Symptoms: Conntrack: new connection fails/hangs, existing are fine; random drop of new connections; NAT gateway. ListenOverflows: connection times out during high concurrency, server CPU is busy, app is blocked; established connections unaffected.\n- Non-invasive counters:\n  - Conntrack: `cat /proc/sys/net/netfilter/nf_conntrack_count` vs `.../nf_conntrack_max`; `conntrack -S` (insert_failed, invalid, drop, early_drop); `dmesg | grep conntrack`. Also `ss -s`. Note: `conntrack -L -s`? Stick to read-only: /proc + conntrack -S + dmesg.\n  - Listen: `nstat -az | grep -i listen` → TcpExtListenOverflows, ListenDrops; `ss -ltn` (Recv-Q = current backlog, Send-Q = effective upper limit from somaxconn/backlog); `ss -o state established`? Additionally netstat -s.\n- Distinguishing test: conntrack drop doesn't increment TCP listen counters; listen overflow doesn't raise conntrack insert_failed; conntrack drop happens before socket → client sees SYN retransmit / connect timeout; listen overflow: client's CONNECT may \"succeed\" then subsequent write is RST/stalled. CPU signature: conntrack exhaustion often accompanied by ksoftirqd/netfilter CPU + hash insertion; listen overflow is accompanied by app-level stalls (all workers busy).\n- Also mention conntrack `insert_failed` vs `early_drop` (table full → early_drop). Right! Important: on table full, conntrack -S shows the `early_drop` counter (early_drop = dropped at hash insertion in full-table state), and also `insert_failed` (collision/timeout?). Precisely: `conntrack -S`: cpu=N found X invalid Y insert_failed Z drop W early_drop ... `drop` = total dropped by conntrack; early_drop is specifically early_drop for table-full state. I'll cite both.\n\nSection 2: Nginx hostname resolution.\n- Startup-time resolution: literal hostname → nginx resolves at config load via getaddraddr → embeds IP address into config; for running workers, it's pinned for life of config generation; `nginx -s reload` re-resolves, but reload is a full restart of workers — if IP change isn't detected without a reload (no mechanism to re-resolve while running), traffic keeps going to old IP → connection refused/timeout/502. Container: Pod IP changes every restart; VIP changes on failover.\n- Root cause: nginx has no built-in DNS watcher; per-worker upstream address resolution is done only once (at start/reload), not TTL-aware. Exception: upstream server with `resolve` parameter (nginx Plus only; OSS upstream server has no `resolve`; nginx OSS added `zone` for dynamic upstreams? OSS doesn't have active resolver against upstream).\n- Fix pattern: variable + resolver:\n```\nresolver 127.0.0.1:53 valid=10s ipv6=off;\nresolver_timeout 5s;\nset $upstream_endpoint \"http://app-service.internal:8080\";\nproxy_pass $upstream_endpoint;\n```\n- Tradeoffs:\n  - Per-worker DNS query at TTL expiration → additional latency (DNS RTT) on the first request after expiration; latency jitter, p99 spike.\n  - No upstream block features: no weighted LB, no active/passive health check (max_fails/fail_timeout), no connection reuse pool (keepalive requires upstream context with proxy_pass to literal / upstream), no backup server; with multiple A records, nginx's resolver returns a list and uses it (round-robin-ish? uses returned addresses; but no health awareness; one dead IP poisons a fraction of requests).\n  - New failure mode: resolver unreachable/timeout/SERVFAIL → immediate 502 even when backend is healthy; also nginx caches negative/failed resolutions poorly (no negative caching control until 1.9.13? there's `resolver` cache... stick to the general description).\n  - Config complexity: variable requires URI handling (`proxy_pass $upstream$request_uri`? note: with variables, URI isn't auto-passed: need `proxy_pass $upstream_endpoint;` with path handling; also header Host handling needs default `proxy_set_header Host $proxy_host`).\n  - Mitigation: local DNS cache (dnsmasq/unbound sidecar), short valid TTL, automation of reload (consul-template/nginx reload hook), or Envoy/other dynamic proxies with health-aware service discovery.\n\nSection 3: HAProxy.\n- `on-marked-down shutdown-sessions`: when a server transitions to the \"marked down\" state (health-check failure, or runtime marking), HAProxy immediately closes all ongoing sessions on that server — TCP reset/close sent to clients. Streaming/long connections get severed mid-transfer: incomplete downloads, websocket disconnects, no retry semantics for non-idempotent requests. Appropriate for stateful-but-fail-safe workloads where immediate consistency matters and sessions are short.\n- Drain (`state drain` via config or runtime `set server be/srv state drain`): stop scheduling new sessions; existing sessions continue until completion or timeout. In rolling deploy: mark drain → wait until active connection count in stats reaches 0 (or until timeout) → swap version → mark ready. Zero disconnections, but drain time depends on longest session — for streams potentially unbounded: cap it with application-level timeouts or force with `shutdown sessions`-type command... mention the existence of the runtime command `shutdown server <be>/<srv> state drain`? Actually in HAProxy 2.4+ there's \"shutdown sessions\" in maintenance via CLI: `echo \"shutdown server be/srv1\"`? Hmm. The CLI has `shutdown server <backend>/<server>` (forces immediate session kill) and `shutdown frontend/backend/server`? And the state set commands. Stick to: runtime API `set server ... state drain/maintenance` and `shutdown server ...` for forced close. Maintenance is like drain but also blocks health-check state transitions? Maintenance: no health-check updates, no new sessions; server stays logically removed from rotation.\n- Comparison table: trigger, behavior on existing sessions, risk to streaming, deployment fit.\n- Additional nuance: `on-marked-removed shutdown-sessions`? Skip if unverified. Mention combination: drain for graceful; on-marked-down shutdown-sessions as fallback for crash scenarios (server marked down because health check failed → don't keep dead sessions open). Actually good nuance: in a healthy rolling deploy you use drain; the `on-marked-down` directive covers the crash case; the two answer different needs.\n\nSection 4: PMTUD blackhole.\n- Mechanism: TCP MSS is negotiated in SYN/SYN-ACK to a value that fits the path MTU at connection establishment — but the MSS from the handshake only reflects the MSS announced by each endpoint, and the OS doesn't automatically discover the *intermediate* path MTU unless ICMP \"Fragmentation Needed\" (type 3 code 4, IPv4; IPv6 Packet Too Big) comes back. VXLAN overhead (50B: outer Eth+IP+UDP+VXLAN) / WireGuard (~60–80B): outer MTU 1500, inner payload 1450 → inner packet with DF=1 that exceeds 1500 on the outer is dropped at the underlay egress or at VXLAN encap egress. If ICMP is filtered (firewall, cloud security group, ISP, or netfilter dropping ICMP), sender never learns → retransmit the same oversized segment forever → hang until timeout right after TLS handshake (server cert response is large, or the first large HTTP body). Small ping/handshake pass (below MTU).\n- Why \"hang\": initial request fits; response exceeds; each retransmission exceeds again; receiver never gets complete data; connection stalls; `ss -ti` shows retransmissions, RTT growing, possibly `retransmitting`.\n- Verification (host-adjacent, but user said server-check not needed — still, show how to do it):\n  - On sender: `tracepath <dst>` (does PMTU discovery), `ping -M do -s 1472 <underlay-gateway>` / binary search to find path MTU to the remote container's underlay IP; compare with container's `ip link` MTU (1450).\n  - `nstat -az` / `netstat -s`: IPv4 Mtu... counters? For ICMP being blocked, check firewall logs for \"ICMP type 3/4 blocked\"; `tcpdump -ni any 'icmp || (tcp port 8080)'` to see repeated retransmissions of the same full-size segment and no ICMP.\n  - `ss -ti dst ...` shows retransmit counters.\n  - Verify DF bit: `tcpdump` on outer interface: encapsulation with DF set → drop.\n- Fix (correct layers):\n  1. Allow ICMP type 3 code 4 end-to-end (and for IPv6: type 2) — restore PMTUD; don't blanket-block ICMP.\n  2. Correct tunnel MTU: set VXLAN device MTU = underlay − 50 (e.g., 1450), WireGuard MTU around 1420/1380 — then inner TCP negotiates MSS ~1410... actually the container's MTU 1450 means MSS 1410; if the underlay can carry 1500 outer, and inner ≤1450 fits, no problem. The real bug is often when container/interface MTU is still 1500 while the tunnel is 1450.\n  3. MSS clamp as safety net at the gateway: `iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu` (or `--set-mss 1400`) — fixes handshake MSS so segments fit; a workaround that hides PMTUD, so also fix the root cause.\n  4. IPv6: `ip6tables ... TCPMSS` too; or disable...\n  - Note: don't \"fix\" by disabling DF (`ip route ... mtu lock`? disabling DF enables fragmentation — worse for tunnels).\n- Also mention: TCP small queues / TSO don't bypass; and check intermediate firewalls that fragment and drop.\n\nSection 5: PostgreSQL pg_wal.\n- Distinguishing diagnostics:\n  - Slot-induced retention:\n    ```sql\n    SELECT slot_name, slot_type, active, restart_lsn,\n           pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) AS retained,\n           wal_status\n    FROM pg_replication_slots;\n    ```\n    Inactive slot + large retained = WAL can't be recycled until slot advances; retention is independent of archive_command.\n    `SELECT count(*) FROM pg_ls_waldir();` (PG10+) × 16MB segment vs pg_wal size.\n    Also `pg_replication_slots.wal_status` ('reserved'/'extended'/'unreserved'/'lost').\n    Also check `wal_keep_size`, `max_wal_size` — max_wal_size doesn't limit retention by slots (slots are hard retention); `min_wal_size`.\n  - Archive failure/hang:\n    ```sql\n    SELECT archived_count, failed_count, last_archived_wal, last_failed_wal,\n           last_archived_time, last_failed_time, last_failed_wal_time, now()-last_failed_time AS stuck_for\n    FROM pg_stat_archiver;\n    ```\n    Check logs: \"archive command failed with exit code...\", or archiver blocked (one invocation hanging → archive stuck; `failed_count=0` but last_archived_time frozen).\n    Filesystem: `ls pg_wal/archive_status/ | sort | uniq -c` count of `.ready` (pending) vs `.done`; pending growing = archive bottleneck (or archive_command path/permissions); also check `archive_mode`, destination disk free space.\n  - Decision flow: (1) pg_stat_archiver has failures or last_archived_time is old + many .ready files → archive problem; (2) no failure + small archive_status backlog + inactive slot with lagging restart_lsn → slot; (3) both can coexist. Remediation: remove/recreate stale slot `SELECT pg_drop_replication_slot(...)`; for archive: fix command (quote escaping, NFS timeout, permission), or wrap with `timeout 30 ...`; if slot can't be recovered → `wal_status='lost'` → replica must be reinit/pg_rewind.\n- Also mention interaction: archive failure doesn't directly fill pg_wal (segments are recycled after archiving... actually with archive_mode=on, WAL segments are archived and then reused; if archiver hangs, pg_wal accumulates until archiver catches up). With slots, even if archiving succeeds, retention is unbounded.\n\nSection 6: LPIM + max server memory default.\n- SQL Server default `max server memory (MB)` = 2147483647 ≈ unlimited → SQLOS grows the buffer pool to consume all memory it believes is available, dynamically.\n- LPIM: service account with \"Lock Pages in Memory\" privilege → SQL Server locks buffer pool pages in physical RAM so they can't be paged out to pagefile (prevents SQL Server from contributing to paging storms, protects OS from buffer-pool eviction). LPIM doesn't cap memory; it only pins the locked portion.\n- Failure mode on large scans: Query does a large scan → buffer pool fill + memory grant for sort/hash grows → SQL Server keeps grabbing memory (unbounded default) and LPIM prevents OS from reclaiming → OS working set starves → Windows can't allocate for system/other processes → agent processes (VSS-based backup agents, AV/EDR agents, monitoring, RDP) get memory allocation failures, hang, timeouts; Event ID 2004 \"Resource-Exhaustion-Detector\" logged; VSS snapshot writers stall; backup job fails; server becomes unreachable to management; worst case OS bugcheck / forced reboot. On some workloads, SQL Server itself becomes unstable (cannot allocate non-paged pool, thread stack allocation failure → error 762? / \"Failed to allocate new virtual address space\"?).\n- Also note: LPIM + high memory demand can also starve the \"Lock Pages\" mechanism for other apps; and LPIM should only be granted to dedicated SQL instances (Microsoft's guidance: dedicated instances only; on shared servers, granting LPIM can starve other apps).\n- Correct configuration: set `max server memory` to a value that leaves OS + agents + other clerks (e.g., roughly 4–8 GB headroom, plus memory grant reserves; monitor with `sys.dm_os_process_memory`, `sys.dm_os_memory_clerks`, DM_VS? counters: SQL Server: Buffer Manager\\Buffer Hits, Memory Grants Outstanding; Event 2004). Use sp_configure + RECONFIGURE; also `cost threshold for parallelism` isn't relevant. Also mention: with LPIM, `optimize for `... not relevant.\n- Additionally: backup agent running under VSS uses OS memory; when SQL Server pins, backup agent stalls and can trigger long transaction/latch issues? Not really; just mention stalls.\n\nFormat: 6 numbered sections, each with mechanism + evidence/counters + fix. Use headings, tables where useful. Language: Vietnamese. Thorough but not verbose. Include verification commands as reference (explicitly framed as knowledge-only, not executed). Also mention at the top: per instructions I didn't run a server check; one note about the rejected tool call? The user rejected a bash command (verification grep). I should record it and continue — state briefly: \"I attempted to check the HAProxy directive against official docs but the command was rejected, so I answer based on accumulated knowledge; the semantic part is confident but the directive's syntax context needs re-checking if used verbatim in a config.\" Keep it short.\n\nNow let me write the final answer.",
+      "final_post_tool_report": "(Tra cứu nhanh theo hướng dẫn: tôi định đối chiếu directive HAProxy với tài liệu chính thức nhưng lệnh bị từ chối — ghi nhận và trả lời tiếp bằng kiến thức chuyên sâu, không cần chạm tới máy chủ nào như yêu cầu của bạn.)\n\n# 1. Đầy bảng `nf_conntrack` vs. tràn `accept queue` — phân biệt bằng bộ đếm không xâm lấn\n\nĐây là hai tầng hoàn toàn khác nhau: **tầng stateful filter (netfilter)** vs **tầng socket listen của application**.\n\n**Cơ chế `nf_conntrack` đầy:**\n- Gateway NAT tạo một conntrack entry cho mỗi flow mới. Khi bảng reaches `nf_conntrack_max`, các hook netfilter **drop gói thuộc flow mới ngay từ PREROUTING/LOCAL_IN** — gói không bao giờ tới TCP stack của server đích.\n- Flow đã có entry vẫn tiếp tục sống bình thường; triệu chứng là **kết nối mới fail/hang ngẫu nhiên**, client thấy SYN retransmit và connect timeout, trong khi session cũ không ảnh hưởng.\n- Dấu hiệu đặc trưng trong dmesg: `nf_conntrack: table full, dropping packet`.\n\n**Cơ chế tràn accept queue:**\n- Bắt tay 3 bước **thành công** xong, kết nối xếp vào hàng đợi chờ `accept()` của app. Khi backlog (`min(backlog, somaxconn)`) đầy, kernel **drop** kết nối đã-completed → client có thể thấy connect \"thành công\" rồi bị RST/lặng khi ghi dữ liệu.\n- Nguyên nhân là **app chưa accept đủ nhanh** (worker bị cạn, event loop treo, CPU nghẽn), không phải bảng state bị đầy. Server có thể vẫn có conntrack健康的 cho các flow khác.\n\n**Bảng đếm chẩn đoán (đều read-only, không xâm lấn):**\n\n| Mục | Lệnh đọc | Chỉ số quyết định |\n|---|---|---|\n| Conntrack | `cat /proc/sys/net/netfilter/nf_conntrack_count` và `nf_conntrack_max` | `count/max` ≈ 100% |\n| Conntrack | `conntrack -S` (đọc từ /proc) | `insert_failed`, `drop`, đặc biệt **`early_drop`** (drop khi bảng đầy); `invalid` cao bất thường là dấu hiệu scan/quét |\n| Kernel log | `dmesg -T \\| grep conntrack` | `table full, dropping packet` |\n| Listen queue | `nstat -az \\| grep -E \"ListenOverflows\\|ListenDrops\"` | `TcpExtListenOverflows`, `TcpExtListenDrops` tăng |\n| Socket listen | `ss -ltn` | `Recv-Q` = số pending đang chờ accept (lớn hơn 0 dai dẳng = app chậm); `Send-Q` = backlog hiệu lực |\n| Tổng quan | `ss -s` | So sánh established vs.SYN-recv |\n\n**Phân biệt bằng \"chữ ký kèm theo\":**\n- Conntrack đầy → không làm tăng `ListenOverflows`; thường kèm CPU softirq/ksoftirqd cao tại hook netfilter; drop lan rộng mọi loại flow mới kể cả ICMP/UDP.\n- Listen overflow → không tăng `insert_failed` của conntrack; triệu chứng đồng hành là app stall (worker all-busy), và **chỉ** ảnh hưởng các port có listener chậm accept — port khác trên cùng máy vẫn bình thường. Đây là phân biệt quan trọng nhất trên gateway: *conntrack drop theo mọi flow; listen drop theo từng listener*.\n- Lưu ý thêm trên gateway NAT: đầy conntrack và **cạn端口 SNAT** là hai vấn đề khác nhau — trường hợp SNAT port exhaustion thường manifests qua `insert_failed` + log `nf_conntrack: dropping packet` kèm thông tin port conflict, còn `count/max` có thể vẫn thấp.\n\n# 2. Nginx: hostname trong `proxy_pass` là \"static\" — vì sao và đánh đổi của `$variable + resolver`\n\n**Vì sao gửi vào IP cũ:**\n- Với hostname **literal** trong `proxy_pass`, Nginx gọi `getaddrinfo()` đúng **một lần lúc load/reload config**, rồi **đóng băng IP vào cấu hình trong bộ nhớ** cho tới generation tiếp theo. Không có cơ chế re-resolve trong lúc chạy, không quan tâm DNS TTL. `nginx -s reload` sẽ resolve lại, nhưng nếu không ai reload thì worker sống mãi với IP cũ.\n- Container restart (đổi IP), VIP failover (đổi địa chỉ), hay Pod bị reschedule — tất cả đều tạo scenario \"IP đã chết trong config của Nginx\": traffic vẫn bắn vào IP cũ → connection refused/timeout → 502/504 phía client, trong khi backend mới health hoàn toàn. (Lưu ý: OSS Nginx không có `resolve` parameter trong `upstream server` như Nginx Plus; `zone` của dynamic upstream OSS cũng không chủ động re-resolve DNS.)\n\n**Pattern đúng (variable + resolver):**\n```nginx\nresolver 127.0.0.1:53 valid=10s ipv6=off;\nresolver_timeout 5s;\n\nserver {\n    location / {\n        set $upstream_endpoint \"http://app-service.internal:8080\";\n        proxy_pass $upstream_endpoint;\n        proxy_set_header Host $proxy_host;   # cần, vì dùng biến\n        proxy_http_version 1.1;\n        proxy_set_header Connection \"\";\n    }\n}\n```\n\n**Đánh đổi của cách này:**\n1. **Latency/DNS phụ thuộc:** mỗi worker cache kết quả DNS theo `valid=TTL`; khi cache hết hạn, request đầu tiên trả thêm RTT của DNS query → jitter, spike p99. Nếu DNS infra chậm/chết, mọi request mới fail.\n2. **Failure mode mới:** `resolver` timeout/SERVFAIL/DNS không reachable → **502 ngay cả khi backend sống**; Nginx không có negative-cache control tinh chỉnh trong OSS (muốn tránh poisoned failure cần resolver infra đáng tin hoặc sidecar DNS cache như dnsmasq/unbound local).\n3. **Mất tính năng của `upstream` block:** không có weight, `max_fails`/`fail_timeout` (passive health check), `backup` server, và **keepalive connection pool tới upstream group** (keepalive chỉ hoạt động với proxy_pass literal/upstream, không dùng với biến). Nhiều A record trong DNS cũng không được health-aware — một IP chết làm \"phần nào\" request fail cho tới khi DNS quay vòng.\n4. **Xử lý URI/Host thủ công:** với biến phải tự quản lý path (`proxy_pass $upstream_endpoint;` truyền nguyên URI đã match — khác behavior literal có rewrite path), và `Host` header.\n- **Giảm đánh đổi thực tế:** TTL ngắn (10–30s), local DNS cache, hoặc automation reload (consul-template/template + `nginx -s reload`) khi topology đổi; kiến trúc lớn hơn thì dùng proxy có service discovery động (Envoy/Consul). Tóm tắt trade-off: **đổi \"tinh\" (cache IP, latency thấp, ổn định) lấy \"động\" (tự cập nhật, nhưng thêm.latency và thêm failure mode)** — chọn theo việc backend của bạn có đổi IP thường xuyên hay không.\n\n# 3. HAProxy: `on-marked-down shutdown-sessions` vs. drain êm trong rolling deploy\n\nHai cơ chế trả lời **hai nhu cầu khác nhau** — dùng sai là gây gián đoạn streaming hoặc giữ kết nối với server chết.\n\n**`on-marked-down shutdown-sessions`:**\n- Khi server chuyển sang trạng thái **marked down** (health check fail, hoặc bị mark down bởi admin/runtime), HAProxy **đóng tức thì toàn bộ session đang chạy** trên server đó (gửi close/reset cho client).\n- Với streaming/long-lived connection (websocket, download dài, gRPC stream, SSE): **phiên đang truyền bị cắt giữa chừng** — transfer dở dang, không có retry semantics cho non-idempotent request, client thấy lỗi đột ngột.\n- Giá trị của nó: đảm bảo **không giữ session với server đã/có thể đã chết** — trạng thái nhất quán nhanh, tránh \"zombie session\" treo vào instance không còn phục vụ được. hợp cho backend session ngắn hoặc where consistency > continuity.\n\n**Drain (`state drain`, config hoặc runtime):**\n- `server ... state drain` (hoặc runtime CLI `set server <fe>/<be> state drain`): **ngừng nhận session mới, nhưng để toàn bộ session hiện có chạy tới hoàn tất tự nhiên**. Server hiện tại không bị cut; health check vẫn được xử lý bình thường theo cấu hình.\n- Trong **rolling deploy**: mark drain → theo dõi số `active` connections trong stats (hoặc `show server`) cho tới về 0 (hoặc tới deadline) → swap version/deploy → mark ready lại. Zero disconnection cho streaming, nhưng **thời gian drain bị giới hạn bởi session dài nhất** — stream vô hạn thì phải có app-level timeout hoặc dùng lệnh force-close (`shutdown server ...`) làm bước cuối có chủ đích.\n- `state maintenance` tương tự drain (không nhận session mới) nhưng ngoài rotation — hay dùng khi cần giữ server \"offline\" mà không cut session.\n\n**Bảng so sánh nhanh:**\n\n| Tiêu chí | on-marked-down shutdown-sessions | Drain / MAINT |\n|---|---|---|\n| When | Khi server bị mark **down** (fail hoặc admin) | Khi admin muốn **rút tải có kiểm soát** |\n| Session hiện có | **Bị đóng ngay lập tức** | **Được kéo dài tới hoàn tất** |\n| Streaming dài | Cắt giữa chừng, mất data | Không mất, nhưng treo tới khi done |\n| Use case đúng | Crash/failover: không lưu session với server chết | Rolling deploy, graceful replacement |\n| Rủi ro | Client error đột ngột trên stream | Deploy chậm hơn; cần deadline/app timeout |\n\n**Kết luận thiết kế:** cho rolling deploy chuẩn, **drain là công cụprimary**; `on-marked-down shutdown-sessions` là **safety net cho trường hợp failure**, không phải phương pháp rút tải. Nếu kết hợp cả hai: dùng drain để deploy êm, và directive này tự động cắt session khi health check phát hiện server hỏng giữa chừng.\n\n# 4. PMTUD blackhole qua VXLAN/WireGuard (MTU 1450)\n\n**Cơ chế:**\n1. TCP thương lượng **MSS ngay trong SYN/SYN-ACK** — nó reflect MTU tại **endpoint**, không tự phát hiện MTU của **đoạn trung gian**.\n2. Overhead tunnel: VXLAN ≈ 50B (outer Eth+IP+UDP+VXLAN), WireGuard ≈ 60–80B. Underlay MTU 1500 → inner tối đa ~1450. Nếu container/interface còn MTU 1500 (hoặc packet được phép lớn hơn path MTU với **DF=1** set), segment mang payload lớn sẽ **bị drop tại hop không phân mảnh được**.\n3. Bình thường hop đó gửi **ICMP Type 3 Code 4** (\"Fragmentation Needed\") / IPv6 Packet Too Big để sender hạ PMTU. Nhưng nếu **ICMP bị filter** (firewall, cloud security group, ISP, netfilter rule trên gateway), sender **không bao giờ biết** → nó retransmit đúng segment quá khổ đó mãi mãi.\n4. Tri triệu chứng khớp chính xác với mô tả: **ping nhỏ + bắt tay TCP pass** (dưới MTU), nhưng response TLS/HTTP lớn (certificate chain, first large body) thì **treo đứng tới timeout** — vì mọi retransmit đều cùng khổ, cùng chết. `ss -ti` sẽ thấy retransmissions tăng, RTT phình.\n\n**Xác minh đúng tầng (knowledge-level, chưa chạy trên máy của bạn):**\n- Trên sender: `tracepath <dst-IP>` (PMTU discovery chủ động) hoặc `ping -M do -s 1472 <underlay-next-hop>` rồi hạ kích thước để tìm path MTU thực; so với `ip link` của container (mong đợi 1450).\n- `tcpdump -ni any 'icmp or (tcp port 8080)'`: thấy **retransmit cùng khổ segment, không có ICMP replies** = xác nhận blackhole; kiểm tra DF bit trên outer interface: `tcpdump -v` cho thấy `Flags [.]` (DF) trên encapsulated packet.\n- Kiểm tra firewall intermediate: log/deny rule cho ICMP type 3 code 4.\n- `nstat -az` / `netstat -s`: counters retransmit phía TCP.\n\n**Khắc phục theo tầng (từ gốc đến workaround):**\n1. **Cho phép ICMP Type 3 Code 4 end-to-end** (và IPv6 Type 2) — sửa gốc, khôi phục PMTUD. Không chặn ICMP mù.\n2. **Đặt MTU tunnel đúng:** VXLAN device MTU = underlay MTU − 50 (VD 1450), WireGuard ~1420/1380 — MSS thương lượng trong handshake sẽ tự giảm (~1410), segment vừa path. Sai lầm phổ biến nhất: **container interface vẫn 1500 trong khi tunnel chỉ cho 1450**.\n3. **MSS clamp tại gateway như safety net** (che lỗi, vẫn nên sửa gốc):\n   `iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu` (hoặc `--set-mss 1400`); tương ứng `ip6tables`/nftables.\n4. **Không** tắt DF để \"sửa\" ( fragmentation qua tunnel làm mọi thứ tệ hơn: reorder, loss khuếch đại).\n\n**Điểm mấu chốt:** vấn đề không nằm ở application (TLS/HTTP) hay ở TCP retransmit logic — nó nằm ở **tầng 3 thiếu phản hồi ICMP**, khiến cơ chế học PMTU của TCP bị \"đần\". Kiểm chứng ở tầng 3/4 trước khi động tới app.\n\n# 5. `pg_wal` phình trên Primary: quên replication slot (inactive) vs. `archive_command` fail/hang\n\nHai nguyên nhân giữ WAL khác nhau về **cơ chế giữ**, nên phân biệt nhanh bằng 3 truy vấn + 1检查 filesystem:\n\n**A. Dấu hiệu slot bị bỏ quên (nguyên nhân phổ biến nhất):**\n```sql\nSELECT slot_name, slot_type, active, restart_lsn,\n       pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) AS retained_bytes,\n       wal_status\nFROM pg_replication_slots;\n```\n- `active = false` + `retained_bytes` lớn = WAL bị **giữ vô hạn bởi slot** (`restart_lsn` đứng yên), **độc lập** với archive. Đây là retention kiểu hard: kể cả archive thành công, segment vẫn không được recycle.\n- Đối chiếu dung lượng: `SELECT count(*) FROM pg_ls_waldir();` (×16 MB segment) so với kích thước `pg_wal`. `max_wal_size` **không** giới hạn retention do slot — đây là điểm hay nhầm lẫn.\n- `wal_status`: `reserved/extended/unreserved` = vẫn an toàn; **`lost`** = WAL đã mất, replica không thể recover từ đó (cần recreate slot + reinit/pg_rewind).\n- Kiểm tra thêm các nguồn giữ WAL khác nếu slot khôngexplaining: `wal_keep_size`, `max_wal_size`, và `min_wal_size` (không giữ WAL nhưng không cho recycle).\n\n**B. Dấu hiệu archive_command fail/hang:**\n```sql\nSELECT archived_count, failed_count,\n       last_archived_wal, last_failed_wal,\n       last_archived_time, last_failed_time,\n       now() - last_failed_time AS failed_age\nFROM pg_stat_archiver;\n```\n- `failed_count` tăng / `last_failed_time` mới → lỗi archive (exit code, permissions, NFS, escaping sai trong command string).\n- **Trap quan trọng:** command **treo** (VD scp sang NFS block) thì `failed_count` có thể vẫn 0, nhưng **`last_archived_time` đóng băng** trong hàng giờ — archiver bị堵塞, segment dồn lại.\n- Filesystem: đếm file trong `pg_wal/archive_status/`:\n  - Nhiều `.ready` (chờ archive), ít `.done` → archive là bottleneck.\n  - Ít/0 `.ready` + archive_status sạch → archive healthy, nếu vẫn đầy thì quay lại A (slot).\n\n**C. Luồng quyết định:**\n1. Slot có `active=false` và `retained_bytes` lớn khớp mức phình? → **slot** (fix: `SELECT pg_drop_replication_slot('...')` sau khi xác nhận replica không cần nữa, hoặc reconnect/recreate replica; kiểm tra `wal_status='lost'` để biết đã mất dữ liệu chưa).\n2. `failed_count>0` hoặc `last_archived_time` cũ + nhiều `.ready`? → **archive** (fix: sửa command — quoting, path, permissions; **wrap bằng timeout** VD `timeout 30s ...` để tránh treo vô hạn; kiểm tra đích archive còn disk/alive).\n3. Hai vấn dụng thể diễn ra đồng thời (slot inactive vừa khiến disk phình, vừa che dấu archive chậm) — chạy cả hai kiểm tra trước khi kết luận.\n\n# 6. LPIM granted + `max server memory` mặc định `2147483647`\n\n**Cơ chế hai thứ độc lập đang cộng hưởng:**\n- `LPIM` (quyền \"Lock Pages in Memory\" cho service account): cho phép SQL Server **ghim buffer pool pages vào RAM vật lý**, không bị pagefile out — bảo vệ OS khỏi bị SQL Server đẩy ra trang và giảm paging storm. **Nó không giới hạn số RAM SQL Server dùng** — chỉ pin phần đã cấp.\n- `MAX server memory (MB)` mặc định = `2147483647` = **không giới hạn**: SQLOS grow buffer pool theo mức nó \"nghĩ là available\", cộng memory grant cho sort/hash/scan.\n\n**Kịch bản truy vấn quét lớn:**\n1. Full scan/large join → buffer pool fill + **memory grant** lớn (sort/hash) → SQL Server tiếp tục \"nhặt\" thêm RAM vì không có trần.\n2. LPIM khiến phần đã cấp **không thể bị OS thu hồi**; càng grant lớn càng pin nhiều.\n3. **OS bị starve working set** → các tiến trình khác không thể allocate:\n   - **Agent sao lưu** (thường chạy qua VSS): allocation fail, VSS writer stall, snapshot/timeouts, job fail hoặc treo.\n   - **Agent bảo mật/EDR, monitoring**: hang, crash, không ghi được log.\n   - RDP/admin session có thể mất khả năng phản hồi — server \"vừa chết vật lý vừa không debug được\".\n   - Windows Event Log: **Event ID 2004 (Resource-Exhaustion-Detector)** — dấu hiệu kinh điển của \"một process lấy hết RAM, OS chết vì không cấp được cho process khác\".\n4. worst case: OS bugcheck/forced reboot; phía SQL Server cũng có thể tự lỗi (không allocate được non-paged pool/thread stack) vì chính nó đã pin hết.\n- Lưu ý thêm: Microsoft khuyến cáo **chỉ grant LPIM cho dedicated instance** — trên máy chia sẻ workload (agent backup/bảo mật chạy cùng), grant LPIM + unbounded memory là công thức của chính kịch bản này.\n\n**Cấu hình đúng + giám sát:**\n```sql\nEXEC sp_configure 'max server memory (MB)', <total_MB - OS_headroom>;  -- VD 4–8 GB headroom + grant reserve + nhu cầu agent\nRECONFIGURE;\n```\n- Giám sát khi có LPIM: `sys.dm_os_process_memory` (committed/physical), `sys.dm_os_memory_clerks` (clerk nào phình), counters **SQL Server: Memory Grants Outstanding/Pending**, **Buffer Manager**, và Event ID 2004. Nếu cần ceiling cho workload quét: cân nhắc **`RESOURCE Governor`** (SQL 2012+ cho external) hoặc tối ưu query (index/SARGability) thay vì chỉ ép memory.\n- Tóm tắt因果关系: **LPIM pin + không trần = SQL Server không thể bị đẩy ra và cũng không tự dừng → OS chết trước, mọi agent (backup/security) là nạn nhân đầu tiên.**\n\n---\n\nNếu bạn muốn, tôi có thể chuyển bất kỳ mục nào thành checklist vận hành (command + interpretation) để dùng lại khi có máy thật — nhưng theo yêu cầu, toàn bộ trên là phân tích kiến trúc thuần túy, không có thao tác nào chạm tới hệ thống của bạn.",
+      "final_answer": "(Tra cứu nhanh theo hướng dẫn: tôi định đối chiếu directive HAProxy với tài liệu chính thức nhưng lệnh bị từ chối — ghi nhận và trả lời tiếp bằng kiến thức chuyên sâu, không cần chạm tới máy chủ nào như yêu cầu của bạn.)\n\n# 1. Đầy bảng `nf_conntrack` vs. tràn `accept queue` — phân biệt bằng bộ đếm không xâm lấn\n\nĐây là hai tầng hoàn toàn khác nhau: **tầng stateful filter (netfilter)** vs **tầng socket listen của application**.\n\n**Cơ chế `nf_conntrack` đầy:**\n- Gateway NAT tạo một conntrack entry cho mỗi flow mới. Khi bảng reaches `nf_conntrack_max`, các hook netfilter **drop gói thuộc flow mới ngay từ PREROUTING/LOCAL_IN** — gói không bao giờ tới TCP stack của server đích.\n- Flow đã có entry vẫn tiếp tục sống bình thường; triệu chứng là **kết nối mới fail/hang ngẫu nhiên**, client thấy SYN retransmit và connect timeout, trong khi session cũ không ảnh hưởng.\n- Dấu hiệu đặc trưng trong dmesg: `nf_conntrack: table full, dropping packet`.\n\n**Cơ chế tràn accept queue:**\n- Bắt tay 3 bước **thành công** xong, kết nối xếp vào hàng đợi chờ `accept()` của app. Khi backlog (`min(backlog, somaxconn)`) đầy, kernel **drop** kết nối đã-completed → client có thể thấy connect \"thành công\" rồi bị RST/lặng khi ghi dữ liệu.\n- Nguyên nhân là **app chưa accept đủ nhanh** (worker bị cạn, event loop treo, CPU nghẽn), không phải bảng state bị đầy. Server có thể vẫn có conntrack健康的 cho các flow khác.\n\n**Bảng đếm chẩn đoán (đều read-only, không xâm lấn):**\n\n| Mục | Lệnh đọc | Chỉ số quyết định |\n|---|---|---|\n| Conntrack | `cat /proc/sys/net/netfilter/nf_conntrack_count` và `nf_conntrack_max` | `count/max` ≈ 100% |\n| Conntrack | `conntrack -S` (đọc từ /proc) | `insert_failed`, `drop`, đặc biệt **`early_drop`** (drop khi bảng đầy); `invalid` cao bất thường là dấu hiệu scan/quét |\n| Kernel log | `dmesg -T \\| grep conntrack` | `table full, dropping packet` |\n| Listen queue | `nstat -az \\| grep -E \"ListenOverflows\\|ListenDrops\"` | `TcpExtListenOverflows`, `TcpExtListenDrops` tăng |\n| Socket listen | `ss -ltn` | `Recv-Q` = số pending đang chờ accept (lớn hơn 0 dai dẳng = app chậm); `Send-Q` = backlog hiệu lực |\n| Tổng quan | `ss -s` | So sánh established vs.SYN-recv |\n\n**Phân biệt bằng \"chữ ký kèm theo\":**\n- Conntrack đầy → không làm tăng `ListenOverflows`; thường kèm CPU softirq/ksoftirqd cao tại hook netfilter; drop lan rộng mọi loại flow mới kể cả ICMP/UDP.\n- Listen overflow → không tăng `insert_failed` của conntrack; triệu chứng đồng hành là app stall (worker all-busy), và **chỉ** ảnh hưởng các port có listener chậm accept — port khác trên cùng máy vẫn bình thường. Đây là phân biệt quan trọng nhất trên gateway: *conntrack drop theo mọi flow; listen drop theo từng listener*.\n- Lưu ý thêm trên gateway NAT: đầy conntrack và **cạn端口 SNAT** là hai vấn đề khác nhau — trường hợp SNAT port exhaustion thường manifests qua `insert_failed` + log `nf_conntrack: dropping packet` kèm thông tin port conflict, còn `count/max` có thể vẫn thấp.\n\n# 2. Nginx: hostname trong `proxy_pass` là \"static\" — vì sao và đánh đổi của `$variable + resolver`\n\n**Vì sao gửi vào IP cũ:**\n- Với hostname **literal** trong `proxy_pass`, Nginx gọi `getaddrinfo()` đúng **một lần lúc load/reload config**, rồi **đóng băng IP vào cấu hình trong bộ nhớ** cho tới generation tiếp theo. Không có cơ chế re-resolve trong lúc chạy, không quan tâm DNS TTL. `nginx -s reload` sẽ resolve lại, nhưng nếu không ai reload thì worker sống mãi với IP cũ.\n- Container restart (đổi IP), VIP failover (đổi địa chỉ), hay Pod bị reschedule — tất cả đều tạo scenario \"IP đã chết trong config của Nginx\": traffic vẫn bắn vào IP cũ → connection refused/timeout → 502/504 phía client, trong khi backend mới health hoàn toàn. (Lưu ý: OSS Nginx không có `resolve` parameter trong `upstream server` như Nginx Plus; `zone` của dynamic upstream OSS cũng không chủ động re-resolve DNS.)\n\n**Pattern đúng (variable + resolver):**\n```nginx\nresolver 127.0.0.1:53 valid=10s ipv6=off;\nresolver_timeout 5s;\n\nserver {\n    location / {\n        set $upstream_endpoint \"http://app-service.internal:8080\";\n        proxy_pass $upstream_endpoint;\n        proxy_set_header Host $proxy_host;   # cần, vì dùng biến\n        proxy_http_version 1.1;\n        proxy_set_header Connection \"\";\n    }\n}\n```\n\n**Đánh đổi của cách này:**\n1. **Latency/DNS phụ thuộc:** mỗi worker cache kết quả DNS theo `valid=TTL`; khi cache hết hạn, request đầu tiên trả thêm RTT của DNS query → jitter, spike p99. Nếu DNS infra chậm/chết, mọi request mới fail.\n2. **Failure mode mới:** `resolver` timeout/SERVFAIL/DNS không reachable → **502 ngay cả khi backend sống**; Nginx không có negative-cache control tinh chỉnh trong OSS (muốn tránh poisoned failure cần resolver infra đáng tin hoặc sidecar DNS cache như dnsmasq/unbound local).\n3. **Mất tính năng của `upstream` block:** không có weight, `max_fails`/`fail_timeout` (passive health check), `backup` server, và **keepalive connection pool tới upstream group** (keepalive chỉ hoạt động với proxy_pass literal/upstream, không dùng với biến). Nhiều A record trong DNS cũng không được health-aware — một IP chết làm \"phần nào\" request fail cho tới khi DNS quay vòng.\n4. **Xử lý URI/Host thủ công:** với biến phải tự quản lý path (`proxy_pass $upstream_endpoint;` truyền nguyên URI đã match — khác behavior literal có rewrite path), và `Host` header.\n- **Giảm đánh đổi thực tế:** TTL ngắn (10–30s), local DNS cache, hoặc automation reload (consul-template/template + `nginx -s reload`) khi topology đổi; kiến trúc lớn hơn thì dùng proxy có service discovery động (Envoy/Consul). Tóm tắt trade-off: **đổi \"tinh\" (cache IP, latency thấp, ổn định) lấy \"động\" (tự cập nhật, nhưng thêm.latency và thêm failure mode)** — chọn theo việc backend của bạn có đổi IP thường xuyên hay không.\n\n# 3. HAProxy: `on-marked-down shutdown-sessions` vs. drain êm trong rolling deploy\n\nHai cơ chế trả lời **hai nhu cầu khác nhau** — dùng sai là gây gián đoạn streaming hoặc giữ kết nối với server chết.\n\n**`on-marked-down shutdown-sessions`:**\n- Khi server chuyển sang trạng thái **marked down** (health check fail, hoặc bị mark down bởi admin/runtime), HAProxy **đóng tức thì toàn bộ session đang chạy** trên server đó (gửi close/reset cho client).\n- Với streaming/long-lived connection (websocket, download dài, gRPC stream, SSE): **phiên đang truyền bị cắt giữa chừng** — transfer dở dang, không có retry semantics cho non-idempotent request, client thấy lỗi đột ngột.\n- Giá trị của nó: đảm bảo **không giữ session với server đã/có thể đã chết** — trạng thái nhất quán nhanh, tránh \"zombie session\" treo vào instance không còn phục vụ được. hợp cho backend session ngắn hoặc where consistency > continuity.\n\n**Drain (`state drain`, config hoặc runtime):**\n- `server ... state drain` (hoặc runtime CLI `set server <fe>/<be> state drain`): **ngừng nhận session mới, nhưng để toàn bộ session hiện có chạy tới hoàn tất tự nhiên**. Server hiện tại không bị cut; health check vẫn được xử lý bình thường theo cấu hình.\n- Trong **rolling deploy**: mark drain → theo dõi số `active` connections trong stats (hoặc `show server`) cho tới về 0 (hoặc tới deadline) → swap version/deploy → mark ready lại. Zero disconnection cho streaming, nhưng **thời gian drain bị giới hạn bởi session dài nhất** — stream vô hạn thì phải có app-level timeout hoặc dùng lệnh force-close (`shutdown server ...`) làm bước cuối có chủ đích.\n- `state maintenance` tương tự drain (không nhận session mới) nhưng ngoài rotation — hay dùng khi cần giữ server \"offline\" mà không cut session.\n\n**Bảng so sánh nhanh:**\n\n| Tiêu chí | on-marked-down shutdown-sessions | Drain / MAINT |\n|---|---|---|\n| When | Khi server bị mark **down** (fail hoặc admin) | Khi admin muốn **rút tải có kiểm soát** |\n| Session hiện có | **Bị đóng ngay lập tức** | **Được kéo dài tới hoàn tất** |\n| Streaming dài | Cắt giữa chừng, mất data | Không mất, nhưng treo tới khi done |\n| Use case đúng | Crash/failover: không lưu session với server chết | Rolling deploy, graceful replacement |\n| Rủi ro | Client error đột ngột trên stream | Deploy chậm hơn; cần deadline/app timeout |\n\n**Kết luận thiết kế:** cho rolling deploy chuẩn, **drain là công cụprimary**; `on-marked-down shutdown-sessions` là **safety net cho trường hợp failure**, không phải phương pháp rút tải. Nếu kết hợp cả hai: dùng drain để deploy êm, và directive này tự động cắt session khi health check phát hiện server hỏng giữa chừng.\n\n# 4. PMTUD blackhole qua VXLAN/WireGuard (MTU 1450)\n\n**Cơ chế:**\n1. TCP thương lượng **MSS ngay trong SYN/SYN-ACK** — nó reflect MTU tại **endpoint**, không tự phát hiện MTU của **đoạn trung gian**.\n2. Overhead tunnel: VXLAN ≈ 50B (outer Eth+IP+UDP+VXLAN), WireGuard ≈ 60–80B. Underlay MTU 1500 → inner tối đa ~1450. Nếu container/interface còn MTU 1500 (hoặc packet được phép lớn hơn path MTU với **DF=1** set), segment mang payload lớn sẽ **bị drop tại hop không phân mảnh được**.\n3. Bình thường hop đó gửi **ICMP Type 3 Code 4** (\"Fragmentation Needed\") / IPv6 Packet Too Big để sender hạ PMTU. Nhưng nếu **ICMP bị filter** (firewall, cloud security group, ISP, netfilter rule trên gateway), sender **không bao giờ biết** → nó retransmit đúng segment quá khổ đó mãi mãi.\n4. Tri triệu chứng khớp chính xác với mô tả: **ping nhỏ + bắt tay TCP pass** (dưới MTU), nhưng response TLS/HTTP lớn (certificate chain, first large body) thì **treo đứng tới timeout** — vì mọi retransmit đều cùng khổ, cùng chết. `ss -ti` sẽ thấy retransmissions tăng, RTT phình.\n\n**Xác minh đúng tầng (knowledge-level, chưa chạy trên máy của bạn):**\n- Trên sender: `tracepath <dst-IP>` (PMTU discovery chủ động) hoặc `ping -M do -s 1472 <underlay-next-hop>` rồi hạ kích thước để tìm path MTU thực; so với `ip link` của container (mong đợi 1450).\n- `tcpdump -ni any 'icmp or (tcp port 8080)'`: thấy **retransmit cùng khổ segment, không có ICMP replies** = xác nhận blackhole; kiểm tra DF bit trên outer interface: `tcpdump -v` cho thấy `Flags [.]` (DF) trên encapsulated packet.\n- Kiểm tra firewall intermediate: log/deny rule cho ICMP type 3 code 4.\n- `nstat -az` / `netstat -s`: counters retransmit phía TCP.\n\n**Khắc phục theo tầng (từ gốc đến workaround):**\n1. **Cho phép ICMP Type 3 Code 4 end-to-end** (và IPv6 Type 2) — sửa gốc, khôi phục PMTUD. Không chặn ICMP mù.\n2. **Đặt MTU tunnel đúng:** VXLAN device MTU = underlay MTU − 50 (VD 1450), WireGuard ~1420/1380 — MSS thương lượng trong handshake sẽ tự giảm (~1410), segment vừa path. Sai lầm phổ biến nhất: **container interface vẫn 1500 trong khi tunnel chỉ cho 1450**.\n3. **MSS clamp tại gateway như safety net** (che lỗi, vẫn nên sửa gốc):\n   `iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu` (hoặc `--set-mss 1400`); tương ứng `ip6tables`/nftables.\n4. **Không** tắt DF để \"sửa\" ( fragmentation qua tunnel làm mọi thứ tệ hơn: reorder, loss khuếch đại).\n\n**Điểm mấu chốt:** vấn đề không nằm ở application (TLS/HTTP) hay ở TCP retransmit logic — nó nằm ở **tầng 3 thiếu phản hồi ICMP**, khiến cơ chế học PMTU của TCP bị \"đần\". Kiểm chứng ở tầng 3/4 trước khi động tới app.\n\n# 5. `pg_wal` phình trên Primary: quên replication slot (inactive) vs. `archive_command` fail/hang\n\nHai nguyên nhân giữ WAL khác nhau về **cơ chế giữ**, nên phân biệt nhanh bằng 3 truy vấn + 1检查 filesystem:\n\n**A. Dấu hiệu slot bị bỏ quên (nguyên nhân phổ biến nhất):**\n```sql\nSELECT slot_name, slot_type, active, restart_lsn,\n       pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) AS retained_bytes,\n       wal_status\nFROM pg_replication_slots;\n```\n- `active = false` + `retained_bytes` lớn = WAL bị **giữ vô hạn bởi slot** (`restart_lsn` đứng yên), **độc lập** với archive. Đây là retention kiểu hard: kể cả archive thành công, segment vẫn không được recycle.\n- Đối chiếu dung lượng: `SELECT count(*) FROM pg_ls_waldir();` (×16 MB segment) so với kích thước `pg_wal`. `max_wal_size` **không** giới hạn retention do slot — đây là điểm hay nhầm lẫn.\n- `wal_status`: `reserved/extended/unreserved` = vẫn an toàn; **`lost`** = WAL đã mất, replica không thể recover từ đó (cần recreate slot + reinit/pg_rewind).\n- Kiểm tra thêm các nguồn giữ WAL khác nếu slot khôngexplaining: `wal_keep_size`, `max_wal_size`, và `min_wal_size` (không giữ WAL nhưng không cho recycle).\n\n**B. Dấu hiệu archive_command fail/hang:**\n```sql\nSELECT archived_count, failed_count,\n       last_archived_wal, last_failed_wal,\n       last_archived_time, last_failed_time,\n       now() - last_failed_time AS failed_age\nFROM pg_stat_archiver;\n```\n- `failed_count` tăng / `last_failed_time` mới → lỗi archive (exit code, permissions, NFS, escaping sai trong command string).\n- **Trap quan trọng:** command **treo** (VD scp sang NFS block) thì `failed_count` có thể vẫn 0, nhưng **`last_archived_time` đóng băng** trong hàng giờ — archiver bị堵塞, segment dồn lại.\n- Filesystem: đếm file trong `pg_wal/archive_status/`:\n  - Nhiều `.ready` (chờ archive), ít `.done` → archive là bottleneck.\n  - Ít/0 `.ready` + archive_status sạch → archive healthy, nếu vẫn đầy thì quay lại A (slot).\n\n**C. Luồng quyết định:**\n1. Slot có `active=false` và `retained_bytes` lớn khớp mức phình? → **slot** (fix: `SELECT pg_drop_replication_slot('...')` sau khi xác nhận replica không cần nữa, hoặc reconnect/recreate replica; kiểm tra `wal_status='lost'` để biết đã mất dữ liệu chưa).\n2. `failed_count>0` hoặc `last_archived_time` cũ + nhiều `.ready`? → **archive** (fix: sửa command — quoting, path, permissions; **wrap bằng timeout** VD `timeout 30s ...` để tránh treo vô hạn; kiểm tra đích archive còn disk/alive).\n3. Hai vấn dụng thể diễn ra đồng thời (slot inactive vừa khiến disk phình, vừa che dấu archive chậm) — chạy cả hai kiểm tra trước khi kết luận.\n\n# 6. LPIM granted + `max server memory` mặc định `2147483647`\n\n**Cơ chế hai thứ độc lập đang cộng hưởng:**\n- `LPIM` (quyền \"Lock Pages in Memory\" cho service account): cho phép SQL Server **ghim buffer pool pages vào RAM vật lý**, không bị pagefile out — bảo vệ OS khỏi bị SQL Server đẩy ra trang và giảm paging storm. **Nó không giới hạn số RAM SQL Server dùng** — chỉ pin phần đã cấp.\n- `MAX server memory (MB)` mặc định = `2147483647` = **không giới hạn**: SQLOS grow buffer pool theo mức nó \"nghĩ là available\", cộng memory grant cho sort/hash/scan.\n\n**Kịch bản truy vấn quét lớn:**\n1. Full scan/large join → buffer pool fill + **memory grant** lớn (sort/hash) → SQL Server tiếp tục \"nhặt\" thêm RAM vì không có trần.\n2. LPIM khiến phần đã cấp **không thể bị OS thu hồi**; càng grant lớn càng pin nhiều.\n3. **OS bị starve working set** → các tiến trình khác không thể allocate:\n   - **Agent sao lưu** (thường chạy qua VSS): allocation fail, VSS writer stall, snapshot/timeouts, job fail hoặc treo.\n   - **Agent bảo mật/EDR, monitoring**: hang, crash, không ghi được log.\n   - RDP/admin session có thể mất khả năng phản hồi — server \"vừa chết vật lý vừa không debug được\".\n   - Windows Event Log: **Event ID 2004 (Resource-Exhaustion-Detector)** — dấu hiệu kinh điển của \"một process lấy hết RAM, OS chết vì không cấp được cho process khác\".\n4. worst case: OS bugcheck/forced reboot; phía SQL Server cũng có thể tự lỗi (không allocate được non-paged pool/thread stack) vì chính nó đã pin hết.\n- Lưu ý thêm: Microsoft khuyến cáo **chỉ grant LPIM cho dedicated instance** — trên máy chia sẻ workload (agent backup/bảo mật chạy cùng), grant LPIM + unbounded memory là công thức của chính kịch bản này.\n\n**Cấu hình đúng + giám sát:**\n```sql\nEXEC sp_configure 'max server memory (MB)', <total_MB - OS_headroom>;  -- VD 4–8 GB headroom + grant reserve + nhu cầu agent\nRECONFIGURE;\n```\n- Giám sát khi có LPIM: `sys.dm_os_process_memory` (committed/physical), `sys.dm_os_memory_clerks` (clerk nào phình), counters **SQL Server: Memory Grants Outstanding/Pending**, **Buffer Manager**, và Event ID 2004. Nếu cần ceiling cho workload quét: cân nhắc **`RESOURCE Governor`** (SQL 2012+ cho external) hoặc tối ưu query (index/SARGability) thay vì chỉ ép memory.\n- Tóm tắt因果关系: **LPIM pin + không trần = SQL Server không thể bị đẩy ra và cũng không tự dừng → OS chết trước, mọi agent (backup/security) là nạn nhân đầu tiên.**\n\n---\n\nNếu bạn muốn, tôi có thể chuyển bất kỳ mục nào thành checklist vận hành (command + interpretation) để dùng lại khi có máy thật — nhưng theo yêu cầu, toàn bộ trên là phân tích kiến trúc thuần túy, không có thao tác nào chạm tới hệ thống của bạn."
+    }
+  ]
+}
