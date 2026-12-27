@@ -42,6 +42,7 @@ import {
 } from '@/lib/admin-api'
 import { fileLibraryApi } from '@/lib/file-library-api'
 import {
+  ensureSessionScopeHydrated,
   getSessionDirectory,
   getSessionProvenanceScope,
   IS_ROUND_A_MOCK,
@@ -1097,18 +1098,26 @@ export function AiopsChatPage() {
       return
     }
     let cancelled = false
-    const prov = getSessionProvenanceScope(activeSessionId)
-    const dir = getSessionDirectory(activeSessionId)
-    void syncCompletedWriteArtifacts({
-      sessionId: activeSessionId,
-      artifacts: completedWriteArtifacts,
-      state: writeSyncStateRef.current,
-      provenanceScope: prov?.provenance_scope,
-      evaluationScope: prov?.evaluation_scope,
-      sessionDirectory: dir,
-      defaultDirectory: OPENCODE_DIRECTORY,
-      registerFn: (payload) => fileLibraryApi.registerArtifact(payload),
-    }).then((res) => {
+    void (async () => {
+      if (
+        !getSessionProvenanceScope(activeSessionId) ||
+        !getSessionDirectory(activeSessionId)
+      ) {
+        await ensureSessionScopeHydrated(activeSessionId)
+      }
+      if (cancelled) return
+      const prov = getSessionProvenanceScope(activeSessionId)
+      const dir = getSessionDirectory(activeSessionId)
+      const res = await syncCompletedWriteArtifacts({
+        sessionId: activeSessionId,
+        artifacts: completedWriteArtifacts,
+        state: writeSyncStateRef.current,
+        provenanceScope: prov?.provenance_scope,
+        evaluationScope: prov?.evaluation_scope,
+        sessionDirectory: dir,
+        defaultDirectory: OPENCODE_DIRECTORY,
+        registerFn: (payload) => fileLibraryApi.registerArtifact(payload),
+      })
       if (cancelled || res.ackedCount === 0) return
       void queryClient.invalidateQueries({
         queryKey: ['session-files', activeSessionId],
@@ -1116,7 +1125,7 @@ export function AiopsChatPage() {
       void queryClient.invalidateQueries({
         queryKey: ['file-library'],
       })
-    })
+    })()
     return () => {
       cancelled = true
     }

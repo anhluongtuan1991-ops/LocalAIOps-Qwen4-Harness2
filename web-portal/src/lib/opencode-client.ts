@@ -51,6 +51,16 @@ const sessionProvenanceMap = new Map<
   string,
   { provenance_scope: string; evaluation_scope?: string }
 >()
+const hydratedScopeSessions = new Set<string>()
+const inflightHydrationMap = new Map<
+  string,
+  Promise<{
+    ok: boolean
+    provenance_scope?: string
+    evaluation_scope?: string
+    directory?: string
+  }>
+>()
 const interactionSessionMap = new Map<string, string>()
 const sessionDirListeners = new Set<() => void>()
 let sessionDirVersion = 0
@@ -131,6 +141,94 @@ export function setSessionRoutingMetadata(
   }
 ) {
   updateSessionDirectories([{ id: sessionId, ...meta }])
+}
+
+export function resetSessionClientCachesForTest() {
+  sessionDirectoryMap.clear()
+  sessionProvenanceMap.clear()
+  hydratedScopeSessions.clear()
+  inflightHydrationMap.clear()
+  interactionSessionMap.clear()
+}
+
+export async function ensureSessionScopeHydrated(sessionId: string): Promise<{
+  ok: boolean
+  provenance_scope?: string
+  evaluation_scope?: string
+  directory?: string
+}> {
+  if (!sessionId) return { ok: false }
+  if (
+    hydratedScopeSessions.has(sessionId) &&
+    sessionProvenanceMap.has(sessionId) &&
+    sessionDirectoryMap.has(sessionId)
+  ) {
+    const prov = sessionProvenanceMap.get(sessionId)
+    return {
+      ok: true,
+      provenance_scope: prov?.provenance_scope,
+      evaluation_scope: prov?.evaluation_scope,
+      directory: sessionDirectoryMap.get(sessionId),
+    }
+  }
+  const existingPromise = inflightHydrationMap.get(sessionId)
+  if (existingPromise) return existingPromise
+
+  const promise = (async () => {
+    try {
+      const res = await fetch(
+        `/api/learning/session-scopes/${encodeURIComponent(sessionId)}`,
+        { headers: { Accept: 'application/json' } }
+      )
+      if (!res.ok) {
+        return { ok: false }
+      }
+      const data = (await res.json()) as {
+        ok?: unknown
+        session_id?: unknown
+        provenance_scope?: unknown
+        evaluation_scope?: unknown
+        directory?: unknown
+      }
+      const prov =
+        typeof data.provenance_scope === 'string'
+          ? data.provenance_scope
+          : undefined
+      const evScope =
+        typeof data.evaluation_scope === 'string'
+          ? data.evaluation_scope
+          : undefined
+      const dir =
+        typeof data.directory === 'string' && data.directory.trim()
+          ? data.directory.trim()
+          : undefined
+      if (prov || dir) {
+        updateSessionDirectories([
+          {
+            id: sessionId,
+            ...(dir ? { directory: dir } : {}),
+            ...(prov ? { provenance_scope: prov } : {}),
+            ...(evScope ? { evaluation_scope: evScope } : {}),
+          },
+        ])
+        hydratedScopeSessions.add(sessionId)
+        return {
+          ok: true,
+          provenance_scope: prov,
+          evaluation_scope: evScope,
+          directory: dir,
+        }
+      }
+      return { ok: false }
+    } catch {
+      return { ok: false }
+    } finally {
+      inflightHydrationMap.delete(sessionId)
+    }
+  })()
+
+  inflightHydrationMap.set(sessionId, promise)
+  return promise
 }
 
 export const liveFetchWithDirectory: typeof fetch = async (input, init) => {
@@ -215,8 +313,8 @@ export const liveFetchWithDirectory: typeof fetch = async (input, init) => {
       const validId = typeof created.id === 'string' && created.id.length > 0
       const validProv = created.provenance_scope === 'evaluation'
       const validScope =
-        !created.evaluation_scope ||
-        created.evaluation_scope === expectedEvalScope
+        typeof created.evaluation_scope === 'string' &&
+        created.evaluation_scope.trim() === expectedEvalScope
       const validDir =
         typeof created.directory === 'string' &&
         created.directory.trim().length > 0 &&
@@ -228,11 +326,12 @@ export const liveFetchWithDirectory: typeof fetch = async (input, init) => {
             ok: false,
             error: 'eval_scope_mismatch',
             detail:
-              'Server không xác nhận đúng provenance_scope=evaluation hoặc workspace riêng; chặn chạy inference.',
+              'Server không xác nhận đúng provenance_scope=evaluation, evaluation_scope hoặc workspace riêng; chặn chạy inference.',
           }),
           { status: 403, headers: { 'Content-Type': 'application/json' } }
         )
       }
+      hydratedScopeSessions.add(created.id as string)
       updateSessionDirectories([created])
     } catch {
       return new Response(
@@ -258,9 +357,52 @@ export const liveFetchWithDirectory: typeof fetch = async (input, init) => {
     (interactionMatch?.[1]
       ? interactionSessionMap.get(interactionMatch[1])
       : undefined)
+  if (
+    resolvedSid &&
+    (!getSessionDirectory(resolvedSid) || !getSessionProvenanceScope(resolvedSid))
+  ) {
+    await ensureSessionScopeHydrated(resolvedSid)
+  }
   const sessionKnownDir = resolvedSid
     ? getSessionDirectory(resolvedSid)
     : undefined
+  const sessionKnownProv = resolvedSid
+    ? getSessionProvenanceScope(resolvedSid)
+    : undefined
+
+  if (
+    resolvedSid &&
+    sessionKnownProv?.provenance_scope === 'evaluation' &&
+    (!sessionKnownDir || (OPENCODE_DIRECTORY && sessionKnownDir === OPENCODE_DIRECTORY))
+  ) {
+    return new Response(
+      JSON.stringify({
+        ok: false,
+        error: 'eval_directory_unresolved',
+        detail:
+          'Không xác định được workspace riêng cho phiên Evaluation; chặn gửi request vào operational.',
+      }),
+      { status: 403, headers: { 'Content-Type': 'application/json' } }
+    )
+  }
+
+  if (
+    resolvedSid &&
+    req.method !== 'GET' &&
+    !sessionKnownDir &&
+    (!sessionKnownProv || sessionKnownProv.provenance_scope === 'unknown')
+  ) {
+    return new Response(
+      JSON.stringify({
+        ok: false,
+        error: 'session_scope_unresolved',
+        detail:
+          'Chưa xác minh được scope/directory của phiên từ Core; chặn thao tác mutation/inference.',
+      }),
+      { status: 403, headers: { 'Content-Type': 'application/json' } }
+    )
+  }
+
   const targetDirectory = sessionKnownDir || OPENCODE_DIRECTORY
 
   if (targetDirectory) {

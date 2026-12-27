@@ -797,7 +797,10 @@ export async function syncCompletedWriteArtifacts(params: {
     return { ackedCount: 0, failedKeys: [], skippedScope: false }
   }
 
-  // Never copy/register evaluation artifacts without an explicit non-operational workspace directory
+  // Never copy/register unknown or evaluation artifacts without an authoritative resolved scope & directory
+  if (!provenanceScope || provenanceScope === 'unknown') {
+    return { ackedCount: 0, failedKeys: [], skippedScope: true }
+  }
   if (
     provenanceScope === 'evaluation' &&
     (!sessionDirectory || (defaultDirectory && sessionDirectory === defaultDirectory))

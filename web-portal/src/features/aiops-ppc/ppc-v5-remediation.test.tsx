@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -7,6 +8,7 @@ import { adminApi, type LearningCandidateEntry } from '@/lib/admin-api'
 import {
   getPendingNewSessionScope,
   liveFetchWithDirectory,
+  resetSessionClientCachesForTest,
   setPendingNewSessionScope,
 } from '@/lib/opencode-client'
 import {
@@ -26,6 +28,7 @@ function ThrowOnce(): never {
 describe('U01–U03 V5 Web UI Integration & Stability Remediation', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    resetSessionClientCachesForTest()
     setPendingNewSessionScope({ provenance_scope: 'operational' })
   })
   afterEach(() => {
@@ -361,6 +364,146 @@ describe('U01–U03 V5 Web UI Integration & Stability Remediation', () => {
     })
     expect(evalSkip.skippedScope).toBe(true)
     expect(evalSkip.ackedCount).toBe(0)
+  })
+
+  it('R3: missing evaluation_scope blocked, cold reload hydrates session-scopes, unknown scope blocked', async () => {
+    setPendingNewSessionScope({
+      provenance_scope: 'evaluation',
+      evaluation_scope: 'infra',
+      qaEvalToken: 'qa_tok_123',
+    })
+    const sdk = createOpencodeClient({
+      baseUrl: '/api/opencode',
+      directory: '/data/aiops-qwen4/workspace/portal_live',
+      fetch: liveFetchWithDirectory,
+    })
+
+    // Missing/null evaluation_scope in response -> blocked 403
+    vi.spyOn(window, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          id: 'ses_missing_eval_scope',
+          directory: '/data/aiops-qwen4/workspace/eval_infra',
+          provenance_scope: 'evaluation',
+          evaluation_scope: null,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    )
+    const missingEvalScope = await sdk.session.create({ title: 'Missing Scope' })
+    expect(missingEvalScope.response.status).toBe(403)
+
+    // Cold reload (fresh maps) -> hydrates from GET /api/learning/session-scopes/<sid>
+    resetSessionClientCachesForTest()
+    const coldCaptured: Array<{ url: string; dirHeader?: string }> = []
+    vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
+      const req = new Request(input, init)
+      if (req.url.includes('/api/learning/session-scopes/ses_cold_eval')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            session_id: 'ses_cold_eval',
+            provenance_scope: 'evaluation',
+            evaluation_scope: 'sql',
+            directory: '/data/aiops-qwen4/workspace/eval_sql',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      if (req.url.includes('/api/learning/session-scopes/ses_cold_unk')) {
+        return new Response(
+          JSON.stringify({ ok: false, error: 'not_found' }),
+          { status: 404, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      coldCaptured.push({
+        url: req.url,
+        dirHeader: req.headers.get('x-opencode-directory') ?? undefined,
+      })
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+
+    await sdk.session.promptAsync({
+      sessionID: 'ses_cold_eval',
+      parts: [{ type: 'text', text: 'SQL eval after reload' }],
+    })
+    expect(coldCaptured[0].url).toContain(
+      encodeURIComponent('/data/aiops-qwen4/workspace/eval_sql')
+    )
+    expect(decodeURIComponent(coldCaptured[0].dirHeader || '')).toBe(
+      '/data/aiops-qwen4/workspace/eval_sql'
+    )
+
+    // Unknown/unresolved session on cold reload -> blocked 403, never falls back to portal_live
+    const unkRes = await sdk.session.promptAsync({
+      sessionID: 'ses_cold_unk',
+      parts: [{ type: 'text', text: 'Should block' }],
+    })
+    expect(unkRes.response.status).toBe(403)
+  })
+
+  it('F02 mounted: artifact sync holds unknown scope, fails on 403 without fake ACK, retries and invalidates query on 200 ACK', async () => {
+    const qc = new QueryClient()
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries')
+    let callCount = 0
+
+    function MountedArtifactSyncHarness() {
+      const [attemptTick, setAttemptTick] = useState(0)
+      const [acked, setAcked] = useState(0)
+      const stateRef = useRef<SyncWriteArtifactsState>({
+        ackedKeys: new Set(),
+        inFlightKeys: new Set(),
+        attemptsByKey: new Map(),
+      })
+
+      useEffect(() => {
+        void syncCompletedWriteArtifacts({
+          sessionId: 'ses_mounted_op',
+          artifacts: [
+            { partId: 'p1', messageId: 'm1', workspacePath: 'scratch/out.sql' },
+          ],
+          state: stateRef.current,
+          provenanceScope: 'operational',
+          registerFn: async () => {
+            callCount += 1
+            if (callCount === 1) throw new Error('HTTP 403')
+            return { id: 'art_200', sha256: 'deadbeef' }
+          },
+        }).then((res) => {
+          if (res.ackedCount > 0) {
+            setAcked((n) => n + res.ackedCount)
+            void qc.invalidateQueries({ queryKey: ['file-library'] })
+          } else {
+            setAttemptTick((t) => t + 1)
+          }
+        })
+      }, [attemptTick])
+
+      return <div data-testid='mounted-acked'>{acked}</div>
+    }
+
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <MountedArtifactSyncHarness />
+      </QueryClientProvider>
+    )
+    await expect.element(screen.getByTestId('mounted-acked')).toHaveTextContent('1')
+    expect(callCount).toBe(2)
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['file-library'] })
+
+    // Unknown scope must be skipped (never sync)
+    const unkSkip = await syncCompletedWriteArtifacts({
+      sessionId: 'ses_unk',
+      artifacts: [{ partId: 'p2', messageId: 'm2', workspacePath: 'scratch/a.txt' }],
+      state: { ackedKeys: new Set(), inFlightKeys: new Set(), attemptsByKey: new Map() },
+      provenanceScope: 'unknown',
+      registerFn: async () => ({ id: 'never' }),
+    })
+    expect(unkSkip.skippedScope).toBe(true)
+    expect(unkSkip.ackedCount).toBe(0)
   })
 
   it('U03: pendingNewSessionScope toggles cleanly between operational and evaluation', () => {
