@@ -528,18 +528,36 @@ def collect_admin_status(headers: Any = None) -> dict[str, Any]:
                             busy_sessions.append(sid_k)
         except Exception:
             sess_status_state = "unknown"
+    chat_busy_count: int | None = len(busy_sessions) if sess_status_state == "measured" else None
+    pending_perm_count: int | None = len(pending_perms) if perms_status == "measured" else None
+    if sess_status_state != "measured" and perms_status != "measured":
+        ai_chat_status = "unknown"
+    elif busy_sessions:
+        ai_chat_status = "busy"
+    elif pending_perms:
+        ai_chat_status = "pending_interaction"
+    elif sess_status_state == "measured":
+        ai_chat_status = "idle"
+    else:
+        ai_chat_status = "unknown"
+    lock_status = "busy" if PPC_STATE["running"] else ("idle" if (strata_up and oc_up) else "degraded")
+    checked_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {
         "mode": "chat_live_exclusive" if exclusive else "normal",
         "chat_live_exclusive": exclusive,
-        "parallel": rt_cfg.get("parallel") or 1,
+        "parallel": rt_cfg.get("parallel"),
+        "checked_at": checked_at,
         "opencode_serve_port": 4096,
         "opencode_serve_up": oc_up,
+        "opencode_scope": "portal_live",
         "opencode_pending_permissions": {
             "status": perms_status,
-            "count": len(pending_perms) if perms_status == "measured" else None,
+            "count": pending_perm_count,
             "items": pending_perms,
         },
         "opencode_busy_sessions": busy_sessions,
+        "chat_busy_count": chat_busy_count,
+        "ai_chat_status": ai_chat_status,
         "opencode_session_statuses": {
             "status": sess_status_state,
             "count": len(session_statuses) if sess_status_state == "measured" else None,
@@ -547,8 +565,9 @@ def collect_admin_status(headers: Any = None) -> dict[str, Any]:
         },
         "strata_up": strata_up,
         "ppc_running": PPC_STATE["running"],
+        "lock_status": lock_status,
         "owner_ingress_verified": owner_verified,
-        "status": "busy" if PPC_STATE["running"] else ("idle" if (strata_up and oc_up) else "degraded"),
+        "status": lock_status,
     }
 
 
@@ -771,7 +790,18 @@ def _parse_opt_int(val: str) -> int | None:
         return None
 
 
-def collect_telemetry() -> dict[str, Any]:
+_TELEMETRY_CACHE_LOCK = threading.Lock()
+_TELEMETRY_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
+
+
+def collect_telemetry(*, use_cache: bool = False, cache_ttl_s: float = 1.5, stale_after_s: float = 15.0) -> dict[str, Any]:
+    now_mono = time.monotonic()
+    if use_cache:
+        with _TELEMETRY_CACHE_LOCK:
+            cached = _TELEMETRY_CACHE.get("data")
+            if isinstance(cached, dict) and (now_mono - float(_TELEMETRY_CACHE.get("ts") or 0.0)) <= cache_ttl_s:
+                return dict(cached)
+
     rt_cfg = _detect_strata_runtime_config()
     gpu_roles = rt_cfg.get("gpu_roles") or {}
     temp_thresholds = rt_cfg.get("temp_thresholds") or {"0": 90, "1": 92}
@@ -829,19 +859,40 @@ def collect_telemetry() -> dict[str, Any]:
 
     strata_metrics = collect_strata_native_metrics(DEFAULT_STRATA_URL, timeout=3)
     metrics_available = strata_metrics is not None
-    metrics_status = "ok" if metrics_available else ("metrics_unavailable" if strata_ok else "strata_down")
-    return {
+    source_time = strata_metrics.get("time") if isinstance(strata_metrics, dict) else None
+    metrics_age_s: float | None = None
+    metrics_stale: bool | None = None
+    if isinstance(source_time, (int, float)):
+        metrics_age_s = round(max(0.0, time.time() - float(source_time)), 2)
+        metrics_stale = metrics_age_s > stale_after_s
+    metrics_status = (
+        ("stale" if metrics_stale else "ok")
+        if metrics_available
+        else ("metrics_unavailable" if strata_ok else "strata_down")
+    )
+    payload = {
+        "checked_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "source_time": source_time,
+        "metrics_age_s": metrics_age_s,
+        "metrics_stale": metrics_stale,
+        "telemetry_scope": "global_engine",
+        "session_correlation_supported": False,
         "strata_ok": strata_ok,
         "metrics_available": metrics_available,
         "metrics_status": metrics_status,
         "model": strata_model,
-        "parallel": rt_cfg.get("parallel") or 1,
+        "parallel": rt_cfg.get("parallel"),
         "gpu_config": _read_strata_gpu_roles(),
         "gpus": gpus,
         "ram": ram,
         "ppc_running": PPC_STATE["running"],
         "strata_metrics": strata_metrics,
     }
+    if use_cache:
+        with _TELEMETRY_CACHE_LOCK:
+            _TELEMETRY_CACHE["ts"] = time.monotonic()
+            _TELEMETRY_CACHE["data"] = payload
+    return payload
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -878,7 +929,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, collect_version_manifest())
             return
         if path == "/api/telemetry":
-            self._send_json(200, collect_telemetry())
+            self._send_json(200, collect_telemetry(use_cache=True))
             return
         if path == "/api/monitor/metrics":
             m = collect_strata_native_metrics(DEFAULT_STRATA_URL, timeout=3)
