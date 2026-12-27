@@ -98,6 +98,97 @@ class TestChatStatusAndTelemetryContract(unittest.TestCase):
         self.assertEqual(st_down["lock_status"], "degraded")
         self.assertEqual(st_down["status"], "degraded")
 
+        # F01a: Partial failure: /session/status returns {} (chat_busy_count=0), /permission raises OSError -> ai_chat_status MUST be "unknown"
+        class _MockOCPartialPermFail(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                if self.path.startswith("/global/health"):
+                    body = json.dumps({"healthy": True}).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                elif self.path.startswith("/session/status"):
+                    body = b"{}"
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                else:
+                    self.send_response(500)
+                    self.end_headers()
+
+        srv_pf = ThreadingHTTPServer(("127.0.0.1", 0), _MockOCPartialPermFail)
+        port_pf = srv_pf.server_address[1]
+        threading.Thread(target=srv_pf.serve_forever, daemon=True).start()
+        try:
+            orig_urlopen = web_server.urllib.request.urlopen
+
+            def _redir_pf(url, *a, **kw):
+                if isinstance(url, str) and "127.0.0.1:4096" in url:
+                    if "/permission" in url:
+                        raise OSError("permission endpoint down")
+                    url = url.replace("127.0.0.1:4096", f"127.0.0.1:{port_pf}")
+                return orig_urlopen(url, *a, **kw)
+
+            with mock.patch.object(web_server.urllib.request, "urlopen", side_effect=_redir_pf), mock.patch.object(
+                web_server, "get_active_model", return_value="qwen4-35b-a3b-compact"
+            ), mock.patch.object(web_server, "_detect_strata_runtime_config", return_value={"parallel": 3}):
+                st_pf = web_server.collect_admin_status()
+            self.assertEqual(st_pf["chat_busy_count"], 0)
+            self.assertEqual(st_pf["opencode_pending_permissions"]["status"], "unknown")
+            self.assertIsNone(st_pf["opencode_pending_permissions"]["count"])
+            self.assertEqual(st_pf["ai_chat_status"], "unknown")
+        finally:
+            srv_pf.shutdown()
+            srv_pf.server_close()
+
+        # F01b: Unknown session status type (e.g. {"ses_x": {"type": "weird"}}) MUST NOT assert "idle"
+        class _MockOCUnknownType(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                if self.path.startswith("/global/health"):
+                    body = json.dumps({"healthy": True}).encode()
+                elif self.path.startswith("/permission"):
+                    body = b"[]"
+                elif self.path.startswith("/session/status"):
+                    body = json.dumps({"ses_x": {"type": "weird_state"}}).encode()
+                else:
+                    body = b"{}"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv_ut = ThreadingHTTPServer(("127.0.0.1", 0), _MockOCUnknownType)
+        port_ut = srv_ut.server_address[1]
+        threading.Thread(target=srv_ut.serve_forever, daemon=True).start()
+        try:
+            orig_urlopen = web_server.urllib.request.urlopen
+
+            def _redir_ut(url, *a, **kw):
+                if isinstance(url, str) and "127.0.0.1:4096" in url:
+                    url = url.replace("127.0.0.1:4096", f"127.0.0.1:{port_ut}")
+                return orig_urlopen(url, *a, **kw)
+
+            with mock.patch.object(web_server.urllib.request, "urlopen", side_effect=_redir_ut), mock.patch.object(
+                web_server, "get_active_model", return_value="qwen4-35b-a3b-compact"
+            ), mock.patch.object(web_server, "_detect_strata_runtime_config", return_value={"parallel": 3}):
+                st_ut = web_server.collect_admin_status()
+            self.assertEqual(st_ut["chat_busy_count"], 0)
+            self.assertEqual(st_ut["opencode_pending_permissions"]["count"], 0)
+            self.assertEqual(st_ut["ai_chat_status"], "unknown")
+        finally:
+            srv_ut.shutdown()
+            srv_ut.server_close()
+
     def test_collect_telemetry_slots_freshness_unknown_and_scope(self) -> None:
         now = time.time()
         # 1. Test 0/1/2/3 running & queued slots from Strata native /metrics + fresh timestamp
@@ -142,6 +233,19 @@ class TestChatStatusAndTelemetryContract(unittest.TestCase):
             tel_unavail = web_server.collect_telemetry(use_cache=False)
         self.assertEqual(tel_unavail["metrics_status"], "metrics_unavailable")
         self.assertFalse(tel_unavail["metrics_available"])
+
+        # F02: Missing/unusable native source_time with available metrics -> metrics_available=True, metrics_stale=None, metrics_status="freshness_unknown"
+        no_time_sample = {"source": "strata_native_metrics", "time": None, "live": {"running": 1, "queued": 0}}
+        with mock.patch.object(web_server, "collect_strata_native_metrics", return_value=no_time_sample), mock.patch.object(
+            web_server, "get_active_model", return_value="qwen4-35b-a3b-compact"
+        ), mock.patch.object(web_server, "_detect_strata_runtime_config", return_value={"parallel": 3}), mock.patch.object(
+            web_server.subprocess, "check_output", side_effect=OSError("no nvidia-smi")
+        ):
+            tel_notime = web_server.collect_telemetry(use_cache=False)
+        self.assertTrue(tel_notime["metrics_available"])
+        self.assertIsNone(tel_notime["source_time"])
+        self.assertIsNone(tel_notime["metrics_stale"])
+        self.assertEqual(tel_notime["metrics_status"], "freshness_unknown")
 
     def test_persisted_native_message_reconciliation_on_sse_drop(self) -> None:
         # Simulate UI recovering a turn when SSE missed the final event via native persisted /session/<id>/message

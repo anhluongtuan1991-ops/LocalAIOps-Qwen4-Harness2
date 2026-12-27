@@ -530,16 +530,15 @@ def collect_admin_status(headers: Any = None) -> dict[str, Any]:
             sess_status_state = "unknown"
     chat_busy_count: int | None = len(busy_sessions) if sess_status_state == "measured" else None
     pending_perm_count: int | None = len(pending_perms) if perms_status == "measured" else None
-    if sess_status_state != "measured" and perms_status != "measured":
-        ai_chat_status = "unknown"
-    elif busy_sessions:
+    has_unknown_session_status = any(v not in ("idle", "busy", "retry") for v in session_statuses.values())
+    if busy_sessions:
         ai_chat_status = "busy"
     elif pending_perms:
         ai_chat_status = "pending_interaction"
-    elif sess_status_state == "measured":
-        ai_chat_status = "idle"
-    else:
+    elif sess_status_state != "measured" or perms_status != "measured" or has_unknown_session_status:
         ai_chat_status = "unknown"
+    else:
+        ai_chat_status = "idle"
     lock_status = "busy" if PPC_STATE["running"] else ("idle" if (strata_up and oc_up) else "degraded")
     checked_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {
@@ -862,11 +861,11 @@ def collect_telemetry(*, use_cache: bool = False, cache_ttl_s: float = 1.5, stal
     source_time = strata_metrics.get("time") if isinstance(strata_metrics, dict) else None
     metrics_age_s: float | None = None
     metrics_stale: bool | None = None
-    if isinstance(source_time, (int, float)):
+    if isinstance(source_time, (int, float)) and not isinstance(source_time, bool):
         metrics_age_s = round(max(0.0, time.time() - float(source_time)), 2)
         metrics_stale = metrics_age_s > stale_after_s
     metrics_status = (
-        ("stale" if metrics_stale else "ok")
+        ("stale" if metrics_stale is True else ("ok" if metrics_stale is False else "freshness_unknown"))
         if metrics_available
         else ("metrics_unavailable" if strata_ok else "strata_down")
     )
