@@ -1225,6 +1225,8 @@ def model_verify_knowledge(
     *,
     max_chunk_chars: int = DEFAULT_TRACE_CHUNK_CHARS,
     model_caller: Callable[..., dict[str, Any]] = default_strata_model_caller,
+    should_yield: Callable[[], bool] | None = None,
+    checkpoint_path: Path | None = None,
 ) -> dict[str, Any]:
     """Independent Model-driven verification against lossless authoritative session chunks."""
     full_trace, _, _, all_ver_auth_ids = _build_lossless_trace(messages)
@@ -1264,14 +1266,37 @@ def model_verify_knowledge(
     ver_overflow_splits = 0
     parsed: dict[str, Any] = {}
     ver_chunks_done = 0
+    raw_trace_sha = _sha256_bytes(json.dumps(messages, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+    ckpt_obj_full: dict[str, Any] = {}
+    ver_ckpt_chunks: dict[str, dict[str, Any]] = {}
+    if checkpoint_path is not None and checkpoint_path.is_file():
+        try:
+            loaded_ck = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+            if isinstance(loaded_ck, dict) and loaded_ck.get("raw_trace_sha") == raw_trace_sha:
+                ckpt_obj_full = loaded_ck
+                ver_ckpt_chunks = loaded_ck.get("verify_chunks") if isinstance(loaded_ck.get("verify_chunks"), dict) else {}
+        except Exception:
+            ckpt_obj_full = {}
+            ver_ckpt_chunks = {}
 
     while pending_ver:
+        if should_yield is not None and should_yield():
+            raise WatcherYieldRequested("yielded_to_foreground_chat")
         chunk = pending_ver.popleft()
+        chunk_sha = _sha256_text(json.dumps(chunk, ensure_ascii=False))
         is_last = len(pending_ver) == 0
         est_total = ver_chunks_done + 1 + len(pending_ver)
         ver_dispatched += 1
         try:
             if not is_last:
+                if chunk_sha in ver_ckpt_chunks:
+                    c_entry = ver_ckpt_chunks[chunk_sha]
+                    prior_ver_notes.append(c_entry["note"])
+                    if isinstance(c_entry.get("invocation"), dict):
+                        ver_invocations.append(c_entry["invocation"])
+                    ver_succeeded.append(chunk)
+                    ver_chunks_done += 1
+                    continue
                 sys_c = (
                     "You are an independent Knowledge Verification Auditor inspecting chunk "
                     f"{ver_chunks_done + 1}/{est_total} of a lossless trace. Record any errors, unresolved issues, or verified outputs relevant to the candidate. "
@@ -1293,7 +1318,19 @@ def model_verify_knowledge(
                         "token_count_mode": b_info.get("mode"),
                     }
                 )
-                prior_ver_notes.append(_validate_model_invocation_output(inv, required_list_key="chunk_observations"))
+                note_v = _validate_model_invocation_output(inv, required_list_key="chunk_observations")
+                prior_ver_notes.append(note_v)
+                if checkpoint_path is not None:
+                    ver_ckpt_chunks[chunk_sha] = {"note": note_v, "invocation": ver_invocations[-1]}
+                    try:
+                        ckpt_obj_full["raw_trace_sha"] = raw_trace_sha
+                        ckpt_obj_full["verify_chunks"] = ver_ckpt_chunks
+                        checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+                        tmp_ck = checkpoint_path.with_name(f".{checkpoint_path.name}.tmp.{os.getpid()}")
+                        tmp_ck.write_text(json.dumps(ckpt_obj_full, ensure_ascii=False), encoding="utf-8")
+                        tmp_ck.replace(checkpoint_path)
+                    except Exception:
+                        pass
                 ver_succeeded.append(chunk)
                 ver_chunks_done += 1
                 continue
@@ -2366,59 +2403,82 @@ class AutoLearningStore:
 
             valid_msg_ids = set(reflection.pop("valid_msg_ids", []))
             schema_ok, schema_reason = validate_candidate_schema(reflection, valid_msg_ids)
-            ver_res = (
-                model_verify_knowledge(reflection, messages, max_chunk_chars=self.max_chunk_chars, model_caller=self.model_caller)
-                if schema_ok
-                else {
-                    "knowledge_verified": False,
-                    "verification_reason": f"Skipped verification because schema invalid: {schema_reason}",
-                    "unsupported_claims": [],
-                    "verified_claims": [],
-                    "hypotheses_or_recommendations": [],
-                    "verification_invocation": None,
-                }
-            )
-
-            self_correction_attempted = False
-            initial_verification = None
-            initial_invocations = list((reflection.get("provenance") or {}).get("invocations") or [])
-            if (not schema_ok) or (schema_ok and not ver_res["knowledge_verified"]):
-                self_correction_attempted = True
-                initial_verification = ver_res
-                fb = (
-                    {
-                        "schema_error": schema_reason,
-                        "valid_msg_ids": sorted(valid_msg_ids),
-                        "note": "Fix schema or citation msg_id using ONLY exact msg_ids from valid_msg_ids.",
-                    }
-                    if not schema_ok
+            try:
+                ver_res = (
+                    model_verify_knowledge(
+                        reflection,
+                        messages,
+                        max_chunk_chars=self.max_chunk_chars,
+                        model_caller=self.model_caller,
+                        should_yield=should_yield,
+                        checkpoint_path=ckpt_path,
+                    )
+                    if schema_ok
                     else {
-                        "verification_reason": ver_res["verification_reason"],
-                        "unsupported_claims": ver_res["unsupported_claims"],
+                        "knowledge_verified": False,
+                        "verification_reason": f"Skipped verification because schema invalid: {schema_reason}",
+                        "unsupported_claims": [],
+                        "verified_claims": [],
+                        "hypotheses_or_recommendations": [],
+                        "verification_invocation": None,
                     }
                 )
-                revised = model_reflect_session(
-                    session_id,
-                    messages,
-                    session_title=session_title,
-                    existing_catalog=existing_catalog,
-                    correction_feedback=fb,
-                    max_chunk_chars=self.max_chunk_chars,
-                    model_caller=self.model_caller,
-                )
-                rev_invs = list((revised.get("provenance") or {}).get("invocations") or revised.get("invocations") or [])
-                if revised.get("eligible"):
-                    rev_msg_ids = set(revised.pop("valid_msg_ids", []))
-                    rev_schema_ok, rev_schema_reason = validate_candidate_schema(revised, rev_msg_ids)
-                    if rev_schema_ok:
-                        reflection = revised
-                        schema_ok, schema_reason = rev_schema_ok, rev_schema_reason
-                        ver_res = model_verify_knowledge(
-                            reflection, messages, max_chunk_chars=self.max_chunk_chars, model_caller=self.model_caller
-                        )
-                (reflection.setdefault("provenance", {}))["repair_history"] = {
-                    "initial_invocations": initial_invocations,
-                    "revised_invocations": rev_invs,
+
+                self_correction_attempted = False
+                initial_verification = None
+                initial_invocations = list((reflection.get("provenance") or {}).get("invocations") or [])
+                if (not schema_ok) or (schema_ok and not ver_res["knowledge_verified"]):
+                    self_correction_attempted = True
+                    initial_verification = ver_res
+                    fb = (
+                        {
+                            "schema_error": schema_reason,
+                            "valid_msg_ids": sorted(valid_msg_ids),
+                            "note": "Fix schema or citation msg_id using ONLY exact msg_ids from valid_msg_ids.",
+                        }
+                        if not schema_ok
+                        else {
+                            "verification_reason": ver_res["verification_reason"],
+                            "unsupported_claims": ver_res["unsupported_claims"],
+                        }
+                    )
+                    revised = model_reflect_session(
+                        session_id,
+                        messages,
+                        session_title=session_title,
+                        existing_catalog=existing_catalog,
+                        correction_feedback=fb,
+                        max_chunk_chars=self.max_chunk_chars,
+                        model_caller=self.model_caller,
+                        should_yield=should_yield,
+                        checkpoint_path=ckpt_path,
+                    )
+                    rev_invs = list((revised.get("provenance") or {}).get("invocations") or revised.get("invocations") or [])
+                    if revised.get("eligible"):
+                        rev_msg_ids = set(revised.pop("valid_msg_ids", []))
+                        rev_schema_ok, rev_schema_reason = validate_candidate_schema(revised, rev_msg_ids)
+                        if rev_schema_ok:
+                            reflection = revised
+                            schema_ok, schema_reason = rev_schema_ok, rev_schema_reason
+                            ver_res = model_verify_knowledge(
+                                reflection,
+                                messages,
+                                max_chunk_chars=self.max_chunk_chars,
+                                model_caller=self.model_caller,
+                                should_yield=should_yield,
+                                checkpoint_path=ckpt_path,
+                            )
+                    (reflection.setdefault("provenance", {}))["repair_history"] = {
+                        "initial_invocations": initial_invocations,
+                        "revised_invocations": rev_invs,
+                    }
+            except WatcherYieldRequested:
+                return {
+                    "ok": False,
+                    "outcome": "yielded_to_chat",
+                    "session_id": session_id,
+                    "trace_sha256": raw_sha,
+                    "checkpoint_saved": ckpt_path.is_file(),
                 }
 
             with self._lock:
@@ -2495,19 +2555,10 @@ class AutoLearningStore:
                     "checked_at": _now_iso(),
                 }
                 self._save(state)
+                if ckpt_path.is_file():
+                    ckpt_path.unlink(missing_ok=True)
                 auto_admission: dict[str, Any] | None = None
-                unresolved_claims = list(ver_res.get("unresolved_factual_claims") or [])
-                unsupported_claims = list(ver_res.get("unsupported_claims") or [])
-                if (
-                    (self.should_auto_admit_scope(prov_scope) or (self.auto_admit and prov_scope == "unknown"))
-                    and not self.recovery_required
-                    and cand.get("schema_valid")
-                    and cand.get("knowledge_verified")
-                    and not unresolved_claims
-                    and not unsupported_claims
-                    and (cand.get("evidence_coverage") or {}).get("full_coverage", True)
-                    and rel_type not in ("duplicate", "contradicts")
-                ):
+                if self._is_auto_admit_eligible(cand, prov_scope, ver_res, rel_type):
                     auto_admission = self.review_candidate(
                         candidate_id,
                         action="admit",
@@ -2576,75 +2627,26 @@ class AutoLearningStore:
                 out_lines.append(line)
         return "\n".join(out_lines).strip() + "\n"
 
-    def create_derived_operational_lesson(
+    def _is_auto_admit_eligible(
         self,
-        *,
-        source_candidate_id: str,
-        title: str,
-        cue: str,
-        generalized_lesson: str,
-        applicability_conditions: list[str],
-        independent_evidence_ref: str,
-        independent_verification_note: str,
-    ) -> dict[str, Any]:
-        """C03: Create an independently verified operational lesson derived from a QA/Teacher artifact with full lineage."""
-        if not str(independent_evidence_ref or "").strip() or not str(independent_verification_note or "").strip():
-            return {"ok": False, "error_code": "INDEPENDENT_VERIFICATION_REQUIRED", "error": "Independent evidence outside benchmark source is required"}
-        with self._lock:
-            state = self._load()
-            src = (state.get("candidates") or {}).get(source_candidate_id)
-            if not src:
-                return {"ok": False, "error_code": "SOURCE_CANDIDATE_NOT_FOUND", "error": f"Source '{source_candidate_id}' not found"}
-            derived_id = f"derived_{_sha256_text(f'{source_candidate_id}:{independent_evidence_ref}')[:10]}"
-            art_dir = self.cand_dir / derived_id
-            art_dir.mkdir(parents=True, exist_ok=True)
-            art_path = art_dir / "EXPERIENCE.md"
-            md = (
-                f"# {title}\n\n"
-                f"- **Candidate ID:** `{derived_id}`\n"
-                f"- **Provenance:** `operational` (derived from `{source_candidate_id}`)\n"
-                f"- **Independent Evidence:** `{independent_evidence_ref}`\n"
-                f"- **Verification Note:** {independent_verification_note}\n"
-                f"- **Cue:** {cue}\n\n"
-                f"## Generalized Lesson\n{generalized_lesson}\n"
-            )
-            art_path.write_text(md, encoding="utf-8")
-            art_sha = _sha256_bytes(art_path.read_bytes())
-            tr_path = self.trace_dir / f"{derived_id}_independent.json"
-            tr_bytes = json.dumps({"source_candidate_id": source_candidate_id, "independent_evidence_ref": independent_evidence_ref, "note": independent_verification_note}, sort_keys=True, ensure_ascii=False).encode("utf-8")
-            tr_path.write_bytes(tr_bytes)
-            tr_sha = _sha256_bytes(tr_bytes)
-            cand_obj = {
-                "candidate_id": derived_id,
-                "eligible": True,
-                "session_id": f"derived_from_{src.get('session_id')}",
-                "session_title": title,
-                "category": src.get("category") or "operational_experience",
-                "cue": cue,
-                "applicability_conditions": list(applicability_conditions or []),
-                "generalized_lesson": generalized_lesson,
-                "schema_valid": True,
-                "knowledge_verified": True,
-                "provenance_scope": "operational",
-                "evaluation_scope": None,
-                "lineage": {
-                    "source_candidate_id": source_candidate_id,
-                    "source_provenance_scope": src.get("provenance_scope"),
-                    "source_evaluation_scope": src.get("evaluation_scope"),
-                    "independent_evidence_ref": independent_evidence_ref,
-                },
-                "provenance": {"lossless_trace_path": str(tr_path), "raw_trace_sha256": tr_sha},
-                "artifact_path": str(art_path),
-                "verified_artifact_sha256": art_sha,
-                "verified_source_revision": tr_sha,
-                "admission_status": "CANDIDATE_PENDING_REVIEW",
-                "stale_flag": False,
-                "created_at": _now_iso(),
-            }
-            cand_obj["lifecycle_state"] = _compute_lifecycle_state(cand_obj)
-            state.setdefault("candidates", {})[derived_id] = cand_obj
-            self._save(state)
-            return {"ok": True, "candidate": cand_obj}
+        cand: dict[str, Any],
+        prov_scope: str,
+        ver_res: dict[str, Any],
+        rel_type: str,
+    ) -> bool:
+        """Centralized fail-closed auto-admission gate: requires scope policy, schema, verification, full coverage, zero unsupported claims."""
+        if not self.should_auto_admit_scope(prov_scope) or self.recovery_required:
+            return False
+        if not cand.get("schema_valid") or not cand.get("knowledge_verified"):
+            return False
+        cov = cand.get("evidence_coverage")
+        if not isinstance(cov, dict) or cov.get("full_coverage") is not True:
+            return False
+        if ver_res.get("unresolved_factual_claims") or ver_res.get("unsupported_claims"):
+            return False
+        if rel_type in ("duplicate", "contradicts"):
+            return False
+        return True
 
     def review_candidate(
         self,

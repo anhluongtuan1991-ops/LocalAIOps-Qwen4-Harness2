@@ -1346,8 +1346,15 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/learning/session-scopes/"):
             sid = urllib.parse.unquote(path.split("/api/learning/session-scopes/", 1)[1]).strip()
             durable = _load_durable_watcher_state()
-            prov, ev = _resolve_session_scope(durable.get("session_scopes") or {}, sid)
-            self._send_json(200, {"ok": True, "session_id": sid, "provenance_scope": prov, "evaluation_scope": ev})
+            scopes_map = durable.get("session_scopes") or {}
+            prov, ev = _resolve_session_scope(scopes_map, sid)
+            sc_entry = scopes_map.get(sid) if isinstance(scopes_map.get(sid), dict) else {}
+            dir_str = sc_entry.get("directory") or (
+                str(DEFAULT_DATA_DIR / "workspace" / "eval_scopes" / ev)
+                if prov == "evaluation" and ev
+                else (str(DEFAULT_DATA_DIR / "workspace" / "portal_live") if prov == "operational" else None)
+            )
+            self._send_json(200, {"ok": True, "session_id": sid, "provenance_scope": prov, "evaluation_scope": ev, "directory": dir_str})
             return
         if path == "/api/learning/retrieval-evidence":
             oc_url = os.environ.get("OPENCODE_SERVE_URL", "http://127.0.0.1:4096")
@@ -1485,12 +1492,19 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_json(code, err_body)
                     return
                 b = self._read_json()
+                art_sid = str(b.get("session_id") or "").strip() or None
+                art_ws: Path | None = None
+                if art_sid:
+                    art_prov, art_ev = _resolve_session_scope(_load_session_scopes(), art_sid)
+                    if art_prov == "evaluation" and art_ev:
+                        art_ws = DEFAULT_DATA_DIR / "workspace" / "eval_scopes" / art_ev
                 item = FILE_LIBRARY.register_artifact(
                     workspace_path=str(b.get("workspace_path") or ""),
-                    session_id=str(b.get("session_id") or "").strip() or None,
+                    session_id=art_sid,
                     session_title=str(b.get("session_title") or "").strip() or None,
                     message_id=str(b.get("message_id") or "").strip() or None,
                     filename=str(b.get("filename") or "").strip() or None,
+                    target_workspace=art_ws,
                 )
                 self._send_json(200, {"ok": True, "item": item})
                 return
@@ -1618,12 +1632,38 @@ class Handler(BaseHTTPRequestHandler):
 
             if path == "/api/opencode/session":
                 # Native OpenCode session creation ingress used by Web UI (opencode-client.ts) and QA/IDE runners.
-                # Normal Web UI ingress defaults to 'operational'. Client-supplied X-AIOPS-* scope headers
-                # are ONLY honored when _is_admin_mutation_allowed passes (never trust unauthenticated client headers).
+                # Normal Web UI ingress defaults to 'operational'. Any explicit scope (header OR body) requires authorization
+                # and header/body MUST agree (never silently downgrade or ignore body scope).
+                raw_len = int(self.headers.get("Content-Length") or "0")
+                raw_body = self.rfile.read(raw_len) if raw_len > 0 else b"{}"
+                try:
+                    body_obj = json.loads(raw_body.decode("utf-8")) if raw_body else {}
+                    if not isinstance(body_obj, dict):
+                        body_obj = {}
+                except Exception:
+                    body_obj = {}
+
                 hdr_prov = self.headers.get("X-AIOPS-Provenance-Scope")
                 hdr_eval = self.headers.get("X-AIOPS-Evaluation-Scope")
-                if hdr_prov is not None or hdr_eval is not None:
-                    raw_prov = str(hdr_prov or "unknown").strip().lower()
+                body_prov = body_obj.get("provenance_scope")
+                body_eval = body_obj.get("evaluation_scope")
+
+                if hdr_prov is not None and body_prov is not None:
+                    hp_norm = str(hdr_prov).strip().lower()
+                    bp_norm = str(body_prov).strip().lower()
+                    if hp_norm != bp_norm:
+                        self._send_json(400, {"ok": False, "error_code": "PROVENANCE_SCOPE_MISMATCH", "error": f"Header provenance_scope '{hp_norm}' conflicts with body '{bp_norm}'"})
+                        return
+                if hdr_eval is not None and body_eval is not None:
+                    if str(hdr_eval).strip() != str(body_eval).strip():
+                        self._send_json(400, {"ok": False, "error_code": "EVALUATION_SCOPE_MISMATCH", "error": "Header evaluation_scope conflicts with body evaluation_scope"})
+                        return
+
+                eff_hdr_prov = hdr_prov if hdr_prov is not None else body_prov
+                eff_hdr_eval = hdr_eval if hdr_eval is not None else body_eval
+
+                if eff_hdr_prov is not None or eff_hdr_eval is not None:
+                    raw_prov = str(eff_hdr_prov or "unknown").strip().lower()
                     allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
                     if not allowed and raw_prov in ("evaluation", "evaluation/test", "test"):
                         qa_tok = os.environ.get("AIOPS_QA_EVAL_TOKEN", "").strip()
@@ -1651,9 +1691,9 @@ class Handler(BaseHTTPRequestHandler):
                 qs_dict = urllib.parse.parse_qs(parsed.query)
                 if raw_prov in ("evaluation", "evaluation/test", "test"):
                     from runtime.knowledge_sync import provision_evaluation_workspace, validate_evaluation_scope
-                    eff_eval = validate_evaluation_scope(hdr_eval)
+                    eff_eval = validate_evaluation_scope(eff_hdr_eval)
                     if not eff_eval:
-                        self._send_json(400, {"ok": False, "error_code": "INVALID_EVALUATION_SCOPE", "error": "X-AIOPS-Evaluation-Scope is required and must be a safe identifier"})
+                        self._send_json(400, {"ok": False, "error_code": "INVALID_EVALUATION_SCOPE", "error": "evaluation_scope is required and must be a safe identifier"})
                         return
                     raw_prov = "evaluation"
                     eval_ws = DEFAULT_DATA_DIR / "workspace" / "eval_scopes" / eff_eval
@@ -1686,8 +1726,9 @@ class Handler(BaseHTTPRequestHandler):
                     target_dir = (qs_dict.get("directory") or [str(DEFAULT_DATA_DIR / "workspace" / "portal_live")])[0]
 
                 oc_url = os.environ.get("OPENCODE_SERVE_URL", "http://127.0.0.1:4096").rstrip("/")
-                raw_len = int(self.headers.get("Content-Length") or "0")
-                raw_body = self.rfile.read(raw_len) if raw_len > 0 else b"{}"
+                if body_obj and ("provenance_scope" in body_obj or "evaluation_scope" in body_obj):
+                    fwd_obj = {k: v for k, v in body_obj.items() if k not in ("provenance_scope", "evaluation_scope")}
+                    raw_body = json.dumps(fwd_obj, ensure_ascii=False).encode("utf-8")
                 if raw_prov == "evaluation" and target_dir:
                     qs_dict["directory"] = [target_dir]
                 qs_suffix = ("?" + urllib.parse.urlencode(qs_dict, doseq=True)) if qs_dict else ""
@@ -1707,8 +1748,11 @@ class Handler(BaseHTTPRequestHandler):
                             if not p_res.get("ok"):
                                 self._send_json(409, p_res)
                                 return
-                        if isinstance(resp_obj, dict) and raw_prov == "evaluation" and target_dir:
-                            resp_obj["directory"] = target_dir
+                        if isinstance(resp_obj, dict):
+                            resp_obj["provenance_scope"] = raw_prov
+                            resp_obj["evaluation_scope"] = eff_eval
+                            if target_dir:
+                                resp_obj["directory"] = target_dir
                             resp_bytes = json.dumps(resp_obj, ensure_ascii=False).encode("utf-8")
                         self.send_response(r.status)
                         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -2791,7 +2835,7 @@ def _run_watcher_cycle(
         stitle = str(s.get("title") or "")[:120]
         trace_sha: str | None = None
         slot_now = _slot_fn()
-        if (slot_now.get("running") or 0) > 0 or (slot_now.get("queued") or 0) > 0:
+        if slot_now.get("status") != "measured" or (slot_now.get("running") or 0) > 0 or (slot_now.get("queued") or 0) > 0:
             _set_watcher_progress(state="yielding_to_chat", current_stage=None)
             return "yielding_to_chat"
         try:
@@ -2861,7 +2905,9 @@ def _run_watcher_cycle(
         pending_work.sort(
             key=lambda item: (
                 0 if int((sess_meta.get(item[0]) or {}).get("wait_cycles") or 0) >= 3 else 1,
-                len(json.dumps(item[2], ensure_ascii=False)),
+                -int((sess_meta.get(item[0]) or {}).get("wait_cycles") or 0)
+                if int((sess_meta.get(item[0]) or {}).get("wait_cycles") or 0) >= 3
+                else len(json.dumps(item[2], ensure_ascii=False)),
             )
         )
 

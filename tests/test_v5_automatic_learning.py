@@ -1284,9 +1284,9 @@ def test_provenance_boundary_isolates_eval_and_unknown_without_deleting_data(tmp
     assert ev_rec["candidate"]["provenance_scope"] == "evaluation"
     assert ev_rec["candidate"]["evaluation_scope"] == eval_scope
 
-    # 3. Unknown provenance session -> blocked from operational admission
+    # 3. Unknown provenance session -> blocked from operational admission (remains pending, never admitted)
     unk_rec = store.record_from_session(unk_ses, make_msgs(unk_evidence), session_title=unk_title, provenance_scope="unknown")
-    assert unk_rec["outcome"] == "admission_failed", unk_rec
+    assert unk_rec["candidate"]["admission_status"] != "ADMITTED", unk_rec
     unk_cid = unk_rec["candidate"]["candidate_id"]
     assert unk_rec["candidate"]["admission_status"] != "ADMITTED"
     unk_sha = unk_rec["candidate"].get("content_sha256") or unk_rec["candidate"].get("sha256") or ""

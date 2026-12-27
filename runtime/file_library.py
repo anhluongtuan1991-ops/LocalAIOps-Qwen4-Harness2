@@ -542,24 +542,27 @@ class FileLibraryStore:
         message_id: str | None = None,
         part_id: str | None = None,
         filename: str | None = None,
+        target_workspace: Path | None = None,
     ) -> dict[str, Any]:
         rel = str(workspace_path or "").replace("\\", "/").lstrip("/")
         if not rel or ".." in Path(rel).parts:
             raise ValueError("forbidden_workspace_path")
+        eff_ws = (Path(target_workspace) if target_workspace is not None else self.portal_workspace).resolve()
+        is_custom_ws = eff_ws != self.portal_workspace.resolve()
         ws_root = (self.data_dir / "workspace").resolve()
         tool_out_root = (self.data_dir / "data" / "tool_outputs").resolve()
-        # Allow relative to workspace/portal_live, workspace/, or absolute inside workspace/tool_outputs
         raw_p = Path(workspace_path)
         if raw_p.is_absolute():
             candidate = raw_p.resolve()
         else:
-            candidate = (self.portal_workspace / rel).resolve()
-            if not candidate.is_file():
+            candidate = (eff_ws / rel).resolve()
+            if not candidate.is_file() and not is_custom_ws:
                 candidate_alt = (ws_root / rel).resolve()
                 if candidate_alt.is_file():
                     candidate = candidate_alt
+        allowed_roots = (eff_ws,) if is_custom_ws else (ws_root, tool_out_root)
         in_allowed_root = False
-        for allowed_root in (ws_root, tool_out_root):
+        for allowed_root in allowed_roots:
             try:
                 candidate.relative_to(allowed_root)
                 in_allowed_root = True
@@ -595,7 +598,7 @@ class FileLibraryStore:
                 os.chmod(blob_path, 0o444)
 
         ws_rel = f".artifacts/{asset_id}_{safe_name}"
-        ws_abs = self.portal_workspace / ws_rel
+        ws_abs = eff_ws / ws_rel
         self._copy_to_workspace(blob_path, ws_abs)
 
         now = _utc_now_iso()

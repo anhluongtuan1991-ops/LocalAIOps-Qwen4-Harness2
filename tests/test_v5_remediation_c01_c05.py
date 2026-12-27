@@ -230,32 +230,152 @@ class TestV5RemediationC01C05(unittest.TestCase):
             self.assertNotIn(cid, idx_p.read_text(encoding="utf-8"))
             self.assertTrue(Path(recl_cand["admitted_path"]).is_file())
 
-            # Derived operational lesson requires independent evidence
-            bad_der = store.create_derived_operational_lesson(
-                source_candidate_id=cid,
-                title="Derived",
-                cue="cue",
-                generalized_lesson="lesson",
-                applicability_conditions=["prod"],
-                independent_evidence_ref="",
-                independent_verification_note="",
-            )
-            self.assertFalse(bad_der["ok"])
-            self.assertEqual(bad_der["error_code"], "INDEPENDENT_VERIFICATION_REQUIRED")
+            # F01: Synthetic derived-lesson shortcut MUST NOT exist
+            self.assertFalse(hasattr(AutoLearningStore, "create_derived_operational_lesson"))
 
-            ok_der = store.create_derived_operational_lesson(
-                source_candidate_id=cid,
-                title="Derived Operational Lesson",
-                cue="sql server timeout",
-                generalized_lesson="Verified independently.",
-                applicability_conditions=["sqlserver"],
-                independent_evidence_ref="https://learn.microsoft.com/en-us/sql/",
-                independent_verification_note="Verified against official docs.",
+            # F04a: Absent full_coverage or non-empty unsupported_claims MUST NOT auto-admit
+            self.assertFalse(
+                store._is_auto_admit_eligible(
+                    {"schema_valid": True, "knowledge_verified": True, "evidence_coverage": {}},
+                    "evaluation",
+                    {"unsupported_claims": []},
+                    "unique",
+                )
             )
-            self.assertTrue(ok_der["ok"])
-            der_c = ok_der["candidate"]
-            self.assertEqual(der_c["provenance_scope"], "operational")
-            self.assertEqual(der_c["lineage"]["source_candidate_id"], cid)
+            self.assertFalse(
+                store._is_auto_admit_eligible(
+                    {"schema_valid": True, "knowledge_verified": True, "evidence_coverage": {"full_coverage": True}},
+                    "evaluation",
+                    {"unsupported_claims": ["unverified claim"]},
+                    "unique",
+                )
+            )
+
+    def test_f02_webui_ingress_body_header_contract_and_reload_recovery(self) -> None:
+        import http.client
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        rnd = self._rand("f02")
+        ev_scope = f"ev_{rnd}"
+        qa_tok = f"qa_tok_{rnd}"
+
+        class _MockOC(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                ln = int(self.headers.get("Content-Length") or "0")
+                _ = self.rfile.read(ln) if ln > 0 else b""
+                sid = f"ses_{rnd}_{int(self.path.count('a'))}_{uuid.uuid4().hex[:6]}"
+                b = json.dumps({"id": sid}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "workspace" / "portal_live").mkdir(parents=True, exist_ok=True)
+            (root / "workspace" / "portal_live" / "opencode.json").write_text("{}", encoding="utf-8")
+
+            oc_srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockOC)
+            oc_port = oc_srv.server_address[1]
+            threading.Thread(target=oc_srv.serve_forever, daemon=True).start()
+
+            api_srv = ThreadingHTTPServer(("127.0.0.1", 0), web_server.Handler)
+            api_port = api_srv.server_address[1]
+            threading.Thread(target=api_srv.serve_forever, daemon=True).start()
+
+            def _req(method: str, path: str, body: dict | None = None, hdrs: dict | None = None) -> tuple[int, dict]:
+                c = http.client.HTTPConnection("127.0.0.1", api_port, timeout=5)
+                try:
+                    h = {"Content-Type": "application/json", **(hdrs or {})}
+                    c.request(method, path, body=json.dumps(body) if body is not None else None, headers=h)
+                    r = c.getresponse()
+                    return r.status, json.loads(r.read().decode("utf-8"))
+                finally:
+                    c.close()
+
+            try:
+                with mock.patch.object(web_server, "DEFAULT_DATA_DIR", root), mock.patch.dict(
+                    os.environ, {"OPENCODE_SERVE_URL": f"http://127.0.0.1:{oc_port}", "AIOPS_QA_EVAL_TOKEN": qa_tok, "AIOPS_ADMIN_TOKEN": f"adm_{rnd}"}
+                ):
+                    # 1. Body evaluation + X-QA-Eval-Token -> 200 with authoritative metadata & directory
+                    st1, d1 = _req(
+                        "POST",
+                        "/api/opencode/session",
+                        body={"title": "QA eval", "provenance_scope": "evaluation", "evaluation_scope": ev_scope},
+                        hdrs={"X-QA-Eval-Token": qa_tok},
+                    )
+                    self.assertEqual(st1, 200, msg=d1)
+                    self.assertEqual(d1["provenance_scope"], "evaluation")
+                    self.assertEqual(d1["evaluation_scope"], ev_scope)
+                    self.assertEqual(d1["directory"], str(root / "workspace" / "eval_scopes" / ev_scope))
+
+                    # Reload recovery via GET /api/learning/session-scopes/<sid> returns directory
+                    st_g, dg = _req("GET", f"/api/learning/session-scopes/{d1['id']}")
+                    self.assertEqual(st_g, 200)
+                    self.assertEqual(dg["provenance_scope"], "evaluation")
+                    self.assertEqual(dg["evaluation_scope"], ev_scope)
+                    self.assertEqual(dg["directory"], d1["directory"])
+
+                    # 2. Body evaluation WITHOUT token -> 403
+                    st2, _ = _req("POST", "/api/opencode/session", body={"provenance_scope": "evaluation", "evaluation_scope": ev_scope})
+                    self.assertEqual(st2, 403)
+
+                    # 3. Header/Body disagreement -> 400 PROVENANCE_SCOPE_MISMATCH
+                    st3, d3 = _req(
+                        "POST",
+                        "/api/opencode/session",
+                        body={"provenance_scope": "evaluation", "evaluation_scope": ev_scope},
+                        hdrs={"X-Admin-Token": f"adm_{rnd}", "X-AIOPS-Provenance-Scope": "operational"},
+                    )
+                    self.assertEqual(st3, 400)
+                    self.assertEqual(d3["error_code"], "PROVENANCE_SCOPE_MISMATCH")
+
+                    # 4. X-QA-Eval-Token cannot spoof operational_verified -> 403
+                    st4, _ = _req(
+                        "POST",
+                        "/api/opencode/session",
+                        body={"provenance_scope": "operational_verified"},
+                        hdrs={"X-QA-Eval-Token": qa_tok},
+                    )
+                    self.assertEqual(st4, 403)
+
+                    # 5. Ordinary Web UI default -> 200 operational
+                    st5, d5 = _req("POST", "/api/opencode/session", body={"title": "Normal UI"})
+                    self.assertEqual(st5, 200)
+                    self.assertEqual(d5["provenance_scope"], "operational")
+            finally:
+                api_srv.shutdown()
+                api_srv.server_close()
+                oc_srv.shutdown()
+                oc_srv.server_close()
+
+    def test_f04_file_library_register_artifact_scope_isolation(self) -> None:
+        import gc
+        from runtime.file_library import FileLibraryStore
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            root = Path(td)
+            portal_ws = root / "workspace" / "portal_live"
+            eval_ws = root / "workspace" / "eval_scopes" / "ev_iso"
+            portal_ws.mkdir(parents=True, exist_ok=True)
+            eval_ws.mkdir(parents=True, exist_ok=True)
+
+            (portal_ws / "report.txt").write_text("PORTAL_REPORT", encoding="utf-8")
+            (eval_ws / "report.txt").write_text("EVAL_REPORT", encoding="utf-8")
+
+            lib = FileLibraryStore(root)
+            rec_eval = lib.register_artifact(workspace_path="report.txt", session_id="ses_eval_1", target_workspace=eval_ws)
+            self.assertTrue((eval_ws / rec_eval["workspace_path"]).is_file())
+            self.assertEqual((eval_ws / rec_eval["workspace_path"]).read_text(encoding="utf-8"), "EVAL_REPORT")
+            # Must NEVER copy eval artifact into portal_live/.artifacts!
+            self.assertFalse((portal_ws / rec_eval["workspace_path"]).exists())
+            del lib
+            gc.collect()
 
 
 if __name__ == "__main__":
