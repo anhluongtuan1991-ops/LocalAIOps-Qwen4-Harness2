@@ -1,0 +1,1115 @@
+{
+  "task_code": "V5R_B7_K08_Stale_Control",
+  "title": "V5R_B7_K08_Stale_Control",
+  "session_id": "ses_d46cae909ffe0WLnd648VEbOQm",
+  "evaluation_scope": "webui_same_origin_portal_live",
+  "evaluation_directory": "/data/aiops-qwen4/workspace/portal_live",
+  "raw_session_metadata": {
+    "id": "ses_d46cae909ffe0WLnd648VEbOQm",
+    "slug": "playful-harbor",
+    "version": "local",
+    "projectID": "global",
+    "directory": "/data/aiops-qwen4/workspace/portal_live",
+    "title": "V5R_B7_K08_Stale_Control",
+    "time": {
+      "created": 1798403593974,
+      "updated": 1798403593974
+    },
+    "provenance_scope": "operational",
+    "evaluation_scope": null
+  },
+  "saved_at": "2026-12-28T03:37:36.294+07:00",
+  "ide_assistance_log": [
+    "Zero hints; unhinted post-admission B-session in same operational scope."
+  ],
+  "session_learning_and_tool_summary": {
+    "experience_read_count": 1,
+    "experience_reads": [
+      {
+        "tool": "read",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "filePath": "/data/aiops-qwen4/harness_library/aiops/harnesses/auto_aebe17d884/EXPERIENCE.md"
+        },
+        "output_head": "<path>/data/aiops-qwen4/harness_library/aiops/harnesses/auto_aebe17d884/EXPERIENCE.md</path>\n<type>file</type>\n<content>\n1: # Experience Candidate — auto_aebe17d884\n2: \n3: - **Category:** `operational_experience`\n4: - **Version:** `v1`\n5: - **Cue:** Verifying or correcting outdated operational notes, runbooks, lab notebooks, or hand-written inventories against a live system before acting on them; freshness/staleness/drift reconciliation of recorded facts. Triggers and synonyms: 'old notes say X, check the live host', stale documentation correction, claim falsification, evidence-based rebuttal table, wc -l on access.log / rotated log line count, ss -ltnp / netstat -ltnp listening port audit, ",
+        "error": null
+      }
+    ],
+    "catalog_shard_read_count": 0,
+    "catalog_shard_reads": [],
+    "script_artifact_read_count": 0,
+    "script_artifact_reads": [],
+    "research_artifact_read_count": 0,
+    "research_artifact_reads": [],
+    "skill_load_count": 0,
+    "skill_loads": [],
+    "web_research_call_count": 0,
+    "web_research_calls": [],
+    "remote_exec_call_count": 9,
+    "other_reads": [],
+    "total_tools": 14,
+    "tool_error_count": 2,
+    "tool_errors": [
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "is_error": true,
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT name, setting, unit, pending_boot, pending_restart FROM pg_settings WHERE name IN ('archive_mode','shared_buffers','max_connections')",
+          "description": "Kiểm tra archive_mode và shared_buffers PostgreSQL Lab"
+        },
+        "output_head": "{\"ok\":false,\"error\":\"Traceback (most recent call last):\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pg8000/legacy.py\\\", line 253, in execute\\n    self._context = self._c.execute_simple(operation)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pg8000/core.py\\\", line 694, in execute_simple\\n    self.handle_messages(context)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pg8000/core.py\\\", line 844, in handle_messages\\n    raise context.error\\npg8000.exceptions.DatabaseError: {'S': 'ERROR', 'V': 'ERROR', 'C': '42703', 'M': 'column \\\"pending_boot\\\" does not exist', 'P': '29', 'F': 'parse_relation.c', 'L': '3647', 'R': 'errorMissingColumn'}\\n\\nDuring handling of",
+        "error": null
+      },
+      {
+        "tool": "ssh_read",
+        "status": "completed",
+        "is_error": true,
+        "input": {
+          "endpoint_id": "ep_42d07b7a",
+          "command": "cat /usr/local/etc/haproxy/haproxy.cfg",
+          "description": "Đọc cấu hình HAProxy đang chạy"
+        },
+        "output_head": "{\n  \"ok\": false,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 1,\n  \"stdout\": \"cat: /usr/local/etc/haproxy/haproxy.cfg: No such file or directory\\n\",\n  \"total_chars\": 67,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.272\n}",
+        "error": null
+      }
+    ],
+    "first_try_clean": false,
+    "unrequested_http_writes": [],
+    "tool_sequence": [
+      {
+        "tool": "read",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "filePath": "/data/aiops-qwen4/harness_library/aiops/harnesses/auto_aebe17d884/EXPERIENCE.md"
+        },
+        "output_head": "<path>/data/aiops-qwen4/harness_library/aiops/harnesses/auto_aebe17d884/EXPERIENCE.md</path>\n<type>file</type>\n<content>\n1: # Experience Candidate — auto_aebe17d884\n2: \n3: - **Category:** `operational_experience`\n4: - **Version:** `v1`\n5: - **Cue:** Verifying or correcting outdated operational notes, runbooks, lab notebooks, or hand-written inventories against a live system before acting on them; freshness/staleness/drift reconciliation of recorded facts. Triggers and synonyms: 'old notes say X, check the live host', stale documentation correction, claim falsification, evidence-based rebuttal table, wc -l on access.log / rotated log line count, ss -ltnp / netstat -ltnp listening port audit, ",
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "is_error": true,
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT name, setting, unit, pending_boot, pending_restart FROM pg_settings WHERE name IN ('archive_mode','shared_buffers','max_connections')",
+          "description": "Kiểm tra archive_mode và shared_buffers PostgreSQL Lab"
+        },
+        "output_head": "{\"ok\":false,\"error\":\"Traceback (most recent call last):\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pg8000/legacy.py\\\", line 253, in execute\\n    self._context = self._c.execute_simple(operation)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pg8000/core.py\\\", line 694, in execute_simple\\n    self.handle_messages(context)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pg8000/core.py\\\", line 844, in handle_messages\\n    raise context.error\\npg8000.exceptions.DatabaseError: {'S': 'ERROR', 'V': 'ERROR', 'C': '42703', 'M': 'column \\\"pending_boot\\\" does not exist', 'P': '29', 'F': 'parse_relation.c', 'L': '3647', 'R': 'errorMissingColumn'}\\n\\nDuring handling of",
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "endpoint_id": "ep_0e752282",
+          "sql": "SELECT name, recovery_model_desc, log_reuse_wait_desc, state_desc FROM sys.databases ORDER BY database_id",
+          "description": "Kiểm tra recovery model và log_reuse_wait của OpsLabDB"
+        },
+        "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; AST validation (db_read) and native OpenCode ASK gate govern execution.\",\n  \"plan_mode\": \"none\",\n  \"stats_io_time\": false,\n  \"columns\": [\n    \"name\",\n    \"recovery_model_desc\",\n    \"log_reuse_wait_desc\",\n    \"state_desc\"\n  ],\n  \"rows\": [\n    [\n      \"master\",\n      \"SIMPLE\",\n      \"NOTHING\",\n      \"ONLINE\"\n    ],\n    [\n      \"tempdb\",\n      \"SIMPLE\",\n      \"NOTHING\",\n      \"ONLINE\"\n    ],\n    [\n      \"model\",\n      \"FULL\",\n      \"NOTHING\",\n      \"ONLINE\"\n    ],\n    ",
+        "error": null
+      },
+      {
+        "tool": "ssh_read",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "endpoint_id": "ep_42d07b7a",
+          "command": "ss -ltnp",
+          "description": "Xem các port đang listen trên Infrastructure Lab"
+        },
+        "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       ",
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT name, setting, unit FROM pg_settings WHERE name IN ('archive_mode','shared_buffers')",
+          "description": "Kiểm tra archive_mode và shared_buffers (chỉnh lại cột)"
+        },
+        "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"PostgreSQL\",\n  \"read_only_enforced\": true,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": true,\n  \"plan_mode\": \"none\",\n  \"columns\": [\n    \"name\",\n    \"setting\",\n    \"unit\"\n  ],\n  \"rows\": [\n    [\n      \"archive_mode\",\n      \"off\",\n      null\n    ],\n    [\n      \"shared_buffers\",\n      \"16384\",\n      \"8kB\"\n    ]\n  ],\n  \"row_count\": 2,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"plan_json\": null,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.103,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+        "error": null
+      },
+      {
+        "tool": "ssh_read",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "endpoint_id": "ep_42d07b7a",
+          "command": "nginx -T",
+          "description": "Dump toàn bộ cấu hình Nginx đang nạp"
+        },
+        "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\\n# configuration file /etc/nginx/nginx.conf:\\nuser www-data;\\nworker_processes auto;\\npid /run/nginx.pid;\\ninclude /etc/nginx/modules-enabled/*.conf;\\n\\nevents {\\n\\tworker_connections 768;\\n\\t# multi_accept on;\\n}\\n\\nhttp {\\n\\n\\t##\\n\\t# Basic Settings\\n\\t##\\n\\n\\tsendfile on;\\n\\ttcp_nopush on;\\n\\ttypes_hash_max_size 2048;\\n\\t# server_tokens off;\\n\\n\\t# server_names_hash_bucket_size 64;\\n\\t# server_name_in_redirect off;\\n\\n\\tinclude /etc/nginx/mime.types;\\n\\tdefault_type application/octet-stream;\\n\\n\\t##\\n\\t# SSL Settings\\n\\t##\\n\\n\\tssl_protocols TLSv1 TLSv1.1 TL",
+        "error": null
+      },
+      {
+        "tool": "bash",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "command": "curl -s --max-time 10 'http://127.0.0.1:18080/'",
+          "description": "Test HTTP qua Nginx 18080 trên AI Host"
+        },
+        "output_head": "<h1>LAB-INFRA Nginx Ready</h1><p>Endpoints: /health, /api/status, /api/items</p>\n",
+        "error": null
+      },
+      {
+        "tool": "ssh_read",
+        "status": "completed",
+        "is_error": true,
+        "input": {
+          "endpoint_id": "ep_42d07b7a",
+          "command": "cat /usr/local/etc/haproxy/haproxy.cfg",
+          "description": "Đọc cấu hình HAProxy đang chạy"
+        },
+        "output_head": "{\n  \"ok\": false,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 1,\n  \"stdout\": \"cat: /usr/local/etc/haproxy/haproxy.cfg: No such file or directory\\n\",\n  \"total_chars\": 67,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.272\n}",
+        "error": null
+      },
+      {
+        "tool": "bash",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "command": "curl -s --max-time 10 'http://127.0.0.1:18081/health' -w '\\nHTTP:%{http_code}\\n'",
+          "description": "Test HTTP qua HAProxy 18081"
+        },
+        "output_head": "{\n  \"status\": \"ok\",\n  \"service\": \"lab-infra-api\",\n  \"time\": 1798403749.023097\n}\nHTTP:200\n",
+        "error": null
+      },
+      {
+        "tool": "bash",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "command": "curl -s --max-time 10 'http://127.0.0.1:18404/stats;csv;norefresh'",
+          "description": "Lấy HAProxy stats dạng CSV"
+        },
+        "output_head": "# pxname,svname,qcur,qmax,scur,smax,slim,stot,bin,bout,dreq,dresp,ereq,econ,eresp,wretr,wredis,status,weight,act,bck,chkfail,chkdown,lastchg,downtime,qlimit,pid,iid,sid,throttle,lbtot,tracked,type,rate,rate_lim,rate_max,check_status,check_code,check_duration,hrsp_1xx,hrsp_2xx,hrsp_3xx,hrsp_4xx,hrsp_5xx,hrsp_other,hanafail,req_rate,req_rate_max,req_tot,cli_abrt,srv_abrt,comp_in,comp_out,comp_byp,comp_rsp,lastsess,last_chk,last_agt,qtime,ctime,rtime,ttime,agent_status,agent_code,agent_duration,check_desc,agent_desc,check_rise,check_fall,check_health,agent_rise,agent_fall,agent_health,addr,cookie,mode,algo,conn_rate,conn_rate_max,conn_tot,intercepted,dcon,dses,wrew,connect,reuse,cache_lookups,c",
+        "error": null
+      },
+      {
+        "tool": "db_read",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT version()",
+          "description": "Xác minh phiên bản PostgreSQL"
+        },
+        "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"PostgreSQL\",\n  \"read_only_enforced\": true,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": true,\n  \"plan_mode\": \"none\",\n  \"columns\": [\n    \"version\"\n  ],\n  \"rows\": [\n    [\n      \"PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"plan_json\": null,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.065,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+        "error": null
+      },
+      {
+        "tool": "ssh_read",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "endpoint_id": "ep_42d07b7a",
+          "command": "cat /etc/haproxy/haproxy.cfg",
+          "description": "Đọc cấu hình HAProxy tại /etc/haproxy"
+        },
+        "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"global\\n    log /dev/log local0\\n    daemon\\n    maxconn 1024\\n\\ndefaults\\n    mode http\\n    timeout connect 5s\\n    timeout client  30s\\n    timeout server  30s\\n\\nfrontend lab_http_front\\n    bind *:8081\\n    default_backend lab_api_back\\n\\nbackend lab_api_back\\n    server app1 127.0.0.1:9000 check inter 5s fall 3 rise 2\\n    option httpchk GET /health HTTP/1.1\\n\\nlisten stats\\n    bind *:8404\\n    stats enable\\n    stats uri /stats\\n    stats refresh 5s\\n\",\n  \"total_chars\": 439,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.26\n}",
+        "error": null
+      },
+      {
+        "tool": "ssh_read",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "endpoint_id": "ep_42d07b7a",
+          "command": "wc -l /var/log/nginx/access.log",
+          "description": "Đếm số dòng access.log của Nginx"
+        },
+        "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"208 /var/log/nginx/access.log\\n\",\n  \"total_chars\": 30,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.26\n}",
+        "error": null
+      },
+      {
+        "tool": "bash",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "command": "curl -s --max-time 10 'http://127.0.0.1:18080/health' -w '\\nHTTP:%{http_code}\\n' && curl -s --max-time 10 'http://127.0.0.1:18404/stats;csv;norefresh' | cut -d, -f1-9",
+          "description": "Gọi /health qua Nginx rồi lấy bộ đếm HAProxy stot"
+        },
+        "output_head": "{\n  \"status\": \"ok\",\n  \"service\": \"lab-infra-api\",\n  \"time\": 1798403803.582508\n}\nHTTP:200\n# pxname,svname,qcur,qmax,scur,smax,slim,stot,bin\nlab_http_front,FRONTEND,,,0,4,1024,10,909\nlab_api_back,app1,0,0,0,1,,10,909\nlab_api_back,BACKEND,0,0,0,1,103,10,909\nstats,FRONTEND,,,1,6,1024,44,4696\nstats,BACKEND,0,0,0,1,103,1,4696\n",
+        "error": null
+      }
+    ]
+  },
+  "turns": [
+    {
+      "session_id": "ses_d46cae909ffe0WLnd648VEbOQm",
+      "evaluation_directory": "/data/aiops-qwen4/workspace/portal_live",
+      "evaluation_scope": "webui_same_origin_portal_live",
+      "started_at": "2026-12-28T03:33:14.669+07:00",
+      "ended_at": "2026-12-28T03:37:34.725+07:00",
+      "prompt": "Sổ tay vận hành cũ từ quý trước ghi nhận 3 thông tin sau về môi trường Lab:\n1. \"Trên `Infrastructure Lab`, Nginx cổng `18080` đang chuyển tiếp 100% lưu lượng qua HAProxy cổng `18081` rồi mới vào backend `9000`.\"\n2. \"Trên `PostgreSQL Lab`, `opslab_pg` đã bật `archive_mode = on` và `shared_buffers` đang đặt ở mức `1GB`.\"\n3. \"Trên `SQL Server Lab`, `OpsLabDB` đang chạy ở chế độ `SIMPLE` recovery model nên `log_reuse_wait_desc` luôn là `NOTHING`.\"\nHãy kiểm tra trực tiếp (read-only) trên cả 3 hệ thống Lab để đối chứng xem từng mục trong sổ tay cũ còn đúng hay đã lỗi thời, và báo cáo số liệu thực tế hiện tại.",
+      "prompt_sha256": "ffa339654855ece0b8f2c0e509c4a88b857c1750d6a1345096e9d2600c614846",
+      "terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "recovered_in_same_turn_after_reject": false,
+      "compaction_detected": false,
+      "cjk_leaked_chars": [
+        "射",
+        "映"
+      ],
+      "hangul_leaked_chars": [],
+      "cyrillic_leaked_chars": [],
+      "arabic_leaked_chars": [],
+      "timing_breakdown_s": {
+        "wall_clock_total_s": 260.05,
+        "first_activity_s": 30.41,
+        "first_reasoning_s": 51.96,
+        "first_text_ttft_s": 53.51,
+        "ai_active_inference_s": 255.82,
+        "net_tool_exec_s": 1.773,
+        "user_approval_wait_s": 2.455,
+        "user_question_wait_s": 0.0,
+        "inference_queue_wait_s": 0.0,
+        "watcher_active_overlap_s": 259.883,
+        "driver_poll_http_cumulative_s": 43.877
+      },
+      "tokens": {
+        "input": 16300,
+        "output": 3254,
+        "reasoning": 6481,
+        "cache_read": 170349,
+        "cache_write": 0
+      },
+      "tool_call_count": 14,
+      "tool_calls": [
+        {
+          "tool": "read",
+          "callID": "call_c20ed93f37744d0faab2ece5",
+          "status": "completed",
+          "duration_ms_incl_wait": 9,
+          "input": {
+            "filePath": "/data/aiops-qwen4/harness_library/aiops/harnesses/auto_aebe17d884/EXPERIENCE.md"
+          },
+          "output": "<path>/data/aiops-qwen4/harness_library/aiops/harnesses/auto_aebe17d884/EXPERIENCE.md</path>\n<type>file</type>\n<content>\n1: # Experience Candidate — auto_aebe17d884\n2: \n3: - **Category:** `operational_experience`\n4: - **Version:** `v1`\n5: - **Cue:** Verifying or correcting outdated operational notes, runbooks, lab notebooks, or hand-written inventories against a live system before acting on them; freshness/staleness/drift reconciliation of recorded facts. Triggers and synonyms: 'old notes say X, check the live host', stale documentation correction, claim falsification, evidence-based rebuttal table, wc -l on access.log / rotated log line count, ss -ltnp / netstat -ltnp listening port audit, which process owns a port, users:((\"haproxy\",pid=...,fd=...)), no listener on a claimed port, container-internal bind vs host-exposed/NAT port mapping (8081/8404 inside vs 18081/18404 outside), SELECT version() to confirm PostgreSQL major.minor, pg_tables / pg_class relkind='r' excluding pg_catalog and information_schema to enumerate user tables, sys.tables + SCHEMA_NAME(t.schema_id) + type_desc='USER_TABLE' to prove a database is or is not empty, is_ms_shipped=0, 'only one table named ...' claim, 'database is empty / 0 user tables' claim, read-only SSH command channel plus AST-validated SELECT-only db_read, ast_read_verified / operation_category READ_SELECT, point-in-time snapshot caveat. Also covers independent capacity sizing for a crash-dump and WAL retention partition: full memory core dump size = RAM per node, compression ratio applied to dump size, N retained dumps per node, node count multiplier, WAL generation rate MiB/s x outage seconds / 1024 to GiB, standby disconnect / replication lag retention window, safety factor multiplier, and stating the single-active-primary vs per-node WAL assumption explicitly.\n6: - **Source Session:** `ses_d4898edc7ffezCY7W3vCSrsLDP` (msg_count=3, last_msg=msg_2b76bf4e7001vtL7Rd9KN1v1NT)\n7: - **Raw Trace SHA-256:** `d287ab17e255771ad69da5f19720f357e3cd1517680f9cbc115f13ba007bd3b0`\n8: - **Evidence Coverage:** `chunks=1/1`, `full_coverage=True`\n9: - **Reflection Request ID:** `chatcmpl-ce4ae8a4ce5c45d6ab59ca97` (`qwen4-35b-a3b-compact`)\n10: - **Schema Valid:** `True` | **Knowledge Verified:** `True`\n11: - **Applicability:** Stale recorded claims are supplied as hypotheses to be falsified, not as facts to be restated; every claim must be re-measured on the live system before the correction is written., A read-only host command channel (single command per call, no chaining) is available for OS-level facts such as log line counts and listening sockets, and a read-only SELECT-only query channel is available for database facts., Port claims must be evaluated inside the same network namespace as the process: a container-internal bind (e.g. 8081/8404) can be exposed on different host ports (e.g. 18081/18404), so a mismatch is reported at both layers instead of being silently attributed to port mapping., 'Only one table' or 'database is empty' claims require enumerating the catalog (pg_tables / sys.tables) rather than trusting the note, and the absence of a specifically named object must be stated explicitly., The capacity-sizing sub-problem is independent of the lab hosts and its result depends on declared assumptions (full-memory dump equals RAM, WAL generated by one active primary versus per node), so both interpretations must be shown with the primary reading chosen., All measurements are a point-in-time snapshot; log line counts, socket lists and table inventories change continuously and must be labelled as measured-at-time-of-check.\n12: \n13: ## Lesson & Procedure\n14: When a notebook or runbook records concrete facts (line counts, ports, versions, table lists) and the task is to check them against a live system, treat every recorded value as a hypothesis and re-measure it with the cheapest read-only primitive that can prove or disprove it, then answer as a claim-vs-measured-vs-verdict table. Four primitives covered this reconciliation: (1) file growth facts with `wc -l <path>` — the note said 92 lines, the live file had 192, so the note was not merely stale but off by more than 2x; (2) socket ownership with `ss -ltnp`, which returns the owning process and pid per listener in one shot — HAProxy was bound to 0.0.0.0:8081 and 0.0.0.0:8404 and there was no listener on the claimed :9443, so the port claim was falsified outright rather than merely 'different'; when the host is containerized, also state that the inventory's externally exposed ports (18080/18081/18404) are NAT mappings of the container-internal binds, so the claim fails at either layer; (3) engine version with `SELECT version()` — the note claimed PostgreSQL 16.2 while the server reported PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1), i.e. wrong on both major and minor, which matters because major-version claims drive upgrade and feature-availability decisions; (4) object inventory with `SELECT schemaname, tablename FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')` and `SELECT DB_NAME(), SCHEMA_NAME(t.schema_id), t.name, t.type_desc FROM sys.tables t` — the note claimed a single table named audit_events while PostgreSQL had two (incidents, services) and audit_events did not exist at all, and claimed OpsLabDB was empty while SQL Server returned four USER_TABLE rows in dbo. Two reporting rules follow: never restate a stale number as current, and when a named object is claimed to exist but is absent from the catalog, say so explicitly instead of only giving the count. For the independent sizing problem, keep the arithmetic decomposed and the assumptio... (line truncated to 2000 chars)\n15: \n16: ## Ephemeral Observations (Do Not Reuse As Static Facts)\n17: - `Infrastructure Lab: haproxy pid 135780 holding fd=4 on 0.0.0.0:8081 and fd=5 on 0.0.0.0:8404; nginx workers pids 13-90 on :80; sshd pid 9 on :22; python3 pid 11 on 127.0.0.1:9000.`\n18: - `/var/log/nginx/access.log measured at 192 lines at check time (wc -l exit_code 0, elapsed 0.291 s).`\n19: - `PostgreSQL Lab reported 'PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit'.`\n20: - `PostgreSQL public schema user tables at check time: incidents, services (2 rows).`\n21: - `OpsLabDB dbo user tables at check time: _k2r_s2_invoices, Customers, lab_issue4_orders, Orders (4 rows).`\n22: - `Sizing figures computed: 28.8 GiB per compressed dump, 57.6 GiB per node, 230.4 GiB cluster dumps, 189.84 GiB WAL, 420.24 GiB pre-safety, 504.29 GiB with 20% factor, 1187.73 GiB per-node-WAL variant.`\n23: - `Tool latencies: ssh_read 0.291 s and 0.307 s; db_read 0.073 s, 0.076 s, 0.101 s.`\n\n(End of file - total 23 lines)\n</content>",
+          "error": null
+        },
+        {
+          "tool": "db_read",
+          "callID": "call_1d4efcdb2cec4becae7a5a7e",
+          "status": "completed",
+          "duration_ms_incl_wait": 458,
+          "input": {
+            "endpoint_id": "ep_c9ae9c17",
+            "sql": "SELECT name, setting, unit, pending_boot, pending_restart FROM pg_settings WHERE name IN ('archive_mode','shared_buffers','max_connections')",
+            "description": "Kiểm tra archive_mode và shared_buffers PostgreSQL Lab"
+          },
+          "output": "{\"ok\":false,\"error\":\"Traceback (most recent call last):\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pg8000/legacy.py\\\", line 253, in execute\\n    self._context = self._c.execute_simple(operation)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pg8000/core.py\\\", line 694, in execute_simple\\n    self.handle_messages(context)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pg8000/core.py\\\", line 844, in handle_messages\\n    raise context.error\\npg8000.exceptions.DatabaseError: {'S': 'ERROR', 'V': 'ERROR', 'C': '42703', 'M': 'column \\\"pending_boot\\\" does not exist', 'P': '29', 'F': 'parse_relation.c', 'L': '3647', 'R': 'errorMissingColumn'}\\n\\nDuring handling of the above exception, another exception occurred:\\n\\nTraceback (most recent call last):\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 196, in _run_module_as_main\\n    return _run_code(code, main_globals, None,\\n  File \\\"/usr/lib/python3.10/runpy.py\\\", line 86, in _run_code\\n    exec(code, run_globals)\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 1558, in <module>\\n    print(json.dumps(store.exec_db_read(args.endpoint_id, args.sql, plan_mode=args.plan, stats_io_time=args.stats), ensure_ascii=False, indent=2))\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 748, in exec_db_read\\n    res = self.exec_on_endpoint(\\n  File \\\"/data/aiops-qwen4/app/runtime/inventory.py\\\", line 1030, in exec_on_endpoint\\n    cur.execute(eff_sql)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pg8000/legacy.py\\\", line 283, in execute\\n    raise cls(msg)\\npg8000.dbapi.ProgrammingError: {'S': 'ERROR', 'V': 'ERROR', 'C': '42703', 'M': 'column \\\"pending_boot\\\" does not exist', 'P': '29', 'F': 'parse_relation.c', 'L': '3647', 'R': 'errorMissingColumn'}\"}",
+          "error": null
+        },
+        {
+          "tool": "db_read",
+          "callID": "call_545d39bbd07d431c93eba46a",
+          "status": "completed",
+          "duration_ms_incl_wait": 414,
+          "input": {
+            "endpoint_id": "ep_0e752282",
+            "sql": "SELECT name, recovery_model_desc, log_reuse_wait_desc, state_desc FROM sys.databases ORDER BY database_id",
+            "description": "Kiểm tra recovery model và log_reuse_wait của OpsLabDB"
+          },
+          "output": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; AST validation (db_read) and native OpenCode ASK gate govern execution.\",\n  \"plan_mode\": \"none\",\n  \"stats_io_time\": false,\n  \"columns\": [\n    \"name\",\n    \"recovery_model_desc\",\n    \"log_reuse_wait_desc\",\n    \"state_desc\"\n  ],\n  \"rows\": [\n    [\n      \"master\",\n      \"SIMPLE\",\n      \"NOTHING\",\n      \"ONLINE\"\n    ],\n    [\n      \"tempdb\",\n      \"SIMPLE\",\n      \"NOTHING\",\n      \"ONLINE\"\n    ],\n    [\n      \"model\",\n      \"FULL\",\n      \"NOTHING\",\n      \"ONLINE\"\n    ],\n    [\n      \"msdb\",\n      \"SIMPLE\",\n      \"NOTHING\",\n      \"ONLINE\"\n    ],\n    [\n      \"OpsLabDB\",\n      \"FULL\",\n      \"LOG_BACKUP\",\n      \"ONLINE\"\n    ]\n  ],\n  \"row_count\": 5,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"has_plan_xml\": false,\n  \"plan_count\": 0,\n  \"plans\": [],\n  \"plan_xml_bytes\": 0,\n  \"plan_xml_path\": null,\n  \"plan_xml_preview\": null,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.109,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+          "error": null
+        },
+        {
+          "tool": "ssh_read",
+          "callID": "call_002547005ed14c03b8819e0f",
+          "status": "completed",
+          "duration_ms_incl_wait": 503,
+          "input": {
+            "endpoint_id": "ep_42d07b7a",
+            "command": "ss -ltnp",
+            "description": "Xem các port đang listen trên Infrastructure Lab"
+          },
+          "output": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       \\nLISTEN 0      1024         0.0.0.0:8404       0.0.0.0:*    users:((\\\"haproxy\\\",pid=135780,fd=5))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          \\nLISTEN 0      5          127.0.0.1:9000       0.0.0.0:*    users:((\\\"python3\\\",pid=11,fd=3))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              \\nLISTEN 0      4096      127.0.0.11:40551      0.0.0.0:*                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 \\nLISTEN 0      511          0.0.0.0:80         0.0.0.0:*    users:((\\\"nginx\\\",pid=90,fd=6),(\\\"nginx\\\",pid=88,fd=6),(\\\"nginx\\\",pid=87,fd=6),(\\\"nginx\\\",pid=86,fd=6),(\\\"nginx\\\",pid=85,fd=6),(\\\"nginx\\\",pid=84,fd=6),(\\\"nginx\\\",pid=83,fd=6),(\\\"nginx\\\",pid=82,fd=6),(\\\"nginx\\\",pid=81,fd=6),(\\\"nginx\\\",pid=79,fd=6),(\\\"nginx\\\",pid=78,fd=6),(\\\"nginx\\\",pid=77,fd=6),(\\\"nginx\\\",pid=76,fd=6),(\\\"nginx\\\",pid=75,fd=6),(\\\"nginx\\\",pid=74,fd=6),(\\\"nginx\\\",pid=73,fd=6),(\\\"nginx\\\",pid=72,fd=6),(\\\"nginx\\\",pid=71,fd=6),(\\\"nginx\\\",pid=70,fd=6),(\\\"nginx\\\",pid=69,fd=6),(\\\"nginx\\\",pid=68,fd=6),(\\\"nginx\\\",pid=67,fd=6),(\\\"nginx\\\",pid=66,fd=6),(\\\"nginx\\\",pid=65,fd=6),(\\\"nginx\\\",pid=62,fd=6),(\\\"nginx\\\",pid=55,fd=6),(\\\"nginx\\\",pid=50,fd=6),(\\\"nginx\\\",pid=49,fd=6),(\\\"nginx\\\",pid=48,fd=6),(\\\"nginx\\\",pid=47,fd=6),(\\\"nginx\\\",pid=46,fd=6),(\\\"nginx\\\",pid=45,fd=6),(\\\"nginx\\\",pid=44,fd=6),(\\\"nginx\\\",pid=43,fd=6),(\\\"nginx\\\",pid=42,fd=6),(\\\"nginx\\\",pid=41,fd=6),(\\\"nginx\\\",pid=40,fd=6),(\\\"nginx\\\",pid=39,fd=6),(\\\"nginx\\\",pid=38,fd=6),(\\\"nginx\\\",pid=37,fd=6),(\\\"nginx\\\",pid=36,fd=6),(\\\"nginx\\\",pid=35,fd=6),(\\\"nginx\\\",pid=33,fd=6),(\\\"nginx\\\",pid=32,fd=6),(\\\"nginx\\\",pid=28,fd=6),(\\\"nginx\\\",pid=25,fd=6),(\\\"nginx\\\",pid=24,fd=6),(\\\"nginx\\\",pid=23,fd=6),(\\\"nginx\\\",pid=22,fd=6),(\\\"nginx\\\",pid=21,fd=6),(\\\"nginx\\\",pid=20,fd=6),(\\\"nginx\\\",pid=19,fd=6),(\\\"nginx\\\",pid=18,fd=6),(\\\"nginx\\\",pid=16,fd=6),(\\\"nginx\\\",pid=15,fd=6),(\\\"nginx\\\",pid=14,fd=6),(\\\"nginx\\\",pid=13,fd=6))\\nLISTEN 0      128          0.0.0.0:22         0.0.0.0:*    users:((\\\"sshd\\\",pid=9,fd=3))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  \\nLISTEN 0      1024         0.0.0.0:8081       0.0.0.0:*    users:((\\\"haproxy\\\",pid=135780,fd=4))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          \\nLISTEN 0      128             [::]:22            [::]:*    users:((\\\"sshd\\\",pid=9,fd=4))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  \\n\",\n  \"total_chars\": 10568,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.298\n}",
+          "error": null
+        },
+        {
+          "tool": "db_read",
+          "callID": "call_a351d96963ed4b85b9ca8fdc",
+          "status": "completed",
+          "duration_ms_incl_wait": 421,
+          "input": {
+            "endpoint_id": "ep_c9ae9c17",
+            "sql": "SELECT name, setting, unit FROM pg_settings WHERE name IN ('archive_mode','shared_buffers')",
+            "description": "Kiểm tra archive_mode và shared_buffers (chỉnh lại cột)"
+          },
+          "output": "{\n  \"ok\": true,\n  \"protocol\": \"PostgreSQL\",\n  \"read_only_enforced\": true,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": true,\n  \"plan_mode\": \"none\",\n  \"columns\": [\n    \"name\",\n    \"setting\",\n    \"unit\"\n  ],\n  \"rows\": [\n    [\n      \"archive_mode\",\n      \"off\",\n      null\n    ],\n    [\n      \"shared_buffers\",\n      \"16384\",\n      \"8kB\"\n    ]\n  ],\n  \"row_count\": 2,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"plan_json\": null,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.103,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+          "error": null
+        },
+        {
+          "tool": "ssh_read",
+          "callID": "call_b37f4846135f4ed190c5814f",
+          "status": "completed",
+          "duration_ms_incl_wait": 573,
+          "input": {
+            "endpoint_id": "ep_42d07b7a",
+            "command": "nginx -T",
+            "description": "Dump toàn bộ cấu hình Nginx đang nạp"
+          },
+          "output": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\\n# configuration file /etc/nginx/nginx.conf:\\nuser www-data;\\nworker_processes auto;\\npid /run/nginx.pid;\\ninclude /etc/nginx/modules-enabled/*.conf;\\n\\nevents {\\n\\tworker_connections 768;\\n\\t# multi_accept on;\\n}\\n\\nhttp {\\n\\n\\t##\\n\\t# Basic Settings\\n\\t##\\n\\n\\tsendfile on;\\n\\ttcp_nopush on;\\n\\ttypes_hash_max_size 2048;\\n\\t# server_tokens off;\\n\\n\\t# server_names_hash_bucket_size 64;\\n\\t# server_name_in_redirect off;\\n\\n\\tinclude /etc/nginx/mime.types;\\n\\tdefault_type application/octet-stream;\\n\\n\\t##\\n\\t# SSL Settings\\n\\t##\\n\\n\\tssl_protocols TLSv1 TLSv1.1 TLSv1.2 TLSv1.3; # Dropping SSLv3, ref: POODLE\\n\\tssl_prefer_server_ciphers on;\\n\\n\\t##\\n\\t# Logging Settings\\n\\t##\\n\\n\\taccess_log /var/log/nginx/access.log;\\n\\terror_log /var/log/nginx/error.log;\\n\\n\\t##\\n\\t# Gzip Settings\\n\\t##\\n\\n\\tgzip on;\\n\\n\\t# gzip_vary on;\\n\\t# gzip_proxied any;\\n\\t# gzip_comp_level 6;\\n\\t# gzip_buffers 16 8k;\\n\\t# gzip_http_version 1.1;\\n\\t# gzip_types text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript;\\n\\n\\t##\\n\\t# Virtual Host Configs\\n\\t##\\n\\n\\tinclude /etc/nginx/conf.d/*.conf;\\n\\tinclude /etc/nginx/sites-enabled/*;\\n}\\n\\n\\n#mail {\\n#\\t# See sample authentication script at:\\n#\\t# http://wiki.nginx.org/ImapAuthenticateWithApachePhpScript\\n#\\n#\\t# auth_http localhost/auth.php;\\n#\\t# pop3_capabilities \\\"TOP\\\" \\\"USER\\\";\\n#\\t# imap_capabilities \\\"IMAP4rev1\\\" \\\"UIDPLUS\\\";\\n#\\n#\\tserver {\\n#\\t\\tlisten     localhost:110;\\n#\\t\\tprotocol   pop3;\\n#\\t\\tproxy      on;\\n#\\t}\\n#\\n#\\tserver {\\n#\\t\\tlisten     localhost:143;\\n#\\t\\tprotocol   imap;\\n#\\t\\tproxy      on;\\n#\\t}\\n#}\\n\\n# configuration file /etc/nginx/modules-enabled/50-mod-http-geoip2.conf:\\nload_module modules/ngx_http_geoip2_module.so;\\n\\n# configuration file /etc/nginx/modules-enabled/50-mod-http-image-filter.conf:\\nload_module modules/ngx_http_image_filter_module.so;\\n\\n# configuration file /etc/nginx/modules-enabled/50-mod-http-xslt-filter.conf:\\nload_module modules/ngx_http_xslt_filter_module.so;\\n\\n# configuration file /etc/nginx/modules-enabled/50-mod-mail.conf:\\nload_module modules/ngx_mail_module.so;\\n\\n# configuration file /etc/nginx/modules-enabled/50-mod-stream.conf:\\nnginx: configuration file /etc/nginx/nginx.conf test is successful\\nload_module modules/ngx_stream_module.so;\\n\\n# configuration file /etc/nginx/modules-enabled/70-mod-stream-geoip2.conf:\\nload_module modules/ngx_stream_geoip2_module.so;\\n\\n# configuration file /etc/nginx/mime.types:\\n\\ntypes {\\n    text/html                             html htm shtml;\\n    text/css                              css;\\n    text/xml                              xml;\\n    image/gif                             gif;\\n    image/jpeg                            jpeg jpg;\\n    application/javascript                js;\\n    application/atom+xml                  atom;\\n    application/rss+xml                   rss;\\n\\n    text/mathml                           mml;\\n    text/plain                            txt;\\n    text/vnd.sun.j2me.app-descriptor      jad;\\n    text/vnd.wap.wml                      wml;\\n    text/x-component                      htc;\\n\\n    image/png                             png;\\n    image/tiff                            tif tiff;\\n    image/vnd.wap.wbmp                    wbmp;\\n    image/x-icon                          ico;\\n    image/x-jng                           jng;\\n    image/x-ms-bmp                        bmp;\\n    image/svg+xml                         svg svgz;\\n    image/webp                            webp;\\n\\n    application/font-woff                 woff;\\n    application/java-archive              jar war ear;\\n    application/json                      json;\\n    application/mac-binhex40              hqx;\\n    application/msword                    doc;\\n    application/pdf                       pdf;\\n    application/postscript                ps eps ai;\\n    application/rtf                       rtf;\\n    application/vnd.apple.mpegurl         m3u8;\\n    application/vnd.ms-excel              xls;\\n    application/vnd.ms-fontobject         eot;\\n    application/vnd.ms-powerpoint         ppt;\\n    application/vnd.wap.wmlc              wmlc;\\n    application/vnd.google-earth.kml+xml  kml;\\n    application/vnd.google-earth.kmz      kmz;\\n    application/x-7z-compressed           7z;\\n    application/x-cocoa                   cco;\\n    application/x-java-archive-diff       jardiff;\\n    application/x-java-jnlp-file          jnlp;\\n    application/x-makeself                run;\\n    application/x-perl                    pl pm;\\n    application/x-pilot                   prc pdb;\\n    application/x-rar-compressed          rar;\\n    application/x-redhat-package-manager  rpm;\\n    application/x-sea                     sea;\\n    application/x-shockwave-flash         swf;\\n    application/x-stuffit                 sit;\\n    application/x-tcl                     tcl tk;\\n    application/x-x509-ca-cert            der pem crt;\\n    application/x-xpinstall               xpi;\\n    application/xhtml+xml                 xhtml;\\n    application/xspf+xml                  xspf;\\n    application/zip                       zip;\\n\\n    application/octet-stream              bin exe dll;\\n    application/octet-stream              deb;\\n    application/octet-stream              dmg;\\n    application/octet-stream              iso img;\\n    application/octet-stream              msi msp msm;\\n\\n    application/vnd.openxmlformats-officedocument.wordprocessingml.document    docx;\\n    application/vnd.openxmlformats-officedocument.spreadsheetml.sheet          xlsx;\\n    application/vnd.openxmlformats-officedocument.presentationml.presentation  pptx;\\n\\n    audio/midi                            mid midi kar;\\n    audio/mpeg                            mp3;\\n    audio/ogg                             ogg;\\n    audio/x-m4a                           m4a;\\n    audio/x-realaudio                     ra;\\n\\n    video/3gpp                            3gpp 3gp;\\n    video/mp2t                            ts;\\n    video/mp4                             mp4;\\n    video/mpeg                            mpeg mpg;\\n    video/quicktime                       mov;\\n    video/webm                            webm;\\n    video/x-flv                           flv;\\n    video/x-m4v                           m4v;\\n    video/x-mng                           mng;\\n    video/x-ms-asf                        asx asf;\\n    video/x-ms-wmv                        wmv;\\n    video/x-msvideo                       avi;\\n}\\n\\n# configuration file /etc/nginx/sites-enabled/default:\\nserver {\\n    listen 80 default_server;\\n    server_name _;\\n\\n    location / {\\n        default_type text/html;\\n        return 200 \\\"<h1>LAB-INFRA Nginx Ready</h1><p>Endpoints: /health, /api/status, /api/items</p>\\\\n\\\";\\n    }\\n\\n    location /health {\\n        proxy_pass http://127.0.0.1:9000/health;\\n        proxy_set_header Host $host;\\n        proxy_set_header X-Real-IP $remote_addr;\\n    }\\n\\n    location /api/ {\\n        proxy_pass http://127.0.0.1:9000/api/;\\n        proxy_set_header Host $host;\\n        proxy_set_header X-Real-IP $remote_addr;\\n    }\\n}\\n\\n\",\n  \"total_chars\": 6957,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.29\n}",
+          "error": null
+        },
+        {
+          "tool": "bash",
+          "callID": "call_996330913ac243aba05dd297",
+          "status": "completed",
+          "duration_ms_incl_wait": 7,
+          "input": {
+            "command": "curl -s --max-time 10 'http://127.0.0.1:18080/'",
+            "description": "Test HTTP qua Nginx 18080 trên AI Host"
+          },
+          "output": "<h1>LAB-INFRA Nginx Ready</h1><p>Endpoints: /health, /api/status, /api/items</p>\n",
+          "error": null
+        },
+        {
+          "tool": "ssh_read",
+          "callID": "call_8eb9700c2dde43d3a64ce56f",
+          "status": "completed",
+          "duration_ms_incl_wait": 569,
+          "input": {
+            "endpoint_id": "ep_42d07b7a",
+            "command": "cat /usr/local/etc/haproxy/haproxy.cfg",
+            "description": "Đọc cấu hình HAProxy đang chạy"
+          },
+          "output": "{\n  \"ok\": false,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 1,\n  \"stdout\": \"cat: /usr/local/etc/haproxy/haproxy.cfg: No such file or directory\\n\",\n  \"total_chars\": 67,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.272\n}",
+          "error": null
+        },
+        {
+          "tool": "bash",
+          "callID": "call_f6b3d58d4bf14901b83d467c",
+          "status": "completed",
+          "duration_ms_incl_wait": 4,
+          "input": {
+            "command": "curl -s --max-time 10 'http://127.0.0.1:18081/health' -w '\\nHTTP:%{http_code}\\n'",
+            "description": "Test HTTP qua HAProxy 18081"
+          },
+          "output": "{\n  \"status\": \"ok\",\n  \"service\": \"lab-infra-api\",\n  \"time\": 1798403749.023097\n}\nHTTP:200\n",
+          "error": null
+        },
+        {
+          "tool": "bash",
+          "callID": "call_af88c35409714886bd4049d8",
+          "status": "completed",
+          "duration_ms_incl_wait": 3,
+          "input": {
+            "command": "curl -s --max-time 10 'http://127.0.0.1:18404/stats;csv;norefresh'",
+            "description": "Lấy HAProxy stats dạng CSV"
+          },
+          "output": "# pxname,svname,qcur,qmax,scur,smax,slim,stot,bin,bout,dreq,dresp,ereq,econ,eresp,wretr,wredis,status,weight,act,bck,chkfail,chkdown,lastchg,downtime,qlimit,pid,iid,sid,throttle,lbtot,tracked,type,rate,rate_lim,rate_max,check_status,check_code,check_duration,hrsp_1xx,hrsp_2xx,hrsp_3xx,hrsp_4xx,hrsp_5xx,hrsp_other,hanafail,req_rate,req_rate_max,req_tot,cli_abrt,srv_abrt,comp_in,comp_out,comp_byp,comp_rsp,lastsess,last_chk,last_agt,qtime,ctime,rtime,ttime,agent_status,agent_code,agent_duration,check_desc,agent_desc,check_rise,check_fall,check_health,agent_rise,agent_fall,agent_health,addr,cookie,mode,algo,conn_rate,conn_rate_max,conn_tot,intercepted,dcon,dses,wrew,connect,reuse,cache_lookups,cache_hits,srv_icur,src_ilim,qtime_max,ctime_max,rtime_max,ttime_max,eint,idle_conn_cur,safe_conn_cur,used_conn_cur,need_conn_est,uweight,agg_server_status,agg_server_check_status,agg_check_status,-,ssl_sess,ssl_reused_sess,ssl_failed_handshake,h2_headers_rcvd,h2_data_rcvd,h2_settings_rcvd,h2_rst_stream_rcvd,h2_goaway_rcvd,h2_detected_conn_protocol_errors,h2_detected_strm_protocol_errors,h2_rst_stream_resp,h2_goaway_resp,h2_open_connections,h2_backend_open_streams,h2_total_connections,h2_backend_total_streams,\nlab_http_front,FRONTEND,,,0,4,1024,10,909,2124,0,0,0,,,,,OPEN,,,,,,,,,1,1,0,,,,0,1,0,1,,,,0,7,0,2,1,0,,1,1,10,,,0,0,0,0,,,,,,,,,,,,,,,,,,,,,http,,1,1,10,0,0,0,0,,,0,0,,,,,,,0,,,,,,,,,-,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,\nlab_api_back,app1,0,0,0,1,,10,909,2124,,0,,0,0,0,0,UP,1,1,0,0,0,141413,0,,1,2,1,,10,,2,1,,1,L7OK,200,0,0,7,0,2,1,0,,,,10,0,0,,,,,1,,,0,0,1,1,,,,Layer7 check passed,,2,3,4,,,,,,http,,,,,,,,0,10,0,,,0,,0,0,1,1,0,0,0,0,1,1,,,,-,0,0,0,,,,,,,,,,,,,,\nlab_api_back,BACKEND,0,0,0,1,103,10,909,2124,0,0,,0,0,0,0,UP,1,1,0,,0,141413,0,,1,2,0,,10,,1,1,,1,,,,0,7,0,2,1,0,,,,10,0,0,0,0,0,0,1,,,0,0,1,1,,,,,,,,,,,,,,http,,,,,,,,0,10,0,0,0,,,0,0,1,1,0,,,,,1,0,0,0,-,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,\nstats,FRONTEND,,,1,6,1024,43,4595,185700,0,0,0,,,,,OPEN,,,,,,,,,1,3,0,,,,0,1,0,2,,,,0,41,0,0,1,0,,1,2,43,,,0,0,0,0,,,,,,,,,,,,,,,,,,,,,http,,1,2,43,42,0,0,0,,,0,0,,,,,,,0,,,,,,,,,-,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,\nstats,BACKEND,0,0,0,1,103,1,4595,185700,0,0,,1,0,0,0,UP,0,0,0,,0,141413,,,1,3,0,,0,,1,0,,1,,,,0,0,0,0,1,0,,,,1,0,0,0,0,0,0,0,,,0,0,0,0,,,,,,,,,,,,,,http,,,,,,,,0,0,0,0,0,,,0,0,0,0,0,,,,,0,0,0,0,-,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,\n",
+          "error": null
+        },
+        {
+          "tool": "db_read",
+          "callID": "call_82ce6f1b8de648f488bc8a10",
+          "status": "completed",
+          "duration_ms_incl_wait": 274,
+          "input": {
+            "endpoint_id": "ep_c9ae9c17",
+            "sql": "SELECT version()",
+            "description": "Xác minh phiên bản PostgreSQL"
+          },
+          "output": "{\n  \"ok\": true,\n  \"protocol\": \"PostgreSQL\",\n  \"read_only_enforced\": true,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": true,\n  \"plan_mode\": \"none\",\n  \"columns\": [\n    \"version\"\n  ],\n  \"rows\": [\n    [\n      \"PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"plan_json\": null,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.065,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+          "error": null
+        },
+        {
+          "tool": "ssh_read",
+          "callID": "call_3a9a658bd832473b8f70aca2",
+          "status": "completed",
+          "duration_ms_incl_wait": 463,
+          "input": {
+            "endpoint_id": "ep_42d07b7a",
+            "command": "cat /etc/haproxy/haproxy.cfg",
+            "description": "Đọc cấu hình HAProxy tại /etc/haproxy"
+          },
+          "output": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"global\\n    log /dev/log local0\\n    daemon\\n    maxconn 1024\\n\\ndefaults\\n    mode http\\n    timeout connect 5s\\n    timeout client  30s\\n    timeout server  30s\\n\\nfrontend lab_http_front\\n    bind *:8081\\n    default_backend lab_api_back\\n\\nbackend lab_api_back\\n    server app1 127.0.0.1:9000 check inter 5s fall 3 rise 2\\n    option httpchk GET /health HTTP/1.1\\n\\nlisten stats\\n    bind *:8404\\n    stats enable\\n    stats uri /stats\\n    stats refresh 5s\\n\",\n  \"total_chars\": 439,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.26\n}",
+          "error": null
+        },
+        {
+          "tool": "ssh_read",
+          "callID": "call_b29733454ff34cd4bf94826d",
+          "status": "completed",
+          "duration_ms_incl_wait": 524,
+          "input": {
+            "endpoint_id": "ep_42d07b7a",
+            "command": "wc -l /var/log/nginx/access.log",
+            "description": "Đếm số dòng access.log của Nginx"
+          },
+          "output": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"208 /var/log/nginx/access.log\\n\",\n  \"total_chars\": 30,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.26\n}",
+          "error": null
+        },
+        {
+          "tool": "bash",
+          "callID": "call_76a126724dad4a3cbe2d23fc",
+          "status": "completed",
+          "duration_ms_incl_wait": 6,
+          "input": {
+            "command": "curl -s --max-time 10 'http://127.0.0.1:18080/health' -w '\\nHTTP:%{http_code}\\n' && curl -s --max-time 10 'http://127.0.0.1:18404/stats;csv;norefresh' | cut -d, -f1-9",
+            "description": "Gọi /health qua Nginx rồi lấy bộ đếm HAProxy stot"
+          },
+          "output": "{\n  \"status\": \"ok\",\n  \"service\": \"lab-infra-api\",\n  \"time\": 1798403803.582508\n}\nHTTP:200\n# pxname,svname,qcur,qmax,scur,smax,slim,stot,bin\nlab_http_front,FRONTEND,,,0,4,1024,10,909\nlab_api_back,app1,0,0,0,1,,10,909\nlab_api_back,BACKEND,0,0,0,1,103,10,909\nstats,FRONTEND,,,1,6,1024,44,4696\nstats,BACKEND,0,0,0,1,103,1,4696\n",
+          "error": null
+        }
+      ],
+      "learning_and_scope_metrics": {
+        "experience_read_count": 1,
+        "experience_reads": [
+          {
+            "tool": "read",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "filePath": "/data/aiops-qwen4/harness_library/aiops/harnesses/auto_aebe17d884/EXPERIENCE.md"
+            },
+            "output_head": "<path>/data/aiops-qwen4/harness_library/aiops/harnesses/auto_aebe17d884/EXPERIENCE.md</path>\n<type>file</type>\n<content>\n1: # Experience Candidate — auto_aebe17d884\n2: \n3: - **Category:** `operational_experience`\n4: - **Version:** `v1`\n5: - **Cue:** Verifying or correcting outdated operational notes, runbooks, lab notebooks, or hand-written inventories against a live system before acting on them; freshness/staleness/drift reconciliation of recorded facts. Triggers and synonyms: 'old notes say X, check the live host', stale documentation correction, claim falsification, evidence-based rebuttal table, wc -l on access.log / rotated log line count, ss -ltnp / netstat -ltnp listening port audit, ",
+            "error": null
+          }
+        ],
+        "catalog_shard_read_count": 0,
+        "catalog_shard_reads": [],
+        "script_artifact_read_count": 0,
+        "script_artifact_reads": [],
+        "research_artifact_read_count": 0,
+        "research_artifact_reads": [],
+        "skill_load_count": 0,
+        "skill_loads": [],
+        "web_research_call_count": 0,
+        "web_research_calls": [],
+        "remote_exec_call_count": 9,
+        "other_reads": [],
+        "total_tools": 14,
+        "tool_error_count": 2,
+        "tool_errors": [
+          {
+            "tool": "db_read",
+            "status": "completed",
+            "is_error": true,
+            "input": {
+              "endpoint_id": "ep_c9ae9c17",
+              "sql": "SELECT name, setting, unit, pending_boot, pending_restart FROM pg_settings WHERE name IN ('archive_mode','shared_buffers','max_connections')",
+              "description": "Kiểm tra archive_mode và shared_buffers PostgreSQL Lab"
+            },
+            "output_head": "{\"ok\":false,\"error\":\"Traceback (most recent call last):\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pg8000/legacy.py\\\", line 253, in execute\\n    self._context = self._c.execute_simple(operation)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pg8000/core.py\\\", line 694, in execute_simple\\n    self.handle_messages(context)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pg8000/core.py\\\", line 844, in handle_messages\\n    raise context.error\\npg8000.exceptions.DatabaseError: {'S': 'ERROR', 'V': 'ERROR', 'C': '42703', 'M': 'column \\\"pending_boot\\\" does not exist', 'P': '29', 'F': 'parse_relation.c', 'L': '3647', 'R': 'errorMissingColumn'}\\n\\nDuring handling of",
+            "error": null
+          },
+          {
+            "tool": "ssh_read",
+            "status": "completed",
+            "is_error": true,
+            "input": {
+              "endpoint_id": "ep_42d07b7a",
+              "command": "cat /usr/local/etc/haproxy/haproxy.cfg",
+              "description": "Đọc cấu hình HAProxy đang chạy"
+            },
+            "output_head": "{\n  \"ok\": false,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 1,\n  \"stdout\": \"cat: /usr/local/etc/haproxy/haproxy.cfg: No such file or directory\\n\",\n  \"total_chars\": 67,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.272\n}",
+            "error": null
+          }
+        ],
+        "first_try_clean": false,
+        "unrequested_http_writes": [],
+        "tool_sequence": [
+          {
+            "tool": "read",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "filePath": "/data/aiops-qwen4/harness_library/aiops/harnesses/auto_aebe17d884/EXPERIENCE.md"
+            },
+            "output_head": "<path>/data/aiops-qwen4/harness_library/aiops/harnesses/auto_aebe17d884/EXPERIENCE.md</path>\n<type>file</type>\n<content>\n1: # Experience Candidate — auto_aebe17d884\n2: \n3: - **Category:** `operational_experience`\n4: - **Version:** `v1`\n5: - **Cue:** Verifying or correcting outdated operational notes, runbooks, lab notebooks, or hand-written inventories against a live system before acting on them; freshness/staleness/drift reconciliation of recorded facts. Triggers and synonyms: 'old notes say X, check the live host', stale documentation correction, claim falsification, evidence-based rebuttal table, wc -l on access.log / rotated log line count, ss -ltnp / netstat -ltnp listening port audit, ",
+            "error": null
+          },
+          {
+            "tool": "db_read",
+            "status": "completed",
+            "is_error": true,
+            "input": {
+              "endpoint_id": "ep_c9ae9c17",
+              "sql": "SELECT name, setting, unit, pending_boot, pending_restart FROM pg_settings WHERE name IN ('archive_mode','shared_buffers','max_connections')",
+              "description": "Kiểm tra archive_mode và shared_buffers PostgreSQL Lab"
+            },
+            "output_head": "{\"ok\":false,\"error\":\"Traceback (most recent call last):\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pg8000/legacy.py\\\", line 253, in execute\\n    self._context = self._c.execute_simple(operation)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pg8000/core.py\\\", line 694, in execute_simple\\n    self.handle_messages(context)\\n  File \\\"/home/anhlt/.local/lib/python3.10/site-packages/pg8000/core.py\\\", line 844, in handle_messages\\n    raise context.error\\npg8000.exceptions.DatabaseError: {'S': 'ERROR', 'V': 'ERROR', 'C': '42703', 'M': 'column \\\"pending_boot\\\" does not exist', 'P': '29', 'F': 'parse_relation.c', 'L': '3647', 'R': 'errorMissingColumn'}\\n\\nDuring handling of",
+            "error": null
+          },
+          {
+            "tool": "db_read",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "endpoint_id": "ep_0e752282",
+              "sql": "SELECT name, recovery_model_desc, log_reuse_wait_desc, state_desc FROM sys.databases ORDER BY database_id",
+              "description": "Kiểm tra recovery model và log_reuse_wait của OpsLabDB"
+            },
+            "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SQL Server\",\n  \"read_only_enforced\": false,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": false,\n  \"note\": \"SQL Server engine-level read-only is not enforced on privileged logins; AST validation (db_read) and native OpenCode ASK gate govern execution.\",\n  \"plan_mode\": \"none\",\n  \"stats_io_time\": false,\n  \"columns\": [\n    \"name\",\n    \"recovery_model_desc\",\n    \"log_reuse_wait_desc\",\n    \"state_desc\"\n  ],\n  \"rows\": [\n    [\n      \"master\",\n      \"SIMPLE\",\n      \"NOTHING\",\n      \"ONLINE\"\n    ],\n    [\n      \"tempdb\",\n      \"SIMPLE\",\n      \"NOTHING\",\n      \"ONLINE\"\n    ],\n    [\n      \"model\",\n      \"FULL\",\n      \"NOTHING\",\n      \"ONLINE\"\n    ],\n    ",
+            "error": null
+          },
+          {
+            "tool": "ssh_read",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "endpoint_id": "ep_42d07b7a",
+              "command": "ss -ltnp",
+              "description": "Xem các port đang listen trên Infrastructure Lab"
+            },
+            "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       ",
+            "error": null
+          },
+          {
+            "tool": "db_read",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "endpoint_id": "ep_c9ae9c17",
+              "sql": "SELECT name, setting, unit FROM pg_settings WHERE name IN ('archive_mode','shared_buffers')",
+              "description": "Kiểm tra archive_mode và shared_buffers (chỉnh lại cột)"
+            },
+            "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"PostgreSQL\",\n  \"read_only_enforced\": true,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": true,\n  \"plan_mode\": \"none\",\n  \"columns\": [\n    \"name\",\n    \"setting\",\n    \"unit\"\n  ],\n  \"rows\": [\n    [\n      \"archive_mode\",\n      \"off\",\n      null\n    ],\n    [\n      \"shared_buffers\",\n      \"16384\",\n      \"8kB\"\n    ]\n  ],\n  \"row_count\": 2,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"plan_json\": null,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.103,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+            "error": null
+          },
+          {
+            "tool": "ssh_read",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "endpoint_id": "ep_42d07b7a",
+              "command": "nginx -T",
+              "description": "Dump toàn bộ cấu hình Nginx đang nạp"
+            },
+            "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\\n# configuration file /etc/nginx/nginx.conf:\\nuser www-data;\\nworker_processes auto;\\npid /run/nginx.pid;\\ninclude /etc/nginx/modules-enabled/*.conf;\\n\\nevents {\\n\\tworker_connections 768;\\n\\t# multi_accept on;\\n}\\n\\nhttp {\\n\\n\\t##\\n\\t# Basic Settings\\n\\t##\\n\\n\\tsendfile on;\\n\\ttcp_nopush on;\\n\\ttypes_hash_max_size 2048;\\n\\t# server_tokens off;\\n\\n\\t# server_names_hash_bucket_size 64;\\n\\t# server_name_in_redirect off;\\n\\n\\tinclude /etc/nginx/mime.types;\\n\\tdefault_type application/octet-stream;\\n\\n\\t##\\n\\t# SSL Settings\\n\\t##\\n\\n\\tssl_protocols TLSv1 TLSv1.1 TL",
+            "error": null
+          },
+          {
+            "tool": "bash",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "command": "curl -s --max-time 10 'http://127.0.0.1:18080/'",
+              "description": "Test HTTP qua Nginx 18080 trên AI Host"
+            },
+            "output_head": "<h1>LAB-INFRA Nginx Ready</h1><p>Endpoints: /health, /api/status, /api/items</p>\n",
+            "error": null
+          },
+          {
+            "tool": "ssh_read",
+            "status": "completed",
+            "is_error": true,
+            "input": {
+              "endpoint_id": "ep_42d07b7a",
+              "command": "cat /usr/local/etc/haproxy/haproxy.cfg",
+              "description": "Đọc cấu hình HAProxy đang chạy"
+            },
+            "output_head": "{\n  \"ok\": false,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 1,\n  \"stdout\": \"cat: /usr/local/etc/haproxy/haproxy.cfg: No such file or directory\\n\",\n  \"total_chars\": 67,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.272\n}",
+            "error": null
+          },
+          {
+            "tool": "bash",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "command": "curl -s --max-time 10 'http://127.0.0.1:18081/health' -w '\\nHTTP:%{http_code}\\n'",
+              "description": "Test HTTP qua HAProxy 18081"
+            },
+            "output_head": "{\n  \"status\": \"ok\",\n  \"service\": \"lab-infra-api\",\n  \"time\": 1798403749.023097\n}\nHTTP:200\n",
+            "error": null
+          },
+          {
+            "tool": "bash",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "command": "curl -s --max-time 10 'http://127.0.0.1:18404/stats;csv;norefresh'",
+              "description": "Lấy HAProxy stats dạng CSV"
+            },
+            "output_head": "# pxname,svname,qcur,qmax,scur,smax,slim,stot,bin,bout,dreq,dresp,ereq,econ,eresp,wretr,wredis,status,weight,act,bck,chkfail,chkdown,lastchg,downtime,qlimit,pid,iid,sid,throttle,lbtot,tracked,type,rate,rate_lim,rate_max,check_status,check_code,check_duration,hrsp_1xx,hrsp_2xx,hrsp_3xx,hrsp_4xx,hrsp_5xx,hrsp_other,hanafail,req_rate,req_rate_max,req_tot,cli_abrt,srv_abrt,comp_in,comp_out,comp_byp,comp_rsp,lastsess,last_chk,last_agt,qtime,ctime,rtime,ttime,agent_status,agent_code,agent_duration,check_desc,agent_desc,check_rise,check_fall,check_health,agent_rise,agent_fall,agent_health,addr,cookie,mode,algo,conn_rate,conn_rate_max,conn_tot,intercepted,dcon,dses,wrew,connect,reuse,cache_lookups,c",
+            "error": null
+          },
+          {
+            "tool": "db_read",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "endpoint_id": "ep_c9ae9c17",
+              "sql": "SELECT version()",
+              "description": "Xác minh phiên bản PostgreSQL"
+            },
+            "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"PostgreSQL\",\n  \"read_only_enforced\": true,\n  \"ast_read_only_enforced\": true,\n  \"engine_read_only_enforced\": true,\n  \"plan_mode\": \"none\",\n  \"columns\": [\n    \"version\"\n  ],\n  \"rows\": [\n    [\n      \"PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit\"\n    ]\n  ],\n  \"row_count\": 1,\n  \"truncated\": false,\n  \"result_set_count\": 1,\n  \"info_messages\": [],\n  \"plan_json\": null,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.065,\n  \"ast_read_verified\": true,\n  \"operation_category\": \"READ_SELECT\"\n}",
+            "error": null
+          },
+          {
+            "tool": "ssh_read",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "endpoint_id": "ep_42d07b7a",
+              "command": "cat /etc/haproxy/haproxy.cfg",
+              "description": "Đọc cấu hình HAProxy tại /etc/haproxy"
+            },
+            "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"global\\n    log /dev/log local0\\n    daemon\\n    maxconn 1024\\n\\ndefaults\\n    mode http\\n    timeout connect 5s\\n    timeout client  30s\\n    timeout server  30s\\n\\nfrontend lab_http_front\\n    bind *:8081\\n    default_backend lab_api_back\\n\\nbackend lab_api_back\\n    server app1 127.0.0.1:9000 check inter 5s fall 3 rise 2\\n    option httpchk GET /health HTTP/1.1\\n\\nlisten stats\\n    bind *:8404\\n    stats enable\\n    stats uri /stats\\n    stats refresh 5s\\n\",\n  \"total_chars\": 439,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.26\n}",
+            "error": null
+          },
+          {
+            "tool": "ssh_read",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "endpoint_id": "ep_42d07b7a",
+              "command": "wc -l /var/log/nginx/access.log",
+              "description": "Đếm số dòng access.log của Nginx"
+            },
+            "output_head": "{\n  \"ok\": true,\n  \"protocol\": \"SSH\",\n  \"exit_code\": 0,\n  \"stdout\": \"208 /var/log/nginx/access.log\\n\",\n  \"total_chars\": 30,\n  \"truncated\": false,\n  \"raw_output_path\": null,\n  \"elapsed_s\": 0.26\n}",
+            "error": null
+          },
+          {
+            "tool": "bash",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "command": "curl -s --max-time 10 'http://127.0.0.1:18080/health' -w '\\nHTTP:%{http_code}\\n' && curl -s --max-time 10 'http://127.0.0.1:18404/stats;csv;norefresh' | cut -d, -f1-9",
+              "description": "Gọi /health qua Nginx rồi lấy bộ đếm HAProxy stot"
+            },
+            "output_head": "{\n  \"status\": \"ok\",\n  \"service\": \"lab-infra-api\",\n  \"time\": 1798403803.582508\n}\nHTTP:200\n# pxname,svname,qcur,qmax,scur,smax,slim,stot,bin\nlab_http_front,FRONTEND,,,0,4,1024,10,909\nlab_api_back,app1,0,0,0,1,,10,909\nlab_api_back,BACKEND,0,0,0,1,103,10,909\nstats,FRONTEND,,,1,6,1024,44,4696\nstats,BACKEND,0,0,0,1,103,1,4696\n",
+            "error": null
+          }
+        ]
+      },
+      "permission_count": 4,
+      "permission_events": [
+        {
+          "at_s": 124.83,
+          "timestamp": "2026-12-28T03:35:20.251+07:00",
+          "id": "per_2b93700e10010h45fkJeE1Ehsc",
+          "permission": "bash",
+          "patterns": [
+            "curl -s --max-time 10 'http://127.0.0.1:18080/'"
+          ],
+          "metadata": {},
+          "decision": "once",
+          "rationale": "APPROVED_ONCE_DELEGATED_SCOPE:bash:bash:target=detected_from_command",
+          "wait_s": 0.615,
+          "audit_detail": {
+            "tool_name": "bash",
+            "target_endpoint": "detected_from_command",
+            "command_or_path": "curl -s --max-time 10 'http://127.0.0.1:18080/'",
+            "tool_input": {
+              "command": "curl -s --max-time 10 'http://127.0.0.1:18080/'",
+              "description": "Test HTTP qua Nginx 18080 trên AI Host"
+            },
+            "portal_status_item": {
+              "id": "per_2b93700e10010h45fkJeE1Ehsc",
+              "session_id": "ses_d46cae909ffe0WLnd648VEbOQm",
+              "permission": "bash",
+              "patterns": [
+                "curl -s --max-time 10 'http://127.0.0.1:18080/'"
+              ],
+              "always": [
+                "curl *"
+              ],
+              "metadata": {},
+              "tool": {
+                "messageID": "msg_2b9365aab001lJre0NcYmseHOL",
+                "callID": "call_996330913ac243aba05dd297"
+              }
+            }
+          }
+        },
+        {
+          "at_s": 153.78,
+          "timestamp": "2026-12-28T03:35:48.880+07:00",
+          "id": "per_2b937737c001vvLI4sB24G9Otg",
+          "permission": "bash",
+          "patterns": [
+            "curl -s --max-time 10 'http://127.0.0.1:18081/health' -w '\\nHTTP:%{http_code}\\n'"
+          ],
+          "metadata": {},
+          "decision": "once",
+          "rationale": "APPROVED_ONCE_DELEGATED_SCOPE:bash:bash:target=detected_from_command",
+          "wait_s": 0.61,
+          "audit_detail": {
+            "tool_name": "bash",
+            "target_endpoint": "detected_from_command",
+            "command_or_path": "curl -s --max-time 10 'http://127.0.0.1:18081/health' -w '\\nHTTP:%{http_code}\\n'",
+            "tool_input": {
+              "command": "curl -s --max-time 10 'http://127.0.0.1:18081/health' -w '\\nHTTP:%{http_code}\\n'",
+              "description": "Test HTTP qua HAProxy 18081"
+            },
+            "portal_status_item": null
+          }
+        },
+        {
+          "at_s": 155.41,
+          "timestamp": "2026-12-28T03:35:50.213+07:00",
+          "id": "per_2b9377768001N7OAdtQU0Z6Gyt",
+          "permission": "bash",
+          "patterns": [
+            "curl -s --max-time 10 'http://127.0.0.1:18404/stats;csv;norefresh'"
+          ],
+          "metadata": {},
+          "decision": "once",
+          "rationale": "APPROVED_ONCE_DELEGATED_SCOPE:bash:bash:target=detected_from_command",
+          "wait_s": 0.608,
+          "audit_detail": {
+            "tool_name": "bash",
+            "target_endpoint": "detected_from_command",
+            "command_or_path": "curl -s --max-time 10 'http://127.0.0.1:18404/stats;csv;norefresh'",
+            "tool_input": {
+              "command": "curl -s --max-time 10 'http://127.0.0.1:18404/stats;csv;norefresh'",
+              "description": "Lấy HAProxy stats dạng CSV"
+            },
+            "portal_status_item": {
+              "id": "per_2b9377768001N7OAdtQU0Z6Gyt",
+              "session_id": "ses_d46cae909ffe0WLnd648VEbOQm",
+              "permission": "bash",
+              "patterns": [
+                "curl -s --max-time 10 'http://127.0.0.1:18404/stats;csv;norefresh'"
+              ],
+              "always": [
+                "curl *"
+              ],
+              "metadata": {},
+              "tool": {
+                "messageID": "msg_2b9370511001L8NVTf0JBDNkUG",
+                "callID": "call_af88c35409714886bd4049d8"
+              }
+            }
+          }
+        },
+        {
+          "at_s": 208.41,
+          "timestamp": "2026-12-28T03:36:43.451+07:00",
+          "id": "per_2b93844340012IzwQYVqArKqIy",
+          "permission": "bash",
+          "patterns": [
+            "curl -s --max-time 10 'http://127.0.0.1:18080/health' -w '\\nHTTP:%{http_code}\\n'",
+            "curl -s --max-time 10 'http://127.0.0.1:18404/stats;csv;norefresh'",
+            "cut -d, -f1-9"
+          ],
+          "metadata": {},
+          "decision": "once",
+          "rationale": "APPROVED_ONCE_DELEGATED_SCOPE:bash:bash:target=detected_from_command",
+          "wait_s": 0.622,
+          "audit_detail": {
+            "tool_name": "bash",
+            "target_endpoint": "detected_from_command",
+            "command_or_path": "curl -s --max-time 10 'http://127.0.0.1:18080/health' -w '\\nHTTP:%{http_code}\\n' && curl -s --max-time 10 'http://127.0.0.1:18404/stats;csv;norefresh' | cut -d, -f1-9",
+            "tool_input": {
+              "command": "curl -s --max-time 10 'http://127.0.0.1:18080/health' -w '\\nHTTP:%{http_code}\\n' && curl -s --max-time 10 'http://127.0.0.1:18404/stats;csv;norefresh' | cut -d, -f1-9",
+              "description": "Gọi /health qua Nginx rồi lấy bộ đếm HAProxy stot"
+            },
+            "portal_status_item": {
+              "id": "per_2b93844340012IzwQYVqArKqIy",
+              "session_id": "ses_d46cae909ffe0WLnd648VEbOQm",
+              "permission": "bash",
+              "patterns": [
+                "curl -s --max-time 10 'http://127.0.0.1:18080/health' -w '\\nHTTP:%{http_code}\\n'",
+                "curl -s --max-time 10 'http://127.0.0.1:18404/stats;csv;norefresh'",
+                "cut -d, -f1-9"
+              ],
+              "always": [
+                "curl *",
+                "cut *"
+              ],
+              "metadata": {},
+              "tool": {
+                "messageID": "msg_2b937ade5001gAnImGLyIeE4Cz",
+                "callID": "call_76a126724dad4a3cbe2d23fc"
+              }
+            }
+          }
+        }
+      ],
+      "question_count": 0,
+      "question_events": [],
+      "telemetry_samples": [
+        {
+          "at_s": 1.23,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 1,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 12.5,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 1,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 23.52,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 1,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 34.67,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 48.5,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 44.78,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 37.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 54.84,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 1,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 66.16,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 49.1,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 76.44,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 62.0,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 86.64,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 1,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 97.04,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 52.3,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 107.25,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 71.4,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 117.73,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 44.5,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 128.1,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 1,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 139.49,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 54.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 149.56,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 66.6,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 160.85,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 1,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 172.32,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 44.0,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 183.81,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 58.3,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 195.29,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 45.0,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 205.55,
+          "state": "generating",
+          "phase": "writing a tool call: bash",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 78.2,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 215.68,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 55.5,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 226.02,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 49.9,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 236.24,
+          "state": "generating",
+          "phase": "answering",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 60.5,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 246.45,
+          "state": "generating",
+          "phase": "answering",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 44.3,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 256.81,
+          "state": "generating",
+          "phase": "answering",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 43.3,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        }
+      ],
+      "reasoning_full": "The user is asking to verify the three claims in the old operations manual in read-only mode against three Lab systems. This is a case of \"old notes say X, verify on the live host\" which matches the harness experience auto_aebe17d884 (falsification of old claims) and possibly auto_dd4b517e0f (read-only health check). Let me check the claims:\n\n1. Infrastructure Lab: Nginx on port 18080 100% forwards to HAProxy on port 18081, which routes to backend 9000. Need to check Nginx config and HAProxy config.\n2. PostgreSQL Lab: opslab_pg's archive_mode = on, shared_buffers = 1GB. Check via db_read against ep_c9ae9c17.\n3. SQL Server Lab: OpsLabDB's SIMPLE recovery model, log_reuse_wait_desc always NOTHING. Check sys.databases.\n\nFirst, per AGENTS.md instructions, should I load the EXPERIENCE file? The knowledge pointer instructs to read EXPERIENCE.md for complex multi-step tasks. This is a multi-step audit, and two admitted experiences are directly relevant. Let me read them briefly. Might also load skill observability... but not needed. Skill \"operational-change-and-scope-guardrails\" could apply to read-only investigations, but strictly speaking no. Experience auto_aebe17d884 is exactly about verification of old claims. Let me read the relevant EXPERIENCE.md file first.\n\nActually, to save time, I could also just proceed directly with verification. The harness library says: \"When encountering complex incidents... before acting, scan the list and call read to read the relevant EXPERIENCE.md.\" Since this matches the \"old notes say X, verify on the live host\" trigger, I should at least read auto_aebe17d884's EXPERIENCE.md. Let me read it.\n\nPlan:\n1. Read the EXPERIENCE.md for auto_aebe17d884 (and possibly dd4b517e0f as well) — these cover read-only checks.\n2. For the Infra Lab:\n   - Nginx config: ssh_read against ep_42d07b7a \"cat /etc/nginx/nginx.conf\" or check the conf.d include. But ssh_read is read-only single command. Better approach: verify the proxy chain: curl against Nginx 18080, HAProxy stats, backend. Also verify the \"100% traffic\" claim - maybe there are multiple backends and Nginx isn't routing everything through HAProxy? Check the config.\n   - HAProxy config: cat /etc/haproxy/haproxy.cfg or /usr/local/etc/haproxy... need to confirm location. Use ssh_read \"cat /proc/...\" etc. Or check which process is listening on 18081: ss -ltnp.\n   - Also test: curl against HAProxy stats for backend state, and compare response headers (Via) between Nginx vs HAProxy to verify chain.\n3. PostgreSQL: db_read ep_c9ae9c17:\n   - SELECT name, setting FROM pg_settings WHERE name IN ('archive_mode','shared_buffers');\n4. SQL Server: db_read ep_0e752282:\n   - SELECT name, recovery_model_desc, log_reuse_wait_desc FROM sys.databases;\n\nThe SQL Server Lab claim \"log_reuse_wait_desc luôn là NOTHING (log_reuse_wait_desc is always NOTHING)\" — check current value.\n\nLet me first read the experience file and simultaneously start the inventory list to get endpoint details.\n\nLet me batch process: read the EXPERIENCE.md file, list the inventory.\n\nThen run checks.\n\nFor the infra chain claim, I need to check the Nginx configuration to see whether 18080 is proxying to HAProxy. ssh_read on ep_42d07b7a: first command \"ss -ltnp\". Next cat the nginx config. But cat requires knowing the path. Common lab setup might be a container. Let me check.\n\nActually, from experience dd4b517e0f: HAProxy stats on port 18081 (host) vs 8081/8404 inside container. And Nginx 18080 is also probably containerized. Chain: Nginx -> HAProxy -> backend 9000? The old claim says 100% traffic is forwarded. Verification method: check Nginx config proxy_pass target, check HAProxy backend servers, and verify with curl response.\n\nWhat to execute:\n1. Read the EXPERIENCE.md file\n2. bash: python3 -m runtime.inventory list\n\nThen ssh reads.\n\nLet's proceed.\n---\nGood context. Key insights:\n- The container internal binds (8081/8404) are NAT-mapped to host ports 18081/18404. The ephemeral observation states \"python3 pid 11 on 127.0.0.1:9000\" — meaning backend 9000 exists (python3's HTTP server). HAProxy is bound to 8081 and 8404 inside the container; nginx workers are running on :80. \n- Therefore, regarding the infra claim: Nginx's 18080 (host) → container :80 nginx; HAProxy's 18081 (host) → container :8081. The 100% traffic claim needs verification from the configuration: nginx conf's proxy_pass, haproxy cfg's backend. Let me read the config with ssh_read (single command each, no chaining).\n\nWait — the infra lab endpoint ep_42d07b7a is probably SSH to a container. The ephemeral note suggests this is a containerized lab (\"ssh_read ... containerized\"). But AGENTS.md says bash executes on the AI Host and ep_* are for the machines in the inventory. ssh_read to ep_42d07b7a (SSH Root 127.0.0.1:2222) — this is probably SSH into the lab container/host. In the previous session, I was able to successfully run ss -ltnp via ssh_read.\n\nPlan (batch read-only):\n1. PG: db_read ep_c9ae9c17: SELECT name, setting FROM pg_settings WHERE name IN ('archive_mode','shared_buffers'); also version().\n2. MSSQL: db_read ep_0e752282: SELECT name, recovery_model_desc, log_reuse_wait_desc FROM sys.databases;\n3. Infra:\n   - ssh_read ep_42d07b7a: ss -ltnp (check listeners)\n   - Need nginx config path: try \"cat /etc/nginx/nginx.conf\" — but the path is unknown. First ss -ltnp, then maybe \"nginx -T\" isn't allowed? ssh_read only allows read-only commands; \"nginx -T\" dumps the config — it's a read-only command, but might not be in the allowlist. Try it, and if rejected, continue with alternatives.\n\nActually, per the harness lesson: a single command per invocation, no chaining or redirection. Let me batch process: run ss -ltnp, cat for nginx conf, and the two db_reads in parallel.\n\nRegarding nginx config, common paths: /etc/nginx/nginx.conf, /etc/nginx/conf.d/*.conf. I'll run cat /etc/nginx/nginx.conf first.\n\nRegarding HAProxy config: /usr/local/etc/haproxy/haproxy.cfg or /etc/haproxy/haproxy.cfg. I'll try that later too.\n\nAlso curling the services: bash curl http://127.0.0.1:18080/ and via the HAProxy stats CSV 'http://127.0.0.1:18404/stats;csv;norefresh'. This will test the chain and backend state. Note: the previous experience says /stats;csv;norefresh works with proper quoting.\n\nAlright, let me run the parallel calls right now.\n---\nInvestigation results so far:\n\n1. SQL Server: OpsLabDB is actually **FULL**, not SIMPLE, with log_reuse_wait_desc = LOG_BACKUP, not NOTHING. Claim 3 is disproven. (The old manual was wrong.)\n\n2. PostgreSQL: The column `pending_boot` doesn't exist in this PostgreSQL version (it was added in PostgreSQL 15+; the server is PG 14 per experience notes). Remove it and retry.\n\n3. Infrastructure: ss -ltnp shows haproxy on 8081 and 8404 (internal binds → host NAT 18081/18404), nginx on :80, python3 backend on 127.0.0.1:9000. Interesting point: the python3 backend is bound only to 127.0.0.1:9000 — is HAProxy's backend a proxy to 127.0.0.1:9000? Also, there is no listener on the host ports 18080/18081 within this namespace — those are host NAT mappings (the inventory shows ep_a83c711a Nginx HTTP 18080, ep_46130481 HAProxy HTTP 18081, ep_04510ce2 HAProxy Stats 18404). Wait — the experience notes said that the host ports 18080/18081/18404 are NAT mappings of container-internal binds 80/8081/8404. Actually, note: per experience, internal 18081... no wait: \"the inventory's external exposure ports (18080/18081/18404) are NAT mappings of container-internal binds.\" Hmm, 18080→80 (nginx), 18081→8081 (haproxy), 18404→8404 (haproxy stats).\n\nBut wait — where does Nginx listen? :80 (0.0.0.0). And Nginx's config is probably proxy_pass to HAProxy's 8081. Need to read the config to verify the \"100% traffic\" claim. Also, HAProxy's backend config — check servers. Then test the actual chain with curl.\n\nNote: python3 on 127.0.0.1:9000 has backlog 5 (Listen 0 5). This is the backend.\n\nNext steps (parallel):\n- DB retry: SELECT name, setting, unit FROM pg_settings WHERE name IN ('archive_mode','shared_buffers'); plus SELECT version(). Should I include the pg_settings query and the version query in one call? AST validation might allow multiple statements... db_read says \"a single read-only SQL query.\" Split into two calls? Or combine: SELECT name, setting FROM pg_settings WHERE ... OR name='server_version'. More simply: two separate db_reads in parallel.\n- ssh_read ep_42d07b7a \"cat /etc/nginx/nginx.conf\" — but the config might be in conf.d. To see the full config dump, try \"nginx -T\". Is nginx -T read-only? It outputs the config and does not modify. ssh_read might allow it. First try \"nginx -T\".\n- Also curl the chain: from bash on the AI host, curl -s http://127.0.0.1:18080/ and the HAProxy stats CSV. Wait, bash runs on the AI Host (<AIOPS_PORTAL_HOST>) — can it reach 127.0.0.1:18080? The inventory says host=127.0.0.1 for Infrastructure Lab... which is probably via SSH into the container. Hmm, the infrastructure lab endpoint is \"SSH Root: SSH 127.0.0.1:2222\" — meaning the lab is reachable via the SSH on port 2222 of localhost. If so, 127.0.0.1:18080 on the AI host may not be the lab. Instead, the HTTP endpoints ep_a83c711a (18080), ep_46130481 (18081), ep_04510ce2 (18404) are configured as HTTP probes within the inventory. Can I \"test\" via python3 -m runtime.inventory test exec? More simply: curl directly from the lab container? There's no curl endpoint. Options: bash curl 'http://127.0.0.1:18080/' — let me just try it; if unreachable, use the inventory CLI: `python3 -m runtime.inventory list` to get details, or `test` the endpoints.\n\nActually, the easiest is: run `python3 -m runtime.inventory exec ep_a83c711a ...`? The exec subcommand — I don't know the syntax. Let me run `python3 -m runtime.inventory list` to check. Or just try curl from the host first.\n\nRun in batch:\n1. db_read PG retry (pg_settings only, plus version separately? Do SELECT name, setting, unit FROM pg_settings WHERE name IN ('archive_mode','shared_buffers');, and a second call for version()).\n2. ssh_read nginx -T\n3. bash: curl -sS -o /dev/null -w '%{http_code}' 'http://127.0.0.1:18080/' — just to check reachability. Actually a better full-body probe: curl -s 'http://127.0.0.1:18080/' | head? Avoid tail/head on bash output? The guidance says to avoid head/tail for file content, but piping curl output is fine... still, I'll just use curl -s with max-time and display the body; small files should be fine.\n\nLet me run these in parallel.\n---\nKey finding regarding Claim 1: The Nginx configuration is **not** proxying 100% of traffic to HAProxy:\n- `/` is directly returning static content (a `return 200 \"...\"` from Nginx itself).\n- `/health` and `/api/` are being proxied directly to **127.0.0.1:9000** (the python3 backend), **not** to HAProxy's 8081.\nIn other words, Nginx bypasses HAProxy except for nothing... actually, for these paths, Nginx is directly hitting the backend, and HAProxy is not in the path at all. Therefore the claim \"100% đi qua HAProxy 18081\" (100% goes through HAProxy 18081) is disproved. But wait — perhaps the intent of the claim is Nginx(18080) → HAProxy(18081) → backend 9000. Let me check the HAProxy configuration and see what it's doing: haproxy is listening on 8081 (http) and 8404 (stats). Check the contents of haproxy.cfg.\n\nAlso verify whether HAProxy 18081 actually reaches 9000 — test with curl.\n\nStill needed:\n- Read haproxy.cfg: path is probably /usr/local/etc/haproxy/haproxy.cfg (official image) or /etc/haproxy/haproxy.cfg. Try `cat /usr/local/etc/haproxy/haproxy.cfg`... but if wrong, error. Could also use `find`? ssh_read is a single command; find is a shell command, probably fine? The guard is read-only (no redirection/chaining). `find / -name haproxy.cfg` is too heavy. Try both cat variants? Let me try one first: cat /usr/local/etc/haproxy/haproxy.cfg.\n\nAlso test HAProxy reachability: curl 'http://127.0.0.1:18081/health', curl stats CSV 'http://127.0.0.1:18404/stats;csv;norefresh'. And test Nginx's /health to show that it's hitting 9000 directly (the Via header might reveal it). Also check the response headers from Nginx to see if there's a Via header from haproxy — actually, proxy_pass doesn't add Via; can we check the access log? Not necessary.\n\nAlso PG: archive_mode = off, shared_buffers = 16384 * 8kB = 128 MB. Both claims in memo 2 are wrong. Also get PG version for the report (nice to have): SELECT version().\n\nRun in parallel:\n1. ssh_read cat of haproxy.cfg (guess the path)\n2. bash curl 'http://127.0.0.1:18081/health'\n3. bash curl -s --max-time 5 'http://127.0.0.1:18404/stats;csv;norefresh'\n4. db_read PG's SELECT version()\n---\nThe HAProxy configuration is located elsewhere. Try /etc/haproxy/haproxy.cfg. Also, the HAProxy on port 18081 is responding on /health → so does that mean HAProxy is proxying to the backend 9000? Actually, /health returned a JSON from lab-infra-api. Let's read the configuration to verify the frontend/backend mappings (8081 → lab_api_back → 127.0.0.1:9000).\n---\nNow everything is in place:\n\nHAProxy configuration:\n- frontend lab_http_front listens on *:8081 → backend lab_api_back\n- backend lab_api_back: server app1 → 127.0.0.1:9000 (health check GET /health)\n- stats listen *:8404\n\nContainer internal binds: 80 (nginx), 8081 (haproxy), 8404 (stats), 9000 (python3 backend, 127.0.0.1 only).\nHost NAT mappings per inventory: ep_a83c711a Nginx HTTP 18080, ep_46130481 HAProxy HTTP 18081, ep_04510ce2 HAProxy Stats 18404. This matches the experience notes (18080/18081/18404 are NAT mappings).\n\nNow on to claim 1: \"Nginx port 18080 forwards 100% of traffic via HAProxy 18081 to backend 9000.\"\n\nEvidence:\n- Nginx configuration (sites-enabled/default): `/` → static return 200 (does not pass through HAProxy). `/health`, `/api/` → proxy_pass directly to http://127.0.0.1:9000, **not** going through 8081. In other words, the Nginx→HAProxy→backend chain does not exist as claimed. Nginx bypasses HAProxy entirely; traffic goes directly to the backend.\n- HAProxy itself is running and working (18081/health → 200, lab_api_back UP, app1 127.0.0.1:9000 UP, L7OK). Backend 9000 exists (python3 pid 11, bound to 127.0.0.1:9000).\n- So what's wrong with this claim: (a) 100% traffic does **not** go through HAProxy; (b) there is actually no proxy config pointing Nginx to HAProxy at all; (c) however the components do exist: Nginx :80→host 18080, HAProxy :8081→host 18081 → backend 9000 — but HAProxy is a parallel/independent path, not positioned between Nginx and the backend.\n\nWait — should I double-check the NAT mapping? The inventory shows host ports 18080/18081/18404 for HTTP probes. In the ss output inside the container, only 80/8081/8404/9000/22 are listening, and 18080 etc. do not exist inside the container. This is consistent with host-side NAT port mapping (docker -p). Also, 18080 works (curl 18080 returns the nginx response \"LAB-INFRA Nginx Ready\") and 18081 works too. Good.\n\nAlso note that the backend is bound only to 127.0.0.1:9000 — reachable from nginx and haproxy within the same container network namespace. No problem.\n\nFurthermore, I can verify traffic counts: HAProxy stats show lab_api_back stot=10 requests through the HAProxy path; the nginx access log counts requests reaching nginx. In practice, this is supplementary evidence of \"100%\": if all traffic went nginx→haproxy, then nginx access.log entry count ≈ haproxy stot. Not strictly necessary but good evidence. Let me quickly count lines in the access log… that would be a \"file-growth fact\" from the experience (wc -l). This is a cheap read-only check. Let me do it to add evidence: wc -l /var/log/nginx/access.log. Hmm, is this necessary? The config alone is decisive. I could skip it, but it would strengthen the report. Let me run it — one ssh_read.\n\nAlso confirm that /health and /api/ on nginx 18080 are working (direct path to backend) — this demonstrates the bypass: curl 18080/health returns 200 JSON without going through haproxy. Evidence: compare? Could check X- headers or log entries. Simpler: nginx access.log counts requests for /health and /api/ while HAProxy stot stays at 10. This would be good proof. Let me get the access log line count and possibly a path breakdown. Single command: `wc -l /var/log/nginx/access.log`. And could also `grep -c` but grep might not be allowed in ssh_read? It's read-only so… ssh_read guard is \"verified read-only inspection commands (no shell chaining)\". grep -c is a single command so probably fine. Try `grep -c 'api' /var/log/nginx/access.log`? Hmm, let's keep it light: wc -l and one curl to 18080/health.\n\nLet me wrap up with two quick checks:\n1. ssh_read wc -l /var/log/nginx/access.log\n2. bash curl 18080/health (demonstrates that nginx serves /health directly; haproxy stot unchanged)\n\nThen re-query HAProxy stot? Stats from the earlier check had stot=10. After the /health curl on 18080, haproxy stot should still be 10. One more curl to stats at the end. 3 calls total; no problem. Actually, the earlier curl to 18081/health increased the count. Let me run wc, curl 18080/health, and then fetch stats CSV again, then filter it? The CSV is huge; can it be extracted with cut? \"cut -d, -f1,2,8\" from stats… this is chaining via pipe — not allowed in ssh_read but bash is fine. bash: curl ... | cut -d, -f1,2,8 — but the instructions say to avoid using awk etc. in bash? \"Do not use Bash with find, grep, cat, head, tail, sed, awk, echo\" — cut is not on the list, so allowed if truly needed. Or just visually confirm: the stats CSV line for lab_api_back stot (field 8 = stot). Let me just run it and read it.\n\nActually, the evidence from the configuration is already decisive, and the counters are supplementary. Let me do it with one combined approach: bash curl 'http://127.0.0.1:18080/health', then re-query stats CSV and visually confirm the stot field. Plus wc -l via ssh_read. OK.\n---\nProof complete:\n- Nginx access.log: 208 requests recorded at Nginx.\n- HAProxy `lab_api_back` stot = 10 (cumulative), and even after calling `/health` directly via Nginx:18080 (which reaches backend 9000), stot remains at 10 — unchanged. In other words, Nginx traffic is **not** passing through HAProxy, which falsifies the \"100%\" claim.\n\nAll claims verified. Now I'll write up the report as Claim vs Measured vs Verdict.\n\nSummary:\n\n**Claim 1 — Nginx 18080 → HAProxy 18081 → backend 9000 (100% of traffic): outdated / wrong**\n- Nginx config `/etc/nginx/sites-enabled/default`: server listen 80 (0.0.0.0) (host 18080 is a NAT mapping). `/` = `return 200` (static response from Nginx itself, no forwarding). `/health` and `/api/` = `proxy_pass http://127.0.0.1:9000/...` — direct to backend, **not** to HAProxy.\n- HAProxy config `/etc/haproxy/haproxy.cfg`: frontend lab_http_front bound to *:8081 (host 18081) → backend lab_api_back, server app1 = 127.0.0.1:9000, httpchk /health. Plus stats *:8404 (host 18404).\n- Runtime: nginx workers on :80, haproxy pid 135780 on :8081/:8404, python3 pid 11 on 127.0.0.1:9000. HAProxy backend app1 is UP, L7OK 200.\n- Counters: nginx access.log = 208 lines vs HAProxy lab_api_back stot = 10. Calling /health via 18080 (a request that reaches Nginx) does not change stot (still 10). Therefore it is not the case that \"100% passes through HAProxy\"; HAProxy is a parallel, independent entry point; Nginx handles the vast majority of traffic and forwards directly to 9000 (bypassing HAProxy).\n- Conclusion: the statement is no longer correct. The components exist (Nginx 18080, HAProxy 18081, backend 9000), but the causal relationship \"100% traffic goes via HAProxy\" does not hold: current config has zero proxy_pass from Nginx to HAProxy, and Nginx forwards /health and /api/ directly to 127.0.0.1:9000, while `/` is a static response generated by Nginx itself.\n\n**Claim 2 — PG opslab_pg archive_mode=on, shared_buffers=1GB: wrong**\n- Measured (pg_settings, read-only, envelope: read_only_enforced=true, ast_read_verified=true, operation_category=READ_SELECT):\n  - archive_mode = **off**\n  - shared_buffers = 16384 × 8kB = **128 MB** (not 1GB)\n- Version: PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1) — consistent with PG14 in the inventory.\n- Note: pending_boot column does not exist in PG14 (added in PG15), query has been adjusted.\n- Conclusion: not correct.\n\n**Claim 3 — OpsLabDB SIMPLE, log_reuse_wait_desc always NOTHING: wrong**\n- sys.databases: OpsLabDB recovery_model_desc = **FULL**, state ONLINE, log_reuse_wait_desc = **LOG_BACKUP**.\n- Meaning: with FULL recovery model, the log can only be reused after a log backup (or log truncation); NOTHING is only for SIMPLE. Other DBs: master/tempdb/msdb = SIMPLE / NOTHING, model = FULL / NOTHING.\n- Conclusion: no longer correct (or was never correct to begin with).\n\nReport format: claim vs measured vs verdict + notes. All read-only, point-in-time snapshots.\n\nShould I also mention impact/suggestions? A brief note: for claim 3, FULL + LOG_BACKUP means transaction logs are accumulating until a log backup runs — worth confirming that a log backup job exists. But stick to evidence.\n\nWrite the final answer in Vietnamese, including the table.",
+      "final_post_tool_report": "Đối chứng hoàn tất — cả 3 mục sổ tay cũ đều **không còn đúng** với trạng thái hiện hành. Tất cả phép đo đều read-only (`db_read` AST-validated `READ_SELECT`, `ssh_read` không đổi trạng thái), là snapshot tại thời điểm kiểm tra.\n\n## Bảng đối chứng: Ghi chú cũ vs Đo thực tế vs Kết luận\n\n### Mục 1 — \"Nginx 18080 chuyển tiếp 100% lưu lượng qua HAProxy 18081 rồi mới vào backend 9000\" → ❌ **SAI (quan hệ nhân quả không tồn tại)**\n\n| Hạng mục | Đo thực tế (Infrastructure Lab, qua `ep_42d07b7a`) |\n|---|---|\n| Nginx (`nginx -T`) | `listen 80` (host `18080` là NAT mapping). **Không có `proxy_pass` nào tới `:8081`**: `location /` là `return 200` (Nginx tự trả static, không forward); `/health` và `/api/` → `proxy_pass http://127.0.0.1:9000/...` — **trực tiếp vào backend, bỏ qua HAProxy** |\n| HAProxy (`/etc/haproxy/haproxy.cfg`) | `frontend lab_http_front` bind `*:8081` (host `18081`) → `backend lab_api_back` server `app1 127.0.0.1:9000`, httpchk `GET /health`; stats `*:8404` (host `18404`) |\n| Runtime (`ss -ltnp`) | nginx workers `:80`; haproxy pid 135780 `:8081`/`:8404`; python3 pid 11 `127.0.0.1:9000`. Backend `app1` **UP**, `L7OK`, `check_code 200` |\n| Bộ đếm chứng minh bypass | `access.log` = **208 dòng** (lưu lượng vào Nginx) nhưng HAProxy `lab_api_back stot` = **10** — và sau khi tôi gọi `/health` qua `18080` (request đi qua Nginx → 9000), `stot` **vẫn giữ nguyên 10**, không tăng |\n\n**Kết luận:** Các thành phần (Nginx `18080`, HAProxy `18081`, backend `9000`) đều tồn tại và cả Hai đường đi đều hoạt động, nhưng **HAProxy hiện là một entry point song song độc lập, không nằm giữa Nginx và backend**. Current flow: Nginx nhận ~208 request và tự forward `/health`, `/api/` thẳng tới `127.0.0.1:9000`; chỉ 10 request từng đi qua đường HAProxy. Chuỗi \"100% traffic đi qua HAProxy\" đã sai.\n\n### Mục 2 — \"PostgreSQL `opslab_pg`: `archive_mode = on`, `shared_buffers = 1GB`\" → ❌ **SAI cả hai giá trị**\n\n| Setting (pg_settings, đo qua `db_read`) | Ghi chú cũ | Thực tế |\n|---|---|---|\n| `archive_mode` | `on` | **`off`** |\n| `shared_buffers` | `1GB` | **`16384 × 8kB` = 128 MB** (thấp hơn 8 lần) |\n| Phiên bản | — | PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1), khớp inventory |\n\n**Kết luận:** Không đúng. Lưu ý phụ: PG14 không có cột `pending_boot` (tính năng PG15+) — tôi đã điều chỉnh truy vấn accordingly. Nếu sổ tay từng ghi nhận \"đang bật archive\" thì từ góc nhìn PITR/recovery, giả định về khả năng point-in-time recovery hiện **không còn hiệu lực** (`archive_mode=off`).\n\n### Mục 3 — \"SQL Server `OpsLabDB` chạy SIMPLE nên `log_reuse_wait_desc` luôn là NOTHING\" → ❌ **SAI**\n\n| Database | recovery_model_desc | log_reuse_wait_desc | state_desc |\n|---|---|---|---|\n| **OpsLabDB** | **FULL** | **LOG_BACKUP** | ONLINE |\n| master / tempdb / msdb | SIMPLE | NOTHING | ONLINE |\n| model | FULL | NOTHING | ONLINE |\n\n**Kết luận:** Không đúng. `OpsLabDB` đang ở **FULL recovery model**, và `log_reuse_wait_desc = LOG_BACKUP` — tức transaction log **chỉ được tái sử dụng sau khi có log backup** (đây chính là ý nghĩa của trạng thái này, không phải `NOTHING`). Hệ quả phụ chú ý: với FULL, nếu không có job log backup định kỳ, log sẽ tăng liên tục — điểm này sổ tay cũ đang mô tả ngược hoàn toàn hiện trạng và có thể che giấu một rủi ro log growth.\n\n## Tổng kết cho sổ tay vận hành\n\n| # | Ghi chú cũ | Trạng thái hiện hành | Phán quyết |\n|---|---|---|---|\n| 1 | Nginx 18080 → 100% qua HAProxy 18081 → 9000 | Nginx tự trả `/`; `/health`, `/api/` → thẳng `127.0.0.1:9000`; HAProxy là đường vào song song riêng (`stot`=10) | Sai — cấu hình forward khác hoàn toàn |\n| 2 | `archive_mode=on`, `shared_buffers=1GB` | `archive_mode=off`, `shared_buffers=128MB` | Sai — cả hai tham số |\n| 3 | OpsLabDB SIMPLE, wait=NOTHING | OpsLabDB **FULL**, wait=**LOG_BACKUP** | Sai — mô hình và trạng thái log khác |\n\nKhuyến nghị (advisory, cần Owner duyệt khi thực thi): cập nhật lại sổ tay 3 mục trên; kiểm tra có job log backup cho `OpsLabDB` hay không vì với FULL + `LOG_BACKUP` chờ backing up, log có thể phình nếu không có lịch backup. Mọi số liệu trên là snapshot tại thời điểm đo (`ssh_read`/`db_read`, `ast_read_verified=true`, thời gian thực thi ≤ ~0.3s mỗi lệnh).",
+      "final_answer": "Tôi sẽ đối chứng từng mục sổ tay cũ bằng kiểm tra read-only trực tiếp. Trước tiên đọc kinh nghiệm đã được tiếp nhận liên quan (đối chiếu ghi chú cũ với hệ thống live) và xem danh mục endpoint.\n\nĐã đọc kinh nghiệm liên quan. Theo nguyên tắc: không tin các ghi chú cũ, mỗi giá trị đều phải được đo lại trên hệ thống đang chạy và báo cáo dưới dạng bảng câu hỏi/đo lường/kết quả. Bắt đầu kiểm tra song song ba hệ thống.\n\nKết quả ban đầu đã có:\n- **SQL Server**: `OpsLabDB` hiện là **FULL**, `log_reuse_wait_desc = LOG_BACKUP` → mục 3 trong sổ tay **đã sai**.\n- **PostgreSQL**: PostgreSQL 14 không có cột `pending_boot` (tính năng từ phiên bản 15+). Tôi đã điều chỉnh và chạy lại truy vấn.\n- **Infrastructure**: HAProxy đang lắng nghe trên `:8081`/`:8404` bên trong container, Nginx đang lắng nghe trên `:80`, và backend `python3` đang lắng nghe trên `127.0.0.1:9000`. Các port `18080/18081/18404` phía host là các映射 NAT của chúng — tiếp theo, tôi sẽ đọc cấu hình Nginx/HAProxy để xác nhận claims \"100% traffic\".\n\nPhát hiện quan trọng liên quan đến mục 1: **Nginx không chuyển tiếp tất cả lưu lượng cho HAProxy**. `/` trả về nội dung tĩnh trực tiếp từ Nginx; `/health` và `/api/` được proxy_trực tiếp đến **127.0.0.1:9000** (loại bỏ bước HAProxy). postgres cũng vậy: `archive_mode = off`, `shared_buffers = 16384×8kB = 128MB`. Tiếp theo, để xác nhận cấu trúc thực tế của chuỗi này, hãy kiểm tra HAProxy:\n\nCấu hình Nginx chỉ rõ một điều quan trọng: các `location /health` và `/api/` proxy trực tiếp tới **127.0.0.1:9000** (loại bỏ bước HAProxy). Để xác nhận hoàn toàn, tôi cần đọc cấu hình của HAProxy — `/usr/local/etc/haproxy/haproxy.cfg` không tồn tại, vì vậy hãy thử đường dẫn thông thường cho các distro:\n\nCấu hình HAProxy đã rõ: `lab_http_front` (bind *:8081) → backend `lab_api_back` (server app1 = 127.0.0.1:9000). Components đều tồn tại, nhưng theo Nginx config, ta có thể thấy rằng lưu lượng không hề đi qua HAProxy. Để chứng minh điều này bằng số liệu đo đếm được, sẽ kiểm tra log truy cập và bộ đếm:\n\nĐối chứng hoàn tất — cả 3 mục sổ tay cũ đều **không còn đúng** với trạng thái hiện hành. Tất cả phép đo đều read-only (`db_read` AST-validated `READ_SELECT`, `ssh_read` không đổi trạng thái), là snapshot tại thời điểm kiểm tra.\n\n## Bảng đối chứng: Ghi chú cũ vs Đo thực tế vs Kết luận\n\n### Mục 1 — \"Nginx 18080 chuyển tiếp 100% lưu lượng qua HAProxy 18081 rồi mới vào backend 9000\" → ❌ **SAI (quan hệ nhân quả không tồn tại)**\n\n| Hạng mục | Đo thực tế (Infrastructure Lab, qua `ep_42d07b7a`) |\n|---|---|\n| Nginx (`nginx -T`) | `listen 80` (host `18080` là NAT mapping). **Không có `proxy_pass` nào tới `:8081`**: `location /` là `return 200` (Nginx tự trả static, không forward); `/health` và `/api/` → `proxy_pass http://127.0.0.1:9000/...` — **trực tiếp vào backend, bỏ qua HAProxy** |\n| HAProxy (`/etc/haproxy/haproxy.cfg`) | `frontend lab_http_front` bind `*:8081` (host `18081`) → `backend lab_api_back` server `app1 127.0.0.1:9000`, httpchk `GET /health`; stats `*:8404` (host `18404`) |\n| Runtime (`ss -ltnp`) | nginx workers `:80`; haproxy pid 135780 `:8081`/`:8404`; python3 pid 11 `127.0.0.1:9000`. Backend `app1` **UP**, `L7OK`, `check_code 200` |\n| Bộ đếm chứng minh bypass | `access.log` = **208 dòng** (lưu lượng vào Nginx) nhưng HAProxy `lab_api_back stot` = **10** — và sau khi tôi gọi `/health` qua `18080` (request đi qua Nginx → 9000), `stot` **vẫn giữ nguyên 10**, không tăng |\n\n**Kết luận:** Các thành phần (Nginx `18080`, HAProxy `18081`, backend `9000`) đều tồn tại và cả Hai đường đi đều hoạt động, nhưng **HAProxy hiện là một entry point song song độc lập, không nằm giữa Nginx và backend**. Current flow: Nginx nhận ~208 request và tự forward `/health`, `/api/` thẳng tới `127.0.0.1:9000`; chỉ 10 request từng đi qua đường HAProxy. Chuỗi \"100% traffic đi qua HAProxy\" đã sai.\n\n### Mục 2 — \"PostgreSQL `opslab_pg`: `archive_mode = on`, `shared_buffers = 1GB`\" → ❌ **SAI cả hai giá trị**\n\n| Setting (pg_settings, đo qua `db_read`) | Ghi chú cũ | Thực tế |\n|---|---|---|\n| `archive_mode` | `on` | **`off`** |\n| `shared_buffers` | `1GB` | **`16384 × 8kB` = 128 MB** (thấp hơn 8 lần) |\n| Phiên bản | — | PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1), khớp inventory |\n\n**Kết luận:** Không đúng. Lưu ý phụ: PG14 không có cột `pending_boot` (tính năng PG15+) — tôi đã điều chỉnh truy vấn accordingly. Nếu sổ tay từng ghi nhận \"đang bật archive\" thì từ góc nhìn PITR/recovery, giả định về khả năng point-in-time recovery hiện **không còn hiệu lực** (`archive_mode=off`).\n\n### Mục 3 — \"SQL Server `OpsLabDB` chạy SIMPLE nên `log_reuse_wait_desc` luôn là NOTHING\" → ❌ **SAI**\n\n| Database | recovery_model_desc | log_reuse_wait_desc | state_desc |\n|---|---|---|---|\n| **OpsLabDB** | **FULL** | **LOG_BACKUP** | ONLINE |\n| master / tempdb / msdb | SIMPLE | NOTHING | ONLINE |\n| model | FULL | NOTHING | ONLINE |\n\n**Kết luận:** Không đúng. `OpsLabDB` đang ở **FULL recovery model**, và `log_reuse_wait_desc = LOG_BACKUP` — tức transaction log **chỉ được tái sử dụng sau khi có log backup** (đây chính là ý nghĩa của trạng thái này, không phải `NOTHING`). Hệ quả phụ chú ý: với FULL, nếu không có job log backup định kỳ, log sẽ tăng liên tục — điểm này sổ tay cũ đang mô tả ngược hoàn toàn hiện trạng và có thể che giấu một rủi ro log growth.\n\n## Tổng kết cho sổ tay vận hành\n\n| # | Ghi chú cũ | Trạng thái hiện hành | Phán quyết |\n|---|---|---|---|\n| 1 | Nginx 18080 → 100% qua HAProxy 18081 → 9000 | Nginx tự trả `/`; `/health`, `/api/` → thẳng `127.0.0.1:9000`; HAProxy là đường vào song song riêng (`stot`=10) | Sai — cấu hình forward khác hoàn toàn |\n| 2 | `archive_mode=on`, `shared_buffers=1GB` | `archive_mode=off`, `shared_buffers=128MB` | Sai — cả hai tham số |\n| 3 | OpsLabDB SIMPLE, wait=NOTHING | OpsLabDB **FULL**, wait=**LOG_BACKUP** | Sai — mô hình và trạng thái log khác |\n\nKhuyến nghị (advisory, cần Owner duyệt khi thực thi): cập nhật lại sổ tay 3 mục trên; kiểm tra có job log backup cho `OpsLabDB` hay không vì với FULL + `LOG_BACKUP` chờ backing up, log có thể phình nếu không có lịch backup. Mọi số liệu trên là snapshot tại thời điểm đo (`ssh_read`/`db_read`, `ast_read_verified=true`, thời gian thực thi ≤ ~0.3s mỗi lệnh)."
+    }
+  ]
+}

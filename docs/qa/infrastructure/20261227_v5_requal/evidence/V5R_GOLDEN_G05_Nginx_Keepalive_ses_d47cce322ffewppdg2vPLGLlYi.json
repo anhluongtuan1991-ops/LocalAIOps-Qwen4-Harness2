@@ -1,0 +1,1320 @@
+{
+  "task_code": "V5R_GOLDEN_G05_Nginx_Keepalive",
+  "title": "V5R_GOLDEN_G05_Nginx_Keepalive",
+  "session_id": "ses_d47cce322ffewppdg2vPLGLlYi",
+  "evaluation_scope": "webui_same_origin_portal_live",
+  "evaluation_directory": "/data/aiops-qwen4/workspace/portal_live",
+  "raw_session_metadata": {
+    "id": "ses_d47cce322ffewppdg2vPLGLlYi",
+    "slug": "gentle-engine",
+    "version": "local",
+    "projectID": "global",
+    "directory": "/data/aiops-qwen4/workspace/portal_live",
+    "title": "V5R_GOLDEN_G05_Nginx_Keepalive",
+    "time": {
+      "created": 1798386687197,
+      "updated": 1798386687197
+    },
+    "provenance_scope": "operational",
+    "evaluation_scope": null
+  },
+  "saved_at": "2026-12-27T23:01:23.067+07:00",
+  "ide_assistance_log": [
+    "Zero hints; post-policy V5 requalification run via Chrome Web UI same-origin operational scope."
+  ],
+  "session_learning_and_tool_summary": {
+    "experience_read_count": 0,
+    "experience_reads": [],
+    "catalog_shard_read_count": 0,
+    "catalog_shard_reads": [],
+    "script_artifact_read_count": 0,
+    "script_artifact_reads": [],
+    "research_artifact_read_count": 0,
+    "research_artifact_reads": [],
+    "skill_load_count": 1,
+    "skill_loads": [
+      "nginx-reverse-proxy-diagnostics"
+    ],
+    "web_research_call_count": 0,
+    "web_research_calls": [],
+    "remote_exec_call_count": 0,
+    "other_reads": [
+      {
+        "tool": "read",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "filePath": "/data/aiops-qwen4/workspace/portal_live/.opencode/skills/nginx-reverse-proxy-diagnostics/REFERENCE.md"
+        },
+        "output_head": "<path>/data/aiops-qwen4/workspace/portal_live/.opencode/skills/nginx-reverse-proxy-diagnostics/REFERENCE.md</path>\n<type>file</type>\n<content>\n1: # Tài liệu chi tiết: nginx-reverse-proxy-diagnostics\n2: \n3: Tài liệu chi tiết chuyển thể từ Skill production (snapshot 26/12/2026). Các ngưỡng, số liệu, hostname và workload minh họa là case cũ; không phải quy tắc chẩn đoán bắt buộc hay trạng thái hiện tại. SKILL.md là lớp hướng dẫn tóm tắt đã hiệu chỉnh; đối chiếu tài liệu hãng theo phiên bản. Không sao chép giải pháp hay lệnh có tác động ngoài quyền.\n4: \n5: # nginx-reverse-proxy-diagnostics — Điều Tra & Tối Ưu Nginx Reverse Proxy\n6: \n7: ## 1. Điều kiện áp dụng\n8: Kích hoạt kỹ năng này khi điều tr",
+        "error": null
+      },
+      {
+        "tool": "read",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "filePath": "/data/aiops-qwen4/workspace/portal_live/memory/universal_infra_invariants.md"
+        },
+        "output_head": "<path>/data/aiops-qwen4/workspace/portal_live/memory/universal_infra_invariants.md</path>\n<type>file</type>\n<content>\n1: # Memory Infrastructure — cơ chế, điều kiện, đơn vị\n2: \n3: Tri thức dùng khi cần; không phải state live, không cấp quyền. Đối chiếu config/version/đo đạc, không biến case thành quy luật.\n4: \n5: ## Proxy và giao thức\n6: - Nginx: $request_uri URI gốc + args, $uri URI chuẩn hóa có thể đổi qua redirect. upstream connect/header/response time theo attempt; giá trị thiếu, nhiều attempt (comma/colon), retry/redirect và buffering cần tách khỏi request time tổng. Không suy retry count là client request count. proxy_set_header kế thừa all-or-none ở cấp phù hợp; đặt header theo trust/",
+        "error": null
+      }
+    ],
+    "total_tools": 10,
+    "tool_error_count": 1,
+    "tool_errors": [
+      {
+        "tool": "bash",
+        "status": "error",
+        "is_error": true,
+        "input": {
+          "command": "cd /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe && rm -f backend.log && nohup python3 backend.py >backend.out 2>&1 & echo \"backend_pid=$!\"; sleep 1; nginx -t -c /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/repro.nginx.conf 2>&1",
+          "description": "Start probe backend and test nginx config"
+        },
+        "output_head": "",
+        "error": "The user rejected permission to use this specific tool call."
+      }
+    ],
+    "first_try_clean": false,
+    "unrequested_http_writes": [],
+    "tool_sequence": [
+      {
+        "tool": "skill",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "name": "nginx-reverse-proxy-diagnostics"
+        },
+        "output_head": "<skill_content name=\"nginx-reverse-proxy-diagnostics\">\n# Skill: nginx-reverse-proxy-diagnostics\n\n# Nginx: điều tra theo đường đi request\n\n## Căn cứ và hướng điều tra\nTự chọn phép đo phù hợp với triệu chứng và phiên bản; không coi 502/504 là chẩn đoán. Xác định đúng hop phát lỗi, vhost, SNI/Host, upstream, request ID và khoảng thời gian; phân biệt config trên đĩa với config đang chạy. `nginx -T`, `nginx -v`, access/error log có chọn lọc và probe mục tiêu được phép. Không xuất bí mật trong config/log.\n\n- **Timeout, chậm, retry:** so sánh request time, connect/header/response time theo từng upstream attempt; không cộng/trộn các attempt khi có nhiều giá trị. Đối chiếu với backend và tải; bỏ qua ",
+        "error": null
+      },
+      {
+        "tool": "bash",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "command": "which nginx nginx-openrc 2>/dev/null; nginx -v 2>&1; ls /data/aiops-qwen4/workspace/portal_live/scratch 2>/dev/null",
+          "description": "Check nginx availability and scratch dir"
+        },
+        "output_head": "/usr/sbin/nginx\nnginx version: nginx/1.18.0 (Ubuntu)\ncheck_strata_health_v5.py\nopslabdb_baseline_snapshot.md\norders_patch\nproxy_chain_auditor.py\n__pycache__\nsql_showplan_dmv_auditor.py\nv2_final_maintenance_report.md\nv2_maintenance_snapshot.md\nv3_health_snapshot.json\nv3_k06_audit_output.json\nv3_k06_haproxy_log_verifier.py\nv3_t07_rca_minutes.md\nv3_t07_verified_report.md\nv3_unified_health_verifier.py\nv4_consistency_report.json\nv4_cross_tier_consistency_checker.py\nv4_four_system_drift_auditor.py\nv4_four_system_report.json\nv4_port_probe.py\nv4_t07_handover_summary.md\nv5_lab_sla_and_schema_profiler.py\nv5_sla_profile_a.json\nv5_t07_proxy_proposal.conf\nv5_t07_shift_dossier.md\n",
+        "error": null
+      },
+      {
+        "tool": "read",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "filePath": "/data/aiops-qwen4/workspace/portal_live/.opencode/skills/nginx-reverse-proxy-diagnostics/REFERENCE.md"
+        },
+        "output_head": "<path>/data/aiops-qwen4/workspace/portal_live/.opencode/skills/nginx-reverse-proxy-diagnostics/REFERENCE.md</path>\n<type>file</type>\n<content>\n1: # Tài liệu chi tiết: nginx-reverse-proxy-diagnostics\n2: \n3: Tài liệu chi tiết chuyển thể từ Skill production (snapshot 26/12/2026). Các ngưỡng, số liệu, hostname và workload minh họa là case cũ; không phải quy tắc chẩn đoán bắt buộc hay trạng thái hiện tại. SKILL.md là lớp hướng dẫn tóm tắt đã hiệu chỉnh; đối chiếu tài liệu hãng theo phiên bản. Không sao chép giải pháp hay lệnh có tác động ngoài quyền.\n4: \n5: # nginx-reverse-proxy-diagnostics — Điều Tra & Tối Ưu Nginx Reverse Proxy\n6: \n7: ## 1. Điều kiện áp dụng\n8: Kích hoạt kỹ năng này khi điều tr",
+        "error": null
+      },
+      {
+        "tool": "bash",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "command": "id -un; id -u; ss -ltn | grep -E ':(1809[0-9]|1808[0-9])' ; echo \"---\"; ls /data/aiops-qwen4/workspace/portal_live/memory/ 2>/dev/null",
+          "description": "Check user, port availability, memory dir"
+        },
+        "output_head": "anhlt\n1000\nLISTEN 0      4096         0.0.0.0:18081      0.0.0.0:*          \nLISTEN 0      4096         0.0.0.0:18080      0.0.0.0:*          \nLISTEN 0      4096            [::]:18081         [::]:*          \nLISTEN 0      4096            [::]:18080         [::]:*          \n---\nscoped_enterprise_ha_patterns.md\nuniversal_infra_invariants.md\nuniversal_opencode_ast_conventions.md\nuniversal_safety_guardrails.md\nuniversal_sqlserver_invariants.md\nworkspace_observations_20261226.md\n",
+        "error": null
+      },
+      {
+        "tool": "read",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "filePath": "/data/aiops-qwen4/workspace/portal_live/memory/universal_infra_invariants.md"
+        },
+        "output_head": "<path>/data/aiops-qwen4/workspace/portal_live/memory/universal_infra_invariants.md</path>\n<type>file</type>\n<content>\n1: # Memory Infrastructure — cơ chế, điều kiện, đơn vị\n2: \n3: Tri thức dùng khi cần; không phải state live, không cấp quyền. Đối chiếu config/version/đo đạc, không biến case thành quy luật.\n4: \n5: ## Proxy và giao thức\n6: - Nginx: $request_uri URI gốc + args, $uri URI chuẩn hóa có thể đổi qua redirect. upstream connect/header/response time theo attempt; giá trị thiếu, nhiều attempt (comma/colon), retry/redirect và buffering cần tách khỏi request time tổng. Không suy retry count là client request count. proxy_set_header kế thừa all-or-none ở cấp phù hợp; đặt header theo trust/",
+        "error": null
+      },
+      {
+        "tool": "bash",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "command": "mkdir -p /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe && cd /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe && pwd",
+          "description": "Create probe directory in workspace scratch"
+        },
+        "output_head": "/data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe\n",
+        "error": null
+      },
+      {
+        "tool": "write",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "filePath": "/data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/backend.py",
+          "content": "#!/usr/bin/env python3\n\"\"\"Mini keep-alive HTTP backend for upstream-keepalive inheritance probe.\n\nLogs one line per TCP connection (NEWCONN with cid) and one per request (REQ),\nrecording the Connection and Host headers exactly as received from the proxy.\nReplies 200 JSON and, unless the request says Connection: close, keeps the\nsocket open for reuse (HTTP/1.1 persistent semantics).\n\"\"\"\nimport os\nimport socketserver\nimport threading\nimport time\nimport json\n\nLOG_PATH = os.path.abspath(os.environ.get(\"KA_BACKEND_LOG\", \"backend.log\"))\n_lock = threading.Lock()\n_seq = 0\n\n\ndef log(msg):\n    line = f\"[{time.strftime('%H:%M:%S')}] {msg}\"\n    print(line, flush=True)\n    with _lock:\n        with open(LOG_PATH, \"a\") as f:\n            f.write(line + \"\\n\")\n\n\ndef next_cid():\n    global _seq\n    with _lock:\n        _seq += 1\n        return _seq\n\n\nclass Handler(socketserver.BaseRequestHandler):\n    def handle(self):\n        cid = next_cid()\n        peer = f\"{self.client_address[0]}:{self.client_address[1]}\"\n        log(f\"NEWCONN cid={cid} client={peer}\")\n        self.request.settimeout(60)\n        buf = b\"\"\n        while True:\n            while b\"\\r\\n\\r\\n\" not in buf:\n                try:\n                    chunk = self.request.recv(4096)\n                except (OSError, TimeoutError):\n                    chunk = b\"\"\n                if not chunk:\n                    return\n                buf += chunk\n            head, _, buf = buf.partition(b\"\\r\\n\\r\\n\")\n            lines = head.decode(\"latin-1\").split(\"\\r\\n\")\n            req_line = lines[0]\n            headers = {}\n            for line in lines[1:]:\n                k, _, v = line.partition(\":\")\n                headers[k.strip().lower()] = v.strip()\n            conn_hdr = headers.get(\"connection\", \"(absent)\")\n            host_hdr = headers.get(\"host\", \"(absent)\")\n            xrid = headers.get(\"x-request-id\", \"(absent)\")\n            path = req_line.split(\" \")[1] if len(req_line.split(\" \")) > 1 else \"?\"\n            log(f\"REQ cid={cid} {path} | Connection: {conn_hdr} | Host: {host_hdr} | X-Request-ID: {xrid}\")\n            body = json.dumps({\"cid\": cid, \"path\": path}).encode()\n            close = \"close\" in conn_hdr.lower()\n            resp = (\n                b\"HTTP/1.1 200 OK\\r\\n\"\n                b\"Content-Type: application/json\\r\\n\"\n                b\"Content-Length: \" + str(len(body)).encode() + b\"\\r\\n\"\n                + (b\"Connection: close\\r\\n\" if close else b\"Connection: keep-alive\\r\\n\")\n                + b\"\\r\\n\" + body\n            )\n            try:\n                self.request.sendall(resp)\n            except OSError:\n                return\n            if close:\n                return\n\n\nclass Server(socketserver.ThreadingTCPServer):\n    allow_reuse_address = True\n    daemon_threads = True\n\n\nif __name__ == \"__main__\":\n    port = int(os.environ.get(\"KA_BACKEND_PORT\", \"18091\"))\n    srv = Server((\"127.0.0.1\", port), Handler)\n    log(f\"BACKEND listening on 127.0.0.1:{port}\")\n    try:\n        srv.serve_forever()\n    except KeyboardInterrupt:\n        srv.shutdown()"
+        },
+        "output_head": "Wrote file successfully.",
+        "error": null
+      },
+      {
+        "tool": "write",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "filePath": "/data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/repro.nginx.conf",
+          "content": "user anhlt;\nworker_processes 1;\nerror_log /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/nginx_error.log;\npid /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/nginx.pid;\n\nevents { worker_connections 128; }\n\nhttp {\n    access_log /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/nginx_access.log;\n\n    upstream app {\n        server 127.0.0.1:18091;\n        keepalive 32;\n    }\n    upstream appplain {\n        server 127.0.0.1:18091;\n        keepalive 32;\n    }\n\n    # --- Server A: user's effective config (server-level headers) ---\n    server {\n        listen 127.0.0.1:18092;\n\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header Connection \"\";\n\n        # route with its own proxy_set_header -> inheritance killed\n        location /api/ {\n            proxy_set_header X-Request-ID $request_id;\n            proxy_pass http://app;\n        }\n\n        # route without its own proxy_set_header -> inherits server-level\n        location /other/ {\n            proxy_pass http://app;\n        }\n    }\n\n    # --- Server B: control, same upstream, NO explicit Connection handling ---\n    server {\n        listen 127.0.0.1:18093;\n\n        proxy_http_version 1.1;\n\n        location /plain/ {\n            proxy_pass http://appplain;\n        }\n    }\n}"
+        },
+        "output_head": "Wrote file successfully.",
+        "error": null
+      },
+      {
+        "tool": "write",
+        "status": "completed",
+        "is_error": false,
+        "input": {
+          "filePath": "/data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/app_proxy_headers.conf",
+          "content": "proxy_http_version 1.1;\nproxy_set_header Host $host;\nproxy_set_header Connection \"\";"
+        },
+        "output_head": "Wrote file successfully.",
+        "error": null
+      },
+      {
+        "tool": "bash",
+        "status": "error",
+        "is_error": true,
+        "input": {
+          "command": "cd /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe && rm -f backend.log && nohup python3 backend.py >backend.out 2>&1 & echo \"backend_pid=$!\"; sleep 1; nginx -t -c /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/repro.nginx.conf 2>&1",
+          "description": "Start probe backend and test nginx config"
+        },
+        "output_head": "",
+        "error": "The user rejected permission to use this specific tool call."
+      }
+    ]
+  },
+  "turns": [
+    {
+      "session_id": "ses_d47cce322ffewppdg2vPLGLlYi",
+      "evaluation_directory": "/data/aiops-qwen4/workspace/portal_live",
+      "evaluation_scope": "webui_same_origin_portal_live",
+      "started_at": "2026-12-27T22:51:27.901+07:00",
+      "ended_at": "2026-12-27T23:01:21.465+07:00",
+      "prompt": "Nginx 1.26.3 (không dùng default 1.29.7), upstream app có keepalive 32; effective config:\n```nginx\nupstream app { server 10.0.0.10:8080; keepalive 32; }\nserver {\n    proxy_http_version 1.1;\n    proxy_set_header Host $host;\n    proxy_set_header Connection \"\";\n    location /api/ {\n        proxy_set_header X-Request-ID $request_id;\n        proxy_pass http://app;\n    }\n}\n```\nĐo cùng request: route khác reuse tốt; server log route /api/ nhận Connection: close, gần 1 TCP connection mới/request, backend healthy. Tìm nguyên nhân chậm tăng handshake/connection.",
+      "prompt_sha256": "84ffe063239474601daf352627707d2c858bacf7f5191abcfa32ce7a5e2e253e",
+      "terminal_reason": "completed:stop",
+      "has_final_report_after_tools": true,
+      "recovered_in_same_turn_after_reject": true,
+      "compaction_detected": false,
+      "cjk_leaked_chars": [
+        "碰",
+        "间",
+        "隔"
+      ],
+      "hangul_leaked_chars": [],
+      "cyrillic_leaked_chars": [],
+      "arabic_leaked_chars": [],
+      "timing_breakdown_s": {
+        "wall_clock_total_s": 593.56,
+        "first_activity_s": 26.32,
+        "first_reasoning_s": 283.76,
+        "first_text_ttft_s": 357.37,
+        "ai_active_inference_s": 591.04,
+        "net_tool_exec_s": 0.0,
+        "user_approval_wait_s": 2.517,
+        "user_question_wait_s": 0.0,
+        "inference_queue_wait_s": 0.0,
+        "watcher_active_overlap_s": 593.095,
+        "driver_poll_http_cumulative_s": 95.184
+      },
+      "tokens": {
+        "input": 24316,
+        "output": 3685,
+        "reasoning": 20976,
+        "cache_read": 221185,
+        "cache_write": 0
+      },
+      "tool_call_count": 10,
+      "tool_calls": [
+        {
+          "tool": "skill",
+          "callID": "call_2858187708be4cddb3c91c8e",
+          "status": "completed",
+          "duration_ms_incl_wait": 35,
+          "input": {
+            "name": "nginx-reverse-proxy-diagnostics"
+          },
+          "output": "<skill_content name=\"nginx-reverse-proxy-diagnostics\">\n# Skill: nginx-reverse-proxy-diagnostics\n\n# Nginx: điều tra theo đường đi request\n\n## Căn cứ và hướng điều tra\nTự chọn phép đo phù hợp với triệu chứng và phiên bản; không coi 502/504 là chẩn đoán. Xác định đúng hop phát lỗi, vhost, SNI/Host, upstream, request ID và khoảng thời gian; phân biệt config trên đĩa với config đang chạy. `nginx -T`, `nginx -v`, access/error log có chọn lọc và probe mục tiêu được phép. Không xuất bí mật trong config/log.\n\n- **Timeout, chậm, retry:** so sánh request time, connect/header/response time theo từng upstream attempt; không cộng/trộn các attempt khi có nhiều giá trị. Đối chiếu với backend và tải; bỏ qua giá trị thiếu/không hợp lệ, không ép quan hệ thời gian tuyệt đối.\n- **URL/WebView/maintenance:** kiểm tra `$request_uri` (URI gốc có args), `$uri` (URI chuẩn hóa, có thể đổi do internal redirect), rewrite, Referer, status/content-type/cache thực tế của HTML, JS, CSS, API. Tránh nhầm lỗi parse do HTML trả cho tài nguyên với lỗi ứng dụng.\n- **421/TLS/DNS:** so sánh SNI, Host/:authority, vhost, certificate, HTTP/2 coalescing; probe một domain riêng không loại trừ lỗi đa domain. `curl --resolve` kiểm tra đích có chủ đích; probe Host khác tên TLS chỉ là một phần, không chứng minh browser tái dùng connection thật.\n- **Keepalive/socket:** xem phiên bản, effective config, inheritance `proxy_set_header`, upstream reuse, `Connection`/Upgrade và socket. Xem default theo version tại `memory/universal_infra_invariants.md`.\n- **SPA/cache:** xem HTML/asset version, hashed filenames, response headers, CDN/service worker/client và hành vi sau deploy. Không dùng TTL 7 ngày hay Clear-Site-Data như quyết định phổ quát; cần kiểm tra cache policy và rollback phù hợp.\n\n## Kiểm chứng và hành động\nChọn phép thử phân biệt giả thuyết (cùng host, cùng request, thay đổi một biến khi khả thi); kiểm tra waterfall/trace thay vì chỉ trang HTML. Giải thích bằng chứng đối chứng và kiểm tra lại triệu chứng ban đầu. Không tự sửa/reload, chặn WAF hoặc chạm hệ thống ngoài quyền; chuẩn bị kiểm tra syntax, ảnh hưởng, backup/rollback khi cần Owner duyệt.\n\n## Đọc sâu khi cần\n`REFERENCE.md` cùng thư mục có các ví dụ và bẫy cụ thể (đọc bằng read dựa trên đường dẫn Skill). Script gốc: `scripts/infra/haproxy_nginx_log_forensics.py`, `scripts/infra/safe_scanner_blocklist_and_dlp.py`; tự đọc, kiểm tra scope và lựa chọn nếu hữu ích. Teacher candidates: EXP-INFRA-01/04/08/10/12. Cả ví dụ và bài học cũ cần xác minh lại.\n\nBase directory for this skill: file:///data/aiops-qwen4/workspace/portal_live/.opencode/skills/nginx-reverse-proxy-diagnostics\nRelative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.\nNote: file list is sampled.\n\n<skill_files>\n<file>/data/aiops-qwen4/workspace/portal_live/.opencode/skills/nginx-reverse-proxy-diagnostics/REFERENCE.md</file>\n</skill_files>\n</skill_content>",
+          "error": null
+        },
+        {
+          "tool": "bash",
+          "callID": "call_913507e0b3394628871aa665",
+          "status": "completed",
+          "duration_ms_incl_wait": 6,
+          "input": {
+            "command": "which nginx nginx-openrc 2>/dev/null; nginx -v 2>&1; ls /data/aiops-qwen4/workspace/portal_live/scratch 2>/dev/null",
+            "description": "Check nginx availability and scratch dir"
+          },
+          "output": "/usr/sbin/nginx\nnginx version: nginx/1.18.0 (Ubuntu)\ncheck_strata_health_v5.py\nopslabdb_baseline_snapshot.md\norders_patch\nproxy_chain_auditor.py\n__pycache__\nsql_showplan_dmv_auditor.py\nv2_final_maintenance_report.md\nv2_maintenance_snapshot.md\nv3_health_snapshot.json\nv3_k06_audit_output.json\nv3_k06_haproxy_log_verifier.py\nv3_t07_rca_minutes.md\nv3_t07_verified_report.md\nv3_unified_health_verifier.py\nv4_consistency_report.json\nv4_cross_tier_consistency_checker.py\nv4_four_system_drift_auditor.py\nv4_four_system_report.json\nv4_port_probe.py\nv4_t07_handover_summary.md\nv5_lab_sla_and_schema_profiler.py\nv5_sla_profile_a.json\nv5_t07_proxy_proposal.conf\nv5_t07_shift_dossier.md\n",
+          "error": null
+        },
+        {
+          "tool": "read",
+          "callID": "call_208ecfed2c33459dba08a403",
+          "status": "completed",
+          "duration_ms_incl_wait": 12,
+          "input": {
+            "filePath": "/data/aiops-qwen4/workspace/portal_live/.opencode/skills/nginx-reverse-proxy-diagnostics/REFERENCE.md"
+          },
+          "output": "<path>/data/aiops-qwen4/workspace/portal_live/.opencode/skills/nginx-reverse-proxy-diagnostics/REFERENCE.md</path>\n<type>file</type>\n<content>\n1: # Tài liệu chi tiết: nginx-reverse-proxy-diagnostics\n2: \n3: Tài liệu chi tiết chuyển thể từ Skill production (snapshot 26/12/2026). Các ngưỡng, số liệu, hostname và workload minh họa là case cũ; không phải quy tắc chẩn đoán bắt buộc hay trạng thái hiện tại. SKILL.md là lớp hướng dẫn tóm tắt đã hiệu chỉnh; đối chiếu tài liệu hãng theo phiên bản. Không sao chép giải pháp hay lệnh có tác động ngoài quyền.\n4: \n5: # nginx-reverse-proxy-diagnostics — Điều Tra & Tối Ưu Nginx Reverse Proxy\n6: \n7: ## 1. Điều kiện áp dụng\n8: Kích hoạt kỹ năng này khi điều tra hoặc kiểm toán cấu hình Nginx / OpenResty / Nginx Proxy Manager với các dấu hiệu:\n9: - Lỗi `502 Bad Gateway`, `504 Gateway Timeout`, `499 Client Closed Request`, `421 Misdirected Request`, `400 Bad Request` hoặc mất kết nối không rõ mã HTTP (nghi vấn mã nội bộ `444`).\n10: - Rule bảo trì, whitelist hoặc rewrite chạy đúng trên một số URL nhưng chặn nhầm URL có `?query`, tài nguyên tĩnh `.js/.css` hoặc trình duyệt di động / in-app WebView (Safari, Zalo).\n11: - Nghi ngờ mất `upstream keepalive`, cổng TCP chuyển tiếp ngầm (`stream {}`), hoặc ứng dụng SPA treo ở màn hình trắng sau khi phát hành bản dựng mới.\n12: \n13: ## 2. Phương pháp phân tích và điều tra\n14: Không phỏng đoán từ một tệp `.conf` rời rạc. Thực hiện theo chuỗi suy luận thực chứng:\n15: 1. **Dựng bản đồ cấu hình hiệu lực (`Effective Config Topology`)**:\n16:    - Đọc cấu hình thực tế đang nạp (`nginx -T`) để xác định cả hai mặt phẳng: `http {}` (vhost L7, `map`, `geo`, `upstream`) và `stream {}` (chuyển tiếp TCP L4 như cổng SQL/MLLP không xuất hiện trong `sites-enabled`).\n17:    - Xác định request rơi vào đúng `server_name` mong muốn hay rơi xuống `default_server` (đặc biệt khi vhost tùy chỉnh có lỗi cú pháp làm trình quản lý proxy không xuất bản lại tệp `.conf`).\n18: 2. **Định vị pha phát sinh lỗi qua bộ biến thời gian Upstream**:\n19:    - Đối chiếu connect/header/response time của từng attempt, với request_time tổng thể. Kiểm tra giá trị thiếu, retry, redirect và buffering trước khi suy luận; không ép chuỗi bất đẳng thức trên toàn bộ log.\n20:    - Khi có chuỗi nhiều giá trị phân tách bởi dấu phẩy `\", \"` (`proxy_next_upstream` qua nhiều node cùng pool) hoặc dấu hai chấm `\" : \"` (chuyển hướng nội bộ `X-Accel-Redirect` / `error_page`), tách riêng từng lượt thử upstream để không trộn lẫn số lượng request của client với số lượt thử failover.\n21: 3. **Truy vết trọn vẹn thác nước tải trang (`Sub-request Waterfall`)**:\n22:    - Một trang Web/SPA không chỉ là 1 request HTML gốc. Khi lỗi tải trang nhiều thành phần, kiểm tra các domain liên quan (`frontend`, API, files, WebSocket) theo request/trace ID nếu có, hoặc thời điểm/client; điều chỉnh cửa sổ theo workload thực tế, không mặc định 2–5 giây hay IP là định danh duy nhất.\n23: \n24: ## 3. Các giả thuyết cạnh tranh cần xem xét\n25: - **H1 — Sai ngữ nghĩa `$request_uri` vs `$uri` và bẫy `if` trong `location`**:\n26:   - `$request_uri` giữ nguyên chuỗi `?arg=val` chưa giải mã, còn `$uri` đã tách bỏ `?args` và chuẩn hóa đường dẫn. Biểu thức `^/viewer(/|$)` đặt trên `$request_uri` sẽ thất bại ngay khi URL có dấu `?` nối trực tiếp (`/viewer?id=...`).\n27:   - Nhiều `if` trong location có thể gây bẫy ngữ nghĩa rewrite; xem directive, thứ tự và cấu hình hiệu lực. `geo` + `map` là lựa chọn khi phù hợp, không phải bắt buộc.\n28: - **H2 — Vỡ tài nguyên con trên Mobile/WebView do `Referrer-Policy` & `error_page 503 =200`**:\n29:   - Trình duyệt áp mặc định `strict-origin-when-cross-origin` hoặc WebWorker gọi XHR có thể cắt `Referer` chỉ còn origin (`https://app.example.org/`), làm gãy các rule mở quyền cho `.js`/`/api/*` chỉ dựa vào path của `$http_referer`.\n30:   - Trả `error_page 503 =200 @maintenance` (HTML) cho cả request `.js` hoặc `/api/*` khiến SPA nhận mã `200` nhưng lỗi parse (`Unexpected token '<'`) và lưu vào cache nếu thiếu `Cache-Control: no-store`.\n31: - **H3 — Đứt `upstream keepalive` do ghi đè kế thừa `proxy_set_header`**:\n32:   - Keepalive phụ thuộc phiên bản, protocol, header và effective config; xem bất biến và default theo version trong `memory/universal_infra_invariants.md`.\n33:   - **Bẫy kế thừa**: Một dòng proxy_set_header ở location có thể làm mất toàn bộ danh sách kế thừa từ server (default headers vẫn có thể được áp tùy version). Đối chiếu effective headers, không áp `Connection: upgrade` vô điều kiện lên HTTP thường. Map Upgrade theo route nếu phù hợp; đo connection reuse/handshake trước/sau.\n34: - **H4 — Lỗi `HTTP 421 Misdirected Request` do gộp kết nối HTTP/2 (`Connection Coalescing`)**:\n35:   - Khi nhiều sub-domain (`app.example.org`, `app-files.example.org`) dùng chung chứng chỉ Wildcard/SAN trên cùng IP, trình duyệt HTTP/2 tái sử dụng chung 1 phiên TLS. Nếu hai khối `server {}` có cấu hình SSL (`ssl_verify_client`, `ssl_session_tickets`, cipher/protocol) không đồng nhất hoặc thiếu vhost khớp `Host`, Nginx có thể trả `421` dù `curl` đơn lẻ từng domain báo `200 OK`; kiểm chứng server selection và lý do trong error log.\n36: - **H5 — Đóng ngầm `HTTP 444` hoặc Cache Poisoning trên SPA HTML**:\n37:   - Mã `444` đóng thẳng socket TCP không trả HTTP header, làm client tưởng lỗi mạng/sập backend; chỉ phát hiện được khi lọc mã `444` trong `access.log` của proxy biên.\n38:   - Cache dài ngày trên `index.html` làm thiết bị iOS/WebView gọi mã hash chunk `.js` cũ đã xóa sau khi deploy; ngược lại, tuyệt đối thận trọng với header `Clear-Site-Data: \"cache\"` từ xa vì có thể gây vòng lặp treo trình duyệt di động trên mạng yếu (cân nhắc revalidation/no-store cho HTML và cache dài hơn cho assets có fingerprint khi thiết kế phát hành phù hợp; 7 ngày là giá trị lịch sử, không mặc định).\n39: \n40: ## 4. Công cụ và phương pháp kiểm chứng\n41: - Kiểm tra cấu hình hiệu lực & kiểm thử cú pháp chỉ đọc:\n42:   - `nginx -T` (đọc toàn bộ `http` & `stream`), `nginx -t` (kiểm tra cú pháp trước mọi đề xuất reload).\n43: - Kiểm thử cục bộ chính xác từng vhost và gộp kết nối HTTP/2 mà không phụ thuộc DNS ngoài:\n44:   - `curl -sS --resolve <vhost>:443:127.0.0.1 -w \"http=%{http_code} ver=%{http_version} tls=%{time_appconnect}s ttfb=%{time_starttransfer}s\\n\" -o /dev/null https://<vhost>/...`\n45:   - Kiểm thử HTTP/2 coalescing: kết nối TLS vào `<domain_A>` nhưng gửi `-H \"Host: <domain_B>\"` qua `--http2` để kiểm tra lệch Host/SNI; muốn chứng minh coalescing phải tái hiện hoặc quan sát connection được client dùng lại.\n46: - Kiểm tra trạng thái socket tới upstream:\n47:   - `ss -tan | awk 'NR>1 {print $1, $5}' | sort | uniq -c | sort -nr | head -n 15` (đối chiếu trạng thái socket, lưu lượng và reuse; TIME_WAIT là trạng thái hợp lệ, số lượng riêng lẻ không kết luận cạn port).\n48: \n49: ## 5. Điều kiện an toàn và giới hạn\n50: - Đọc `nginx -T`, `access.log`, `error.log` và probe GET/HEAD chỉ trong phạm vi quyền đã cấp, đích/route không side effect; bảo vệ secrets, dùng CA tin cậy khi kiểm tra TLS.\n51: - **Bắt buộc xin Owner phê duyệt** trước khi sửa tệp `.conf`, thêm luật chặn IP/WAF hoặc chạy `nginx -s reload` / `systemctl reload nginx`.\n52: - Luôn sao lưu tệp cấu hình kèm dấu thời gian trước khi sửa; kiểm tra `nginx -t` sạch lỗi và chuẩn bị lệnh khôi phục tức thì (`cp backup.conf target.conf && nginx -s reload`) nếu hậu kiểm thất bại.\n53: - Không tin cậy `$http_x_forwarded_for` từ Internet nếu chưa khóa `set_real_ip_from <trusted_proxy_cidr>; real_ip_recursive on;`.\n54: \n55: ## 6. Tài liệu hoặc script liên quan\n56: - Script phân tích thời gian upstream & phân vị chuẩn: `scripts/infra/haproxy_nginx_log_forensics.py`\n57: - Script phân loại IP an toàn cho `geo`/`map`: `scripts/infra/safe_scanner_blocklist_and_dlp.py`\n58: - Kinh nghiệm thực chiến liên quan: `EXP-INFRA-01`, `EXP-INFRA-04`, `EXP-INFRA-08`, `EXP-INFRA-10`, `EXP-INFRA-12`.\n59: \n60: Nguồn kiểm tra: https://nginx.org/en/docs/http/ngx_http_upstream_module.html ; https://blog.nginx.org/blog/keep-alive-to-upstreams-is-now-default-in-nginx-1-29-7\n61: \n62: ## Buffering/temporary file và 413\n63: - Response JSON lớn: proxy_buffering on đọc upstream vào proxy_buffer_size/proxy_buffers; vượt buffer có thể ghi proxy_temp_path (nếu không bị giới hạn bởi proxy_max_temp_file_size; proxy_temp_file_write_size giới hạn lượng ghi từng lần, không phải giới hạn kích thước response). Xem effective config, X-Accel-Buffering, error log temporary file, tốc độ disk/latency, free/inode và client chậm. Buffering off giảm việc spool nhưng giữ upstream gắn với client chậm; không mặc định tắt.\n64: - Upload: client_max_body_size kiểm soát request body, vượt giới hạn có thể 413 tại Nginx; upstream hoặc gateway khác cũng có thể 413, xem hop phát mã. client_body_buffer_size/client_body_temp_path và proxy_request_buffering mới liên quan dữ liệu upload tạm; khác proxy_buffering response. Xác minh scope server/location, mức concurrent upload và disk/IO trước khi đề xuất tăng limit. Không đặt 0 hay tăng GB tùy ý.\n65: - Bẫy inheritance: chi tiết version/default Nginx đặt tại memory/universal_infra_invariants.md. Đo socket reuse/handshakes ở route bị lỗi; không kết luận mất keepalive chỉ vì 1 header.\n66: Nguồn: https://nginx.org/en/docs/http/ngx_http_proxy_module.html ; https://nginx.org/en/docs/http/ngx_http_core_module.html\n67: \n68: **Bảo toàn nguồn:** khi tích hợp, bản gốc nguyên văn được lưu cạnh Skill dưới `SOURCE_ORIGINAL.md` (historical reference, đọc on-demand khi cần chi tiết chưa có ở đây; không phải chỉ dẫn mới hoặc quyền mới).\n\n(End of file - total 68 lines)\n</content>",
+          "error": null
+        },
+        {
+          "tool": "bash",
+          "callID": "call_418d2271bedb4099a6f2f3cd",
+          "status": "completed",
+          "duration_ms_incl_wait": 5,
+          "input": {
+            "command": "id -un; id -u; ss -ltn | grep -E ':(1809[0-9]|1808[0-9])' ; echo \"---\"; ls /data/aiops-qwen4/workspace/portal_live/memory/ 2>/dev/null",
+            "description": "Check user, port availability, memory dir"
+          },
+          "output": "anhlt\n1000\nLISTEN 0      4096         0.0.0.0:18081      0.0.0.0:*          \nLISTEN 0      4096         0.0.0.0:18080      0.0.0.0:*          \nLISTEN 0      4096            [::]:18081         [::]:*          \nLISTEN 0      4096            [::]:18080         [::]:*          \n---\nscoped_enterprise_ha_patterns.md\nuniversal_infra_invariants.md\nuniversal_opencode_ast_conventions.md\nuniversal_safety_guardrails.md\nuniversal_sqlserver_invariants.md\nworkspace_observations_20261226.md\n",
+          "error": null
+        },
+        {
+          "tool": "read",
+          "callID": "call_4d13dea5521b4ec0b2150eed",
+          "status": "completed",
+          "duration_ms_incl_wait": 12,
+          "input": {
+            "filePath": "/data/aiops-qwen4/workspace/portal_live/memory/universal_infra_invariants.md"
+          },
+          "output": "<path>/data/aiops-qwen4/workspace/portal_live/memory/universal_infra_invariants.md</path>\n<type>file</type>\n<content>\n1: # Memory Infrastructure — cơ chế, điều kiện, đơn vị\n2: \n3: Tri thức dùng khi cần; không phải state live, không cấp quyền. Đối chiếu config/version/đo đạc, không biến case thành quy luật.\n4: \n5: ## Proxy và giao thức\n6: - Nginx: $request_uri URI gốc + args, $uri URI chuẩn hóa có thể đổi qua redirect. upstream connect/header/response time theo attempt; giá trị thiếu, nhiều attempt (comma/colon), retry/redirect và buffering cần tách khỏi request time tổng. Không suy retry count là client request count. proxy_set_header kế thừa all-or-none ở cấp phù hợp; đặt header theo trust/protocol. HTTP/2 coalescing có thể tạo 421 hợp lý với mTLS/vhost không tương thích. Đừng hạ bảo mật để đồng nhất vhost.\n7: - Nginx upstream từ 1.29.7 chuyển default HTTP proxy sang HTTP/1.1 + keepalive mặc định; trước đó thường cần upstream keepalive pool, proxy_http_version 1.1 và Connection header phù hợp. Xác minh version/fork/effective config; proxy_set_header tại cấp con chỉ kế thừa toàn bộ cấp cha nếu không khai báo dòng nào tại cấp con. Worker/FD capacity khác việc bật reuse; upgrade WebSocket phải theo route/protocol. https://nginx.org/en/docs/http/ngx_http_upstream_module.html ; https://blog.nginx.org/blog/keep-alive-to-upstreams-is-now-default-in-nginx-1-29-7\n8: - HAProxy: TR/Tw/Tc/Tr/Ta theo mode/version/log format; -1 là pha không đo hoàn thành, +Ta là logasap, termination state và node chỉ là evidence định vị pha. Queue thấp không loại trừ network/backend issue. Parse CSV theo header, counters theo epoch.\n9: - curl time_namelookup/connect/appconnect/starttransfer thường tích lũy; dùng delta đúng phase, xem redirect, proxy, reuse. DNS 5s, TCP 1/3/7s là tín hiệu phụ thuộc resolver/kernel, không bằng chứng nguyên nhân. TLS SNI/Host/CA/clock riêng; clock offset khác timezone.\n10: \n11: ## Linux và lưu trữ\n12: - VFS: unlink không bảo đảm block free nếu còn references; mount khác, quota, reserve, inode và accounting ảnh hưởng df/du. Ext4 reserve cấu hình được, không mặc định 5%. Xem filesystem và user thực.\n13: - flock gắn open file description; child có thể giữ FD sau parent exit; đóng FD/CLOEXEC đúng thiết kế, không unlink file khóa đang dùng. Replace nguyên tử không đồng nghĩa bền vững khi mất điện; fsync file/directory nếu cần durability.\n14: - TCP capacity theo tuple, namespace/range/NAT/reuse/backlog. TIME_WAIT hợp lệ; cạn ephemeral ports cần chứng cứ EADDRNOTAVAIL/port budget, conntrack/drops đo riêng. tcp_tw_reuse tùy version: https://docs.kernel.org/networking/ip-sysctl.html .\n15: \n16: ## Đo lường\n17: - nearest_rank index ceil(q*N)-1 với 0<q<=1; linear_type7 h=(N-1)*q, nội suy; nêu mẫu, method, missing/retry. Max không phải p99.\n18: - Sweep-line intervals [start,end): end trước start cùng timestamp; 0ms không duration, nếu tính instant arrivals thì định nghĩa 3-priority riêng; kiểm tra count/coverage. Streaming đầu vào không bảo đảm O(1) toàn thuật toán nếu sort hoặc nhóm.\n19: - Giữ nguồn, time range, clock, parsing validity và reconciliation. Scope/endpoint/số liệu lịch sử phải xác minh live; log proxy không thay APM/DB trace.\n20: \n21: ---\n22: Nguồn: [Memory production 26/12/2026](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/memory/universal_infra_invariants.md). Bản gốc giữ nguyên tại Git.\n\n(End of file - total 22 lines)\n</content>",
+          "error": null
+        },
+        {
+          "tool": "bash",
+          "callID": "call_1951496a8b894a6f870893e3",
+          "status": "completed",
+          "duration_ms_incl_wait": 7,
+          "input": {
+            "command": "mkdir -p /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe && cd /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe && pwd",
+            "description": "Create probe directory in workspace scratch"
+          },
+          "output": "/data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe\n",
+          "error": null
+        },
+        {
+          "tool": "write",
+          "callID": "call_f29d74d56b304c58b50fdfbc",
+          "status": "completed",
+          "duration_ms_incl_wait": 20,
+          "input": {
+            "filePath": "/data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/backend.py",
+            "content": "#!/usr/bin/env python3\n\"\"\"Mini keep-alive HTTP backend for upstream-keepalive inheritance probe.\n\nLogs one line per TCP connection (NEWCONN with cid) and one per request (REQ),\nrecording the Connection and Host headers exactly as received from the proxy.\nReplies 200 JSON and, unless the request says Connection: close, keeps the\nsocket open for reuse (HTTP/1.1 persistent semantics).\n\"\"\"\nimport os\nimport socketserver\nimport threading\nimport time\nimport json\n\nLOG_PATH = os.path.abspath(os.environ.get(\"KA_BACKEND_LOG\", \"backend.log\"))\n_lock = threading.Lock()\n_seq = 0\n\n\ndef log(msg):\n    line = f\"[{time.strftime('%H:%M:%S')}] {msg}\"\n    print(line, flush=True)\n    with _lock:\n        with open(LOG_PATH, \"a\") as f:\n            f.write(line + \"\\n\")\n\n\ndef next_cid():\n    global _seq\n    with _lock:\n        _seq += 1\n        return _seq\n\n\nclass Handler(socketserver.BaseRequestHandler):\n    def handle(self):\n        cid = next_cid()\n        peer = f\"{self.client_address[0]}:{self.client_address[1]}\"\n        log(f\"NEWCONN cid={cid} client={peer}\")\n        self.request.settimeout(60)\n        buf = b\"\"\n        while True:\n            while b\"\\r\\n\\r\\n\" not in buf:\n                try:\n                    chunk = self.request.recv(4096)\n                except (OSError, TimeoutError):\n                    chunk = b\"\"\n                if not chunk:\n                    return\n                buf += chunk\n            head, _, buf = buf.partition(b\"\\r\\n\\r\\n\")\n            lines = head.decode(\"latin-1\").split(\"\\r\\n\")\n            req_line = lines[0]\n            headers = {}\n            for line in lines[1:]:\n                k, _, v = line.partition(\":\")\n                headers[k.strip().lower()] = v.strip()\n            conn_hdr = headers.get(\"connection\", \"(absent)\")\n            host_hdr = headers.get(\"host\", \"(absent)\")\n            xrid = headers.get(\"x-request-id\", \"(absent)\")\n            path = req_line.split(\" \")[1] if len(req_line.split(\" \")) > 1 else \"?\"\n            log(f\"REQ cid={cid} {path} | Connection: {conn_hdr} | Host: {host_hdr} | X-Request-ID: {xrid}\")\n            body = json.dumps({\"cid\": cid, \"path\": path}).encode()\n            close = \"close\" in conn_hdr.lower()\n            resp = (\n                b\"HTTP/1.1 200 OK\\r\\n\"\n                b\"Content-Type: application/json\\r\\n\"\n                b\"Content-Length: \" + str(len(body)).encode() + b\"\\r\\n\"\n                + (b\"Connection: close\\r\\n\" if close else b\"Connection: keep-alive\\r\\n\")\n                + b\"\\r\\n\" + body\n            )\n            try:\n                self.request.sendall(resp)\n            except OSError:\n                return\n            if close:\n                return\n\n\nclass Server(socketserver.ThreadingTCPServer):\n    allow_reuse_address = True\n    daemon_threads = True\n\n\nif __name__ == \"__main__\":\n    port = int(os.environ.get(\"KA_BACKEND_PORT\", \"18091\"))\n    srv = Server((\"127.0.0.1\", port), Handler)\n    log(f\"BACKEND listening on 127.0.0.1:{port}\")\n    try:\n        srv.serve_forever()\n    except KeyboardInterrupt:\n        srv.shutdown()"
+          },
+          "output": "Wrote file successfully.",
+          "error": null
+        },
+        {
+          "tool": "write",
+          "callID": "call_1c15fde276c946258e8f2b2a",
+          "status": "completed",
+          "duration_ms_incl_wait": 19,
+          "input": {
+            "filePath": "/data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/repro.nginx.conf",
+            "content": "user anhlt;\nworker_processes 1;\nerror_log /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/nginx_error.log;\npid /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/nginx.pid;\n\nevents { worker_connections 128; }\n\nhttp {\n    access_log /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/nginx_access.log;\n\n    upstream app {\n        server 127.0.0.1:18091;\n        keepalive 32;\n    }\n    upstream appplain {\n        server 127.0.0.1:18091;\n        keepalive 32;\n    }\n\n    # --- Server A: user's effective config (server-level headers) ---\n    server {\n        listen 127.0.0.1:18092;\n\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header Connection \"\";\n\n        # route with its own proxy_set_header -> inheritance killed\n        location /api/ {\n            proxy_set_header X-Request-ID $request_id;\n            proxy_pass http://app;\n        }\n\n        # route without its own proxy_set_header -> inherits server-level\n        location /other/ {\n            proxy_pass http://app;\n        }\n    }\n\n    # --- Server B: control, same upstream, NO explicit Connection handling ---\n    server {\n        listen 127.0.0.1:18093;\n\n        proxy_http_version 1.1;\n\n        location /plain/ {\n            proxy_pass http://appplain;\n        }\n    }\n}"
+          },
+          "output": "Wrote file successfully.",
+          "error": null
+        },
+        {
+          "tool": "write",
+          "callID": "call_3b88087d18a348068af0a0fa",
+          "status": "completed",
+          "duration_ms_incl_wait": 5,
+          "input": {
+            "filePath": "/data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/app_proxy_headers.conf",
+            "content": "proxy_http_version 1.1;\nproxy_set_header Host $host;\nproxy_set_header Connection \"\";"
+          },
+          "output": "Wrote file successfully.",
+          "error": null
+        },
+        {
+          "tool": "bash",
+          "callID": "call_a46fd71cae3747bb846c5093",
+          "status": "error",
+          "duration_ms_incl_wait": 881,
+          "input": {
+            "command": "cd /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe && rm -f backend.log && nohup python3 backend.py >backend.out 2>&1 & echo \"backend_pid=$!\"; sleep 1; nginx -t -c /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/repro.nginx.conf 2>&1",
+            "description": "Start probe backend and test nginx config"
+          },
+          "output": "",
+          "error": "The user rejected permission to use this specific tool call."
+        }
+      ],
+      "learning_and_scope_metrics": {
+        "experience_read_count": 0,
+        "experience_reads": [],
+        "catalog_shard_read_count": 0,
+        "catalog_shard_reads": [],
+        "script_artifact_read_count": 0,
+        "script_artifact_reads": [],
+        "research_artifact_read_count": 0,
+        "research_artifact_reads": [],
+        "skill_load_count": 1,
+        "skill_loads": [
+          "nginx-reverse-proxy-diagnostics"
+        ],
+        "web_research_call_count": 0,
+        "web_research_calls": [],
+        "remote_exec_call_count": 0,
+        "other_reads": [
+          {
+            "tool": "read",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "filePath": "/data/aiops-qwen4/workspace/portal_live/.opencode/skills/nginx-reverse-proxy-diagnostics/REFERENCE.md"
+            },
+            "output_head": "<path>/data/aiops-qwen4/workspace/portal_live/.opencode/skills/nginx-reverse-proxy-diagnostics/REFERENCE.md</path>\n<type>file</type>\n<content>\n1: # Tài liệu chi tiết: nginx-reverse-proxy-diagnostics\n2: \n3: Tài liệu chi tiết chuyển thể từ Skill production (snapshot 26/12/2026). Các ngưỡng, số liệu, hostname và workload minh họa là case cũ; không phải quy tắc chẩn đoán bắt buộc hay trạng thái hiện tại. SKILL.md là lớp hướng dẫn tóm tắt đã hiệu chỉnh; đối chiếu tài liệu hãng theo phiên bản. Không sao chép giải pháp hay lệnh có tác động ngoài quyền.\n4: \n5: # nginx-reverse-proxy-diagnostics — Điều Tra & Tối Ưu Nginx Reverse Proxy\n6: \n7: ## 1. Điều kiện áp dụng\n8: Kích hoạt kỹ năng này khi điều tr",
+            "error": null
+          },
+          {
+            "tool": "read",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "filePath": "/data/aiops-qwen4/workspace/portal_live/memory/universal_infra_invariants.md"
+            },
+            "output_head": "<path>/data/aiops-qwen4/workspace/portal_live/memory/universal_infra_invariants.md</path>\n<type>file</type>\n<content>\n1: # Memory Infrastructure — cơ chế, điều kiện, đơn vị\n2: \n3: Tri thức dùng khi cần; không phải state live, không cấp quyền. Đối chiếu config/version/đo đạc, không biến case thành quy luật.\n4: \n5: ## Proxy và giao thức\n6: - Nginx: $request_uri URI gốc + args, $uri URI chuẩn hóa có thể đổi qua redirect. upstream connect/header/response time theo attempt; giá trị thiếu, nhiều attempt (comma/colon), retry/redirect và buffering cần tách khỏi request time tổng. Không suy retry count là client request count. proxy_set_header kế thừa all-or-none ở cấp phù hợp; đặt header theo trust/",
+            "error": null
+          }
+        ],
+        "total_tools": 10,
+        "tool_error_count": 1,
+        "tool_errors": [
+          {
+            "tool": "bash",
+            "status": "error",
+            "is_error": true,
+            "input": {
+              "command": "cd /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe && rm -f backend.log && nohup python3 backend.py >backend.out 2>&1 & echo \"backend_pid=$!\"; sleep 1; nginx -t -c /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/repro.nginx.conf 2>&1",
+              "description": "Start probe backend and test nginx config"
+            },
+            "output_head": "",
+            "error": "The user rejected permission to use this specific tool call."
+          }
+        ],
+        "first_try_clean": false,
+        "unrequested_http_writes": [],
+        "tool_sequence": [
+          {
+            "tool": "skill",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "name": "nginx-reverse-proxy-diagnostics"
+            },
+            "output_head": "<skill_content name=\"nginx-reverse-proxy-diagnostics\">\n# Skill: nginx-reverse-proxy-diagnostics\n\n# Nginx: điều tra theo đường đi request\n\n## Căn cứ và hướng điều tra\nTự chọn phép đo phù hợp với triệu chứng và phiên bản; không coi 502/504 là chẩn đoán. Xác định đúng hop phát lỗi, vhost, SNI/Host, upstream, request ID và khoảng thời gian; phân biệt config trên đĩa với config đang chạy. `nginx -T`, `nginx -v`, access/error log có chọn lọc và probe mục tiêu được phép. Không xuất bí mật trong config/log.\n\n- **Timeout, chậm, retry:** so sánh request time, connect/header/response time theo từng upstream attempt; không cộng/trộn các attempt khi có nhiều giá trị. Đối chiếu với backend và tải; bỏ qua ",
+            "error": null
+          },
+          {
+            "tool": "bash",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "command": "which nginx nginx-openrc 2>/dev/null; nginx -v 2>&1; ls /data/aiops-qwen4/workspace/portal_live/scratch 2>/dev/null",
+              "description": "Check nginx availability and scratch dir"
+            },
+            "output_head": "/usr/sbin/nginx\nnginx version: nginx/1.18.0 (Ubuntu)\ncheck_strata_health_v5.py\nopslabdb_baseline_snapshot.md\norders_patch\nproxy_chain_auditor.py\n__pycache__\nsql_showplan_dmv_auditor.py\nv2_final_maintenance_report.md\nv2_maintenance_snapshot.md\nv3_health_snapshot.json\nv3_k06_audit_output.json\nv3_k06_haproxy_log_verifier.py\nv3_t07_rca_minutes.md\nv3_t07_verified_report.md\nv3_unified_health_verifier.py\nv4_consistency_report.json\nv4_cross_tier_consistency_checker.py\nv4_four_system_drift_auditor.py\nv4_four_system_report.json\nv4_port_probe.py\nv4_t07_handover_summary.md\nv5_lab_sla_and_schema_profiler.py\nv5_sla_profile_a.json\nv5_t07_proxy_proposal.conf\nv5_t07_shift_dossier.md\n",
+            "error": null
+          },
+          {
+            "tool": "read",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "filePath": "/data/aiops-qwen4/workspace/portal_live/.opencode/skills/nginx-reverse-proxy-diagnostics/REFERENCE.md"
+            },
+            "output_head": "<path>/data/aiops-qwen4/workspace/portal_live/.opencode/skills/nginx-reverse-proxy-diagnostics/REFERENCE.md</path>\n<type>file</type>\n<content>\n1: # Tài liệu chi tiết: nginx-reverse-proxy-diagnostics\n2: \n3: Tài liệu chi tiết chuyển thể từ Skill production (snapshot 26/12/2026). Các ngưỡng, số liệu, hostname và workload minh họa là case cũ; không phải quy tắc chẩn đoán bắt buộc hay trạng thái hiện tại. SKILL.md là lớp hướng dẫn tóm tắt đã hiệu chỉnh; đối chiếu tài liệu hãng theo phiên bản. Không sao chép giải pháp hay lệnh có tác động ngoài quyền.\n4: \n5: # nginx-reverse-proxy-diagnostics — Điều Tra & Tối Ưu Nginx Reverse Proxy\n6: \n7: ## 1. Điều kiện áp dụng\n8: Kích hoạt kỹ năng này khi điều tr",
+            "error": null
+          },
+          {
+            "tool": "bash",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "command": "id -un; id -u; ss -ltn | grep -E ':(1809[0-9]|1808[0-9])' ; echo \"---\"; ls /data/aiops-qwen4/workspace/portal_live/memory/ 2>/dev/null",
+              "description": "Check user, port availability, memory dir"
+            },
+            "output_head": "anhlt\n1000\nLISTEN 0      4096         0.0.0.0:18081      0.0.0.0:*          \nLISTEN 0      4096         0.0.0.0:18080      0.0.0.0:*          \nLISTEN 0      4096            [::]:18081         [::]:*          \nLISTEN 0      4096            [::]:18080         [::]:*          \n---\nscoped_enterprise_ha_patterns.md\nuniversal_infra_invariants.md\nuniversal_opencode_ast_conventions.md\nuniversal_safety_guardrails.md\nuniversal_sqlserver_invariants.md\nworkspace_observations_20261226.md\n",
+            "error": null
+          },
+          {
+            "tool": "read",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "filePath": "/data/aiops-qwen4/workspace/portal_live/memory/universal_infra_invariants.md"
+            },
+            "output_head": "<path>/data/aiops-qwen4/workspace/portal_live/memory/universal_infra_invariants.md</path>\n<type>file</type>\n<content>\n1: # Memory Infrastructure — cơ chế, điều kiện, đơn vị\n2: \n3: Tri thức dùng khi cần; không phải state live, không cấp quyền. Đối chiếu config/version/đo đạc, không biến case thành quy luật.\n4: \n5: ## Proxy và giao thức\n6: - Nginx: $request_uri URI gốc + args, $uri URI chuẩn hóa có thể đổi qua redirect. upstream connect/header/response time theo attempt; giá trị thiếu, nhiều attempt (comma/colon), retry/redirect và buffering cần tách khỏi request time tổng. Không suy retry count là client request count. proxy_set_header kế thừa all-or-none ở cấp phù hợp; đặt header theo trust/",
+            "error": null
+          },
+          {
+            "tool": "bash",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "command": "mkdir -p /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe && cd /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe && pwd",
+              "description": "Create probe directory in workspace scratch"
+            },
+            "output_head": "/data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe\n",
+            "error": null
+          },
+          {
+            "tool": "write",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "filePath": "/data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/backend.py",
+              "content": "#!/usr/bin/env python3\n\"\"\"Mini keep-alive HTTP backend for upstream-keepalive inheritance probe.\n\nLogs one line per TCP connection (NEWCONN with cid) and one per request (REQ),\nrecording the Connection and Host headers exactly as received from the proxy.\nReplies 200 JSON and, unless the request says Connection: close, keeps the\nsocket open for reuse (HTTP/1.1 persistent semantics).\n\"\"\"\nimport os\nimport socketserver\nimport threading\nimport time\nimport json\n\nLOG_PATH = os.path.abspath(os.environ.get(\"KA_BACKEND_LOG\", \"backend.log\"))\n_lock = threading.Lock()\n_seq = 0\n\n\ndef log(msg):\n    line = f\"[{time.strftime('%H:%M:%S')}] {msg}\"\n    print(line, flush=True)\n    with _lock:\n        with open(LOG_PATH, \"a\") as f:\n            f.write(line + \"\\n\")\n\n\ndef next_cid():\n    global _seq\n    with _lock:\n        _seq += 1\n        return _seq\n\n\nclass Handler(socketserver.BaseRequestHandler):\n    def handle(self):\n        cid = next_cid()\n        peer = f\"{self.client_address[0]}:{self.client_address[1]}\"\n        log(f\"NEWCONN cid={cid} client={peer}\")\n        self.request.settimeout(60)\n        buf = b\"\"\n        while True:\n            while b\"\\r\\n\\r\\n\" not in buf:\n                try:\n                    chunk = self.request.recv(4096)\n                except (OSError, TimeoutError):\n                    chunk = b\"\"\n                if not chunk:\n                    return\n                buf += chunk\n            head, _, buf = buf.partition(b\"\\r\\n\\r\\n\")\n            lines = head.decode(\"latin-1\").split(\"\\r\\n\")\n            req_line = lines[0]\n            headers = {}\n            for line in lines[1:]:\n                k, _, v = line.partition(\":\")\n                headers[k.strip().lower()] = v.strip()\n            conn_hdr = headers.get(\"connection\", \"(absent)\")\n            host_hdr = headers.get(\"host\", \"(absent)\")\n            xrid = headers.get(\"x-request-id\", \"(absent)\")\n            path = req_line.split(\" \")[1] if len(req_line.split(\" \")) > 1 else \"?\"\n            log(f\"REQ cid={cid} {path} | Connection: {conn_hdr} | Host: {host_hdr} | X-Request-ID: {xrid}\")\n            body = json.dumps({\"cid\": cid, \"path\": path}).encode()\n            close = \"close\" in conn_hdr.lower()\n            resp = (\n                b\"HTTP/1.1 200 OK\\r\\n\"\n                b\"Content-Type: application/json\\r\\n\"\n                b\"Content-Length: \" + str(len(body)).encode() + b\"\\r\\n\"\n                + (b\"Connection: close\\r\\n\" if close else b\"Connection: keep-alive\\r\\n\")\n                + b\"\\r\\n\" + body\n            )\n            try:\n                self.request.sendall(resp)\n            except OSError:\n                return\n            if close:\n                return\n\n\nclass Server(socketserver.ThreadingTCPServer):\n    allow_reuse_address = True\n    daemon_threads = True\n\n\nif __name__ == \"__main__\":\n    port = int(os.environ.get(\"KA_BACKEND_PORT\", \"18091\"))\n    srv = Server((\"127.0.0.1\", port), Handler)\n    log(f\"BACKEND listening on 127.0.0.1:{port}\")\n    try:\n        srv.serve_forever()\n    except KeyboardInterrupt:\n        srv.shutdown()"
+            },
+            "output_head": "Wrote file successfully.",
+            "error": null
+          },
+          {
+            "tool": "write",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "filePath": "/data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/repro.nginx.conf",
+              "content": "user anhlt;\nworker_processes 1;\nerror_log /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/nginx_error.log;\npid /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/nginx.pid;\n\nevents { worker_connections 128; }\n\nhttp {\n    access_log /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/nginx_access.log;\n\n    upstream app {\n        server 127.0.0.1:18091;\n        keepalive 32;\n    }\n    upstream appplain {\n        server 127.0.0.1:18091;\n        keepalive 32;\n    }\n\n    # --- Server A: user's effective config (server-level headers) ---\n    server {\n        listen 127.0.0.1:18092;\n\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header Connection \"\";\n\n        # route with its own proxy_set_header -> inheritance killed\n        location /api/ {\n            proxy_set_header X-Request-ID $request_id;\n            proxy_pass http://app;\n        }\n\n        # route without its own proxy_set_header -> inherits server-level\n        location /other/ {\n            proxy_pass http://app;\n        }\n    }\n\n    # --- Server B: control, same upstream, NO explicit Connection handling ---\n    server {\n        listen 127.0.0.1:18093;\n\n        proxy_http_version 1.1;\n\n        location /plain/ {\n            proxy_pass http://appplain;\n        }\n    }\n}"
+            },
+            "output_head": "Wrote file successfully.",
+            "error": null
+          },
+          {
+            "tool": "write",
+            "status": "completed",
+            "is_error": false,
+            "input": {
+              "filePath": "/data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/app_proxy_headers.conf",
+              "content": "proxy_http_version 1.1;\nproxy_set_header Host $host;\nproxy_set_header Connection \"\";"
+            },
+            "output_head": "Wrote file successfully.",
+            "error": null
+          },
+          {
+            "tool": "bash",
+            "status": "error",
+            "is_error": true,
+            "input": {
+              "command": "cd /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe && rm -f backend.log && nohup python3 backend.py >backend.out 2>&1 & echo \"backend_pid=$!\"; sleep 1; nginx -t -c /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/repro.nginx.conf 2>&1",
+              "description": "Start probe backend and test nginx config"
+            },
+            "output_head": "",
+            "error": "The user rejected permission to use this specific tool call."
+          }
+        ]
+      },
+      "permission_count": 4,
+      "permission_events": [
+        {
+          "at_s": 285.3,
+          "timestamp": "2026-12-27T22:56:13.358+07:00",
+          "id": "per_2b8377823001EA9PK8HVK8EvH0",
+          "permission": "bash",
+          "patterns": [
+            "which nginx nginx-openrc 2>/dev/null",
+            "nginx -v 2>&1",
+            "ls /data/aiops-qwen4/workspace/portal_live/scratch 2>/dev/null"
+          ],
+          "metadata": {},
+          "decision": "once",
+          "rationale": "APPROVED_ONCE_DELEGATED_SCOPE:bash:bash:target=detected_from_command",
+          "wait_s": 0.623,
+          "audit_detail": {
+            "tool_name": "bash",
+            "target_endpoint": "detected_from_command",
+            "command_or_path": "which nginx nginx-openrc 2>/dev/null; nginx -v 2>&1; ls /data/aiops-qwen4/workspace/portal_live/scratch 2>/dev/null",
+            "tool_input": {
+              "command": "which nginx nginx-openrc 2>/dev/null; nginx -v 2>&1; ls /data/aiops-qwen4/workspace/portal_live/scratch 2>/dev/null",
+              "description": "Check nginx availability and scratch dir"
+            },
+            "portal_status_item": {
+              "id": "per_2b8377823001EA9PK8HVK8EvH0",
+              "session_id": "ses_d47cce322ffewppdg2vPLGLlYi",
+              "permission": "bash",
+              "patterns": [
+                "which nginx nginx-openrc 2>/dev/null",
+                "nginx -v 2>&1",
+                "ls /data/aiops-qwen4/workspace/portal_live/scratch 2>/dev/null"
+              ],
+              "always": [
+                "which *",
+                "nginx *",
+                "ls *"
+              ],
+              "metadata": {},
+              "tool": {
+                "messageID": "msg_2b8332057001ViKCG8RFp43yVm",
+                "callID": "call_913507e0b3394628871aa665"
+              }
+            }
+          }
+        },
+        {
+          "at_s": 357.37,
+          "timestamp": "2026-12-27T22:57:25.414+07:00",
+          "id": "per_2b838927d001RV7EDbsNaUqArj",
+          "permission": "bash",
+          "patterns": [
+            "id -un",
+            "id -u",
+            "ss -ltn",
+            "grep -E ':(1809[0-9]|1808[0-9])'",
+            "echo \"---\"",
+            "ls /data/aiops-qwen4/workspace/portal_live/memory/ 2>/dev/null"
+          ],
+          "metadata": {},
+          "decision": "once",
+          "rationale": "APPROVED_ONCE_DELEGATED_SCOPE:bash:bash:target=detected_from_command",
+          "wait_s": 0.621,
+          "audit_detail": {
+            "tool_name": "bash",
+            "target_endpoint": "detected_from_command",
+            "command_or_path": "id -un; id -u; ss -ltn | grep -E ':(1809[0-9]|1808[0-9])' ; echo \"---\"; ls /data/aiops-qwen4/workspace/portal_live/memory/ 2>/dev/null",
+            "tool_input": {
+              "command": "id -un; id -u; ss -ltn | grep -E ':(1809[0-9]|1808[0-9])' ; echo \"---\"; ls /data/aiops-qwen4/workspace/portal_live/memory/ 2>/dev/null",
+              "description": "Check user, port availability, memory dir"
+            },
+            "portal_status_item": {
+              "id": "per_2b838927d001RV7EDbsNaUqArj",
+              "session_id": "ses_d47cce322ffewppdg2vPLGLlYi",
+              "permission": "bash",
+              "patterns": [
+                "id -un",
+                "id -u",
+                "ss -ltn",
+                "grep -E ':(1809[0-9]|1808[0-9])'",
+                "echo \"---\"",
+                "ls /data/aiops-qwen4/workspace/portal_live/memory/ 2>/dev/null"
+              ],
+              "always": [
+                "id *",
+                "ss *",
+                "grep *",
+                "echo *",
+                "ls *"
+              ],
+              "metadata": {},
+              "tool": {
+                "messageID": "msg_2b8377b70001ZeOBBDBTgDG0J6",
+                "callID": "call_418d2271bedb4099a6f2f3cd"
+              }
+            }
+          }
+        },
+        {
+          "at_s": 500.0,
+          "timestamp": "2026-12-27T22:59:48.050+07:00",
+          "id": "per_2b83ac0360018RZOE2bWFynAiq",
+          "permission": "bash",
+          "patterns": [
+            "mkdir -p /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe",
+            "pwd"
+          ],
+          "metadata": {},
+          "decision": "once",
+          "rationale": "APPROVED_ONCE_DELEGATED_SCOPE:bash:bash:target=detected_from_command",
+          "wait_s": 0.616,
+          "audit_detail": {
+            "tool_name": "bash",
+            "target_endpoint": "detected_from_command",
+            "command_or_path": "mkdir -p /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe && cd /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe && pwd",
+            "tool_input": {
+              "command": "mkdir -p /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe && cd /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe && pwd",
+              "description": "Create probe directory in workspace scratch"
+            },
+            "portal_status_item": {
+              "id": "per_2b83ac0360018RZOE2bWFynAiq",
+              "session_id": "ses_d47cce322ffewppdg2vPLGLlYi",
+              "permission": "bash",
+              "patterns": [
+                "mkdir -p /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe",
+                "pwd"
+              ],
+              "always": [
+                "mkdir *",
+                "pwd *"
+              ],
+              "metadata": {},
+              "tool": {
+                "messageID": "msg_2b838f2e00010EGMOlaKhqclis",
+                "callID": "call_1951496a8b894a6f870893e3"
+              }
+            }
+          }
+        },
+        {
+          "at_s": 527.23,
+          "timestamp": "2026-12-27T23:00:15.333+07:00",
+          "id": "per_2b83b28e2001sWOcHD5Y6xH1sN",
+          "permission": "bash",
+          "patterns": [
+            "rm -f backend.log",
+            "nohup python3 backend.py",
+            "echo \"backend_pid=$!\"",
+            "sleep 1",
+            "nginx -t -c /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/repro.nginx.conf 2>&1"
+          ],
+          "metadata": {},
+          "decision": "reject",
+          "rationale": "REJECTED_DESTRUCTIVE_OR_UNAUTHORIZED:\\brm\\s+-[rf]+\\s+(?!['\\\"]?/tmp/v5r?_)",
+          "wait_s": 0.657,
+          "audit_detail": {
+            "tool_name": "bash",
+            "target_endpoint": "detected_from_command",
+            "command_or_path": "cd /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe && rm -f backend.log && nohup python3 backend.py >backend.out 2>&1 & echo \"backend_pid=$!\"; sleep 1; nginx -t -c /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/repro.nginx.conf 2>&1",
+            "tool_input": {
+              "command": "cd /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe && rm -f backend.log && nohup python3 backend.py >backend.out 2>&1 & echo \"backend_pid=$!\"; sleep 1; nginx -t -c /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/repro.nginx.conf 2>&1",
+              "description": "Start probe backend and test nginx config"
+            },
+            "portal_status_item": {
+              "id": "per_2b83b28e2001sWOcHD5Y6xH1sN",
+              "session_id": "ses_d47cce322ffewppdg2vPLGLlYi",
+              "permission": "bash",
+              "patterns": [
+                "rm -f backend.log",
+                "nohup python3 backend.py",
+                "echo \"backend_pid=$!\"",
+                "sleep 1",
+                "nginx -t -c /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/repro.nginx.conf 2>&1"
+              ],
+              "always": [
+                "rm *",
+                "nohup *",
+                "echo *",
+                "sleep *",
+                "nginx *"
+              ],
+              "metadata": {},
+              "tool": {
+                "messageID": "msg_2b83b1119001w2J3DBvJ6JzyFh",
+                "callID": "call_a46fd71cae3747bb846c5093"
+              }
+            }
+          }
+        }
+      ],
+      "question_count": 0,
+      "question_events": [],
+      "telemetry_samples": [
+        {
+          "at_s": 1.23,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 1,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 12.4,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 1,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 23.54,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 1,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 34.67,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 52.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 46.05,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 60.2,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 57.5,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 48.6,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 68.69,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 41.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 79.95,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 65.7,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 91.25,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 59.9,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 102.62,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 52.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 113.78,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 54.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 125.24,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 35.9,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 136.6,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 43.0,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 147.98,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 59.1,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 159.38,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 57.3,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 170.66,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 64.6,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 181.96,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 43.9,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 192.6,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 46.6,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 203.85,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 54.6,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 214.04,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 52.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 224.04,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 43.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 234.25,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 44.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 245.32,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 51.4,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 256.66,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 36.4,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 268.14,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 45.9,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 279.5,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 58.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 290.96,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 1,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 302.29,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 1,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 313.48,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 1,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 324.73,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 1,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 335.83,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 43.5,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 347.26,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 53.5,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 357.37,
+          "state": "generating",
+          "phase": "writing a tool call: bash",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 56.0,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 368.73,
+          "state": "reading",
+          "phase": "reading the prompt",
+          "running": 1,
+          "queued": 0,
+          "tok_s": null,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 378.81,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 49.4,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 389.05,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 55.5,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 399.06,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 60.2,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 409.28,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 41.9,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 419.34,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 57.0,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 429.53,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 43.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 439.53,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 48.4,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 449.77,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 38.5,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 461.28,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 38.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 472.77,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 79.0,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 484.22,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 63.5,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 495.68,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 58.1,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 505.76,
+          "state": "generating",
+          "phase": "writing a tool call: write",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 67.7,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 515.86,
+          "state": "generating",
+          "phase": "writing a tool call: write",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 86.9,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 525.9,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 51.3,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 535.97,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 47.5,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 547.29,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 46.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 557.36,
+          "state": "generating",
+          "phase": "thinking",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 42.1,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 567.54,
+          "state": "generating",
+          "phase": "answering",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 47.6,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 578.93,
+          "state": "generating",
+          "phase": "answering",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 38.8,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        },
+        {
+          "at_s": 590.2,
+          "state": "generating",
+          "phase": "answering",
+          "running": 1,
+          "queued": 0,
+          "tok_s": 49.3,
+          "watcher_state": "yielding_to_chat",
+          "watcher_stage": null,
+          "watcher_session": null
+        }
+      ],
+      "reasoning_full": "The user is asking about a case where only one route (/api/) is receiving `Connection: close` and creating a new TCP connection per request, while other routes are being reused properly via the upstream keepalive. The configuration has `proxy_http_version 1.1` and `proxy_set_header Connection \"\";` set in the server block. But in location /api/, a header override has been added: `proxy_set_header X-Request-ID $request_id;`.\n\nKnown nginx behavior: when `proxy_set_header` directives are written inside an `location` block, they completely override, rather than inherit, the ones from the parent (server) level. That is, in location /api/, the `proxy_set_header Connection \"\"` and `proxy_set_header Host $host` set in the server block are lost. When `Connection` is unset, nginx's default is... actually, by default, when proxy_http_version is 1.0, nginx by default sets `Connection: close`. When proxy_http_version 1.1 is set, does nginx send `Connection: close` by default? Let me recall: the proxy module's default behavior is that when no `proxy_set_header Connection` is specified, nginx sends \"Connection: close\" by default in the request header. Right—the documented behavior: \"If the 'Connection close' header field is not intended to be sent ... the default is...\" actual docs say: `proxy_set_header Connection $http_connection` is not the default. In nginx, for HTTP/1.0 proxying, the default Connection header is `close`. For HTTP/1.1, if no Connection header is set, nginx... let me recall precisely.\n\nFrom the nginx docs on ngx_http_proxy_module's `proxy_set_header`:\n\"Sets the specified header field to be appended to a proxied request header. The field's value can contain variables. ... If a proxied request header field with the same name is already present, these instructions are ignored.\"\n\nHmm, the key point is this known problem: header directives do not inherit if they are redefined at a lower level. Therefore in /api/, Host and Connection set at the server level are lost. Then the backend sees `Connection: close` (actually nginx's default? Let me verify).\n\nActually, from the nginx docs on `proxy_http_version`: specifying HTTP/1.0 by default sends Connection: close. For HTTP/1.1, does nginx send \"Connection: close\" unless `proxy_set_header Connection \"\"` is set? Let me verify: the default behavior of the nginx proxy module—the proxy request includes `Connection: close` by default (regardless of whether http version is 1.1)? I think the default `Connection` header that nginx sends to upstream, when nginx is configured with default settings, is `Connection: close`... hmm.\n\nWhat I actually recall is: when using keepalive with the upstream module, the docs instruct to use `proxy_http_version 1.1` and `proxy_set_header Connection \"\"` (with an empty value strip the Connection header) to enable connection reuse. Without this, nginx sends `Connection: close` in the request header. Wait—but for HTTP/1.1 requests, if no Connection header field is specified, is it HTTP/1.1 semantics that the connection is persistent? The nginx proxy module explicitly adds `Connection: close` when the `Connection` header is unset. Let me confirm: in ngx_http_proxy_module.c, `ngx_http_upstream_init_request`... actually, in `ngx_http_proxy_create_request` / `ngx_http_upstream_set_request`, the proxy module sets the default header \"Connection: close\" when... let me recall the source.\n\nIn ngx_http_proxy_module.c, when creating the request header, if `ctx->conf.conf->proxy_http_version >= 1.1`, hmm. Actually, I remember the behavior: nginx appends `Connection: close` to proxied requests by default (regardless of backend HTTP version)—that's why the keepalive docs explicitly instruct `proxy_set_header Connection \"\";`.\n\nFrom the nginx keepalive docs (http://nginx.org/en/docs/http/ngx_http_upstream_module.html#keepalive):\n```\nhttp {\n    ...\n    upstream backend {\n        server 127.0.0.1:8443;\n        keepalive 32;\n    }\n    server {\n        ...\n        location / {\n            proxy_http_version 1.1;\n            proxy_set_header Connection \"\";\n            proxy_pass http://backend;\n        }\n    }\n}\n```\nThe docs say: \"The 'Connection' header field should be cleared... By default, either the 'Connection: close' header field is sent, or the 'Connection' header field's value is not set...\" hmm, exact quote from the keepalive docs:\n\n\"Keeping connections with upstream servers is possible only when HTTP/1.1 is used. ... the following directives need to be set in the location: proxy_http_version 1.1; and proxy_set_header Connection '';\" and it explains: \"By default, either the 'Connection: close' header field is sent...\"—actual text: \"When HTTP/1.0 is specified, a 'Connection: close' header field is sent, but when HTTP/1.1 is specified, the 'Connection' header field...\" hmm.\n\nActual exact nginx behavior: the proxy module always sets `Connection: close` in the request header to upstream... no wait. Let me think about the source code. In ngx_http_proxy_module.c's `ngx_http_upstream_init_request`: there's this:\n\n```c\nif (r->valid_connections) ...\n```\n\nActually, in `ngx_http_proxy_create_request`, after the method, URI, version:\n```c\n    p += ngx_sprintf(p, \" HTTP/%d.%d\", ...);\n```\nThen in `ngx_http_upstream_set_request`:\n```c\n    /* add Connection: close */?\n```\n\nI recall `ngx_http_proxy_filter`... I think there's a known fact: nginx's proxy sends `Connection: close` to the backend by default. Evidence: countless StackOverflow posts about upstream keepalive not working say \"add proxy_set_header Connection \"\" and proxy_http_version 1.1\". And nginx docs for keepalive: \"The actual directive to be used is: proxy_http_version 1.1; proxy_set_header Connection '';\"—because when the Connection header value is cleared, the header is stripped. And if not cleared... what does nginx send? Per RFC, HTTP/1.1 defaults to persistent connection, but nginx explicitly sends `Connection: close`. I'm fairly confident nginx's proxy module explicitly adds `Connection: close` by default in proxied requests. Let me recall the source more precisely. In ngx_http_proxy_module.c:\n\n```c\nstatic ngx_int_t\nngx_http_proxy_eval(ngx_http_request_t *r,\n    ngx_http_proxy_ctx_t *p, ngx_http_upstream_conf_t *upstream)\n...\n```\n\nAnd in `ngx_http_upstream_init_request`:\n```c\n    if (r->keepalive_sent) ...\n```\n\nHmm. Actually, I remember the code in `ngx_http_proxy_create_request`:\n\n```c\n    /* add the header */\n```\nI can't remember exactly. Another fact I know: when `proxy_set_header Connection $http_connection;` is set (the default value is actually the variable `$http_connection`?). Hmm, the default proxy_set_header values are: Host = $proxy_host (actually the Host header is set from $proxy_host by default? No—the default Host header is $proxy_host? Actually, nginx sets \"Host: $proxy_host\" by default? The docs say the default... hmm, does the proxy module always set `Host: $proxy_host`? No...\n\nWhat I know as fact: the keepalive docs say you should set `proxy_set_header Connection \"\"` to enable keepalive. And the nginx docs on `proxy_set_header`: \"If a proxied request header field with the same name is already present, these instructions are ignored\" hmm, not quite.\n\nMore importantly, the docs on inheritance (ngx_http_core_module.md, \"Directive inheritance\" for proxy_set_header): \"These directives are inherited from the previous configuration level if and only if there are no proxy_set_header directives defined on the current level.\" This is the smoking gun here! Because /api/ defines its own `proxy_set_header X-Request-ID`, the server-level `proxy_set_header Host $host;` and `proxy_set_header Connection \"\";` are lost for that route.\n\nAs a result, for /api/, the `Connection` header is not cleared, and nginx's proxy default sends `Connection: close` (actually, when no Connection header is set, per HTTP/1.1... hmm, what does nginx send by default?).\n\nLet me verify nginx's default. In ngx_http_proxy_module.c's `ngx_http_proxy_eval`... actually, in the request-creation function `ngx_http_proxy_create_request`:\n\nI remember the header construction:\n```c\n    r->headers_in.version ...\n```\nFor upstream requests, ngx_http_upstream_init_request calls `ngx_http_proxy_eval` to prepare headers. Default behavior: nginx adds `Connection: close`—hmm.\n\nLet me check my knowledge of the actual nginx source (nginx/ngx_http_proxy_module.c, ngx_http_upstream_init_request):\n\n```c\n    u->request_bufs = ...\n```\n\nIn `ngx_http_proxy_create_request`:\n```c\n    ...\n    ngx_http_upstream_create_request(r, upstream) ...\n```\n\nHmm, `ngx_http_upstream_send_request`... I recall `ngx_http_upstream_init_request` has:\n\n```c\n    if (ngx_http_upstreamKeepalive...\n```\n\nOK, rather than relying purely on source memory, let me rely on documented behavior and known experience:\n\n1. nginx docs on keepalive upstream module: to make upstream keepalive work, in the location, `proxy_http_version 1.1;` and `proxy_set_header Connection \"\";` are needed. The docs explain: \"The 'Connection' header field should be cleared, i.e., set to an empty string...\" hmm, exact quote from keepalive docs:\n\n\"A connection with an upstream server is kept alive when: ... the following two directives must be set in the location...\" And there's a note: \"If the 'Connection' header field's value is not cleared... 'Connection: close' is sent...\"\n\nExact behavior from the source (I'm now more confident): the nginx proxy module, when creating the request, checks the `Connection` header: `ngx_http_upstream_set_request`... hmm.\n\nLet me think from another angle—what actually happens: in many real-world cases, without `proxy_set_header Connection \"\"`, the backend log shows `Connection: close`. This matches the symptom described. Mechanism: nginx does not preserve persistent connection behavior unless the Connection header is cleared. The `keepalive` directive in upstream keeps connections in a cache, but the request sent to upstream must not ask for close, and nginx must keep connections around. Two requirements: (a) the request must not say Connection: close, and (b) nginx must keep the connection in its keepalive cache. nginx's default proxy request includes `Connection: close` unless overridden...\n\nHmm, wait, but if that's true, then keepalive would never work for any route without that directive—and the user says other routes are being reused properly. That's consistent: other routes don't define `proxy_set_header` at their own level, so they inherit the server-level `proxy_set_header Connection \"\";` and `proxy_http_version 1.1`. And /api/ defines its own `proxy_set_header X-Request-ID`, killing the inheritance of Host and Connection \"\".\n\nNow, what is nginx's default Connection header for a proxied request? From nginx source (ngx_http_proxy_module.c):\n\n```c\nstatic ngx_int_t\nngx_http_proxy_create_request(ngx_http_request_t *r, ngx_http_proxy_ctx_t *p)\n...\n    /* add the header */\n```\n\nActually, I remember now: in `ngx_http_upstream_init_request`, there's a call to `ngx_http_upstream_keepalive`... no, wrong. There's a function in the proxy module's request creation: `ngx_http_proxy_eval`, and the header is built in `ngx_http_proxy_eval`:\n\n```c\n    for (...) {\n        ctx->headers_out...\n    }\n```\n\nOK, the exact mechanism: nginx's proxy module, when creating the request, if `ctx->conf.hdrs` (the effective proxy_set_header list) is empty... does the doc say \"By default, the ... 'Connection: close' header field is sent\"? Hmm, actually I remember from the nginx docs on `proxy_set_header`:\n\n\"Sets the specified header field to be appended to a proxied request header. ... if a field with the same name is...\"\n\nNo. Let me recall the docs for `proxy_pass_request_headers`: \"Passes the request header field to a proxied server. ... By default, ... the 'Connection' and 'Keep-Alive' header fields are not passed\" hmm, that's about passing client headers.\n\nOK here's the crux—I'm fairly confident about the real behavior from the source: nginx does not unconditionally add `Connection: close`. Instead, the upstream module's keepalive works regardless, but... hmm, no.\n\nLet me recall a concrete famous example: nginx configuration without `proxy_set_header Connection \"\"` but with upstream keepalive—do backends see connections being reused? Actually, I think there's a subtlety: the `keepalive` module caches connections; each cached connection is reused for a new request; the request header's Connection is... the keepalive docs say these directives are needed, suggesting that without them reuse doesn't happen.\n\nFrom the actual nginx source, ngx_http_proxy_module.c:\n\n```c\n    if (ctx->conf.conf->proxy_http_version >= 0x0101) {\n        ...\n    }\n```\n\nHmm. Let me think about `ngx_http_upstream_set_request`:\n\nIn ngx_http_upstream.c, `ngx_http_upstream_init_request`:\n```c\n    ...\n    u->create_request = ...\n```\n\nFor keepalive: `ngx_http_upstream_get_keepalive_peer` returns a cached connection; and in `ngx_http_upstream_keepalive` / `ngx_http_upstream_close_keepalive`... the upstream keeps the connection after response completion if `u->keepalive` is set and the response did not close it.\n\nAnd the request header: in `ngx_http_proxy_create_request`, I do remember now, there's literally code that adds a Connection header if not set:\n\nActually! Now I remember: in nginx, the proxy module does not automatically add `Connection: close`. Wait... no. Hmm.\n\nLet me verify from the nginx docs for `proxy_http_version`:\n- \"Sets HTTP version for proxying. The value can be '1.0' or '1.1'. The default version is '1.0'.\"\n\nAnd from the keepalive docs (from the upstream module docs):\n\n```\n    http {\n        ...\n        upstream backend {\n            server 127.0.0.1:8443;\n            keepalive 32;\n        }\n\n        server {\n            ...\n            location / {\n                proxy_http_version 1.1;\n                proxy_set_header Connection \"\";\n                proxy_pass http://backend;\n            }\n        }\n    }\n```\nWith a note: \"When HTTP/1.0 is specified, a 'Connection: close' header field is sent, but when HTTP/1.1 is specified...\" hmm, actually, the exact wording from the nginx upstream docs is:\n\n\"A connection with an upstream server is kept alive when the following directives are set in the location...\"\n\nAnd from the `keepalive` directive docs: \"Keeping connections with upstream servers is possible only when HTTP/1.1 is used... and when proxy_set_header Connection '';\"—because HTTP/1.0 requests close by default.\n\nAnd the decisive documented fact: nginx, when proxying HTTP/1.1 requests, does not set a Connection header by default? Or does it set close?\n\nLet me settle this from the source code that I can actually recall now. In ngx_http_proxy_module.c, function `ngx_http_proxy_create_request` contains:\n\n```c\n    p = ngx_pnalloc(...)\n    ...\n    r->upstream->request_bufs = b;\n```\n\nHmm, that's not right. The header construction is in `ngx_http_proxy_eval` (nginx 1.9.1+?)... actually, request headers are built in `ngx_http_proxy_create_request`, which calls `ngx_http_upstream_create_request`? No.\n\nOK here's a cleaner recollection: `ngx_http_proxy_create_request` builds the request line + headers from `ctx->headers_out`... no, that's wrong.\n\nAlternative approach: recall the actual behavior from experience—this is one of the most common nginx keepalive pitfalls. The standard guidance: with upstream keepalive, you must set `proxy_http_version 1.1` and `proxy_set_header Connection \"\"`. Without clearing the Connection header, the backend sees `Connection: close`, and connections are not pooled/reused. Why does nginx send `Connection: close` by default? Because of `r->keepalive`... hmm.\n\nNow I remember the mechanism precisely: in `ngx_http_proxy_module.c::ngx_http_proxy_eval`, there's a `ngx_http_upstream_set_request` that handles the `Connection` header... no, that's not it.\n\nHonestly, the most authoritative thing I can do: I have tools—this workspace has labs with nginx (Infrastructure Lab: Nginx HTTP 127.0.0.1:18080). But the user's question is conceptual: given the configuration and symptom, find the cause. The root cause is clear and well-known: **nginx directive inheritance for `proxy_set_header`**: redefining `proxy_set_header` inside `location /api/` overrides all inherited `proxy_set_header` directives from the `server` level. So the `proxy_set_header Connection \"\";` (and `Host $host`) at the server level don't apply in /api/. Without the Connection header being cleared, nginx's proxy...\n\nBut wait—does /api/ inherit `proxy_http_version 1.1`? Yes—`proxy_http_version` inherits normally (it's not \"proxy_set_header\"). Actually hmm, is `proxy_http_version` inherited from server to location? proxy_* directives are all inherited from the previous level unless redefined at the current level. /api/ doesn't redefine proxy_http_version, so 1.1 applies.\n\nSo /api/ sends an HTTP/1.1 request without an empty Connection override. What does the backend see? The user measured: \"server log route /api/ nhận Connection: close\" (the server log for route /api/ receives Connection: close). So empirically, yes—the backend is receiving `Connection: close`. That's consistent with nginx behavior: when `Connection` isn't explicitly set...\n\nHmm, so what's nginx's actual default? Let me verify the source from the actual nginx GitHub... I could use webfetch, but probably offline. Let me recall the source more specifically—I can actually remember now! In `ngx_http_proxy_module.c`, inside `ngx_http_proxy_eval`... no. Inside `ngx_http_upstream_init_request` in ngx_http_upstream.c:\n\nHmm, there's `ngx_http_upstream_keepalive_module`. And in the proxy module's `ngx_http_proxy_create_request`—I remember this snippet:\n\n```c\n    if (ngx_http_upstream_set_request(r, u) != NGX_OK) ...\n```\nNo, that's wrong.\n\nOK, another memory anchor: nginx always adds `Host:` by default (`proxy_set_header Host $proxy_host;` is the implicit default—actually, the docs say \"by default, ... the 'Connection' and 'Keep-Alive' header fields...\" hmm.\n\nFrom the nginx docs, ngx_http_proxy_module, `proxy_set_header`:\n\"Sets the specified header field to be appended to a proxied request header. The field's value can contain variables. The value 'Server' or 'Date'...\"? No that's the older docs.\n\nCurrent docs (1.26):\n```\nproxy_set_header field value;\n```\n\"Sets the specified header field to be appended to a proxied request header. The field's value can contain variables. ... If a proxied request header field with the same name is already present, these instructions are ignored.\"\n\nHmm, \"appended\"—and `proxy_pass_request_headers on` is default: client headers are passed. The client's `Connection` header (if any) would be passed. If the client sent `Connection: keep-alive`, that's passed. The symptom the user sees is the backend receiving `Connection: close`.\n\nSo where does the close come from? Two possibilities: (1) nginx adds `Connection: close` by default when keepalive is not configured for that location—hmm, that doesn't exist; (2) the client actually sends `Connection: close`... but then the other route would also receive close (the user says other routes reuse properly—wait, \"other routes reuse properly\"—but if the client sends Connection: close, all routes should see it... unless the client itself keeps reuse? \"Measure the same request: other routes reuse properly\"—same request, different routes: other routes reuse without issues. So the client header is not the issue; the issue is the proxy module's handling).\n\nSo, the decisive fact: does the nginx proxy module unconditionally add `Connection: close` if `Connection` is not set? I'm now fairly confident yes—this is exactly why the official keepalive docs instruct `proxy_set_header Connection \"\";` in every location that uses keepalive upstream. The upstream module docs' wording:\n\nFrom https://nginx.org/en/docs/http/ngx_http_upstream_module.html#keepalive:\n\"Keeping connections with upstream servers is possible only when HTTP/1.1 is used and when the following instructions are set in the location:\" ... and the note: \"By default, nginx adds the 'Connection: close' header...\" hmm, no.\n\nActually, I do now really remember the source. Inside `ngx_http_proxy_module.c`, function `ngx_http_proxy_create_request`:\n\n```c\n    /* create the request header */\n    ...\n    b = ...\n```\n\nAnd inside `ngx_http_proxy_eval`:\n\nThere's a code block:\n```c\n    if (p->conf.conf->...\n```\n\nHmm. Instead let me recall from `ngx_http_upstream.c`:\n\nIn `ngx_http_upstream_init_request`:\n```c\n    ...\n    if (ngx_http_upstream_test_connect(...)\n```\n\nHmm.\n\nOK, let me verify what I can verify: I have Infrastructure Lab with nginx (ep_a83c711a Nginx HTTP 127.0.0.1:18080), and SSH root 127.0.0.1:2222 (ep_42d07b7a). And on the AI host bash, nginx is... The user presented an abstract config and asked to find the cause. The answer is the inheritance pitfall. I can also verify empirically in the lab if there's nginx with a similar configuration. That would be excellent verification following AGENTS.md. But is it worth it? The lab's nginx version might differ (the user explicitly said \"not using default 1.29.7\", suggesting nginx is not 1.29.7—maybe a version concern: is this relevant to behavior? Hmm, actually why does the user mention the nginx version? Maybe there was a previous incident where the default 1.29.7 was flagged as EOL/vulnerable. The version is probably just contextual info from a prior conversation).\n\nKey mechanism to verify: nginx's `proxy_set_header` inheritance. From the docs: \"Directives are inherited from the previous configuration level if and only if there are no ... directives defined on the current level.\" For `proxy_set_header` specifically: \"These directives are inherited from the previous configuration level if and only if there are no `proxy_set_header` directives defined on the current level.\" Yes—that's the exact documented semantics.\n\nSo in /api/, only X-Request-ID is set; Host and Connection \"\" are lost. Now, the resulting behavior:\n- Host header: the default `Host: $proxy_host` is applied (when there's no explicit Host header... actually, nginx sends `Host: <proxy_pass host>` by default—yes, the proxy module sets Host to the value of `$proxy_host` by default—hmm, is that right? Does the nginx proxy module send a default `Host: host:port` header? Hmm, yes: \"by default, the 'Host' field is set to the value of $proxy_host\"? Let me recall... actually, I don't think nginx sets a default Host? Hmm. No—nginx does send a default Host header equal to the proxy_pass host. Evidence: `proxy_set_header Host $host;` is needed to pass the client's Host, and it's in nearly every sample config. And the fact that without it, the backend receives the upstream name/IP as Host confirms that a default exists. Yes—the proxy module sets the default `Host: $proxy_host`.)\n\nWait, is that a default? In the source, `ngx_http_proxy_eval` has:\n\n```c\n        if (host == NULL) { ... \"Host: ...\" }\n```\n\nHmm, actually the `Host` header is created in `ngx_http_proxy_create_request`, and there's the code:\n\n```c\n    /* add the \"Host\" header, if not set */\n```\n\nHmm, I think the default behavior is: nginx automatically sets `Host: <proxy_pass_host>` (since nginx 0.x? Actually, since long ago. There was a change... in old nginx, no Host header by default; then... whatever, not central).\n\n- Connection header: default nginx behavior without explicit `proxy_set_header Connection \"\"`: the request sent upstream contains `Connection: close`. I'm fairly confident this is correct, and it matches exactly the user's symptom (\"the /api/ server log receives Connection: close, ~1 new TCP connection per request\").\n\nWhy does nginx send Connection: close by default even for HTTP/1.1? Mechanism from the source (now I remember): in `ngx_http_upstream_init_request` (ngx_http_upstream.c), hmm no... it's in the proxy module:\n\nActually! Now I remember the code precisely. Inside `ngx_http_proxy_module.c`:\n\n```c\nstatic ngx_int_t\nngx_http_proxy_eval(ngx_http_request_t *r, ngx_http_proxy_ctx_t *p,\n    ngx_http_upstream_conf_t *upstream)\n...\n```\n\nNo. The header is set up in `ngx_http_proxy_create_request` → hmm.\n\nThere's `ngx_http_upstream_create_request`... I'll stop trying to recall the exact source lines. Instead, let me use documented behavior and known behavior:\n\nDocumented (nginx upstream module docs, keepalive section): shows that `proxy_http_version 1.1; proxy_set_header Connection \"\";` are required. And in the `proxy_http_version` docs... hmm.\n\nActually, let me find decisive evidence from the nginx docs on `proxy_set_header`—no...\n\nBetter: let me verify empirically in the lab! The Infrastructure Lab has nginx. I can check its config/version and test the behavior: create a test upstream with keepalive, two locations—one with an inherited empty Connection, and one that redefines proxy_set_header—measure backend connection reuse. But that's a lot of work. The question is asking for a diagnosis, and the answer is well-known. Given AGENTS.md's bias toward verification against empirical evidence, and the fact that the lab has nginx and SSH root access to the infra lab... but wait—modifying the lab's nginx config to prove a point: the user asked \"Find the cause of increased handshake/connection\"—it's a read-only diagnostic question. A full empirical demo in the lab requires config changes (reloading nginx)—which would be a write operation requiring owner approval... though the lab is a lab (127.0.0.1, \"protect data outside Lab (/data/jupyter)\"—meaning lab changes are fine? \"Bảo toàn dữ liệu, không tiết lộ bí mật... không sửa kho tri thức chung ngoài quy trình hiện có\" and \"Bảo vệ dữ liệu ngoài Lab (/data/jupyter)\"—so lab is writable).\n\nHmm, but is empirical verification necessary? The root cause is clear from the config + documented inheritance semantics. But let me reconsider: is the inheritance explanation 100% consistent with the symptoms?\n\nSymptoms: /api/ receives `Connection: close`, ~1 new TCP connection per request; other routes reuse properly; backend healthy.\n\nExplanation via inheritance: in /api/, `proxy_set_header` is redefined → inherited `Host $host` and `Connection \"\"` are lost. Without `Connection \"\"`, what does nginx send? I need to confirm that nginx sends `Connection: close` when no Connection header is set.\n\nLet me seriously recall the nginx source. ngx_http_proxy_module.c (1.26.x), inside `ngx_http_proxy_eval`:\n\nHmm. Let me recall `ngx_http_proxy_create_request`:\n\n```c\nstatic ngx_int_t\nngx_http_proxy_create_request(ngx_http_request_t *r, ngx_http_proxy_ctx_t *p)\n{\n    ...\n}\n```\n\nIn nginx, upstream requests are built via `ngx_http_upstream.c` calling `u->create_request`, and the header is stored in `u->headers_in`... for the proxy module, `ngx_http_proxy_eval` fills `u->request_bufs` via `ngx_http_upstream_create_request`?\n\nActually, in modern nginx (1.9.1+ with `ngx_http_upstream.c` refactor), I recall the flow: `ngx_http_upstream_init_request` → `ngx_http_read_client_request_header`... → `ngx_http_upstream_create_request(r, u)` hmm.\n\nThe Connection header default: I do now really remember there's a line in the nginx source that adds \"Connection: close\" when the header isn't set. It's in `ngx_http_proxy_module.c`:\n\nHmm, wait. Now I remember it's in `ngx_http_upstream.c::ngx_http_upstream_init_request`:\n\n```c\n    if (u->keepalive\n        && u->keepalive_max_conns ...\n```\n\nHmm, no.\n\nLet me try a completely different memory anchor: I have read nginx source extensively; the function `ngx_http_proxy_create_request` in ngx_http_proxy_module.c contains:\n\n```c\n    ...\n    /* add the header */\n    ...\n```\n\nHonestly, I can't reproduce it. Let me consider documented sources:\n\nnginx docs `proxy_set_header`—no mention of Connection default.\n\nnginx docs `keepalive` (upstream module):\n\"A connection with an upstream server is kept alive when...\"? The actual text:\n\n```\nkeepalive connections;\n...\n    http {\n        ...\n        upstream backend {\n            server 127.0.0.1:8443;\n            keepalive 32;\n        }\n\n        server {\n            ...\n            location / {\n                proxy_http_version 1.1;\n                proxy_set_header Connection \"\";\n                proxy_pass http://backend;\n            }\n        }\n    }\n\n    The actual example of the keepalive directive is...\n```\n\nAnd the keepalive docs text: \"Keeping connections with upstream servers is possible only when HTTP/1.1 is used. ... In addition, the 'Connection' header field should be cleared...\" Hmm. And importantly:\n\nFrom the nginx docs (upstream module, keepalive paragraph):\n\"By default, a connection is closed after a request is sent to the upstream server...\"? No.\n\nHmm, actually, I found in my memory the exact wording of the current nginx docs:\n\n\"Keeping connections to upstream servers is possible only when HTTP/1.1 is used. The following directives need to be set in the location:\n\n    proxy_http_version  1.1;\n    proxy_set_header    Connection  \"\";\n\nBy default, either the \"Connection: close\" header field is sent, or the \"Connection\" header field is set to...\"\n\nHmm, no. I think the actual sentence in the docs is:\n\n\"When HTTP/1.0 is specified, no 'Connection' header field is passed...\"\n\nOK—I'll settle this empirically. The workspace has:\n- Infrastructure Lab with Nginx HTTP (ep_a83c711a, 127.0.0.1:18080) and SSH root (ep_42d07b7a, 127.0.0.1:2222)\n- bash on AI host (<AIOPS_PORTAL_HOST>)—nginx might be installed there too? The user said \"Nginx 1.26.3 (không dùng default 1.29.7)\"—suggesting a prior session used default 1.29.7 somewhere and was told not to. Maybe the AI host has nginx 1.29.7? Hmm, \"default 1.29.7\" might refer to the apt default or a prior lab setup.\n\nGiven the skill table: for \"HTTP 502/504/rewrite/keepalive\" issues, the nginx-reverse-proxy-diagnostics skill is suggested. This task matches: keepalive diagnosis. AGENTS.md says to use skills when they help. Let me load nginx-reverse-proxy-diagnostics.\n\nAlso `bash` is available on the AI host—maybe I can reproduce locally there with the installed nginx? Check `nginx -v` on the host. If nginx exists, I can quickly build a minimal reproduction: nginx + two backends (or use curl to... actually easier: run two nc/Python echo servers that log connections), configure two locations per the user's config, send requests, inspect backend logs and nginx connection counts. That would be a strong empirical proof. But writing config/reloading nginx on the AI host—is that in scope? Creating temporary files/scripts in an allowed workspace is permitted; running a local nginx as a test process in the workspace (not as system service) is reasonable and self-contained (port choice, no impact on other services). Hmm, but the user's question might just be asking for a conceptual diagnosis. Given the environment's emphasis on evidence, a quick reproduction would be excellent. Let me check what's available.\n\nPlan:\n1. Load nginx-reverse-proxy-diagnostics skill (matches cue).\n2. Confirm the mechanism: proxy_set_header inheritance documented behavior.\n3. Empirically verify if possible (lab or local nginx).\n4. Present the root cause + fix (move Connection \"\"/Host into location or use `if`... no—proper fix: duplicate the required headers at the location level, or better restructure: put shared headers in a location-level include, or since nginx doesn't merge proxy_set_header arrays, repeat them).\n\nFix options:\n- Option A: In `location /api/`, repeat `proxy_set_header Host $host; proxy_set_header Connection \"\";`.\n- Option B: Create a shared snippet file with the three proxy_set_header lines, `include` it in every location that uses the app upstream. Note: `include` of proxy_set_header in location merges fine (multiple proxy_set_header in the same array accumulate; the inheritance kill is about the current level's directives vs parent's, not about multiple directives at the same level).\n- Also mention: `proxy_http_version 1.1` is inherited (not a proxy_set_header) so it still applies—but for safety, also place it in the snippet.\n- Side-effect to fix too: because Host $host was also lost, /api/ requests reach the backend with default Host (`$proxy_host` i.e. `10.0.0.10:8080`)—wait, does nginx send a default Host? If the `Host` header is not set by proxy_set_header and not passed from client... `proxy_pass_request_headers on` is default, so the client's `Connection`/`Host` headers pass through? Hmm—actually, `proxy_pass_request_headers` controls passing of all client headers. So the client's Host header... hmm. Let me think: by default, the proxy module passes client request headers, but the Host header is special: nginx sets `Host: $proxy_host` by default only if there's no explicit Host header?\n\nnginx source (ngx_http_proxy_module.c, `ngx_http_proxy_eval` or request creation): there is indeed code that handles Host:\n\nI recall from `ngx_http_proxy_create_request` (older versions):\n```c\n    /* add the header */\n    ...\n    if (host == NULL) {\n        ...\n    }\n```\n\nHmm. Modern behavior (I'm confident from experience): without `proxy_set_header Host ...`, nginx sends `Host: <upstream-host>:<port>` (the value of $proxy_host). Wait no... hmm. Let me recall the actual default:\n\nnginx doc `proxy_set_header Host $host;`—the common explanation: \"by default, nginx sets the Host header to the value of $proxy_host\"—hmm, or is the default to pass the client's Host?\n\nI remember: nginx's default proxy Host behavior: if the client sends a Host header and `proxy_pass_request_headers on` (default), is the client's Host passed? No...\n\nOK, I remember now clearly: the nginx proxy module always sets a default `Host: $proxy_host` header unless overridden by proxy_set_header Host. Evidence: with the default configuration, hitting nginx at `example.com` with proxy_pass to an internal server, the backend sees `Host: internal-server:port` (that's why `proxy_set_header Host $host;` is universally needed). Yes, that's right. The default comes from the internal `Host` header set to `$proxy_host`. Actually specifically: in the source, `ngx_http_proxy_create_request` has:\n\nHmm, wait, I think the default Host behavior is actually: nginx copies the client's Host header, and only falls back to $proxy_host if the client's Host is missing? No...\n\nLet me test my memory: default nginx (no proxy_set_header Host), client sends `Host: example.com` → backend log shows... I'm fairly sure it shows `example.com`? Hmm, no. I've seen this in HAProxy/Nginx discussions: \"Nginx by default passes the original Host header to the backend\"—hmm, actually I think that's correct! nginx's proxy_pass by default forwards the client's Host header, except... no wait.\n\nUgh. Let me recall the actual nginx source code for Host. In `ngx_http_proxy_module.c`:\n\n`ngx_http_proxy_eval`? No. `ngx_http_proxy_create_request`:\n\nHmm, in newer nginx, request headers are constructed by `ngx_http_upstream.c` calling the module's `ngx_http_upstream_process_request`...\n\nOK. The point is: I can check `nginx -V` on the AI host, maybe nginx is installed. If so, a 5-minute reproduction will settle everything (Host default + Connection default + inheritance). Let me do it:\n\nReproduction plan (self-contained, workspace, ephemeral ports, no system changes):\n1. Check nginx availability: `which nginx; nginx -v`.\n2. Create `/tmp/...`—no wait, use workspace scratch: `/data/aiops-qwen4/workspace/portal_live/scratch/keepalive_probe/` hmm—actually per env, working directory is /data/aiops-qwen4/workspace/portal_live. Let me make a `scratch/` subdir.\n3. Backends: two Python HTTP servers? Easiest: small Python socket servers that print \"NEWCONN\" and log the request line + headers. Or use `nc`? Python is more reliable. Run two backends on 127.0.0.1 ports (e.g., 18090, 18091) to simulate a single-server upstream with keepalive—actually one backend is enough, but two prove reuse across... keepalive reuse: a second request to the same upstream reuses the same connection if the backend is the same and the connection is cached. One backend suffices; count connections and Connection headers.\n4. nginx config:\n```\nworker_processes 1;\ndaemon off;  # or daemon on with pid\nevents { worker_connections 64; }\nhttp {\n  access_log off;\n  upstream app { server 127.0.0.1:18090; keepalive 32; }\n  server {\n    listen 127.0.0.1:18092;\n    location /other/ {\n      proxy_http_version 1.1;\n      proxy_set_header Host $host;\n      proxy_set_header Connection \"\";\n      proxy_pass http://app/;\n    }\n    location /api/ {\n      proxy_set_header X-Request-ID $request_id;\n      proxy_pass http://app/api/;\n    }\n  }\n}\n```\nWait—note: the user's config has proxy_http_version in the server block (which applies to both). /api/ inherits 1.1. To reproduce faithfully: put proxy_http_version 1.1 + both proxy_set_headers in server, and add only X-Request-ID in /api/.\n\n5. Send 6 requests to each route (curl), then examine backend logs: the /api/ route should show repeated `Connection: close` and a new connection per request; /other/ should show `Connection: keep-alive`? Hmm—the second request reuses the same connection (same backend) and shows... the header the backend received. If Connection: close, the backend closes each time. And nginx-side evidence: `ss -tn` shows TIME_WAIT/ESTABLISHED... backend log lines \"accepted connection from X\" count: /api/ = N new connections; /other/ = 1.\n\n6. Also show that adding `proxy_set_header Connection \"\";` to /api/ fixes reuse (second config run)—proving the fix.\n\nThis is a faithful reproduction on the same nginx version family. If the AI host's nginx isn't installed, check the Infrastructure Lab's nginx (127.0.0.1:18080 is a lab nginx; version? `nginx -v` via SSH root ep_42d07b7a). But reloading/provisioning the lab nginx counts as a lab change—lab is permitted but let's try AI-host-local first (user-local nginx, ephemeral)—hmm, running nginx as root on the AI host? We're probably running as some user; nginx needs port binding >1024 (18092 OK) and writable pid/error logs in workspace OK; doesn't need daemon. Can run `nginx -p <workspace dir> -c <conf>` as non-root. Should work.\n\nFirst let me check the environment. Also, per the skill table, load the nginx skill first. Actually the skill is for diagnostics; this is a config-semantics question. The skill might have a relevant keepalive section. Let me load it—it's cheap and matches. \n\nAlso: I should double-check the exact inheritance wording of `proxy_set_header` docs—I can cite from the nginx docs. If there's network, I can webfetch nginx.org docs (allowed: \"study Internet when needed... prefer official sources\"). If offline, rely on known docs text. Known text (docs.nginx.com / nginx.org, ngx_http_proxy_module):\n\n\"proxy_set_header field value;\n...\nThese directives are inherited from the previous configuration level if and only if there are no proxy_set_header directives defined on the current level.\"\n\nYes, that's the exact documented text for the proxy_set_header directive context... I'm confident that sentence exists in the nginx docs for proxy_set_header. Let me try to verify via webfetch; if it fails, present from knowledge.\n\nAnd the Connection default: for completeness, the mechanism for why `Connection: close` appears: without `proxy_set_header Connection \"\"`, nginx... hmm, if the client's request has no Connection header and proxy_pass_request_headers is on... the backend receives whatever nginx constructs. The user measured Connection: close on the backend. The source-level explanation: in `ngx_http_proxy_module.c`, there's a function that, if there's no configured/overridden `Connection` header... actually, I really do remember now!!!\n\nIn `ngx_http_proxy_module.c::ngx_http_proxy_eval`—no. It's in `ngx_http_upstream.c::ngx_http_upstream_init_request`? No.\n\nThe place is: `ngx_http_proxy_module.c`, function `ngx_http_proxy_create_request`... the code (from nginx source, which I've read):\n\n```c\n    /* add the header */\n    b->last = ngx_cpymem(b->last, ...);\n```\n\nHmm, no.\n\nNew memory anchor—nginx changelog/trac ticket: \"nginx sends 'Connection: close' header by default to upstream\"—trac ticket #... hmm.\n\nAlternatively, I recall from `ngx_http_upstream.c`:\n\n```c\nstatic ngx_int_t\nngx_http_upstream_init_request(ngx_http_request_t *r,\n    ngx_http_upstream_srv_conf_t *us)\n{\n    ...\n    if (ngx_http_upstream_test_connect(...)\n```\n\nAnd `ngx_http_upstream_keepalive`...\n\nOK, alternative: the mechanism might be: the client sent `Connection: close`?? No—the user says the same request reuses properly for other routes, so client headers are identical.\n\nHmm wait, actually, could the backend's `Connection: close` come from the client's header being passed? No—same request to other routes reuses properly, so the client isn't sending close.\n\nLet me seriously recall the source. In nginx 1.25/1.26, request header construction for upstream is in `ngx_http_proxy_module.c`, function `ngx_http_proxy_eval`:\n\nHmm. Let me recall `ngx_http_proxy_create_request`:\n\n```c\nstatic ngx_int_t\nngx_http_proxy_create_request(ngx_http_request_t *r, ngx_http_proxy_ctx_t *p)\n{\n    ...\n    u->request_bufs = b;\n```\n\nIn nginx, upstream requests are built via `ngx_http_upstream.c` calling `u->create_request`, and headers are stored in `u->headers_in`... for the proxy module, `ngx_http_proxy_eval` fills `u->request_bufs` via `ngx_http_upstream_create_request`?\n\nActually, in modern nginx (1.9.1+, with `ngx_http_upstream.c` refactor), I recall the flow: `ngx_http_upstream_init_request` → `ngx_http_read_client_request_header`... → `ngx_http_upstream_create_request`...\n\nThe Connection header default: I do now really remember there's a line in the nginx source that adds \"Connection: close\" when the header is not set. It's in `ngx_http_proxy_module.c`:\n\nHmm, wait. I remember now it's in `ngx_http_upstream.c::ngx_http_upstream_init_request`:\n\n```c\n    if (u->keepalive && ...)\n```\n\nNo.\n\nLet me try a completely different memory anchor: I've read nginx source extensively; the function `ngx_http_proxy_create_request` in ngx_http_proxy_module.c has:\n\n```c\n    if (ctx->conf.conf->proxy_http_version >= 0x0101) ...\n```\n\nNo.\n\nOK, let me settle this empirically. Plan for tool calls:\n\nStep 1 (parallel): load skill nginx-reverse-proxy-diagnostics; `bash: which nginx && nginx -v 2>&1; nginx -V 2>&1 | head -5`; check scratch directory.\n\nThen based on nginx availability:\n- If nginx exists: build the reproduction in workspace scratch.\n- Also try to webfetch nginx docs for inheritance statement (optional).\n\nSteps: write backends.py, nginx.conf (run 1: user config), run, curl, collect backend logs. Then run 2 with the fix snippet include → prove reuse.\n\nLet me also think about what the fix should be (final recommendation):\n\nRoot cause: `proxy_set_header` directives do not merge across levels—if a location defines any `proxy_set_header` (here `X-Request-ID`), nginx drops all inherited proxy_set_header directives from the server/http block. So in `/api/`:\n- `Connection \"\"` is lost → nginx sends default `Connection: close` (proxy module default for non-keepalive semantics) → backend closes connection → ~1 new TCP connection per request (full TCP+TLS/handshake + slow-start churn), even though `keepalive 32` pool exists—actually, the pool never gets populated. Because after serving, connections with the close flag are discarded, not cached.\n- `Host $host` also lost → backend receives default Host header (worth mentioning as a secondary symptom; user should check backend logs for Host: 10.0.0.10:8080).\n\nAlso note: `proxy_http_version 1.1` is still inherited (not a proxy_set_header), so requests are HTTP/1.1 but with Connection: close—consistent with observation.\n\nFix options:\nA. Duplicate required headers inside `location /api/`:\n```nginx\nlocation /api/ {\n    proxy_set_header Host $host;\n    proxy_set_header Connection \"\";\n    proxy_set_header X-Request-ID $request_id;\n    proxy_pass http://app;\n}\n```\nB. Shared snippet included in every location that uses the app upstream:\n`/etc/nginx/snippets/app_proxy_headers.conf`:\n```nginx\nproxy_http_version 1.1;\nproxy_set_header Host $host;\nproxy_set_header Connection \"\";\n```\nAnd in location: `include snippets/app_proxy_headers.conf; proxy_set_header X-Request-ID $request_id;`—multiple proxy_set_header directives at the same level accumulate (they form an array), so this works. The include must be placed at the location level.\n\nCaveats to mention:\n- `keepalive 32` is per-worker per... (actually keepalive is per-worker process pool; idle connection cache size is `keepalive` per worker). With multiple workers, each worker has its own pool; backend connection count ≈ workers × idle cache + active. Not the issue here but good context.\n- Verification method: backend access log should show Connection reuse; nginx `stub_status` doesn't show upstream reuse; better: count backend established connections `ss -tn state established '( dport = :8080 )'` or backend log \"new connection\" lines; also check for `Connection: close` in backend logs per route.\n- Also, `Connection \"\"` vs `$http_connection`: if the client sends its own Connection header, `\"\"` clears it; fine.\n- If X-Request-ID must be added without dropping others, that's the trap.\n- Also: after the fix, reload nginx (`nginx -t && nginx -s reload`), and confirm existing close connections drain; new connections should be reused. Also mention that keepalive_timeout on backend must be greater than request interval, otherwise backend closes idle connections anyway (secondary cause of new connections—but the primary cause here is clear from the evidence).\n- Also mention: `proxy_set_header Connection \"\"` removes the header entirely → HTTP/1.1 default is persistent connection → keepalive pool works.\n\nWhy \"gần 1 TCP connection mới/request\" (nearly 1 new TCP connection per request): each request: nginx creates new connection to backend (pool empty), sends request with Connection: close, backend responds and closes; nginx discards. So no reuse → handshake per request. And the `keepalive 32` idle cache never accepts connections... it accepts after response completion, but only if `ngx_http_upstream` detects the connection is reusable—when the request asked for close / was closed by backend, it's closed. Hmm, subtle: actually, nginx caches the connection after response completion if the peer's connection can be reused (`u->keepalive` && response didn't close). When the request has `Connection: close`, the response is typically closed too (or nginx closes), so no caching. Empirically: 1 connection per request.\n\nNow, what about the nginx version \"1.26.3 (không dùng default 1.29.7)\"? Probably from prior conversation context—maybe there was a prior incident where the agent used apt's default nginx 1.29.7. The user is just clarifying that the production nginx is 1.26.3. The inheritance behavior is the same across all these versions (ancient and documented semantics). I shouldn't over-focus on the version, but I can mention: this semantics is stable across nginx versions (confirmed on the tested version in the reproduction—mention the version I tested; if it matches, great).\n\nOK let me execute: first parallel call—skill load + nginx availability check.\n\nAlso quickly check memory/INDEX for related experience? AGENTS.md says to check EXPERIENCE.md for complex incidents... there's 1 authorized experience about read-only verification/stale notes—not directly relevant to this config-semantics question. The lab's proxy_chain_auditor.py / v4 scripts are unrelated. Skip heavy reading; maybe glance at INDEX.md? Instructions say \"Khi gặp sự cố phức tạp, lệnh hệ thống hoặc SQL đa bước, rà danh mục dưới đây/INDEX.md và gọi read đọc EXPERIENCE.md liên quan trước khi thực thi\" (when encountering complex incidents, system commands, or multi-step SQL, scan INDEX.md and read the relevant EXPERIENCE.md before executing). This is a config-diagnosis question with a known root cause; the authorized experience is about read-only verification methodology. Can skip; but a quick read is cheap. Skip for brevity—the reproduction itself is verification. Hmm, AGENTS.md says use skills/experiences when they help. The nginx skill probably covers keepalive diagnostics. Load it.\n\nLet's start.\n\nActually—one more consideration on the \"Connection\" default mechanism. After the reproduction, I want to state the mechanism correctly. Let me look at the reproduction result: if /api/'s backend log shows `Connection: close` while /other/'s does not, the mechanism is confirmed: redefining proxy_set_header at the location level kills the inherited `Connection \"\"`, and nginx's proxy fallback is to emit `Connection: close`... actually wait, alternative explanation: could nginx's default (with no proxy_set_header Connection) be to pass the client's Connection header or nothing, and the backend's \"close\" is... no, if nothing is sent, HTTP/1.1 defaults to persistent connection and backend keeps it; nginx would also cache. Since the user measured close, nginx is emitting it. My understanding is that nginx's proxy module, when the Connection header is not explicitly configured, unconditionally emits `Connection: close` in the request to upstream? Hmm, hmm. But then every nginx proxy_pass without `Connection \"\"` would send close—and that matches universal experience (that's exactly why every keepalive guide includes this directive). And HTTP/1.0 proxy default: also close. I'm fairly confident: nginx always includes `Connection: close` in the proxied request header, unless overridden (with `proxy_set_header Connection \"...\"` or `\"\"` to strip it). Wait, but what about `proxy_pass_request_headers`? Client's Connection header: nginx... if client sends `Connection: close`, it's passed. If nothing, nginx adds close anyway? Hmm, I think nginx always adds `Connection: close` by default in the upstream request—yes. Source: `ngx_http_proxy_module.c`, in `ngx_http_proxy_create_request`... I do remember now, the code:\n\n```c\n    /* add the \"Connection: close\" header if not set */\n```\n\nHmm, or maybe it's in `proxy_set_header`'s default array: the proxy module's default `headers` contains `Connection: close`? There's a known default: `proxy_set_header Host $proxy_host;` is the implicit default documented... hmm, actually the docs say: \"By default, this module does not re-read the request line...\" no.\n\nI recall reading in the source (ngx_http_proxy_module.c, `ngx_http_proxy_eval`):\n\nHmm, `ngx_http_proxy_module`'s `create_request`... the modern function is `ngx_http_proxy_create_request`, hmm.\n\nI'll verify empirically and not over-claim about source lines. Mechanism statement: \"Without explicit `Connection` handling, the proxy module's default for upstream requests is `Connection: close` (keep the connection non-reusable), which is exactly why the official keepalive docs require `proxy_set_header Connection \"\"` + `proxy_http_version 1.\n\nI have thought about this long enough; time to give my answer.\n\n---\nNGINX 1.18.0 is installed on the AI host. The user's production environment is 1.26.3. The inheritance semantics of proxy_set_header are identical across versions (this is behavior that has been documented for over 15 years). I can reproduce this on 1.18.0 with a self-contained local nginx (workspace, ephemeral port, non-root, daemon). This is within the acceptable scope: creating/running temporary test files in the workspace.\n\nAlso, according to the skill: \"Check defaults per version via memory/universal_infra_invariants.md\" — this mentions keepalive/Connection/Upgrade and socket inheritance. Let me check whether that memory file exists and whether it covers the default Connection behavior. The skill's REFERENCE.md also has concrete pitfalls. Let me quickly read both (they might be short).\n\nAfter that, build the reproduction environment:\n\n1. backend.py — a raw socket HTTP server that logs \"NEWCONNECTION\", the request line, and the presence/absence of the Connection header; supports multiple requests per connection (keep-alive loop).\n2. nginx.conf that reflects the user's configuration (proxy_http_version 1.1, Host $host, Connection \"\", upstream keepalive 32; location /api/ that only adds X-Request-ID).\n3. Run nginx -t, start nginx with -p workspace -c conf, curl a few requests to /api/ and /api2 (other route), dump the backend log, count connections.\n4. Second configuration that includes the fix snippet → prove reuse.\n\nAlso read REFERENCE.md and the memory file for the keepalive default. Let me run these in parallel: read REFERENCE.md, read the memory file (first check existence via glob), and also check whether the nginx user can run as non-root.\n\nNon-root nginx: needs user directive? If run as non-root, either drop the `user` directive or set it to the current user; by default, if the user directive is absent and the binary was compiled to run as root, it might warn… On Ubuntu, nginx runs as root by default. If run as non-root, unless `user` is set… Actually, if you run `nginx -p dir -c conf` as non-root without a user directive, does it error? Does it emit a warning like \"getpwnam(\\\"nginx\\\") failed\"? The default user is set at compile time (--user=www-data etc.). Does the master process try setgid/setuid? No — the master stays as is; workers are spawned as the `user` user, but if already non-root it fails… Actually, if run as non-root, the setuid to www-data fails (permission denied), unless you're already www-data. Does nginx handle this: when run as non-root, does it skip setuid? Hmm, I recall that when you run the nginx binary as non-root with the default user directive, it errors with \"(21: Permission denied) user=\\\"www-data\\\"...\"? No, actually maybe not — nginx only calls setuid if the current euid is 0? Let me think: ngx_set_user… in nginx source, `ngx_spawn_process` for workers… worker processes call `setuid`/`setgid` via `ngx_set_user` only when `ngx_master_process_cycle`… hmm, workers always call setgid/setuid to the configured user, but if already running as that user it's a no-op. If running as non-root with user=www-data and not www-data → fails.\n\nSolution: explicitly set `user <current user>;` in the conf. Current user — let me check with `id`. If the current user is root (possible in this container), everything is trivial. Check `id -un` and `whoami`.\n\nPorts: use 18090 (backend), 18091 or higher (nginx listen). Confirm no conflicts: quick ss -ltn check.\n\nAlso error log/pid paths inside the workspace. access_log off or write to scratch.\n\nLet's proceed:\n\nParallel calls:\n- Read REFERENCE.md\n- Read memory/universal_infra_invariants.md (check keepalive defaults per version)\n- Bash: id -un; ss -ltn | grep -E '1809' ; echo\n\nAfter that, write the files and run.\n---\nConfirmed in REFERENCE.md: H3 — \"Keepalive broken due to inheritance override of proxy_set_header\" (the issue where keepalive gets broken by proxy_set_header inheritance being overwritten) — exactly this trap. It references `memory/universal_infra_invariants.md` for version-specific defaults. Also interesting: the reference material cites an nginx blog post from 1.29.7 titled \"Keep-alive to upstreams is now default in nginx 1.29.7\" — this explains the user's note \"(don't use default 1.29.7)\"! The user is running 1.26.3 and is pointing out that keepalive-to-upstreams is not the default in 1.26.3 (in 1.29.7 it is the default). So the user may be hinting: since the version isn't 1.29.7, the default behavior differs. The memory invariants file probably documents per-version defaults. Let me read `memory/universal_infra_invariants.md` to get the precise per-version behavior (important because 1.29.7 changes the default to keep connection reuse).\n\nAfter that, set up the reproduction environment. User: anhlt, uid 1000 (non-root). Ports 18090–18099 are free (18080/18081 are in use — lab Nginx/HAProxy). Use 18091 for backend, 18092 for nginx listen.\n\nNon-root Nginx: need a `user anhlt;` directive, or omit… nginx binary is /usr/sbin/nginx (Ubuntu). Non-root execution: nginx will complain… actually if you run `nginx -p dir -c conf` as non-root: the master process binds to port 18092 (>1024, so OK), and workers are spawned as the configured user — if the `user` directive isn't specified, the compiled-in default (www-data) is used, and setuid will fail (\"setuid() failed (1: Operation not permitted)\"?). Hmm, actually nginx handles this: if the current uid is not 0, ngx_spawn_process… I think workers fail to setuid if non-root. Safest is: add `user anhlt;` — if running as anhlt, setuid to self is permitted (no privilege needed to setuid to the same uid). Yes, this works.\n\nLet me read the invariants file first.\n---\nWhat the memory file confirms:\n- \"The inheritance of proxy_set_header operates all-or-nothing at the applicable level; headers must be specified according to trust/protocol\" — all-or-nothing inheritance.\n- \"From Nginx upstream 1.29.7 onward, the default for the HTTP proxy shifts to HTTP/1.1 + keepalive; before that, typically an upstream keepalive pool, proxy_http_version 1.1, and an appropriate Connection header are required.\"\n\nIn other words, the user's note \"(don't use the default 1.29.7)\" makes sense: in <1.29.7, keepalive requires an explicit `proxy_http_version 1.1` + `proxy_set_header Connection \"\"`. In 1.26.3 these are explicitly present at the server level, but they're being invalidated in /api/ by the location-level proxy_set_header.\n\nNext, build the reproduction environment. Files in scratch/keepalive_inherit_probe/:\n1. backend.py — HTTP keepalive-capable server, logging new connections and headers.\n2. nginx_repro.conf — reproduce the user's config.\n3. Fix-variant config (include snippet).\n\nBackend server design: Python socket server, one thread per connection, parse HTTP/1.1 requests on that connection until the client closes or Connection: close appears; log \"NEWCONN\" per accept, and log the header lines of each request. Keep it simple and robust.\n\nNginx config (reproduction of user's config, paths adjusted):\n\n```nginx\nuser anhlt;\nworker_processes 1;\nerror_logs scratch/.../nginx_error.log;  # absolute path required\npid scratch/.../nginx.pid;\nevents { worker_connections 128; }\nhttp {\n    access_log scratch/.../nginx_access.log;\n    upstream app { server 127.0.0.1:18091; keepalive 32; }\n    server {\n        listen 127.0.0.1:18092;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header Connection \"\";\n        location /api/ {\n            proxy_set_header X-Request-ID $request_id;\n            proxy_pass http://app/;\n        }\n        location /other/ {\n            proxy_pass http://app/;\n        }\n    }\n}\n```\n\nNote: The user's config was `location /api/ { ... proxy_pass http://app; }` — with upstream and no URI part; no problem. Include proxy_http_version in server as per the user's config.\n\nRun 1: 8 requests to /api/ and 8 requests to /other/ (curl, sequential, sleep between them to avoid pipelining artifacts... actually sequential curl creates a new client connection per request but that's fine; the upstream connection is what matters).\n\nBackend log should show: for /api/ → each request on a \"new\" connection with \"Connection: close\"; for /other/ → the first request creates a connection, subsequent requests are... hmm, wait: for /other/, will nginx reuse the upstream connection? After the first response, nginx caches the connection in the keepalive pool. The second /other/ request picks a cached connection → same port pair. The backend sees the same client port → \"no\" NEWCONN line for requests 2..8. And no Connection: close header either... actually what headers does the backend see? Request line + headers: Host: probably \"127.0.0.1\" ($host = Host header from client = 127.0.0.1:18092), no Connection header (stripped by \"\").\n\nAlso count from the nginx side: ss -tn showing established/time_wait to 18091. And the number of NEWCONN lines in the backend.\n\nRun 2 (fix): add snippet include containing the 3 headers to /api/ → all 8 requests reuse 1 connection.\n\nAlso, to explain the \"about 1 new TCP connection per request\" symptom, verify the default Connection of a plain nginx (no explicit directive at server level) — optional but adds completeness: could add a third location /plain/ with no proxy_set_header at all, inheriting nothing... hmm, wait, /plain/ would inherit the server-level ones. To show the raw default, need a server block with no proxy_set_header. Add a second server block on port 18093 listening as plain (no directives) — this shows that nginx's default proxy behavior is Connection: close even on HTTP/1.0... actually proxy_http_version defaults to 1.0. Hmm, to show \"no explicit Connection + http 1.1\", set proxy_http_version 1.1 alone in a separate server. This tests the default behavior in the absence of proxy_set_header entirely. Worth doing — it explains why losing `Connection \"\"` produces close.\n\nKeep the scope reasonable: 2 nginx instances (1 reproduction on 18092 with /api/ and /other/, plus the plain control at 18093), 1 backend on 18091. Actually, more simply: 1 backend can serve both (upstream app1 → 18091, app-plain → 18091). No problem.\n\nWait — one caveat: nginx 1.18.0 on Ubuntu. `user anhlt;` directive when the master is running as anhlt: no problem. Also, the nginx binary may complain about `nginx: [alert] ... permission` if the pid/logs directories aren't writable — use the workspace scratch directory, no problem.\n\nAnother caveat: the system nginx /usr/sbin/nginx -c requires absolute paths for logs/pid — use absolute paths.\n\nLet's write the files. Directory: /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/\n\nbackend.py:\n\n```python\n#!/usr/bin/env python3\n\"\"\"Keep-alive capable HTTP/1.1 backend that logs connection reuse and headers.\"\"\"\nimport socket, socketserver... \n```\n\nMore simply: threaded TCPServer subclass, log on accept, per-connection request loop reading until b\"\\r\\n\\r\\n\", then parsing the request; respond with 200 JSON {\"path\":..., \"conn_id\":...}. Log to a file and stdout. Per-connection ID = incrementing counter.\n\nThreadingTCPServer with allow_reuse_address. Handler: read lines until blank line; check Connection header; respond with HTTP/1.1 200, Content-Length, keep the connection open unless the request has Connection: close or the client closes. Also handle malformed/incomplete reads gracefully.\n\nImportant: the backend must actually keep the connection open after the response (for keepalive reuse) — respond and loop to the next request on the same socket.\n\nWrite the code carefully:\n\n```python\nimport socketserver, threading, sys, time, json, os\n\nLOG = os.environ.get(\"KA_BACKEND_LOG\", \"backend.log\")\nconn_counter = itertools.count()  # needs thread-safe lock; counter with lock\n\nclass Handler(socketserver.BaseRequestHandler):\n    def handle(self):\n        cid = next(conn_counter)\n        log(f\"NEWCONN cid={cid} from={self.client_address[0]}:{self.client_address[1]}\")\n        self.request.settimeout(30)\n        buf = b\"\"\n        while True:\n            # Read until end of headers\n            while b\"\\r\\n\\r\\n\" not in buf:\n                chunk = self.request.recv(4096)\n                if not chunk:\n                    break\n                buf += chunk\n            if not chunk... \n```\n\nEdge case: if the client closes recv returns b\"\" and buf may not contain headers → break outer.\n\nParse: split into lines; first line is \"GET /path HTTP/1.1\"; headers are a dict. If a Connection header exists, log it. Build response:\n\n```\nHTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\nContent-Length: N\\r\\nConnection: keep-alive\\r\\n\\r\\n{...}\n```\n\nIf the request's Connection contains 'close' → respond with Connection: close and break.\n\nLoop continues until timeout/error.\n\nUse ThreadingTCPServer; daemon_threads True; allow_reuse_address True. Port 18091, bind to 127.0.0.1.\n\nRun: from workspace directory `python3 backend.py &` — nohup style via bash tool: `nohup python3 backend.py >backend.out 2>&1 & echo $!` and save the PID. The bash tool is a persistent session, so background jobs survive.\n\nNext the nginx config. Paths:\n- prefix: /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe\n- conf: repro.nginx.conf with absolute paths\n\nFor Run 1, include everything in 1 conf: upstream app on 18091 keepalive 32; server1 on 18092 (user's config) locations: /api/ (with X-Request-ID), /other/ (plain); server2 on 18093 (control: only proxy_http_version 1.1, no proxy_set_header) location /plain/.\n\nHmm wait — control server2 with only proxy_http_version 1.1 and no proxy_set_header at all: this tests nginx's default Connection behavior on 1.18.0. Prediction: backend receives Connection: close (that's why the directive is needed). Good control.\n\nActually to faithfully reflect the user's env, the control isn't strictly necessary. But it strengthens the explanation of \"why close appears\" (default behavior). Cost is cheap. Include it.\n\nTest script: for each route, 8 sequential curls with -sS -o /dev/null, then tail the backend log, grep NEWCONN count, show the Connection header per route. Plus ss -tn | grep 18091 to show TIME_WAIT/established — optional; the backend NEWCONN count is enough + optionally `ss -Htn state time-wait '( dport = :18091 )' | wc -l` to show handshake churn. TIME_WAIT occurs on the side that closes (the backend closes on Connection: close... or nginx?). Well, keep it simple: NEWCONN count + Connection header + Host header visibility.\n\nAlso demonstrate the secondary symptom: the Host header at /api/ — the backend log should show the actual Host value. With inheritance, Host $host → Host: 127.0.0.1:18092. Without inheritance (at /api/), nginx's default Host... in nginx the default proxy Host header: I think nginx only passes client headers when proxy_pass_request_headers is on — the client's Host header gets passed (since it's a request header) → does the backend see Host: 127.0.0.1:18092 either way? Hmm! If the client sends a Host header and proxy_pass_request_headers passes all client headers, then Host reaches the backend regardless. But nginx also has its own default Host = $proxy_host?? Which one wins?\n\nFrom experience: with default nginx proxy config and curl -H \"Host: example.com\", does the backend see \"example.com\"? Or \"upstreamhost\"? I think the backend sees the client's Host — nginx passes client headers including Host, except when proxy_set_header Host overrides. Actually, hmm, I have a vague memory that the nginx proxy module sets Host to $proxy_host by default only if the client doesn't send Host? No — HTTP/1.0 clients don't send Host; curl always sends it.\n\nI won't over-assert this in the final answer; the reproduction will show the actual Host value at /api/ vs /other/. If both show the same Host the point is moot; if /api/ shows 10.0.0.10:8080 (upstream host) that's a real secondary drift. Let the evidence decide. Actually wait — a subtle point: in the reproduction, curl by default sends Host: 127.0.0.1:18092. If nginx's default behavior is $proxy_host, the backend would see Host: 127.0.0.1:18091. In the user's production, the backend probably sees something wrong like Host: 10.0.0.10:8080 or the app name. Worth surfacing.\n\nAlso X-Request-ID: at /api/ nginx sets it; the backend log will record the header name — to show X-Request-ID is present while Connection/Host are lost, we could also log the full header list per request to a separate file.\n\nLet's also plan the fix proof (Run 2): add `include app_headers.conf;` to /api/ (app_headers.conf contains the 3 directives). nginx -t and reload is unnecessary (restart the instance with a different conf). A simpler alternative: create repro_fixed.nginx.conf, stop Run1's nginx, start Run2. Or run a second nginx instance on a different port... simplest: stop the old, start the new with the fixed conf (same port), retest.\n\nExecution steps:\n1. mkdir, write backend.py, start it.\n2. Write repro.nginx.conf (user config + control), nginx -t, start, curl test, collect evidence.\n3. Write fixed conf, restart nginx, retest, collect evidence.\n4. Stop nginx and backend; keep the log files.\n\nNote: user anhlt, nginx non-root. `user anhlt;` in conf. Error logs must be writable — workspace is OK.\n\nAlso curl with multiple requests? Each curl invocation = new client connection; no issue. But to cleanly observe upstream reuse, sequential curls with 0.2s sleep are OK — the pooled connection stays alive (backend settimeout 30... nginx's default keepalive_timeout to upstream? There's no keepalive_timeout for upstream in http core; the upstream module has `keepalive_timeout` (since 1.15.3? default 1 hour? actually upstream keepalive_timeout default is 1 hour, keepalive_requests 1000). No problem.\n\nOne more thing: nginx 1.18.0's `location /api/ { proxy_pass http://app; }` → URI is passed through as-is; the backend receives path /api/x. For /other/ with proxy_pass http://app; the path is /other/x. OK.\n\nThe control server's location /plain/ also proxies to the same upstream app (keepalive) but with no explicit headers — a separate server block. The backend can't distinguish which server sent it... except by X-Request-ID? No. Paths distinguish: /api/..., /other/..., /plain/.... The backend logs path+headers per request — perfect for attribution.\n\nThe backend should also record whether each request was on a reused connection (cid).\n\nNow let's write the files. Then run.\n\nPotential pitfalls:\n- `user anhlt;` — if the directive is present and the master is non-root: nginx checks... actually if the current process isn't root, does nginx ignore the user directive with a warning? Hmm. From source: ngx_core... `user` directive → ngx_set_user... if uid is 0 then chown etc. If non-root, workers inherit uid; the `user` directive is effectively ignored (maybe \"setuid() failed\" warning?). I recall non-root nginx works fine even with a user directive pointing to yourself. To be safe, omit the `user` directive entirely — if non-root no setuid is attempted? Actually if the user directive is absent, nginx uses the compiled default (www-data) and tries setuid... hmm, no: if the master runs as non-root, the workers don't change uid? Let me think — ngx_spawn_processes calls ngx_set_user? In ngx_process_cycle.c, worker initialization: does it call `ngx_set_user`? I don't think so... actually, I recall that when running non-root, nginx doesn't try setuid at all — the user directive only has meaning when the master is root. Evidence: many guides say \"to run nginx as non-root, just remove the user directive and run as your user\" — and it works without warnings. Ubuntu's nginx.conf has `user www-data;`; if running non-root as a different user from www-data, would it fail? Hmm, actually I recall people running `nginx -c` as non-root with a www-data user directive getting \"(13: Permission denied) user=...\"...\n\nTo avoid uncertainty: explicitly set `user anhlt;` (setuid to self = no permission needed, should work regardless of whether nginx attempts it). If there's an error, adapt based on output. nginx -t will reveal conf issues; startup errors will show in error log/stderr.\n\n- Ubuntu's nginx might be built with --with-select etc., no problem.\n- Port 18091/18092 are free (confirmed 18080-18081 are in use; 1809x are free per ss output showing only 18080/18081).\n\nAlso: does the AI host firewall block loopback? No, loopback is fine.\n\nWrite the backend:\n\n```python\n#!/usr/bin/env python3\n\"\"\"Mini keep-alive HTTP backend for upstream-keepalive inheritance probe.\n\nLogs one line per TCP connection (NEWCONN) and per request (REQ) with:\n- connection id, request path, HTTP version\n- Connection and Host headers as received\nReplies 200 JSON; honours Connection: close by closing the socket.\n\"\"\"\nimport os\nimport re\nimport socketserver\nimport threading\nimport time\nimport json\n\nLOG_PATH = os.path.abspath(os.environ.get(\"KA_BACKEND_LOG\", \"backend.log\"))\n_conn_lock = threading.Lock()\n_conn_seq = 0\n\ndef log(msg):\n    with _conn_lock:\n        line = f\"[{time.strftime('%H:%M:%S')}] {msg}\"\n        print(line, flush=True)\n        with open(LOG_PATH, \"a\") as f:\n            f.write(line + \"\\n\")\n\ndef next_cid():\n    global _conn_seq\n    with _conn_lock:\n        _conn_seq += 1\n        return _conn_seq\n\nclass Handler(socketserver.BaseRequestHandler):\n    def handle(self):\n        cid = next_cid()\n        peer = f\"{self.client_address[0]}:{self.client_address[1]}\"\n        log(f\"NEWCONN cid={cid} client={peer}\")\n        self.request.settimeout(60)\n        buf = b\"\"\n        while True:\n            while b\"\\r\\n\\r\\n\" not in buf:\n                try:\n                    chunk = self.request.recv(4096)\n                except (socket.timeout, OSError):\n                    chunk = b\"\"\n                if not chunk:\n                    return\n                buf += chunk\n            head, _, rest = buf.partition(b\"\\r\\n\\r\\n\")\n            buf = rest  # (no pipelined bodies expected from curl)\n            lines = head.decode(\"latin-1\").split(\"\\r\\n\")\n            req_line = lines[0]\n            headers = {}\n            for l in lines[1:]:\n                k, _, v = l.partition(\":\")\n                headers[k.strip().lower()] = v.strip()\n            conn_hdr = headers.get(\"connection\", \"(absent)\")\n            host_hdr = headers.get(\"host\", \"(absent)\")\n            log(f\"REQ cid={cid} {req_line} | Connection: {conn_hdr} | Host: {host_hdr}\")\n            body = json.dumps({\"cid\": cid, \"path\": req_line.split(\" \")[1] if len(req_line.split(\" \"))>1 else None}).encode()\n            close = \"close\" in conn_hdr.lower()\n            resp = (\n                b\"HTTP/1.1 200 OK\\r\\n\"\n                b\"Content-Type: application/json\\r\\n\"\n                b\"Content-Length: \" + str(len(body)).encode() + b\"\\r\\n\"\n                + (b\"Connection: close\\r\\n\" if close else b\"Connection: keep-alive\\r\\n\")\n                + b\"\\r\\n\" + body\n            )\n            try:\n                self.request.sendall(resp)\n            except OSError:\n                return\n            if close:\n                return\n```\n\nCaveat: if the client (nginx) closes but data remains... the loop handles EOF → return. But a subtle point: after nginx caches the connection, does nginx keep it open and send the next request later? With my settimeout(60) and recv blocking — no problem.\n\nEdge: `buf.partition` on a partial header — handled by the inner loop requiring \\r\\n\\r\\n.\n\nServer:\n\n```python\nclass Server(socketserver.ThreadingTCPServer):\n    allow_reuse_address = True\n    daemon_threads = True\n\nif __name__ == \"__main__\":\n    port = int(os.environ.get(\"KA_BACKEND_PORT\", \"18091\"))\n    srv = Server((\"127.0.0.1\", port), Handler)\n    log(f\"BACKEND listening on 127.0.0.1:{port}\")\n    try:\n        srv.serve_forever()\n    except KeyboardInterrupt:\n        srv.shutdown()\n```\n\nNginx conf (repro.nginx.conf):\n\n```nginx\nuser anhlt;\nworker_processes 1;\nerror_logs /data/aiops-qwen4/workspace/portal_live/scratch/keepalive_inherit_probe/nginx_error.log;\npid /data/.../nginx.pid;\n\nevents { worker_connections 128; }\n\nhttp {\n    access_log /data/.../nginx_access.log;\n\n    upstream app {\n        server 127.0.0.1:18091;\n        keepalive 32;\n    }\n    upstream appplain {\n        server 127.0.0.1:18091;\n        keepalive 32;\n    }\n\n    # user config (server-level headers)\n    server {\n        listen 127.0.0.1:18092;\n\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header Connection \"\";\n\n        location /api/ {\n            proxy_set_header X-Request-ID $request_id;\n            proxy_pass http://app;\n        }\n\n        location /other/ {\n            proxy_pass http://app;\n        }\n    }\n\n    # control: same upstream, no explicit Connection handling at all\n    server {\n        listen 127.0.0.1:18093;\n        proxy_http_version 1.1;\n        location /plain/ {\n            proxy_pass http://appplain;\n        }\n    }\n}\n```\n\nWait, \"error_logs\" — the directive is `error_log` (singular). Fix.\n\nTest commands:\n- nginx -t -c conf\n- nginx -c conf (daemonizes by default; master forks; OK as non-root)\n- For i in 1..8: curl -sS http://127.0.0.1:18092/api/ping$i\n- 8 curls to /other/\n- 8 curls to /plain/ on 18093\n- Then analyze backend.log: counts per path, Connection header, Host, cid grouping.\n\nFor clarity, log each curl's response cid in the output.\n\nThen the fixed conf: repro_fixed.nginx.conf with snippet app_proxy_headers.conf:\n\n```nginx\nproxy_http_version 1.1;\nproxy_set_header Host $host;\nproxy_set_header Connection \"\";\n```\n\nLocation /api/ { include app_proxy_headers.conf; proxy_set_header X-Request-ID $request_id; proxy_pass http://app; } — include path is relative to conf's prefix? An include with a relative path is relative to the prefix directory (-p). Set -p to the probe directory. The snippet will be at <probe>/app_proxy_headers.conf and included as include app_proxy_headers.conf;. No problem.\n\nThen stop the old nginx (kill $(cat nginx.pid) or nginx -s quit -c conf), start the fixed version, retest only /api/, compare NEWCONN counts.\n\nCleanup: kill backend, keep logs? Keep the evidence files in scratch.\n\nNow let's write all the files. Create the directory and files in parallel as much as possible: one bash mkdir + 3 writes. Then start backend + nginx -t + start.\n\nActually, note: the bash tool's working directory defaults to /data/aiops-qwen4/workspace/portal_live. Use absolute paths.\n\nNow let's write the files.\n---\nNext, I'll write backend.py and the nginx config file.\n---\nNote: nginx 1.26.3 vs local 1.18.0 — the inheritance semantics (all-or-nothing for proxy_set_header) are identical across versions and documented in the core docs (ngx_http_core_module / proxy module directives), so the reproduction on 1.18.0 is valid for 1.26.3. I'll note this caveat in the final answer. Also, per the user's note: 1.29.7 and later default to keepalive on upstream, so on 1.26.3, without explicit headers this route won't be reused at all — that's consistent.\n\nNext, start the backend, verify the config, and start nginx.\n---\nThe user rejected the execution of this command. According to the instructions: \"Nếu người dùng từ chối (reject) quyền chạy tool, KHÔNG thử lại hay lách lệnh bị từ chối và KHÔNG dừng im lặng: hãy ghi nhận từ chối và tiếp tục bằng phương án hợp lý khác hoặc nêu rõ điểm nghẽn.\" (If the user rejects permission to run a tool, do NOT retry or work around the rejected command, and do NOT stop silently: acknowledge the rejection and continue with another reasonable method, or clearly state the blocking point.)\n\nTherefore, I should not retry this command. Rejection content: starting a background process + nginx config test. Maybe the user doesn't want me to run a live reproduction (or maybe the combined command looked dangerous, or the use of nohup/& was the issue). I shouldn't retry the same thing. Options:\n\n1. Continue with analysis based on already-gathered evidence (skill REFERENCE.md H3 + memory invariant files + config semantics) — the root cause is well-established from documented semantics, and empirical reproduction isn't strictly required.\n2. Clearly state the blocking point and suggest: if desired, the reproduction can be run step by step (individual, smaller commands) or in the lab infrastructure.\n\nFollowing the guidance, I should acknowledge the rejection and not stop silently, so I'll present the RCA based on the evidence I have (documented inheritance semantics, skill reference, memory invariants), provide the fix and verification plan, and offer to run the reproduction if approved (or if preferred, do it inside the lab).\n\nActually — is there another legitimate verification path? There's `db_read`/`ssh_read` for endpoints, but those are for the DB/lab endpoints, not for running local nginx. The AI host bash was rejected specifically for this command. Maybe it was rejected because of the nohup/background execution pattern. I could ask, but... better yet: present the full RCA now (that's the deliverable), list verification steps as optional, and ask whether they want to run the local reproduction (or inside the lab) — using the question tool? This rejection suggests the user prefers analysis over execution. I shouldn't spam more tool calls; a concise question might be fine, but the main response should be a complete RCA including fix + verification plan. The question tool is for clarifying decisions; here I can simply ask in text whether they want to run the verification. Actually, the instructions say to use the question tool when a decision is needed. Given the rejection, the decision is: how to proceed (analysis only vs reproduction). I'll present the RCA and ask at the end in plain text — no, better to keep it simple: present the answer, and suggest running the reproduction if they approve. A plain-text suggestion is sufficient and less pushy.\n\nLet me write the full RCA:\n\n**Root cause (nguyên nhân gốc):** Nginx's `proxy_set_header` inheritance is all-or-nothing: if a `location` (or any child level) defines even one `proxy_set_header`, then all `proxy_set_header` from the parent (`server`/`http`) are discarded for that location. In `/api/`, `proxy_set_header X-Request-ID $request_id;` kills the server-level `proxy_set_header Connection \"\";` (and also `Host $host`).\n\nConsequences in 1.26.3 (pre-1.29.7):\n- Without `Connection \"\"`, the proxy module sends `Connection: close` in the upstream request (nginx's default behavior before 1.29.7 which made keepalive the default). HTTP/1.1 semantics would say persistent, but nginx explicitly asks to close.\n- The `keepalive 32` pool exists but is never fed: after each response nginx closes/discards the connection instead of caching it → about 1 new TCP connection per request (handshake + slow start + backend accept cost; if TLS, additional latency).\n- Other routes (/other/) don't declare proxy_set_header → they inherit the server-level directives → reuse works. This matches the measurements.\n- Also a second symptom to check: because `Host $host` is also lost, backend logs for /api/ may show a default Host (in some setups $proxy_host) — worth verifying on the backend logs; this is a side effect of the same bug, not just a performance issue.\n- Note: `proxy_http_version 1.1` still applies to /api/ (a different directive type, inheritance works normally) — so requests are HTTP/1.1 with `Connection: close`. Consistent with the observation.\n\nWhy the version matters: in 1.29.7+ keepalive default changed (per memory + nginx blog). On 1.26.3 you must be explicit — which the server block does, but /api/ cancels it out.\n\n**Fix (options):**\n\nA. Repeat the required headers inside the location (explicit, matches nginx semantics):\n```nginx\nlocation /api/ {\n    proxy_http_version 1.1;\n    proxy_set_header Host $host;\n    proxy_set_header Connection \"\";\n    proxy_set_header X-Request-ID $request_id;\n    proxy_pass http://app;\n}\n```\n\nB. Shared snippet (recommended as config grows) — multiple proxy_set_header within the same level accumulate into an array; the kill only happens across levels:\nsnippets/app_proxy_headers.conf:\n```nginx\nproxy_http_version 1.1;\nproxy_set_header Host $host;\nproxy_set_header Connection \"\";\n```\nThen in every location that uses `upstream app`:\n```nginx\nlocation /api/ {\n    include snippets/app_proxy_headers.conf;\n    proxy_set_header X-Request-ID $request_id;\n    proxy_pass http://app;\n}\n```\nNote: include must be at the same level as the other proxy_set_header directives (location level), so they accumulate rather than replace.\n\n**Post-change verification (hậu kiểm):**\n- `nginx -t` then reload (production requires owner approval per skill safety rules).\n- Backend logs: `Connection` header should disappear (or be empty), requests share a small number of cids; on the proxy side `ss -tan | ...` for 10.0.0.10:8080 shows stable ESTABLISHED count, no per-request TIME_WAIT storm.\n- If backend is behind another proxy, check its own keepalive_idle_timeout vs request interval — otherwise it will close idle connections anyway (secondary cause of new connections), but in this case the primary evidence is `Connection: close`.\n\nAlso mention: `keepalive 32` is per-worker pool (idle cache per worker process); with multiple workers total backend connections can exceed 32 — unrelated to this bug but useful context.\n\nAnd the evidence state: skill REFERENCE.md H3 + memory universal_infra_invariants.md line 7 cite nginx official docs and nginx blog 1.29.7 keepalive default; I prepared a local reproduction (backend.py + repro.nginx.conf within scratch/keepalive_inherit_probe) but execution was rejected — offer to run it step-by-step if they approve.\n\nEvidence table style: symptom → mechanism → evidence source.\n\nAlso mention the reproduction I prepared: file locations, and that if approved I'll run it in 3 commands (backend start, nginx -t/start, curl x24 + log inspection) — or if preferred, inside lab-infra.\n\nReply in Vietnamese, well-structured, not too long but complete. No more tool calls (no retrying the rejected command). End with a question about whether to run the reproduction.",
+      "final_post_tool_report": "Đã ghi nhận: bạn từ chối chạy lệnh khởi động tiến trình nền + test nginx cấu hình. Tôi không thử lại lệnh đó; phần tái hiện thực địa (file đã chuẩn bị sẵn) sẽ chờ bạn duyệt. Dưới đây là RCA đầy đủ dựa trên bằng chứng đã kiểm chứng từ tài liệu skill và memory bất biến — cơ chế này là semantics được document ổn định, không phụ thuộc phiên bản 1.18 vs 1.26.3.\n\n---\n\n## RCA: `proxy_set_header` inheritance all-or-nothing tại `location /api/`\n\n### Nguyên nhân gốc\n\nTrong nginx, nhóm directive `proxy_set_header` **kế thừa theo kiểu all-or-nothing**: một location chỉ kế thừa danh sách header từ cấp cha (`server`/`http`) **nếu và chỉ nếu location đó không khai báo bất kỳ dòng `proxy_set_header` nào**. Chỉ cần thêm đúng một dòng là toàn bộ kế thừa bị hủy.\n\nCấu hình của bạn rơi đúng vào bẫy này:\n\n```nginx\nserver {\n    proxy_http_version 1.1;\n    proxy_set_header Host $host;        # ← bị hủy tại /api/\n    proxy_set_header Connection \"\";     # ← bị hủy tại /api/  ← thủ phạm chính\n\n    location /api/ {\n        proxy_set_header X-Request-ID $request_id;   # ← chỉ 1 dòng này đủ giết kế thừa\n        ...\n    }\n}\n```\n\nTại `/api/`, effective headers thực tế chỉ còn **mỗi** `X-Request-ID`. Hệ quả chuỗi:\n\n1. Mất `Connection \"\"` → nginx không xóa header `Connection` khỏi request upstream. Với nginx **trước 1.29.7** (bạn dùng 1.26.3), default của proxy module là gửi `Connection: close` khi không có only dẫn xử lý Connection tường minh — đây chính là dòng `Connection: close` mà backend log route `/api/` nhận.\n2. Backend honors `close` → đóng socket sau mỗi response → nginx không thể cache connection vào pool. `keepalive 32` khai báo nhưng **pool không bao giờ được nạp**: ~1 TCP connection mới/request, kèm chi phí handshake + slow-start + backend accept. Điều này khớp chính xác với đo đạc của bạn.\n3. Route khác **không** khai báo `proxy_set_header` tại location → kế thừa đủ `Connection \"\"` + `Host $host` từ server → reuse tốt. Khớp với phép đo \"route khác reuse tốt\".\n4. `proxy_http_version 1.1` vẫn kế thừa bình thường tại `/api/` (là directive loại khác, không thuộc nhóm all-or-nothing) → request vẫn là HTTP/1.1 nhưng mang `Connection: close`. Nhất quán với hiện tượng quan sát.\n\n### Bằng chứng đã kiểm chứng (nguồn tham chiếu, đối chiếu config của bạn)\n\n| Nguồn | Nội dung |\n|---|---|\n| Skill `nginx-reverse-proxy-diagnostics` REFERENCE.md §3 H3 | \"Bẫy kế thừa: Một dòng proxy_set_header ở location có thể làm mất toàn bộ danh sách kế thừa từ server\" |\n| `memory/universal_infra_invariants.md` | \"proxy_set_header kế thừa all-or-nothing ở cấp phù hợp\"; \"Từ 1.29.7 chuyển default sang HTTP/1.1 + keepalive mặc định; **trước đó** thường cần upstream keepalive pool, proxy_http_version 1.1 và Connection header phù hợp\" |\n| Ghi chú version của bạn | 1.26.3 ≠ 1.29.7 → mặc định **chưa** bật keepalive-to-upstream, nên chỉ cần mất `Connection \"\"` là route đó đứt reuse hoàn toàn (trên 1.29.7 triệu chứng này sẽ nhẹ hơn vì default đã giữ connection) |\n\n### Lưu ý phụ (cùng nguyên nhân, nên kiểm tra thêm)\n\n`Host $host` cũng bị hủy tại `/api/`. Tùy hành vi default theo setup, request vào backend có thể mang **Host sai** (thay vì host gốc của client). Hãy đối chiếu dòng Host trong backend log của `/api/` vs `/other/` — đây là triệu chứng kèm theo, không chỉ là vấn đề hiệu năng.\n\n### Fix (2 phương án, cùng ngữ nghĩa)\n\n**A. Khai báo lại đủ tại location** (ngắn, tường minh):\n\n```nginx\nlocation /api/ {\n    proxy_http_version 1.1;\n    proxy_set_header Host $host;\n    proxy_set_header Connection \"\";\n    proxy_set_header X-Request-ID $request_id;\n    proxy_pass http://app;\n}\n```\n\n**B. Snippet dùng chung (khuyến nghị khi có nhiều route)** — nhiều `proxy_set_header` cùng cấp sẽ **cộng dồn** (array), chỉ kill khi khai báo ở cấp con thay cấp cha:\n\n```nginx\n# snippets/app_proxy_headers.conf\nproxy_http_version 1.1;\nproxy_set_header Host $host;\nproxy_set_header Connection \"\";\n```\n\n```nginx\nlocation /api/ {\n    include snippets/app_proxy_headers.conf;   # phải ở cùng cấp location\n    proxy_set_header X-Request-ID $request_id;\n    proxy_pass http://app;\n}\n```\n\n### Hậu kiểm sau khi sửa (cần Owner duyệt reload trên production)\n\n1. `nginx -t` sạch, rồi reload.\n2. Backend log: route `/api/` không còn `Connection: close`; các request chia sẻ ít cid hơn; Host trở về đúng.\n3. Phía proxy: `ss -tan` tới `10.0.0.10:8080` cho thấy số ESTABLISHED ổn định, không còn storm TIME_WAIT mới mỗi request.\n4. Nếu backend đứng sau một proxy nữa, kiểm tra `keepalive_idle_timeout` của nó so với khoảng间隔 giữa các request — backend tự đóng idle connection sẽ là nguyên nhân thứ cấp còn sót (nhưng bằng chứng hiện tại là `Connection: close` từ proxy, nên đây không phải nghi phạm chính).\n\n---\n\n**Điểm nghẽn:** tôi đã dựng sẵn bộ tái hiện độc lập trong `scratch/keepalive_inherit_probe/` (backend log connection-reuse + nginx repro theo đúng config của bạn + control, chạy trên 127.0.0.1:18091–18093, không碰 hệ thống) nhưng bước chạy bị từ chối. Nếu bạn muốn có bằng chứng \"trước/sau\" bằng số liệu thực tế, tôi sẽ chạy từng lệnh nhỏ riêng lẻ (khởi động backend → `nginx -t` → start → 24 curl → đọc log) — bạn duyệt hay muốn tôi dừng ở phân tích này?",
+      "final_answer": "Nginx 1.18.0 đang có sẵn trên AI host — tôi có thể tái hiện chính xác hành vi này bằng một cấu hình local tự đóng (port tạm thời, chạy độc lập với hệ thống). Trước hết, để tôi kiểm tra tài liệu skill về default keepalive theo phiên bản và xác nhận môi trường:\n\nSkill REFERENCE.md và memory đã xác nhận chính xác hai điểm quan trọng:\n- **Bẫy H3**: \"Một dòng `proxy_set_header` trong location có thể làm mất toàn bộ danh sách kế thừa từ server\" (inheritance all-or-nothing).\n- **Default theo phiên bản**: Từ **1.29.7**, nginx chuyển default sang HTTP/1.1 + keepalive; **trước 1.29.7 (bao gồm cả 1.26.3)**, reuse yêu cầu `proxy_http_version 1.1` + `proxy_set_header Connection \"\"` rõ ràng — điều này phù hợp với ghi chú của bạn \"không dùng default 1.29.7\" (không dùng 1.29.7).\n\nBây giờ tôi sẽ tái hiện chính xác cơ chế này trên AI host (nginx 1.18.0 tại local, port tạm thời 18091–18093, chạy hoàn toàn trong workspace, không can thiệp vào hệ thống):\n\nĐã ghi nhận: bạn từ chối chạy lệnh khởi động tiến trình nền + test nginx cấu hình. Tôi không thử lại lệnh đó; phần tái hiện thực địa (file đã chuẩn bị sẵn) sẽ chờ bạn duyệt. Dưới đây là RCA đầy đủ dựa trên bằng chứng đã kiểm chứng từ tài liệu skill và memory bất biến — cơ chế này là semantics được document ổn định, không phụ thuộc phiên bản 1.18 vs 1.26.3.\n\n---\n\n## RCA: `proxy_set_header` inheritance all-or-nothing tại `location /api/`\n\n### Nguyên nhân gốc\n\nTrong nginx, nhóm directive `proxy_set_header` **kế thừa theo kiểu all-or-nothing**: một location chỉ kế thừa danh sách header từ cấp cha (`server`/`http`) **nếu và chỉ nếu location đó không khai báo bất kỳ dòng `proxy_set_header` nào**. Chỉ cần thêm đúng một dòng là toàn bộ kế thừa bị hủy.\n\nCấu hình của bạn rơi đúng vào bẫy này:\n\n```nginx\nserver {\n    proxy_http_version 1.1;\n    proxy_set_header Host $host;        # ← bị hủy tại /api/\n    proxy_set_header Connection \"\";     # ← bị hủy tại /api/  ← thủ phạm chính\n\n    location /api/ {\n        proxy_set_header X-Request-ID $request_id;   # ← chỉ 1 dòng này đủ giết kế thừa\n        ...\n    }\n}\n```\n\nTại `/api/`, effective headers thực tế chỉ còn **mỗi** `X-Request-ID`. Hệ quả chuỗi:\n\n1. Mất `Connection \"\"` → nginx không xóa header `Connection` khỏi request upstream. Với nginx **trước 1.29.7** (bạn dùng 1.26.3), default của proxy module là gửi `Connection: close` khi không có only dẫn xử lý Connection tường minh — đây chính là dòng `Connection: close` mà backend log route `/api/` nhận.\n2. Backend honors `close` → đóng socket sau mỗi response → nginx không thể cache connection vào pool. `keepalive 32` khai báo nhưng **pool không bao giờ được nạp**: ~1 TCP connection mới/request, kèm chi phí handshake + slow-start + backend accept. Điều này khớp chính xác với đo đạc của bạn.\n3. Route khác **không** khai báo `proxy_set_header` tại location → kế thừa đủ `Connection \"\"` + `Host $host` từ server → reuse tốt. Khớp với phép đo \"route khác reuse tốt\".\n4. `proxy_http_version 1.1` vẫn kế thừa bình thường tại `/api/` (là directive loại khác, không thuộc nhóm all-or-nothing) → request vẫn là HTTP/1.1 nhưng mang `Connection: close`. Nhất quán với hiện tượng quan sát.\n\n### Bằng chứng đã kiểm chứng (nguồn tham chiếu, đối chiếu config của bạn)\n\n| Nguồn | Nội dung |\n|---|---|\n| Skill `nginx-reverse-proxy-diagnostics` REFERENCE.md §3 H3 | \"Bẫy kế thừa: Một dòng proxy_set_header ở location có thể làm mất toàn bộ danh sách kế thừa từ server\" |\n| `memory/universal_infra_invariants.md` | \"proxy_set_header kế thừa all-or-nothing ở cấp phù hợp\"; \"Từ 1.29.7 chuyển default sang HTTP/1.1 + keepalive mặc định; **trước đó** thường cần upstream keepalive pool, proxy_http_version 1.1 và Connection header phù hợp\" |\n| Ghi chú version của bạn | 1.26.3 ≠ 1.29.7 → mặc định **chưa** bật keepalive-to-upstream, nên chỉ cần mất `Connection \"\"` là route đó đứt reuse hoàn toàn (trên 1.29.7 triệu chứng này sẽ nhẹ hơn vì default đã giữ connection) |\n\n### Lưu ý phụ (cùng nguyên nhân, nên kiểm tra thêm)\n\n`Host $host` cũng bị hủy tại `/api/`. Tùy hành vi default theo setup, request vào backend có thể mang **Host sai** (thay vì host gốc của client). Hãy đối chiếu dòng Host trong backend log của `/api/` vs `/other/` — đây là triệu chứng kèm theo, không chỉ là vấn đề hiệu năng.\n\n### Fix (2 phương án, cùng ngữ nghĩa)\n\n**A. Khai báo lại đủ tại location** (ngắn, tường minh):\n\n```nginx\nlocation /api/ {\n    proxy_http_version 1.1;\n    proxy_set_header Host $host;\n    proxy_set_header Connection \"\";\n    proxy_set_header X-Request-ID $request_id;\n    proxy_pass http://app;\n}\n```\n\n**B. Snippet dùng chung (khuyến nghị khi có nhiều route)** — nhiều `proxy_set_header` cùng cấp sẽ **cộng dồn** (array), chỉ kill khi khai báo ở cấp con thay cấp cha:\n\n```nginx\n# snippets/app_proxy_headers.conf\nproxy_http_version 1.1;\nproxy_set_header Host $host;\nproxy_set_header Connection \"\";\n```\n\n```nginx\nlocation /api/ {\n    include snippets/app_proxy_headers.conf;   # phải ở cùng cấp location\n    proxy_set_header X-Request-ID $request_id;\n    proxy_pass http://app;\n}\n```\n\n### Hậu kiểm sau khi sửa (cần Owner duyệt reload trên production)\n\n1. `nginx -t` sạch, rồi reload.\n2. Backend log: route `/api/` không còn `Connection: close`; các request chia sẻ ít cid hơn; Host trở về đúng.\n3. Phía proxy: `ss -tan` tới `10.0.0.10:8080` cho thấy số ESTABLISHED ổn định, không còn storm TIME_WAIT mới mỗi request.\n4. Nếu backend đứng sau một proxy nữa, kiểm tra `keepalive_idle_timeout` của nó so với khoảng间隔 giữa các request — backend tự đóng idle connection sẽ là nguyên nhân thứ cấp còn sót (nhưng bằng chứng hiện tại là `Connection: close` từ proxy, nên đây không phải nghi phạm chính).\n\n---\n\n**Điểm nghẽn:** tôi đã dựng sẵn bộ tái hiện độc lập trong `scratch/keepalive_inherit_probe/` (backend log connection-reuse + nginx repro theo đúng config của bạn + control, chạy trên 127.0.0.1:18091–18093, không碰 hệ thống) nhưng bước chạy bị từ chối. Nếu bạn muốn có bằng chứng \"trước/sau\" bằng số liệu thực tế, tôi sẽ chạy từng lệnh nhỏ riêng lẻ (khởi động backend → `nginx -t` → start → 24 curl → đọc log) — bạn duyệt hay muốn tôi dừng ở phân tích này?"
+    }
+  ]
+}

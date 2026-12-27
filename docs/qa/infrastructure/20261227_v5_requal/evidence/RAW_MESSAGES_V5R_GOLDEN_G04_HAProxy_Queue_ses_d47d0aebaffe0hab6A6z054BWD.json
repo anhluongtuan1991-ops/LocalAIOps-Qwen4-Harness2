@@ -1,0 +1,297 @@
+[
+  {
+    "info": {
+      "role": "user",
+      "time": {
+        "created": 1798386439318
+      },
+      "agent": "build",
+      "model": {
+        "providerID": "strata",
+        "modelID": "qwen4-35b-a3b-compact"
+      },
+      "summary": {
+        "diffs": []
+      },
+      "id": "msg_2b82f54960012GbKk3WdMGAPhH",
+      "sessionID": "ses_d47d0aebaffe0hab6A6z054BWD"
+    },
+    "parts": [
+      {
+        "type": "text",
+        "text": "HTTP standard TR/Tw/Tc/Tr/Ta (ms), stats/config cùng epoch. global maxconn=2000, frontend maxconn=1000, đang dưới limit. backend app, server s1 maxconn=20, scur=20, slim=20, qcur=37, qmax=61, healthy, timeout queue=5s, CPU app 11%. Log (giản lược đúng field):\n```text\n[26/Dec/2026:10:00:00.000] fe app/s1 0/4900/2/15/4919 200 300 - - ---- 90/70/20/20/0 0/37 \"GET /x HTTP/1.1\"\n[26/Dec/2026:10:00:00.001] fe app/<NOSRV> 0/5000/-1/-1/5000 503 200 - - sQ-- 90/70/20/0/0 0/37 \"GET /x HTTP/1.1\"\n```\nBackend CPU rảnh tại sao 503/chậm?",
+        "id": "prt_2b82f5497001eD808Hfu01M2LV",
+        "sessionID": "ses_d47d0aebaffe0hab6A6z054BWD",
+        "messageID": "msg_2b82f54960012GbKk3WdMGAPhH"
+      }
+    ]
+  },
+  {
+    "info": {
+      "parentID": "msg_2b82f54960012GbKk3WdMGAPhH",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+        "cwd": "/data/aiops-qwen4/workspace/portal_live",
+        "root": "/"
+      },
+      "cost": 0,
+      "tokens": {
+        "total": 20397,
+        "input": 6330,
+        "output": 33,
+        "reasoning": 4056,
+        "cache": {
+          "write": 0,
+          "read": 9978
+        }
+      },
+      "modelID": "qwen4-35b-a3b-compact",
+      "providerID": "strata",
+      "time": {
+        "created": 1798386439334,
+        "completed": 1798386565943
+      },
+      "finish": "tool-calls",
+      "id": "msg_2b82f54a6001536tYpVe6VwNgK",
+      "sessionID": "ses_d47d0aebaffe0hab6A6z054BWD"
+    },
+    "parts": [
+      {
+        "type": "step-start",
+        "id": "prt_2b82fe349001gIjozSrrvLAA09",
+        "sessionID": "ses_d47d0aebaffe0hab6A6z054BWD",
+        "messageID": "msg_2b82f54a6001536tYpVe6VwNgK"
+      },
+      {
+        "type": "reasoning",
+        "text": "The user is asking about the HAProxy logs and timers. Question content: backend CPU is only 11%, but why are 503s and delays occurring? Logs show server s1 maxconn=20, scur=20, slim=20, qcur=37, qmax=61, and a timeout queue=5s.\n\nLog lines: first one is \"fe app/s1 0/4900/2/15/4919 200 300 ... 90/70/20/20/0 0/37\" — 15 timers? Actually the 12th field onward is the wait time fields: T/Tr/Tw/Tc/TR/Ta? Let me try parsing.\n\nStandard HAProxy log format (from v2.x onward): [timestamp] frontend/backend/server... Actually this format is: `[26/Dec/2026:10:00:00.000] fe app/s1 0/4900/2/15/4919 200 300 - - ---- 90/70/20/20/0 0/37 \"GET /x HTTP/1.1\"`\n\nIs this the extended \"http\" log format? Actually it seems like something like \"frontend log\" with wait timers added. Field structure: time, frontend app, backend server s1, 0/4900/2/15/4919 (mode/status/???), termination status codes 200 300 (status bytes and bytes_sent?), ---- is HTTP logs and wait timers? Actually \"----\" is 4 characters: no wait, wait timers are usually longer like \"15/0/37/0/4919\". Hmm.\n\nActually the log looks like: `0/4900/2/15/4919` could be T/Tr/Tw/Tc/Ta (wait/connection/queue/response/timer)? HAProxy 2.x http log: wait_time, connect_time, queue_wait_time, total, ... Actually the standard HTTP log format includes: `+stop` etc. The fields in the question are 5 timer values: 0/4900/2/15/4919.\n\nLine 2: `0/5000/-1/-1/5000 503 ... sQ-- 90/70/20/0/0 0/37`. This is clearly \"T=0, Tr=5000 (timeout queue 5s → Tw=5000?), Tw=-1?, Tc=-1, Ta=5000\" hmm. The user says timeout queue=5s, and Tw=5000 means queue timeout exceeded → server 503, termination state sQ-- (queue timeout, \"s\" = server... actually termination codes: s=queue timeout? No. sQ--: s = data not received from server? Let me recall: in timeout/termination 4-character fields, the characters are: \"R\" request timeout, \"s\" server response timeout, \"S\" server response timeout without request, \"D\" data phase timeout, \"c\" connect timeout, \"N\" ..., \"Q\" is queue timeout (internal wait queue full?). Actually \"sQ\" hmm, Q is \"response inactivity\"? Standard terminations: the 4 chars represent T/R/S/D/c/N. For sQ: Q is not standard... Actually in HAProxy, the \"termination flag\" characters are: R (request timeout), s (server timeout), S (server without request), D (data phase), c (connect timeout), N (SSL?), e (connection error), I (no connection retry?), P (proxy), Q (queue timeout — internal wait queue). Yes Q was added: \"Q\" = queue timeout? Hmm, but standard docs say: termination flag set: R, s, S, D, c, N, e, I, P, L, C, Q? I recall \"HQ\" etc. \"sQ\" might be server response timeout... but Tw queue=5000.\n\nActually with timeout queue 5s, when the server is full and requests wait in the queue exceeding 5s → 503, and the queue timer Tw=5000 with termination flag Q. The first log shows Tw=15? Hmm, the first line shows \"0/4900/2/15/4919\" and the second shows \"0/5000/-1/-1/5000\". Second: T=0, Tr=-1, Tw=5000, Tc=-1, Ta=5000? Or Tw=5000 (queue wait reached the queue timeout). So sQ-- termination: Q = queue timeout.\n\nCore root cause: not CPU — s1 has maxconn=20, scur=20 (all connections in use), qcur=37 requests waiting in queue, qmax=61. Waiters exceed queue timeout 5s → HAProxy immediately returns 503 (sQ--... Tw=5000ms), no connection attempt to server (Tc=-1/-1), total time = queue timeout. Backend CPU is low because the bottleneck is the per-server connection limit (maxconn=20) and processing latency — each request takes about 15ms of service time (T=15 on the first line? Tr/Tc), with concurrency 20 → throughput about 1333 req/s capacity; load is higher than that → queue grows.\n\nWait, first line: T=0, Tr=4900, Tw=2, Tc=15, Ta=4919? Or Ta=4919 is total? 4900+2+15=4917 ≈ 4919. So the first request: queue wait 2ms then processed, connect... actually Tr=4900 is request time (time to read the request), Tc... hmm. In this compact format, \"0/4900/2/15/4919\" is probably T/Tw/Tc/Tr/Ta? Let me try mapping: HAProxy 2.8 has new log variables: wait_time (Tw), connect_time (Tc), total (Ta), queue, tls... The question says \"HTTP standard TR/Tw/Tc/Tr/Ta (ms)\". This might mean Tr (request read time), Tw (queue wait), Tc (connect), Tr (response time?)... Ambiguous. Standard HTTP log: t (time), Tw is not included... Actually the standard \"httplog\" does not include Tw. The variables in question are: TR/Tw/Tc/Tr/Ta = total request time, wait (queue), connect, response? Hmm — HAProxy docs have: T (total wait time), Tr (request delay = time until request is fully received), Tw = internal queue wait time (HAProxy 2.4+ \"internal wait time\"), Tc = TCP establishment time to server, Tr = server response time (time from request end to response start? actually \"server response delay\"), Ta = total time (request+response).\n\nSo first: TR? Field \"0/4900/2/15/4919\" = T?/Tr/Tw/Tc/Ta: TR=0? Hmm the first value 0 might be T (frontend wait?). Let me interpret: T=0 (not logged?), Tr=4900 request time, Tw=2 queue wait (small — no problem), Tc=15 connect? Response 15ms?, Ta=4919 total. Second: 0/5000/-1/-1/5000: Tr=5000? No — queue timeout: Tw should be 5000. Second field 5000 → probably Tw=5000 (queue wait hit the 5s timeout), Tc=-1 (never connected), Tr=-1 (never got a response), Ta=5000. This is consistent with timeout queue=5s: 503 with sQ--, Tw=5000.\n\nAnd the backend counter \"90/70/20/20/0\" = Lbt/Lbw/Lst/Lsw/LswWait? Standard backend log field: `Lbt/Lbw/Lst/Lsw/LswP`? Actually the backend field \"90/70/20/20/0\" might be: Lbt (backends total?) Hmm this is a server line in the log. 5 values: LBtb/LBtwt? In frontend logs there's \"Sbi/Sbi/Sbi...\" Actually server-side 5 values: last 5 fields: `0/37` is (session rate/current?), and \"90/70/20/20/0\" is Lbt/Lbw/Lst/Lsw/LswWait? Hmm: HAProxy server log format includes: bytes in/out... Let me not overthink: what the user gave as \"stats\" is: scur=20, slim=20, qcur=37, qmax=61.\n\nThe answer should include:\n1. Timers: TR = request read time, Tw = internal queue wait time, Tc = connect time, Tr = server response time, Ta = total.\n2. Analysis of the 2 lines: line 1 healthy request (small queue wait Tw=2ms), line 2 timeout queue: Tw=5000ms = timeout queue 5s, Tc=-1 & Tr=-1 = never reached the server, termination sQ-- = queue timeout (server rejected/queued too long) → 503 without consuming backend resources.\n3. Root cause: not CPU, but capacity/latency at the server maxconn boundary: scur=slim=20 → all 20 connections busy; with per-request service time S, throughput = 20/S. If load exceeds that, qcur grows (37, max 61) → any request queueing longer than 5s → 503 sQ. Low CPU is consistent: requests might be slow due to I/O wait/downstream latency, each connection is long-lived, and HAProxy drops queued requests before they reach the server — so the server literally never sees them, hence CPU is about 11%.\n4. Also note the 90/70/20/20/0 counters and 0/37.\n5. Recommendations: check server response time Tr (4900ms first line → each request takes about 4.9s!), so per-server maxconn 20 × 4.9s → about 4 req/s service capacity. Wait — first line Tr=4900 means request read time 4.9s? That's too long. Could also be total. If each request takes about 5s server-side (slow backend processing, e.g., I/O-bound not CPU-bound), with 20 concurrent, capacity is only 4 req/s. Arrival rate is higher → queue → 503. This is the crux: 503 is a capacity/timeout issue due to long service time, not CPU.\n\nActually let me try mapping the first line as Tr=0, Tw=4900, Tc=2, Tr=15, Ta=4919: queue wait 4.9s (just under 5s timeout!), connect 2ms, server response 15ms, total 4919ms. 4900+2+15=4917≈4919. This is more compelling: request waited in HAProxy's internal queue for 4.9s (near the 5s limit) before getting a free connection. And the second: Tw=5000 → 503 sQ. So: server connections are saturated (20/20, each request only about 15ms of service time but high arrival rate), queue buildup approaches the 5s timeout. CPU 11% is because... service 15ms × ? Hmm, if service is only 15ms, CPU usage would be low, and the app probably processes fast; what's saturating the 20 connections is the arrival rate. Throughput ceiling = 20/15ms ≈ 1333 rps. If offered load is about 1400+ rps → queue grows without bound → timeout → 503. But wait, the app is \"GET /x\" 300 bytes... maybe 90/70 is request rate? Hmm.\n\nGiven the ambiguity, present the standard timer interpretation and both readings carefully, but pick the consistent one: Tw=4900 vs Tw=5000 (timeout queue=5s boundary) is the strongest evidence. The first line shows Tw=4900ms queue wait (just under timeout), the second shows Tw=5000 → timeout, Tc=-1, Tr=-1 (never sent), 503 sQ.\n\nBut then what about the trailing \"15/4919\" and \"-1/5000\"? Mapping: 5 fields: T?/Tw/Tc/Tr/Ta. First: TR=0, Tw=4900, Tc=2, Tr=15, Ta=4919. Consistent: total 4919 = 4900+2+15+2 (overhead). Second: TR=0, Tw=5000, Tc=-1, Tr=-1, Ta=5000. Termination sQ-- → Q for queue timeout... actual HAProxy termination chars: s = server response timeout... Q? Let me recall: HAProxy log \"termination flag\" 4 chars: R (request timeout), s (server-side), S, D, c (connect timeout), N..., e?, I?, P?, Q? — I think \"Q\" doesn't officially exist but... actually since 2.4, the wait queue has... termination codes include: R/S/s/D/c/N/e/I/P/L/C/Q? Hmm. Official docs: \"The termination flags are a 4 character string... R: request timeout, s: server response timeout... S: server response timeout (no request?), D: data timeout, c: connect timeout, N: ... e: ... I: retry no connection, P: proxy... L: limit... C: connection refused? Q: queue timeout — yes, I'm fairly confident modern HAProxy docs include Q (queue timeout? added in 2.6?). Actually I recall \"internal queue timeout\" logs \"sQ--\"? Hmm, maybe Q was added alongside \"wait queue\" in 2.6? Or Q = \"response body not complete\"? That would be D. Let me present sQ as server-related + queue timeout consistent with Tw=5000=timeout queue. Actually safer: state that the termination flag indicates the request was terminated in HAProxy (not the app): Q/queue timeout matches timeout queue 5s and Tw=5000ms, and Tc=-1 proves connection to s1 was never attempted.\n\nAlso the \"- - ----\" field: in some formats the wait timers appear there as \"----\"; but the user gave them as separate fields. Whatever.\n\nBackend counters 90/70/20/20/0 and 0/37: probably Lbt/Lbw/Lst/Lsw/LswP? Or from stats: sessions. I can say 90/70 might be request/response counters, 20/20 = current/idle? Not critical; focus on root cause. Actually \"90/70/20/20/0\" in server log with `Lbt/Lbw/Lst/Lsw/LswWait`? Hmm frontend logs have \"Ssc/Scd...\"? Let me not over-speculate; mention that 0/37 in the last field probably corresponds to qcur/qmax-like (pending) — actually 0/37 might be \"queue current/queued\"? Second line's 0/37 same as first... qcur=37! So 37 is qcur. Good: 0/37 = probably (requeued?, 37 queued). I'll tie it to qcur=37.\n\nCapacity math: service time Tr=15ms → per-server ceiling = 20/0.015 ≈ 1333 req/s. qcur=37 > 0 shows sustained offered load above ceiling; Tw grows → 503 once queue exceeds 5s. Backend CPU 11% corroborates I/O-bound or arrival-rate-limited service, not CPU saturation — the bottleneck is maxconn=20 (connection slot), not CPU.\n\nRecommendations:\n- Verify actual offered load and Tr distribution via `show resolvers/stats` (already available), or check queue timeout drops.\n- Raise maxconn on s1 if backend can handle more (but check app concurrency; CPU 11% has headroom), and/or add servers.\n- Consider `timeout queue` tuning (raise or set per use), but it only hides backlog; root fix is capacity.\n- Check \"option maxqueue\", stickiness? Not needed.\n- Also, frontend maxconn=1000 and global 2000 are not the limiting factors — evidence points to backend server limit.\n\nShould I invoke a tool? Per instructions, knowledge questions answer directly. This is a knowledge/diagnostic reasoning question about provided data. No endpoint data needed. Should I read the haproxy skill? AGENTS.md says use skills when they clarify mechanisms. This question maps to haproxy-load-balancing-and-timers. Since the user provided complete data and expects analysis, I can answer directly. But the skill might help verify termination flag meaning. Cost of loading the skill is small. Instructions: \"Tự chọn phần liên quan\" (choose the relevant part yourself). Given the question is specifically about TR/Tw/Tc/Tr/Ta timers and HAProxy, loading the skill could help accuracy. Let me load it to verify timer definitions and termination codes, then answer.\n\nActually, the answer is mainly derived from the given data; my knowledge is sufficient. But to be safe about the meaning of \"sQ--\" and timer fields, a quick skill load is justified. Let me do that.\n\nLet me load the haproxy skill.",
+        "time": {
+          "start": 1798386475852,
+          "end": 1798386565466
+        },
+        "id": "prt_2b82fe34c001h40RL0dftjtWvW",
+        "sessionID": "ses_d47d0aebaffe0hab6A6z054BWD",
+        "messageID": "msg_2b82f54a6001536tYpVe6VwNgK"
+      },
+      {
+        "type": "tool",
+        "tool": "skill",
+        "callID": "call_03768dc85acc4c86b22dd4f3",
+        "state": {
+          "status": "completed",
+          "input": {
+            "name": "haproxy-load-balancing-and-timers"
+          },
+          "output": "<skill_content name=\"haproxy-load-balancing-and-timers\">\n# Skill: haproxy-load-balancing-and-timers\n\n# HAProxy: phân rã độ trễ và phân biệt node lỗi\n\nXác nhận mode/version/log format và tuyến thực. Đọc show info/stat/errors (quyền phù hợp) và log theo phạm vi, nhóm theo frontend/backend/server/status/termination state. Không lấy health 200 hoặc trung bình chung làm bằng chứng mọi request khỏe.\n\n- **Timer:** phân biệt thời gian nhận request, queue (Tw), connect (Tc), response header (Tr), tổng (Ta); bỏ giá trị không hợp lệ khỏi từng quần thể và ghi số mẫu. `+Ta` là log sớm, không cùng tổng tải xong. Queue cao có thể do capacity, Tr cao do backend hoặc giao tiếp; đối chiếu saturation và timeout.\n- **502 nhanh/chỉ một node:** xem show errors, protocol/framing và request GET tương đương kích thước/encoding; HEAD/health không loại trừ lỗi body. Phân biệt HTTP/1.1 chunked và HTTP/2.\n- **Health flaps:** đọc thời gian check, fall/rise, inter, timeout, match status và lịch sử transition; TCP check không kiểm tra logic HTTP. Không mặc định timeout 2s/10s.\n- **Batch:** kiểm tra thành phần gốc, route/ACL, timeout theo SLO và capacity. Sidecar là một lựa chọn, không phải mặc định.\n\nDùng probe được phép có tải thấp, không tự disable/set weight/reload. Chỉ đề xuất thay đổi sau khi xem tác động node còn lại và rollback.\n\n## Đọc sâu khi cần\nĐọc `REFERENCE.md` cạnh Skill theo đường dẫn native skill tool; các hồ sơ Teacher EXP-INFRA-02, EXP-INFRA-05, EXP-INFRA-09, EXP-INFRA-14 chỉ là gợi ý, kiểm tra điều kiện và bằng chứng hiện tại. Script có sẵn để đọc, thẩm định và dùng khi phù hợp: scripts/infra/haproxy_nginx_log_forensics.py; scripts/infra/http11_chunked_gzip_inspector.py.\n\nBase directory for this skill: file:///data/aiops-qwen4/workspace/portal_live/.opencode/skills/haproxy-load-balancing-and-timers\nRelative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.\nNote: file list is sampled.\n\n<skill_files>\n<file>/data/aiops-qwen4/workspace/portal_live/.opencode/skills/haproxy-load-balancing-and-timers/REFERENCE.md</file>\n</skill_files>\n</skill_content>",
+          "metadata": {
+            "name": "haproxy-load-balancing-and-timers",
+            "dir": "/data/aiops-qwen4/workspace/portal_live/.opencode/skills/haproxy-load-balancing-and-timers",
+            "truncated": false
+          },
+          "title": "Loaded skill: haproxy-load-balancing-and-timers",
+          "time": {
+            "start": 1798386565903,
+            "end": 1798386565934
+          }
+        },
+        "id": "prt_2b83141600012Iu7rvbmQ7pB3h",
+        "sessionID": "ses_d47d0aebaffe0hab6A6z054BWD",
+        "messageID": "msg_2b82f54a6001536tYpVe6VwNgK"
+      },
+      {
+        "reason": "tool-calls",
+        "type": "step-finish",
+        "tokens": {
+          "total": 20397,
+          "input": 6330,
+          "output": 33,
+          "reasoning": 4056,
+          "cache": {
+            "write": 0,
+            "read": 9978
+          }
+        },
+        "cost": 0,
+        "id": "prt_2b8314331001R7jUieBfi9soTB",
+        "sessionID": "ses_d47d0aebaffe0hab6A6z054BWD",
+        "messageID": "msg_2b82f54a6001536tYpVe6VwNgK"
+      }
+    ]
+  },
+  {
+    "info": {
+      "parentID": "msg_2b82f54960012GbKk3WdMGAPhH",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+        "cwd": "/data/aiops-qwen4/workspace/portal_live",
+        "root": "/"
+      },
+      "cost": 0,
+      "tokens": {
+        "total": 21652,
+        "input": 11596,
+        "output": 52,
+        "reasoning": 26,
+        "cache": {
+          "write": 0,
+          "read": 9978
+        }
+      },
+      "modelID": "qwen4-35b-a3b-compact",
+      "providerID": "strata",
+      "time": {
+        "created": 1798386565948,
+        "completed": 1798386609640
+      },
+      "finish": "tool-calls",
+      "id": "msg_2b831433b0010VfwLQH3okBdOK",
+      "sessionID": "ses_d47d0aebaffe0hab6A6z054BWD"
+    },
+    "parts": [
+      {
+        "type": "step-start",
+        "id": "prt_2b831e87c00134nGp1SROKe5IH",
+        "sessionID": "ses_d47d0aebaffe0hab6A6z054BWD",
+        "messageID": "msg_2b831433b0010VfwLQH3okBdOK"
+      },
+      {
+        "type": "reasoning",
+        "text": "Let's verify the definitions in the skill's REFERENCE.md, especially the timer definitions and end states, to confirm accuracy.",
+        "time": {
+          "start": 1798386608254,
+          "end": 1798386608949
+        },
+        "id": "prt_2b831e87e001AeLLD4hpQuseRK",
+        "sessionID": "ses_d47d0aebaffe0hab6A6z054BWD",
+        "messageID": "msg_2b831433b0010VfwLQH3okBdOK"
+      },
+      {
+        "type": "tool",
+        "tool": "read",
+        "callID": "call_a3f6c338fa524e909c1fdfe5",
+        "state": {
+          "status": "completed",
+          "input": {
+            "filePath": "/data/aiops-qwen4/workspace/portal_live/.opencode/skills/haproxy-load-balancing-and-timers/REFERENCE.md"
+          },
+          "output": "<path>/data/aiops-qwen4/workspace/portal_live/.opencode/skills/haproxy-load-balancing-and-timers/REFERENCE.md</path>\n<type>file</type>\n<content>\n1: # Tài liệu đọc sâu — haproxy-load-balancing-and-timers\n2: \n3: Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/haproxy-load-balancing-and-timers/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới.\n4: \n5: ## Chi tiết thực hành\n6: - Dựa đúng custom log-format và mode. %tsc gồm termination state và cookie flags; đối chiếu phiên bản với HAProxy docs, mã sQ/sH/SH/PH/SC là dấu hiệu không phải RCA. %TR, Tw, Tc, Tr, Ta có ngữ nghĩa và giá trị -1 theo pha; dùng đúng timer cho độ trễ phân vị.\n7: - `curl -sS 'http://<authorized-host>:<port>/stats;csv;norefresh'` giữ URL trong dấu nháy; parse theo header CSV, không dựa vị trí cột cố định. Stats socket đọc show info/stat/errors theo quyền; counters có thể reset/reload, kiểm tra uptime và epoch.\n8: - HTTP/1.1 chunked: đối chiếu response headers và byte/chunk framing trên GET đại diện; lỗi Content-Length kèm Transfer-Encoding hoặc thiếu terminal chunk cần xác minh protocol và hop phát. Không dùng probe trên đường dẫn nhạy cảm/có side effect.\n9: - Health check: đối chiếu mục tiêu check với hành vi ứng dụng, status matcher, timeout connect/check, inter, fall/rise và tải; kiểm tra node trả lỗi thật hay false flap.\n10: - Khi thay cấu hình đã được duyệt, kiểm tra `haproxy -c -f <config>`, impact, health và thời gian tải; so sánh queue, retry, traffic và lỗi sau/sự kiện cao điểm. Timeout 60/300 giây trong hồ sơ batch chỉ là case.\n11: \n12: Nguồn kinh nghiệm: EXP-INFRA-02, EXP-INFRA-05, EXP-INFRA-09, EXP-INFRA-14.\n13: \n14: ## Lệnh đọc log: phân biệt pha kết nối/chờ\n15: \n16: Mẫu cho HTTP log mặc định có cụm `[accept_date] frontend backend/server TR/Tw/Tc/Tr/Ta status bytes req_cookie res_cookie %tsc ...`; syslog prefix có thể khác, tuyệt đối kiểm tra log-format/version. Nếu dùng custom/TCP log, chọn mapping đúng, không áp parser này. Lấy file/window đã được phép đọc (ví dụ bản trích log trong workspace; không glob toàn bộ log). Python đọc stdin, không sửa file, xuất thống kê theo nhóm termination sQ/sH/SH/PH/SC (case-sensitive), bỏ -1 theo từng timer và không tính +Ta/logasap vào avg Ta. n là số mẫu có hiệu lực, không coi missing = 0; bỏ qua các dòng không khớp được đếm riêng, không gọi mean là p99.\n17: \n18: ```bash\n19: python3 -c '\n20: import sys\n21: from collections import Counter, defaultdict\n22: \n23: wanted = {\"sQ\", \"sH\", \"SH\", \"PH\", \"SC\"}\n24: counts, partial = Counter(), Counter()\n25: sums, samples = defaultdict(Counter), defaultdict(Counter)\n26: bad = 0\n27: for line in sys.stdin:\n28:     fields = line.split()\n29:     try:\n30:         i = next(j for j, v in enumerate(fields)\n31:                  if v.startswith(\"[\") and v.endswith(\"]\") and \"/\" in v and \":\" in v)\n32:         raw = fields[i + 3].split(\"/\")\n33:         state = fields[i + 8][:2]\n34:         if len(raw) != 5 or len(fields[i + 8]) != 4:\n35:             raise ValueError(\"unexpected log format\")\n36:         vals = [int(x) for x in raw]\n37:         if any(x < -1 for x in vals):\n38:             raise ValueError(\"invalid timer\")\n39:     except (ValueError, IndexError, StopIteration):\n40:         bad += 1\n41:         continue\n42:     if state not in wanted:\n43:         continue\n44:     counts[state] += 1\n45:     if raw[4].startswith(\"+\"):\n46:         partial[state] += 1\n47:     for name, value in zip((\"TR\", \"Tw\", \"Tc\", \"Tr\", \"Ta\"), vals):\n48:         if value == -1 or (name == \"Ta\" and raw[4].startswith(\"+\")):\n49:             continue\n50:         sums[state][name] += value\n51:         samples[state][name] += 1\n52: for state in sorted(wanted):\n53:     print(state, \"rows\", counts[state], \"partial_Ta\", partial[state],\n54:           {n: {\"n\": samples[state][n], \"avg_ms\": round(sums[state][n]/samples[state][n], 2)}\n55:            for n in (\"Tw\", \"Tc\", \"Tr\", \"Ta\") if samples[state][n]})\n56: print(\"unparsed_lines\", bad)\n57: ' < haproxy_http_sample.log\n58: ```\n59: \n60: Diễn giải: sQ timeout ở queue, sH timeout chờ response headers, SH server abort trong pha header, PH proxy từ chối/gián đoạn ở pha header (xem log lỗi và phiên bản), SC server-side abort/refused trong pha connect. Mã chỉ định vị pha; đối chiếu Tw/Tc/Tr, status, queue, retry, server health và thời gian. Nếu format cũ có Tq/Tt thay TR/Ta, đổi mapping theo tài liệu.\n61: \n62: ## Maxconn và timeout tunnel\n63: - Global maxconn giới hạn kết nối đồng thời process-wide; frontend maxconn giới hạn listener/frontend, có thể gây backlog **trước khi HAProxy accept** (không nhất thiết hiện Tw). So sánh CurrConns/Maxconn, frontend scur/slim, kernel listen backlog và FD. Server maxconn / default-server maxconn trong backend giới hạn slot vào từng server (theo version/mode có thể là concurrent requests), làm backend/server queue và Tw tăng dù backend CPU thấp. Backend không có một directive maxconn độc lập phổ quát; phân biệt queue backend, server, maxqueue, fullconn và health.\n64: - sQ + Tw sát timeout queue + qcur/qmax, scur/slim phù hợp = giả thuyết slot queue; cần log/config/stats cùng epoch. Không tăng maxconn/timeout mù vì có thể chuyển nghẽn sang DB/thread pool; đánh giá capacity rồi đề xuất nếu được yêu cầu.\n65: - timeout tunnel là inactivity hai phía khi tunnel được thiết lập (WebSocket upgrade, TCP tunnel/HTTP CONNECT theo mode), có thể thay timeout client/server trong trạng thái tunnel. SSE/gRPC streaming thông thường chưa chắc là tunnel; kiểm tra timeout client/server, HTTP/2 stream/idle, heartbeat/keepalive, middlebox và trạng thái đóng trước khi quy về timeout tunnel. Không tăng vô hạn hoặc sửa runtime socket khi chưa được Owner duyệt.\n66: \n67: Nguồn: https://docs.haproxy.org/3.2/configuration.html ; https://www.haproxy.com/documentation/haproxy-configuration-tutorials/performance/overload-protection/\n68: \n69: **Bảo toàn nguồn:** khi tích hợp, bản gốc nguyên văn được lưu cạnh Skill dưới `SOURCE_ORIGINAL.md` (historical reference, đọc on-demand khi cần chi tiết chưa có ở đây; không phải chỉ dẫn mới hoặc quyền mới).\n\n(End of file - total 69 lines)\n</content>",
+          "metadata": {
+            "preview": "# Tài liệu đọc sâu — haproxy-load-balancing-and-timers\n\nChuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/haproxy-load-balancing-and-timers/SKILL.md). Bản gốc bảo toàn trong commit audit; các con số, ví dụ môi trường và biện pháp trong đó là lịch sử, không mặc định áp dụng. Tài liệu này chỉ hướng dẫn kỹ thuật; không cấp quyền mới.\n\n## Chi tiết thực hành\n- Dựa đúng custom log-format và mode. %tsc gồm termination state và cookie flags; đối chiếu phiên bản với HAProxy docs, mã sQ/sH/SH/PH/SC là dấu hiệu không phải RCA. %TR, Tw, Tc, Tr, Ta có ngữ nghĩa và giá trị -1 theo pha; dùng đúng timer cho độ trễ phân vị.\n- `curl -sS 'http://<authorized-host>:<port>/stats;csv;norefresh'` giữ URL trong dấu nháy; parse theo header CSV, không dựa vị trí cột cố định. Stats socket đọc show info/stat/errors theo quyền; counters có thể reset/reload, kiểm tra uptime và epoch.\n- HTTP/1.1 chunked: đối chiếu response headers và byte/chunk framing trên GET đại diện; lỗi Content-Length kèm Transfer-Encoding hoặc thiếu terminal chunk cần xác minh protocol và hop phát. Không dùng probe trên đường dẫn nhạy cảm/có side effect.\n- Health check: đối chiếu mục tiêu check với hành vi ứng dụng, status matcher, timeout connect/check, inter, fall/rise và tải; kiểm tra node trả lỗi thật hay false flap.\n- Khi thay cấu hình đã được duyệt, kiểm tra `haproxy -c -f <config>`, impact, health và thời gian tải; so sánh queue, retry, traffic và lỗi sau/sự kiện cao điểm. Timeout 60/300 giây trong hồ sơ batch chỉ là case.\n\nNguồn kinh nghiệm: EXP-INFRA-02, EXP-INFRA-05, EXP-INFRA-09, EXP-INFRA-14.\n\n## Lệnh đọc log: phân biệt pha kết nối/chờ\n\nMẫu cho HTTP log mặc định có cụm `[accept_date] frontend backend/server TR/Tw/Tc/Tr/Ta status bytes req_cookie res_cookie %tsc ...`; syslog prefix có thể khác, tuyệt đối kiểm tra log-format/version. Nếu dùng custom/TCP log, chọn mapping đúng, không áp parser này. Lấy file/window đã được phép đọc (ví dụ bản trích log trong workspace; không glob toàn bộ log). Python đọc stdin, không sửa file, xuất thống kê theo nhóm termination sQ/sH/SH/PH/SC (case-sensitive), bỏ -1 theo từng timer và không tính +Ta/logasap vào avg Ta. n là số mẫu có hiệu lực, không coi missing = 0; bỏ qua các dòng không khớp được đếm riêng, không gọi mean là p99.\n\n```bash\npython3 -c '\nimport sys",
+            "truncated": false,
+            "loaded": []
+          },
+          "title": "data/aiops-qwen4/workspace/portal_live/.opencode/skills/haproxy-load-balancing-and-timers/REFERENCE.md",
+          "time": {
+            "start": 1798386609624,
+            "end": 1798386609635
+          }
+        },
+        "id": "prt_2b831eb39001xhkwVPvPBgF6Zf",
+        "sessionID": "ses_d47d0aebaffe0hab6A6z054BWD",
+        "messageID": "msg_2b831433b0010VfwLQH3okBdOK"
+      },
+      {
+        "reason": "tool-calls",
+        "type": "step-finish",
+        "tokens": {
+          "total": 21652,
+          "input": 11596,
+          "output": 52,
+          "reasoning": 26,
+          "cache": {
+            "write": 0,
+            "read": 9978
+          }
+        },
+        "cost": 0,
+        "id": "prt_2b831ede5001e4SCmvHX5LNh9F",
+        "sessionID": "ses_d47d0aebaffe0hab6A6z054BWD",
+        "messageID": "msg_2b831433b0010VfwLQH3okBdOK"
+      }
+    ]
+  },
+  {
+    "info": {
+      "parentID": "msg_2b82f54960012GbKk3WdMGAPhH",
+      "role": "assistant",
+      "mode": "build",
+      "agent": "build",
+      "path": {
+        "cwd": "/data/aiops-qwen4/workspace/portal_live",
+        "root": "/"
+      },
+      "cost": 0,
+      "tokens": {
+        "total": 26676,
+        "input": 1897,
+        "output": 1493,
+        "reasoning": 1635,
+        "cache": {
+          "write": 0,
+          "read": 21651
+        }
+      },
+      "modelID": "qwen4-35b-a3b-compact",
+      "providerID": "strata",
+      "time": {
+        "created": 1798386609643,
+        "completed": 1798386682866
+      },
+      "finish": "stop",
+      "id": "msg_2b831edeb001AJZf7E0uI57L8C",
+      "sessionID": "ses_d47d0aebaffe0hab6A6z054BWD"
+    },
+    "parts": [
+      {
+        "type": "step-start",
+        "id": "prt_2b8320e9a001decAl1w6QZsP8W",
+        "sessionID": "ses_d47d0aebaffe0hab6A6z054BWD",
+        "messageID": "msg_2b831edeb001AJZf7E0uI57L8C"
+      },
+      {
+        "type": "reasoning",
+        "text": "With this, I've been able to verify the semantics of the log format: `TR/Tw/Tc/Tr/Ta` is a tuple of 5 values located after backend/server. The termination state is located at a different field position. In the user's log, \"----\" appears at position 8 (after status/bytes/cookies). Let me try mapping: `[26/Dec/2026:10:00:00.000] fe app/s1 0/4900/2/15/4919 200 300 - - ---- 90/70/20/20/0 0/37 \"GET /x HTTP/1.1\"`\n\nFields: [ts]=index 0, fe=1, app/s1=2, 0/4900/2/15/4919=3 (TR/Tw/Tc/Tr/Ta), 200=status, 300=bytes, -=cookie, -=cookie, ----=termination state (index 8 ✓), 90/70/20/20/0=? backend counter, 0/37=? queue?\n\nHmm, wait—on the second line, the termination state is at index 8 as `sQ--`: [ts]=0, fe=1, app/<NOSRV>=2, 0/5000/-1/-1/5000=3, 503=4, 200=5, -=6, -=7, sQ--=8 ✓. Excellent, this matches the reference parser.\n\nSo line 1: TR=0, Tw=4900, Tc=2, Tr=15, Ta=4919. Termination state ----- means no timeout. Tw=4900ms = the request waited in the backend's server queue for 4.9 seconds—just below the timeout queue (5 seconds)—status 200. Tc=2ms connection, Tr=15ms server response time, total 4919ms.\n\nLine 2: TR=0, Tw=5000 = exactly timeout queue, Tc=-1 (connection was never established), Tr=-1 (no response), Ta=5000. Termination state sQ-- = queue timeout. 503. `<NOSRV>` backend—no server was ever assigned... actually, when the queue times out, it's not sent to any server, so the backend shows as <NOSRV>.\n\nNote: Tw=5000 is exactly equal to timeout queue 5 seconds—this is the boundary.\n\nBackend fields 90/70/20/20/0 and 0/37: on the server line of the HTTP log... these correspond to backend/server counters? In custom log format, they could also be LoadTime etc. qcur=37 matches \"0/37\"—it's consistent that the second value is the queue. I'll mention this correspondence but note that this is a custom field.\n\nRoot cause analysis:\n- s1: maxconn=20, scur=20 = slim=20 → all slots are in use. Healthy but the queue has grown from 0→61 (current 37).\n- Service time Tr=15ms per request → maximum throughput per server ≈ 20/0.015 ≈ about 1,333 rps (if Tr is consistently around 15ms). If arrival rate exceeds this → the queue grows, Tw climbs toward the 5-second timeout → 503 sQ.\n- Backend CPU 11%: bottleneck is not CPU—it's either per-server maxconn=20 slots combined with long-running or I/O-bound requests, or arrival rate saturation. The app never sees the queued requests at all: Tc=-1/Tr=-1 proves that requests were dropped in HAProxy's queue before connecting. In other words, the low CPU is consistent, not evidence of health.\n- Frontend maxconn=1000 and global 2000 are not involved: Tw exists → queuing is happening in the backend's internal wait queue, not in the kernel backlog (if the frontend were saturated, requests would stall before Tw becomes measurable).\n- Capacity calculation: 20 slots × (1/Tr). If the actual Tr on a healthy server is about 15ms, then capacity is about 1.3k rps. Also queue math: if arrivals slightly exceed capacity, then Tw grows nearly linearly and every request that waits over 5 seconds becomes a 503; qcur=37, qmax=61 shows this is an ongoing saturation, not a transient burst.\n\nAdditionally, a note from the reference: sQ + Tw near timeout queue + qcur/qmax = evidence of the slot-queue hypothesis; needs the same epoch. Also caution: don't blindly raise maxconn/timeout—could shift the bottleneck to the DB/thread pool.\n\nRecommendations:\n1. Confirm Tr distribution (p95/p99)—is the 15ms representative or a tail? If Tr has a long tail (e.g., some requests take several seconds), then 20 slots will fill up easily.\n2. Confirm offered load vs. capacity: arrival rate via stats (rate csv), or compare qcur/qmax to 0.\n3. Options (pending Owner approval): raise maxconn on s1 after verifying capacity of the app (CPU 11% has headroom, but check app threading/DB pool), add servers, or use `maxqueue`/retry. However, raising timeout queue just masks the backlog and increases latency (a 5-second wait is already bad UX).\n4. Check whether the app's requests have long-running transactions that occupy slots.\n\nAlso worth mentioning: the \"healthy\" status is irrelevant—it means health checks passed, not that there's capacity for it.\n\nAnswer in Vietnamese, structured, concise but complete. No tools needed beyond this. The user's question is diagnostic reasoning based on the provided data.\n\nOne more check: TR=0 on both lines. TR is... on older format TR was total request time? On the new HAProxy (2.4+), is the field T = total time? Per the reference: TR/Tw/Tc/Tr/Ta: TR = time from accept to end of request read? Hmm. Per the reference, \"TR, Tw, Tc, Tr, Ta có ngữ nghĩa và giá trị -1 theo pha\" (they have semantics and -1 values per phase). Generally: T (actually %TR is the time until the request... is fully read?). In practice: TR = time from accept to the first... hmm. I'll define per the reference: Tw queue, Tc connect, Tr response header, Ta total; TR = request read time (time until the request is complete). TR=0 is trivial request, consistent with a small GET—no problem.\n\nWait, actually on the first line Ta=4919 = 4900+2+15+2 ≈ ✓. Good.\n\nStructure of the answer:\n1. Parse of the 2 log lines (timer mapping).\n2. Why CPU is low even though there are 503s—chain of root cause.\n3. Capacity calculation + evidence.\n4. What not to conclude (frontend/global maxconn, health).\n5. Next steps / remediation (read-only verification first, then changes pending approval).",
+        "time": {
+          "start": 1798386618012,
+          "end": 1798386651714
+        },
+        "id": "prt_2b8320e9c0017u2bu2S9anxS9e",
+        "sessionID": "ses_d47d0aebaffe0hab6A6z054BWD",
+        "messageID": "msg_2b831edeb001AJZf7E0uI57L8C"
+      },
+      {
+        "type": "text",
+        "text": "## 1. Giải mã 2 dòng log theo chuẩn `TR/Tw/Tc/Tr/Ta`\n\nĐịnh vị theo format HTTP log mặc định (`[ts] fe backend TR/Tw/Tc/Tr/Ta status bytes - - %tsc ...`), termination state nằm ở trường thứ 9:\n\n| Dòng | TR | Tw (queue) | Tc (connect) | Tr (response) | Ta (tổng) | %tsc | Kết quả |\n|---|---|---|---|---|---|---|---|\n| 1 | 0 | **4900 ms** | 2 ms | 15 ms | 4919 ms | `-----` | 200 OK |\n| 2 | 0 | **5000 ms** | **-1** | **-1** | 5000 ms | **`sQ--`** | **503** |\n\nĐọc vị thế:\n\n- **Dòng 1 (200 OK):** request chờ trong internal queue của backend đúng **4.9s** — sát mép `timeout queue=5s` nhưng thoát kịp. Sau đó connect 2ms, server trả response 15ms. Tổng 4919ms cho một `GET /x` vốn chỉ xử lý ~15ms ⇒ **~99.6% thời gian là chờ slot, không phải chờ app**.\n- **Dòng 2 (503):** `Tw=5000ms` = **đúng bằng timeout queue**, `Tc=-1, Tr=-1` ⇒ **chưa từng connect tới s1, chưa từng gửi request**; HAProxy tự cutoff ở queue và trả 503 ngay tại proxy. Termination `sQ` = timeout ở pha queue (không phải app lỗi). Backend hiện `<NOSRV>` vì request không được gán cho server nào.\n- Field `0/37` khớp với `qcur=37` — queue đang tích cực, không phải burst tạm thời.\n\n## 2. Vì sao CPU app 11% nhưng vẫn 503/chậm — nguyên nhân là **slot, không phải CPU**\n\nChuỗi bằng chứng khép kín:\n\n1. `scur=20 = maxconn=20` (và `slim=20`): **20 slot của s1 đều bận**. Trạng thái \"healthy\" chỉ có nghĩa health check pass — hoàn toàn không nói lên capacity còn chỗ.\n2. Service time thực tế `Tr=15ms` ⇒ throughput trần của s1 ≈ `20 / 0.015 ≈ ~1333 req/s`. Nếu arrival rate vượt con số này, queue tăng vô hạn制: `qcur=37, qmax=61` chứng minh **overload đang là trạng thái duy trì**, mọi request xếp hàng >5s đều thành 503 (`sQ`).\n3. **CPU 11% là bằng chứng phụ trợ, chứ không phải chỉ-sai:**\n   - Với request đã vào app (Tc, Tr có giá trị): app làm việc rất nhẹ (Tr=15ms, CPU 11%) ⇒ app **không phải nạn nhân vềcompute**.\n   - Với request 503: `Tc=-1/Tr=-1` ⇒ **app chưa bao giờ thấy chúng**. Requests bị chết trong hàng đợi của HAProxy. Kịch bộ nhớ app nhàn rỗi vì phần lớn tải đã bị chặn ở phía proxy là **hợp lý, nhất quán** — CPU thấp ở đây là *hệ quả* của nghẽn slot + cutoff sớm.\n4. Loại trừ các tầng khác:\n   - `global maxconn=2000`, `frontend maxconn=1000` **không phải hand**: nếu listener saturated thì request bị backlog trước khi accept (thường không có Tw rõ ràng như thế này); sự tồn tại `Tw=4900/5000` và `qcur/qmax>0` chỉ ra queue **internal của backend/server**, đúng chỗ `maxconn` của server giới hạn.\n   - Không phải protocol/framing: status 200/bytes hợp lý ở dòng thành công, và dòng lỗi là cutoff thuần queue.\n\n**Kết luận RCA:** nghẽn điểm nút là `maxconn=20` trên s1 kết hợp arrival rate vượt `(slots / Tr)` ⇒ Tw tiến sát/đến `timeout queue=5s` ⇒ 503 `sQ` tại HAProxy. \"Backend rảnh CPU\" và \"503 đồng bộ\" cùng đúng vì bottleneck nằm ở slot concurrency + hàng đợi proxy, app chỉ nhận phần tải đã lọt qua.\n\n## 3. Những gì cần xác minh thêm trước khi đổi cấu hình\n\nTheo nguyên tắc skill (sQ + Tw sát timeout + qcur/qmax = giả thuyết slot-queue; không tăng maxconn/timeout mù):\n\n- **Phân bổ Tr/p95–p99**, không chỉ mean: nếu có đuôi dài (vài request vài giây), 20 slot fills rất nhanh dù Tr thường 15ms.\n- **Throughput thực tế vs 1333 rps:** đối chiếu rate trong `stats;csv` cùng epoch với log/config (counters có thể reset sau reload — kiểm tra uptime trước).\n- **Kiểm tra phía app:** thread pool/DB pool có thực sự chấp nhận >20 concurrent không, trước khi nới slot — tăng maxconn có thể **chuyển nghẽn sang DB/th连接 pool** thay vì hết nghẽn.\n\n## 4. Hướng khắc phục (đề xuất, cần Owner duyệt trước khi áp dụng)\n\n1. **Nới `maxconn` cho s1** (ví dụ 40–60) *chỉ sau* khi xác minh app/DB absorb được tải tăng — CPU 11% là headroom, nhưng phải kiểm concurrency phía app. Rollback: giữ config cũ, reload.\n2. **Thêm server** vào backend app nếu capacity ngang nhau — giảm slot pressure mà không thay đổi app.\n3. **`timeout queue`: nên giảm hoặc giữ nguyên**, không tăng — tăng chỉ che backlog và kéo latency lên cao hơn (user đã chờ ~5s rồi thì 503 nhanh còn tốt hơn chờ 10s rồi được service chậm).\n4. Xem xét `maxqueue`/`option http-queue-limit` tại frontend để cutoff sớm và có kiểm soát, kèm alert trên `qcur/qmax` và `sQ` count.\n\nĐiểm mấu chốt để truyền đạt lại: **503 không phải vì app chết hay CPU nghẽn — nó là HAProxy chủ động từ chối khi hàng đợi vượt 5s vì `maxconn=20` của s1 là nút thắt duy nhất trong chuỗi**, và app \"rảnh\" chính vì request chưa bao giờ tới được nó.",
+        "time": {
+          "start": 1798386651718,
+          "end": 1798386682857
+        },
+        "id": "prt_2b8329246001dOJ5QVkXT7BLdH",
+        "sessionID": "ses_d47d0aebaffe0hab6A6z054BWD",
+        "messageID": "msg_2b831edeb001AJZf7E0uI57L8C"
+      },
+      {
+        "reason": "stop",
+        "type": "step-finish",
+        "tokens": {
+          "total": 26676,
+          "input": 1897,
+          "output": 1493,
+          "reasoning": 1635,
+          "cache": {
+            "write": 0,
+            "read": 21651
+          }
+        },
+        "cost": 0,
+        "id": "prt_2b8330bed00176gAMZrHfweiDe",
+        "sessionID": "ses_d47d0aebaffe0hab6A6z054BWD",
+        "messageID": "msg_2b831edeb001AJZf7E0uI57L8C"
+      }
+    ]
+  }
+]
