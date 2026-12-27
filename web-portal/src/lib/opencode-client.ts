@@ -10,7 +10,43 @@ export const OPENCODE_BASE_URL =
 export const OPENCODE_DIRECTORY =
   import.meta.env.VITE_OPENCODE_DIRECTORY || undefined
 
+export interface NewSessionScopeConfig {
+  provenance_scope: 'operational' | 'evaluation'
+  evaluation_scope?: string
+}
+
+let pendingNewSessionScope: NewSessionScopeConfig = {
+  provenance_scope: 'operational',
+}
+const scopeListeners = new Set<() => void>()
+
+export function getPendingNewSessionScope(): NewSessionScopeConfig {
+  return pendingNewSessionScope
+}
+
+export function setPendingNewSessionScope(next: NewSessionScopeConfig) {
+  pendingNewSessionScope = {
+    provenance_scope:
+      next.provenance_scope === 'evaluation' ? 'evaluation' : 'operational',
+    ...(next.evaluation_scope?.trim()
+      ? { evaluation_scope: next.evaluation_scope.trim() }
+      : {}),
+  }
+  for (const fn of scopeListeners) fn()
+}
+
+export function subscribePendingNewSessionScope(listener: () => void) {
+  scopeListeners.add(listener)
+  return () => {
+    scopeListeners.delete(listener)
+  }
+}
+
 const sessionDirectoryMap = new Map<string, string>()
+const sessionProvenanceMap = new Map<
+  string,
+  { provenance_scope: string; evaluation_scope?: string }
+>()
 const sessionDirListeners = new Set<() => void>()
 let sessionDirVersion = 0
 
@@ -21,14 +57,36 @@ function updateSessionDirectories(items: unknown) {
     if (
       item &&
       typeof item === 'object' &&
-      typeof (item as { id?: unknown }).id === 'string' &&
-      typeof (item as { directory?: unknown }).directory === 'string'
+      typeof (item as { id?: unknown }).id === 'string'
     ) {
-      const id = (item as { id: string }).id
-      const dir = (item as { directory: string }).directory
-      if (sessionDirectoryMap.get(id) !== dir) {
-        sessionDirectoryMap.set(id, dir)
-        changed = true
+      const rec = item as {
+        id: string
+        directory?: unknown
+        provenance_scope?: unknown
+        evaluation_scope?: unknown
+      }
+      if (typeof rec.directory === 'string') {
+        if (sessionDirectoryMap.get(rec.id) !== rec.directory) {
+          sessionDirectoryMap.set(rec.id, rec.directory)
+          changed = true
+        }
+      }
+      if (typeof rec.provenance_scope === 'string') {
+        const prev = sessionProvenanceMap.get(rec.id)
+        const evScope =
+          typeof rec.evaluation_scope === 'string'
+            ? rec.evaluation_scope
+            : undefined
+        if (
+          prev?.provenance_scope !== rec.provenance_scope ||
+          prev?.evaluation_scope !== evScope
+        ) {
+          sessionProvenanceMap.set(rec.id, {
+            provenance_scope: rec.provenance_scope,
+            ...(evScope ? { evaluation_scope: evScope } : {}),
+          })
+          changed = true
+        }
       }
     }
   }
@@ -36,6 +94,10 @@ function updateSessionDirectories(items: unknown) {
     sessionDirVersion += 1
     for (const fn of sessionDirListeners) fn()
   }
+}
+
+export function getSessionProvenanceScope(sessionId: string | undefined) {
+  return sessionId ? sessionProvenanceMap.get(sessionId) : undefined
 }
 
 export function subscribeSessionDirectories(listener: () => void) {
@@ -72,6 +134,40 @@ const liveFetchWithDirectory: typeof fetch = async (input, init) => {
       updateSessionDirectories(data)
     } catch {
       // ignore non-JSON responses
+    }
+    return res
+  }
+
+  const isSessionCreate =
+    req.method === 'POST' && url.pathname.endsWith('/session')
+
+  if (isSessionCreate && pendingNewSessionScope.provenance_scope === 'evaluation') {
+    const headers = new Headers(req.headers)
+    headers.set('content-type', 'application/json')
+    let bodyObj: Record<string, unknown> = {}
+    try {
+      const rawText = await req.clone().text()
+      if (rawText.trim()) bodyObj = JSON.parse(rawText) as Record<string, unknown>
+    } catch {
+      bodyObj = {}
+    }
+    bodyObj.provenance_scope = 'evaluation'
+    if (pendingNewSessionScope.evaluation_scope) {
+      bodyObj.evaluation_scope = pendingNewSessionScope.evaluation_scope
+    }
+    const res = await fetch(url.toString(), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(bodyObj),
+      signal: req.signal,
+    })
+    if (res.ok) {
+      try {
+        const created = await res.clone().json()
+        updateSessionDirectories([created])
+      } catch {
+        // ignore non-JSON
+      }
     }
     return res
   }

@@ -83,6 +83,13 @@ export function AiopsFilesPage() {
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['file-library'],
     queryFn: () => fileLibraryApi.listFiles(),
+    refetchInterval: (q) => {
+      const list = q.state.data?.items ?? []
+      const hasPending = list.some(
+        (it) => it.status === 'uploading' || it.status === 'pending_upload'
+      )
+      return hasPending ? 3000 : false
+    },
   })
 
   const items = data?.items ?? []
@@ -341,6 +348,33 @@ export function AiopsFilesPage() {
                           <div className='flex flex-wrap items-center gap-1.5'>
                             <FileText className='size-3.5 shrink-0 text-slate-400' />
                             <span>{item.filename}</span>
+                            {item.status === 'pending_upload' && (
+                              <Badge
+                                variant='outline'
+                                className='border-amber-200 bg-amber-50 px-1.5 py-0 font-sans text-[10px] text-amber-800'
+                              >
+                                Đang chờ đồng bộ
+                              </Badge>
+                            )}
+                            {item.status === 'uploading' && (
+                              <Badge
+                                variant='outline'
+                                className='border-sky-200 bg-sky-50 px-1.5 py-0 font-sans text-[10px] text-sky-700'
+                              >
+                                Đang tải lên
+                              </Badge>
+                            )}
+                            {(item.status === 'unavailable' ||
+                              item.status === 'error') && (
+                              <Badge
+                                variant='outline'
+                                className='border-rose-200 bg-rose-50 px-1.5 py-0 font-sans text-[10px] text-rose-700'
+                              >
+                                {item.status === 'error'
+                                  ? 'Lỗi đồng bộ'
+                                  : 'Không khả dụng'}
+                              </Badge>
+                            )}
                             {dupCount > 1 && (
                               <>
                                 <Badge

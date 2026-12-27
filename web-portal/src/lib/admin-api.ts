@@ -151,6 +151,8 @@ export interface LearningStatusResponse {
   last_watcher_error?: string | null
   last_registry_sync_error?: string | null
   per_session_errors?: Record<string, unknown>
+  source_time?: number | string | null
+  checked_at?: string | null
   provenance_counts?: ProvenanceCountsInfo | null
   scripts_count?: number
   research_notes_count?: number
@@ -362,6 +364,16 @@ export interface LearningCandidateProvenance {
   }
 }
 
+export interface EvidenceCitationObject {
+  msg_id?: string | null
+  tool?: string | null
+  claim?: string | null
+  verified_by_output?: boolean | null
+  [key: string]: unknown
+}
+
+export type EvidenceCitationItem = string | EvidenceCitationObject
+
 export interface LearningCandidateEntry {
   candidate_id: string
   eligible?: boolean
@@ -370,9 +382,9 @@ export interface LearningCandidateEntry {
   category?: string
   cue?: string
   generalized_lesson?: string
-  applicability_conditions?: string[]
-  evidence_citations?: string[]
-  evidence_refs?: string[]
+  applicability_conditions?: Array<string | Record<string, unknown>>
+  evidence_citations?: EvidenceCitationItem[]
+  evidence_refs?: Array<string | Record<string, unknown>>
   lifecycle_state?: LearningLifecycleState
   schema_valid?: boolean
   schema_reason?: string | null
@@ -382,12 +394,23 @@ export interface LearningCandidateEntry {
   validation_status?: string
   validation_reason?: string | null
   admission_status?: string
+  admission_actor?: 'auto' | 'manual' | string | null
+  admission_reason?: string | null
   dedup_status?: string
   stale_flag?: boolean
   stale_reason?: string | null
+  quarantine_reason?: string | null
+  retry_count?: number | null
+  usable?: boolean | null
+  retrieval_status?: string | null
+  application_status?: string | null
+  derived_from?: string | null
+  lineage?: Record<string, unknown> | null
   supersedes?: string | null
   semantic_relation?: string | null
-  unsupported_claims?: string[]
+  unsupported_claims?: Array<string | Record<string, unknown>>
+  hypotheses?: Array<string | Record<string, unknown>>
+  source_trace_refs?: Array<string | Record<string, unknown>>
   version?: string | number
   sha256?: string
   artifact_path?: string

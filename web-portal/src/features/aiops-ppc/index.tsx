@@ -39,6 +39,10 @@ import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
 import { adminApi, type LearningCandidateEntry } from '@/lib/admin-api'
 import { WatcherProgressBar } from '@/components/watcher-progress-bar'
+import {
+  CandidateCardErrorBoundary,
+  CandidateDetailPanel,
+} from './learning-renderers'
 import type {
   ExperienceEntry,
   PpcCandidateEntry,
@@ -1985,7 +1989,11 @@ export function AiopsPpcPage() {
                       const isExpanded =
                         expandedLearningCandidateId === cand.candidate_id
                       return (
-                        <div key={cand.candidate_id} className='px-3 py-2.5'>
+                        <CandidateCardErrorBoundary
+                          key={cand.candidate_id}
+                          candidateId={cand.candidate_id}
+                        >
+                        <div className='px-3 py-2.5'>
                           <div className='flex flex-wrap items-start justify-between gap-2'>
                             <div className='min-w-0 flex-1 space-y-1'>
                               <div className='flex flex-wrap items-center gap-1.5'>
@@ -2090,67 +2098,9 @@ export function AiopsPpcPage() {
                             </Button>
                           </div>
 
-                          {isExpanded && (
-                            <div className='mt-2 space-y-2 rounded border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-slate-700'>
-                              {cand.generalized_lesson && (
-                                <div>
-                                  <span className='font-semibold text-slate-900'>
-                                    Bài học tổng quát:{' '}
-                                  </span>
-                                  <span>{cand.generalized_lesson}</span>
-                                </div>
-                              )}
-                              {cand.applicability_conditions &&
-                                cand.applicability_conditions.length > 0 && (
-                                  <div>
-                                    <div className='font-semibold text-slate-900'>
-                                      Điều kiện áp dụng:
-                                    </div>
-                                    <ul className='ml-4 list-disc space-y-0.5'>
-                                      {cand.applicability_conditions.map((c, idx) => (
-                                        <li key={idx}>{c}</li>
-                                      ))}
-                                    </ul>
-                                  </div>
-                                )}
-                              {cand.evidence_citations &&
-                                cand.evidence_citations.length > 0 && (
-                                  <div>
-                                    <div className='font-semibold text-slate-900'>
-                                      Bằng chứng trích dẫn:
-                                    </div>
-                                    <ul className='ml-4 list-disc space-y-0.5 font-mono text-[10px]'>
-                                      {cand.evidence_citations.map((ev, idx) => (
-                                        <li key={idx}>{ev}</li>
-                                      ))}
-                                    </ul>
-                                  </div>
-                                )}
-                              <div className='flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-200 pt-1.5 text-[10px] text-slate-600'>
-                                <span>
-                                  schema_valid: <code>{String(cand.schema_valid ?? 'unknown')}</code>
-                                </span>
-                                {cand.validation_reason && (
-                                  <span>validation_reason: {cand.validation_reason}</span>
-                                )}
-                                {cand.verification_reason && (
-                                  <span>verification_reason: {cand.verification_reason}</span>
-                                )}
-                                {cand.stale_reason && (
-                                  <span className='text-amber-800'>
-                                    stale_reason: {cand.stale_reason}
-                                  </span>
-                                )}
-                                {cand.provenance?.raw_trace_sha256 && (
-                                  <span>
-                                    raw_trace_sha256:{' '}
-                                    <code>{cand.provenance.raw_trace_sha256.slice(0, 12)}…</code>
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          )}
+                          {isExpanded && <CandidateDetailPanel cand={cand} />}
                         </div>
+                        </CandidateCardErrorBoundary>
                       )
                     }
                   )}

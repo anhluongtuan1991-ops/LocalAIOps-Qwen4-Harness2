@@ -330,9 +330,15 @@ export function AiopsChatPage() {
     liveTokens,
     liveJsonlLines,
     liveKnowledge,
+    completedWriteArtifacts,
   } = useMemo(() => {
     const cmds: LiveTerminalCommand[] = []
     const files: LiveArtifactFile[] = []
+    const writeArtifacts: Array<{
+      partId: string
+      messageId: string | null
+      workspacePath: string
+    }> = []
     const jsonl: string[] = []
     const knowledge: LiveKnowledgeTrace = {
       skillCalls: [],
@@ -473,6 +479,23 @@ export function AiopsChatPage() {
                 })
               }
             }
+          } else if (
+            (part.tool === 'write' || part.tool === 'edit') &&
+            state.status === 'completed'
+          ) {
+            const writePath =
+              typeof input.filePath === 'string'
+                ? input.filePath.trim()
+                : typeof input.path === 'string'
+                  ? input.path.trim()
+                  : ''
+            if (writePath) {
+              writeArtifacts.push({
+                partId: part.id,
+                messageId: info?.id ?? null,
+                workspacePath: writePath,
+              })
+            }
           }
 
           cmds.push({
@@ -531,6 +554,7 @@ export function AiopsChatPage() {
       liveTokens: tokens,
       liveJsonlLines: jsonl,
       liveKnowledge: knowledge,
+      completedWriteArtifacts: writeArtifacts,
     }
   }, [threadState.messageOrder, threadState.messagesById])
 
@@ -1058,6 +1082,51 @@ export function AiopsChatPage() {
       threadState.runState.type,
     ]
   )
+
+  const registeredWriteKeysRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    if (IS_ROUND_A_MOCK || !activeSessionId || completedWriteArtifacts.length === 0) {
+      return
+    }
+    const pending = completedWriteArtifacts.filter((art) => {
+      const key = `${activeSessionId}:${art.partId}:${art.workspacePath}`
+      return !registeredWriteKeysRef.current.has(key)
+    })
+    if (pending.length === 0) return
+
+    for (const art of pending) {
+      registeredWriteKeysRef.current.add(
+        `${activeSessionId}:${art.partId}:${art.workspacePath}`
+      )
+    }
+
+    let cancelled = false
+    void Promise.allSettled(
+      pending.map((art) =>
+        fileLibraryApi.registerArtifact({
+          session_id: activeSessionId,
+          message_id: art.messageId,
+          workspace_path: art.workspacePath,
+        })
+      )
+    ).then((results) => {
+      if (cancelled) return
+      const anyOk = results.some(
+        (r) => r.status === 'fulfilled' && r.value !== null
+      )
+      if (anyOk) {
+        void queryClient.invalidateQueries({
+          queryKey: ['session-files', activeSessionId],
+        })
+        void queryClient.invalidateQueries({
+          queryKey: ['file-library'],
+        })
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [activeSessionId, completedWriteArtifacts, queryClient])
 
   const turnStartMsRef = useRef<number | null>(null)
   const [elapsedSeconds, setElapsedSeconds] = useState<number | null>(null)
