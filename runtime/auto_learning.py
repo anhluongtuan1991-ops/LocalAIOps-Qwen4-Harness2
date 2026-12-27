@@ -261,6 +261,10 @@ class OutputLengthExceededError(ValueError):
     """Raised when model output is truncated at finish_reason=length; triggers chunk splitting when recoverable."""
 
 
+class WatcherYieldRequested(RuntimeError):
+    """Raised when background learning yields cooperatively to foreground chat between chunks/stages."""
+
+
 def _validate_model_invocation_output(
     inv: dict[str, Any],
     *,
@@ -833,6 +837,8 @@ def model_reflect_session(
     correction_feedback: dict[str, Any] | None = None,
     max_chunk_chars: int = DEFAULT_TRACE_CHUNK_CHARS,
     model_caller: Callable[..., dict[str, Any]] = default_strata_model_caller,
+    should_yield: Callable[[], bool] | None = None,
+    checkpoint_path: Path | None = None,
 ) -> dict[str, Any]:
     """Lossless chunked Model reflection, semantic dedup across full catalog, and optional self-correction."""
     complete, comp_reason = is_session_complete(messages)
@@ -879,16 +885,36 @@ def model_reflect_session(
     viewed_chars = 0
     chunks_viewed = 0
     final_parsed: dict[str, Any] = {}
+    ckpt_done_chunks: dict[str, dict[str, Any]] = {}
+    if checkpoint_path is not None and not correction_feedback and checkpoint_path.is_file():
+        try:
+            ckpt_obj = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+            if isinstance(ckpt_obj, dict) and ckpt_obj.get("raw_trace_sha") == raw_trace_sha:
+                ckpt_done_chunks = ckpt_obj.get("chunks") if isinstance(ckpt_obj.get("chunks"), dict) else {}
+        except Exception:
+            ckpt_done_chunks = {}
 
     while pending_chunks:
+        if should_yield is not None and should_yield():
+            raise WatcherYieldRequested("yielded_to_foreground_chat")
         chunk = pending_chunks.popleft()
         chunk_str = json.dumps(chunk, ensure_ascii=False)
+        chunk_sha = _sha256_text(chunk_str)
         is_last = len(pending_chunks) == 0
         est_total = chunks_viewed + 1 + len(pending_chunks)
         dispatched_chunks += 1
 
         try:
             if not is_last:
+                if chunk_sha in ckpt_done_chunks:
+                    cached_entry = ckpt_done_chunks[chunk_sha]
+                    prior_notes.append(cached_entry["note"])
+                    if isinstance(cached_entry.get("invocation"), dict):
+                        invocations.append(cached_entry["invocation"])
+                    succeeded_chunks.append(chunk)
+                    viewed_chars += len(chunk_str)
+                    chunks_viewed += 1
+                    continue
                 sys_chunk = (
                     "You are an AIOps Knowledge Reflection analyst reading a multi-chunk lossless session trace. "
                     "Extract key facts, tool errors, fixes, verified outputs, and exact `msg_id`s from this chunk. "
@@ -923,6 +949,18 @@ def model_reflect_session(
                 )
                 note_obj = _validate_model_invocation_output(inv, required_list_key="chunk_findings")
                 prior_notes.append(note_obj)
+                if checkpoint_path is not None and not correction_feedback:
+                    ckpt_done_chunks[chunk_sha] = {"note": note_obj, "invocation": invocations[-1]}
+                    try:
+                        checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+                        tmp_ck = checkpoint_path.with_name(f".{checkpoint_path.name}.tmp.{os.getpid()}")
+                        tmp_ck.write_text(
+                            json.dumps({"raw_trace_sha": raw_trace_sha, "chunks": ckpt_done_chunks}, ensure_ascii=False),
+                            encoding="utf-8",
+                        )
+                        tmp_ck.replace(checkpoint_path)
+                    except Exception:
+                        pass
                 succeeded_chunks.append(chunk)
                 viewed_chars += len(chunk_str)
                 chunks_viewed += 1
@@ -1693,11 +1731,13 @@ class AutoLearningStore:
         max_chunk_chars: int = DEFAULT_TRACE_CHUNK_CHARS,
         model_caller: Callable[..., dict[str, Any]] = default_strata_model_caller,
         auto_admit: bool | None = None,
+        auto_admit_policy: dict[str, bool] | None = None,
     ) -> None:
         self.data_dir = Path(data_dir)
         self.root = self.data_dir / "auto_learning"
         self.cand_dir = self.root / "candidates"
         self.trace_dir = self.root / "traces"
+        self.checkpoint_dir = self.root / "checkpoints"
         self.db_path = self.root / "candidates.json"
         self.tx_journal_path = self.root / "tx_journal.json"
         self.tx_history_path = self.root / "tx_history.jsonl"
@@ -1705,6 +1745,18 @@ class AutoLearningStore:
         self.max_chunk_chars = max_chunk_chars
         self.model_caller = model_caller
         self.auto_admit = (os.environ.get("AIOPS_AUTO_LEARNING_AUTO_ADMIT", "0") == "1") if auto_admit is None else bool(auto_admit)
+        env_eval_admit = os.environ.get("AIOPS_AUTO_LEARNING_AUTO_ADMIT_EVAL", "").strip()
+        pol: dict[str, bool] = {
+            "operational": bool(self.auto_admit),
+            "evaluation": bool(self.auto_admit) or (env_eval_admit == "1"),
+            "unknown": False,
+        }
+        if isinstance(auto_admit_policy, dict):
+            for k in ("operational", "evaluation"):
+                if k in auto_admit_policy:
+                    pol[k] = bool(auto_admit_policy[k])
+        pol["unknown"] = False
+        self.auto_admit_policy = pol
         self.recovery_required: bool = False
         self.recovery_error: str | None = None
         self.last_agents_refresh_error: str | None = None
@@ -1715,7 +1767,16 @@ class AutoLearningStore:
         self.root.mkdir(parents=True, exist_ok=True)
         self.cand_dir.mkdir(parents=True, exist_ok=True)
         self.trace_dir.mkdir(parents=True, exist_ok=True)
+        self.checkpoint_dir.mkdir(parents=True, exist_ok=True)
         self.recover_incomplete_transactions()
+
+    def should_auto_admit_scope(self, provenance_scope: str | None) -> bool:
+        sc = str(provenance_scope or "").strip().lower()
+        if sc in ("operational", "operational_verified"):
+            return bool(self.auto_admit_policy.get("operational", False))
+        if sc in ("evaluation", "evaluation/test", "test"):
+            return bool(self.auto_admit_policy.get("evaluation", False))
+        return False
 
     def _get_session_lock(self, session_id: str) -> threading.Lock:
         with self._session_locks_guard:
@@ -2184,6 +2245,7 @@ class AutoLearningStore:
         session_title: str = "",
         provenance_scope: str | None = None,
         evaluation_scope: str | None = None,
+        should_yield: Callable[[], bool] | None = None,
     ) -> dict[str, Any]:
         """Run lossless Model reflection -> verification -> bounded self-correction -> re-verification."""
         from .knowledge_sync import validate_evaluation_scope
@@ -2237,15 +2299,29 @@ class AutoLearningStore:
                 tmp_tr.write_bytes(raw_bytes)
                 tmp_tr.replace(trace_path)
 
-            reflection = model_reflect_session(
-                session_id,
-                messages,
-                session_title=session_title,
-                existing_catalog=existing_catalog,
-                max_chunk_chars=self.max_chunk_chars,
-                model_caller=self.model_caller,
-            )
+            ckpt_path = self.checkpoint_dir / f"{session_id}_{raw_sha[:12]}.json"
+            try:
+                reflection = model_reflect_session(
+                    session_id,
+                    messages,
+                    session_title=session_title,
+                    existing_catalog=existing_catalog,
+                    max_chunk_chars=self.max_chunk_chars,
+                    model_caller=self.model_caller,
+                    should_yield=should_yield,
+                    checkpoint_path=ckpt_path,
+                )
+            except WatcherYieldRequested:
+                return {
+                    "ok": False,
+                    "outcome": "yielded_to_chat",
+                    "session_id": session_id,
+                    "trace_sha256": raw_sha,
+                    "checkpoint_saved": ckpt_path.is_file(),
+                }
             if not reflection.get("eligible"):
+                if ckpt_path.is_file() and not reflection.get("retry_pending"):
+                    ckpt_path.unlink(missing_ok=True)
                 with self._lock:
                     state = self._load()
                     cp = reflection.get("checkpoint") or {}
@@ -2420,18 +2496,24 @@ class AutoLearningStore:
                 }
                 self._save(state)
                 auto_admission: dict[str, Any] | None = None
+                unresolved_claims = list(ver_res.get("unresolved_factual_claims") or [])
+                unsupported_claims = list(ver_res.get("unsupported_claims") or [])
                 if (
-                    self.auto_admit
+                    (self.should_auto_admit_scope(prov_scope) or (self.auto_admit and prov_scope == "unknown"))
                     and not self.recovery_required
                     and cand.get("schema_valid")
                     and cand.get("knowledge_verified")
+                    and not unresolved_claims
+                    and not unsupported_claims
+                    and (cand.get("evidence_coverage") or {}).get("full_coverage", True)
                     and rel_type not in ("duplicate", "contradicts")
                 ):
                     auto_admission = self.review_candidate(
                         candidate_id,
                         action="admit",
                         expected_sha256=art_sha,
-                        review_note="Auto-admitted by verified knowledge policy (schema_valid + knowledge_verified + verified_artifact_sha256).",
+                        review_note="Auto-admitted by verified knowledge policy (schema_valid + knowledge_verified + full_coverage + zero_unsupported_claims + verified_artifact_sha256).",
+                        admission_actor="auto",
                     )
                     if auto_admission.get("ok") and isinstance(auto_admission.get("candidate"), dict):
                         cand = auto_admission["candidate"]
@@ -2494,6 +2576,76 @@ class AutoLearningStore:
                 out_lines.append(line)
         return "\n".join(out_lines).strip() + "\n"
 
+    def create_derived_operational_lesson(
+        self,
+        *,
+        source_candidate_id: str,
+        title: str,
+        cue: str,
+        generalized_lesson: str,
+        applicability_conditions: list[str],
+        independent_evidence_ref: str,
+        independent_verification_note: str,
+    ) -> dict[str, Any]:
+        """C03: Create an independently verified operational lesson derived from a QA/Teacher artifact with full lineage."""
+        if not str(independent_evidence_ref or "").strip() or not str(independent_verification_note or "").strip():
+            return {"ok": False, "error_code": "INDEPENDENT_VERIFICATION_REQUIRED", "error": "Independent evidence outside benchmark source is required"}
+        with self._lock:
+            state = self._load()
+            src = (state.get("candidates") or {}).get(source_candidate_id)
+            if not src:
+                return {"ok": False, "error_code": "SOURCE_CANDIDATE_NOT_FOUND", "error": f"Source '{source_candidate_id}' not found"}
+            derived_id = f"derived_{_sha256_text(f'{source_candidate_id}:{independent_evidence_ref}')[:10]}"
+            art_dir = self.cand_dir / derived_id
+            art_dir.mkdir(parents=True, exist_ok=True)
+            art_path = art_dir / "EXPERIENCE.md"
+            md = (
+                f"# {title}\n\n"
+                f"- **Candidate ID:** `{derived_id}`\n"
+                f"- **Provenance:** `operational` (derived from `{source_candidate_id}`)\n"
+                f"- **Independent Evidence:** `{independent_evidence_ref}`\n"
+                f"- **Verification Note:** {independent_verification_note}\n"
+                f"- **Cue:** {cue}\n\n"
+                f"## Generalized Lesson\n{generalized_lesson}\n"
+            )
+            art_path.write_text(md, encoding="utf-8")
+            art_sha = _sha256_bytes(art_path.read_bytes())
+            tr_path = self.trace_dir / f"{derived_id}_independent.json"
+            tr_bytes = json.dumps({"source_candidate_id": source_candidate_id, "independent_evidence_ref": independent_evidence_ref, "note": independent_verification_note}, sort_keys=True, ensure_ascii=False).encode("utf-8")
+            tr_path.write_bytes(tr_bytes)
+            tr_sha = _sha256_bytes(tr_bytes)
+            cand_obj = {
+                "candidate_id": derived_id,
+                "eligible": True,
+                "session_id": f"derived_from_{src.get('session_id')}",
+                "session_title": title,
+                "category": src.get("category") or "operational_experience",
+                "cue": cue,
+                "applicability_conditions": list(applicability_conditions or []),
+                "generalized_lesson": generalized_lesson,
+                "schema_valid": True,
+                "knowledge_verified": True,
+                "provenance_scope": "operational",
+                "evaluation_scope": None,
+                "lineage": {
+                    "source_candidate_id": source_candidate_id,
+                    "source_provenance_scope": src.get("provenance_scope"),
+                    "source_evaluation_scope": src.get("evaluation_scope"),
+                    "independent_evidence_ref": independent_evidence_ref,
+                },
+                "provenance": {"lossless_trace_path": str(tr_path), "raw_trace_sha256": tr_sha},
+                "artifact_path": str(art_path),
+                "verified_artifact_sha256": art_sha,
+                "verified_source_revision": tr_sha,
+                "admission_status": "CANDIDATE_PENDING_REVIEW",
+                "stale_flag": False,
+                "created_at": _now_iso(),
+            }
+            cand_obj["lifecycle_state"] = _compute_lifecycle_state(cand_obj)
+            state.setdefault("candidates", {})[derived_id] = cand_obj
+            self._save(state)
+            return {"ok": True, "candidate": cand_obj}
+
     def review_candidate(
         self,
         candidate_id: str,
@@ -2502,6 +2654,7 @@ class AutoLearningStore:
         expected_sha256: str,
         review_note: str = "",
         target_library_root: Path | None = None,
+        admission_actor: str = "manual",
     ) -> dict[str, Any]:
         """V6-02 & V6-03: Full transactional admission/reject/mark_stale with trace SHA verification & tx journal."""
         if self.recovery_required:
@@ -2675,11 +2828,13 @@ class AutoLearningStore:
                     tmp_idx.replace(idx_path)
 
                 cand["admission_status"] = "ADMITTED"
+                cand["admission_actor"] = "auto" if str(admission_actor).strip().lower() == "auto" else "manual"
+                cand["admission_reason"] = review_note or ("Auto-admitted by policy" if cand["admission_actor"] == "auto" else "Admitted by Owner review")
                 cand["admission_retry_pending"] = False
                 cand["admitted_at"] = _now_iso()
                 cand["admitted_path"] = str(dst_exp)
                 cand["admitted_sha256"] = actual_sha
-                cand["review_note"] = review_note or "Admitted by Owner review"
+                cand["review_note"] = cand["admission_reason"]
                 cand["lifecycle_state"] = _compute_lifecycle_state(cand)
                 sid_ref = str(cand.get("session_id") or "")
                 if sid_ref and sid_ref in state.get("reflected_sessions", {}):
@@ -3327,8 +3482,9 @@ class AutoLearningStore:
                 "model_driven": True,
                 "lossless_chunked_trace": True,
                 "auto_promote": bool(self.auto_admit),
-                "auto_admit_enabled": bool(self.auto_admit),
-                "requires_owner_admission": not bool(self.auto_admit),
+                "auto_admit_enabled": bool(self.auto_admit or any(self.auto_admit_policy.values())),
+                "auto_admit_policy": dict(self.auto_admit_policy),
+                "requires_owner_admission": not bool(self.auto_admit_policy.get("operational", False)),
                 "live_reflect_501_preserved": True,
                 "teacher_mcp_enabled": False,
                 "total_candidates": len(cands),
