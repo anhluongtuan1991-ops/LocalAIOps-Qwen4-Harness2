@@ -1267,6 +1267,35 @@ def model_verify_knowledge(
     parsed: dict[str, Any] = {}
     ver_chunks_done = 0
     raw_trace_sha = _sha256_bytes(json.dumps(messages, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+    caller_id = (
+        getattr(model_caller, "__qualname__", None)
+        or getattr(model_caller, "__name__", None)
+        or type(model_caller).__name__
+    )
+    verify_input_sha = _sha256_bytes(
+        json.dumps(
+            {
+                "raw_trace_sha": raw_trace_sha,
+                "candidate": {
+                    "candidate_id": cand.get("candidate_id"),
+                    "version": cand.get("version"),
+                    "category": cand.get("category"),
+                    "cue": cand.get("cue"),
+                    "generalized_lesson": cand.get("generalized_lesson"),
+                    "applicability_conditions": cand.get("applicability_conditions"),
+                    "evidence_citations": cand.get("evidence_citations"),
+                    "evidence_coverage": cand.get("evidence_coverage"),
+                },
+                "verifier_sys_msg": sys_msg,
+                "max_chunk_chars": max_chunk_chars,
+                "eff_chunk_chars": eff_chunk_chars,
+                "initial_chunk_count": len(initial_ver_chunks),
+                "model_caller": caller_id,
+            },
+            sort_keys=True,
+            ensure_ascii=False,
+        ).encode("utf-8")
+    )
     ckpt_obj_full: dict[str, Any] = {}
     ver_ckpt_chunks: dict[str, dict[str, Any]] = {}
     if checkpoint_path is not None and checkpoint_path.is_file():
@@ -1274,7 +1303,8 @@ def model_verify_knowledge(
             loaded_ck = json.loads(checkpoint_path.read_text(encoding="utf-8"))
             if isinstance(loaded_ck, dict) and loaded_ck.get("raw_trace_sha") == raw_trace_sha:
                 ckpt_obj_full = loaded_ck
-                ver_ckpt_chunks = loaded_ck.get("verify_chunks") if isinstance(loaded_ck.get("verify_chunks"), dict) else {}
+                if loaded_ck.get("verify_input_sha") == verify_input_sha and isinstance(loaded_ck.get("verify_chunks"), dict):
+                    ver_ckpt_chunks = loaded_ck["verify_chunks"]
         except Exception:
             ckpt_obj_full = {}
             ver_ckpt_chunks = {}
@@ -1289,20 +1319,38 @@ def model_verify_knowledge(
         ver_dispatched += 1
         try:
             if not is_last:
-                if chunk_sha in ver_ckpt_chunks:
-                    c_entry = ver_ckpt_chunks[chunk_sha]
-                    prior_ver_notes.append(c_entry["note"])
-                    if isinstance(c_entry.get("invocation"), dict):
-                        ver_invocations.append(c_entry["invocation"])
-                    ver_succeeded.append(chunk)
-                    ver_chunks_done += 1
-                    continue
                 sys_c = (
                     "You are an independent Knowledge Verification Auditor inspecting chunk "
                     f"{ver_chunks_done + 1}/{est_total} of a lossless trace. Record any errors, unresolved issues, or verified outputs relevant to the candidate. "
                     "Return ONLY JSON: {\"chunk_observations\": [\"...\"]}."
                 )
                 u_c = json.dumps({"candidate_lesson": cand.get("generalized_lesson"), "trace_chunk": chunk}, ensure_ascii=False)
+                chunk_cache_key = _sha256_text(
+                    json.dumps(
+                        {
+                            "verify_input_sha": verify_input_sha,
+                            "chunk_sha": chunk_sha,
+                            "stage": f"verify_chunk_{ver_chunks_done + 1}",
+                            "sys_c": sys_c,
+                            "u_c": u_c,
+                        },
+                        sort_keys=True,
+                        ensure_ascii=False,
+                    )
+                )
+                c_entry = ver_ckpt_chunks.get(chunk_cache_key)
+                if (
+                    isinstance(c_entry, dict)
+                    and c_entry.get("verify_input_sha") == verify_input_sha
+                    and c_entry.get("chunk_sha") == chunk_sha
+                    and isinstance(c_entry.get("note"), dict)
+                ):
+                    prior_ver_notes.append(c_entry["note"])
+                    if isinstance(c_entry.get("invocation"), dict):
+                        ver_invocations.append(c_entry["invocation"])
+                    ver_succeeded.append(chunk)
+                    ver_chunks_done += 1
+                    continue
                 inv, b_info = _invoke_model_with_budget(
                     model_caller,
                     [{"role": "system", "content": sys_c}, {"role": "user", "content": u_c}],
@@ -1321,9 +1369,15 @@ def model_verify_knowledge(
                 note_v = _validate_model_invocation_output(inv, required_list_key="chunk_observations")
                 prior_ver_notes.append(note_v)
                 if checkpoint_path is not None:
-                    ver_ckpt_chunks[chunk_sha] = {"note": note_v, "invocation": ver_invocations[-1]}
+                    ver_ckpt_chunks[chunk_cache_key] = {
+                        "verify_input_sha": verify_input_sha,
+                        "chunk_sha": chunk_sha,
+                        "note": note_v,
+                        "invocation": ver_invocations[-1],
+                    }
                     try:
                         ckpt_obj_full["raw_trace_sha"] = raw_trace_sha
+                        ckpt_obj_full["verify_input_sha"] = verify_input_sha
                         ckpt_obj_full["verify_chunks"] = ver_ckpt_chunks
                         checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
                         tmp_ck = checkpoint_path.with_name(f".{checkpoint_path.name}.tmp.{os.getpid()}")
@@ -1969,12 +2023,28 @@ class AutoLearningStore:
             if not cand:
                 return {"ok": False, "outcome": "failed", "error": f"Candidate not found for session {session_id}"}
             if prev.get("admission_pending"):
+                cand_scope = str(cand.get("provenance_scope") or "").strip().lower() or "unknown"
+                cand_ver_res = {
+                    "knowledge_verified": bool(cand.get("knowledge_verified")),
+                    "unresolved_factual_claims": list(cand.get("unresolved_factual_claims") or []),
+                    "unsupported_claims": list(cand.get("unsupported_claims") or []),
+                }
+                cand_rel_type = str(cand.get("dedup_status") or "").strip().lower() or "unique"
+                if not self._is_auto_admit_eligible(cand, cand_scope, cand_ver_res, cand_rel_type):
+                    return {
+                        "ok": False,
+                        "outcome": "auto_admission_blocked",
+                        "error_code": "AUTO_ADMISSION_POLICY_DENIED",
+                        "candidate": cand,
+                        "error": f"Auto-admission blocked by current policy or factual integrity gate for scope={cand_scope}.",
+                    }
                 art_sha = str(cand.get("verified_artifact_sha256") or cand.get("sha256") or "")
                 adm = self.review_candidate(
                     cid,
                     action="admit",
                     expected_sha256=art_sha,
                     review_note="Resumed auto-admission after transient failure.",
+                    admission_actor="auto",
                 )
                 if not adm.get("ok"):
                     return {"ok": False, "outcome": "admission_failed", "candidate": cand, "error": adm.get("error") or adm.get("error_code")}
@@ -2442,6 +2512,7 @@ class AutoLearningStore:
                             "unsupported_claims": ver_res["unsupported_claims"],
                         }
                     )
+                    repair_ckpt_path = ckpt_path.with_name(f"{ckpt_path.stem}.repair{ckpt_path.suffix}") if ckpt_path is not None else None
                     revised = model_reflect_session(
                         session_id,
                         messages,
@@ -2451,7 +2522,7 @@ class AutoLearningStore:
                         max_chunk_chars=self.max_chunk_chars,
                         model_caller=self.model_caller,
                         should_yield=should_yield,
-                        checkpoint_path=ckpt_path,
+                        checkpoint_path=repair_ckpt_path,
                     )
                     rev_invs = list((revised.get("provenance") or {}).get("invocations") or revised.get("invocations") or [])
                     if revised.get("eligible"):
@@ -2466,7 +2537,7 @@ class AutoLearningStore:
                                 max_chunk_chars=self.max_chunk_chars,
                                 model_caller=self.model_caller,
                                 should_yield=should_yield,
-                                checkpoint_path=ckpt_path,
+                                checkpoint_path=repair_ckpt_path,
                             )
                     (reflection.setdefault("provenance", {}))["repair_history"] = {
                         "initial_invocations": initial_invocations,
@@ -2766,6 +2837,32 @@ class AutoLearningStore:
                     "error_code": "UNKNOWN_PROVENANCE_SCOPE",
                     "error": "Cannot admit unknown-provenance candidate into operational library.",
                 }
+            cov = cand.get("evidence_coverage") or {}
+            if cov.get("full_coverage") is not True:
+                return {
+                    "ok": False,
+                    "error_code": "INCOMPLETE_EVIDENCE_COVERAGE",
+                    "error": "Cannot admit candidate without full evidence coverage.",
+                }
+            if cand.get("unresolved_factual_claims") or cand.get("unsupported_claims"):
+                return {
+                    "ok": False,
+                    "error_code": "UNSUPPORTED_CLAIMS_BLOCKED",
+                    "error": "Cannot admit candidate with unresolved or unsupported factual claims.",
+                }
+            if admission_actor == "auto":
+                if not self.should_auto_admit_scope(cand_scope):
+                    return {
+                        "ok": False,
+                        "error_code": "AUTO_ADMISSION_DISABLED",
+                        "error": f"Auto-admission policy is disabled for provenance_scope={cand_scope}.",
+                    }
+                if str(cand.get("dedup_status") or "").strip().lower() in ("duplicate", "contradicts"):
+                    return {
+                        "ok": False,
+                        "error_code": "DEDUP_BLOCKED",
+                        "error": f"Auto-admission blocked for dedup_status={cand.get('dedup_status')}.",
+                    }
             is_eval_scope = cand_scope in ("evaluation", "evaluation/test", "test")
             if is_eval_scope:
                 from .knowledge_sync import validate_evaluation_scope

@@ -1345,15 +1345,26 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path.startswith("/api/learning/session-scopes/"):
             sid = urllib.parse.unquote(path.split("/api/learning/session-scopes/", 1)[1]).strip()
+            if not sid or "/" in sid or "\\" in sid or ".." in sid:
+                self._send_json(400, {"ok": False, "error_code": "INVALID_SESSION_ID", "error": "Invalid session_id."})
+                return
             durable = _load_durable_watcher_state()
             scopes_map = durable.get("session_scopes") or {}
             prov, ev = _resolve_session_scope(scopes_map, sid)
             sc_entry = scopes_map.get(sid) if isinstance(scopes_map.get(sid), dict) else {}
-            dir_str = sc_entry.get("directory") or (
-                str(DEFAULT_DATA_DIR / "workspace" / "eval_scopes" / ev)
-                if prov == "evaluation" and ev
-                else (str(DEFAULT_DATA_DIR / "workspace" / "portal_live") if prov == "operational" else None)
-            )
+            dir_str: str | None = None
+            if prov == "evaluation":
+                from runtime.knowledge_sync import validate_evaluation_scope
+                ev_valid = validate_evaluation_scope(ev)
+                if ev_valid:
+                    ev = ev_valid
+                    dir_str = sc_entry.get("directory") or str(DEFAULT_DATA_DIR / "workspace" / "eval_scopes" / ev_valid)
+                else:
+                    prov = "unknown"
+                    ev = None
+                    dir_str = None
+            elif prov == "operational":
+                dir_str = sc_entry.get("directory") or str(DEFAULT_DATA_DIR / "workspace" / "portal_live")
             self._send_json(200, {"ok": True, "session_id": sid, "provenance_scope": prov, "evaluation_scope": ev, "directory": dir_str})
             return
         if path == "/api/learning/retrieval-evidence":
@@ -1481,9 +1492,24 @@ class Handler(BaseHTTPRequestHandler):
                 if not allowed:
                     self._send_json(code, err_body)
                     return
-                sid = path.split("/")[4]
-                oc_db = DEFAULT_DATA_DIR / "workspace" / "portal_live" / ".ocdata" / "opencode" / "opencode-local.db"
-                synced = FILE_LIBRARY.sync_session_artifacts(sid, oc_db)
+                sid = path.split("/")[4].strip()
+                art_prov, art_ev = _resolve_session_scope(_load_session_scopes(), sid)
+                if art_prov == "evaluation":
+                    from runtime.knowledge_sync import validate_evaluation_scope
+                    ev_valid = validate_evaluation_scope(art_ev)
+                    if not ev_valid:
+                        self._send_json(400, {"ok": False, "error_code": "INVALID_EVALUATION_SCOPE", "error": "Invalid evaluation_scope for session."})
+                        return
+                    art_ws = DEFAULT_DATA_DIR / "workspace" / "eval_scopes" / ev_valid
+                    eval_oc_db = art_ws / ".ocdata" / "opencode" / "opencode-local.db"
+                    oc_db = eval_oc_db if eval_oc_db.is_file() else (DEFAULT_DATA_DIR / "workspace" / "portal_live" / ".ocdata" / "opencode" / "opencode-local.db")
+                elif art_prov in ("operational", "operational_verified"):
+                    art_ws = DEFAULT_DATA_DIR / "workspace" / "portal_live"
+                    oc_db = art_ws / ".ocdata" / "opencode" / "opencode-local.db"
+                else:
+                    self._send_json(403, {"ok": False, "error_code": "UNKNOWN_SESSION_SCOPE", "error": "Cannot sync artifacts for unknown-scope session."})
+                    return
+                synced = FILE_LIBRARY.sync_session_artifacts(sid, oc_db, target_workspace=art_ws)
                 self._send_json(200, {"ok": True, "session_id": sid, "synced_count": len(synced), "items": synced})
                 return
             if path == "/api/library/artifacts":
@@ -1493,19 +1519,37 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 b = self._read_json()
                 art_sid = str(b.get("session_id") or "").strip() or None
-                art_ws: Path | None = None
-                if art_sid:
-                    art_prov, art_ev = _resolve_session_scope(_load_session_scopes(), art_sid)
-                    if art_prov == "evaluation" and art_ev:
-                        art_ws = DEFAULT_DATA_DIR / "workspace" / "eval_scopes" / art_ev
-                item = FILE_LIBRARY.register_artifact(
-                    workspace_path=str(b.get("workspace_path") or ""),
-                    session_id=art_sid,
-                    session_title=str(b.get("session_title") or "").strip() or None,
-                    message_id=str(b.get("message_id") or "").strip() or None,
-                    filename=str(b.get("filename") or "").strip() or None,
-                    target_workspace=art_ws,
-                )
+                if not art_sid:
+                    self._send_json(400, {"ok": False, "error_code": "SESSION_ID_REQUIRED", "error": "session_id is required to register an artifact."})
+                    return
+                art_prov, art_ev = _resolve_session_scope(_load_session_scopes(), art_sid)
+                if art_prov == "evaluation":
+                    from runtime.knowledge_sync import validate_evaluation_scope
+                    ev_valid = validate_evaluation_scope(art_ev)
+                    if not ev_valid:
+                        self._send_json(400, {"ok": False, "error_code": "INVALID_EVALUATION_SCOPE", "error": "Invalid evaluation_scope for session."})
+                        return
+                    art_ws = DEFAULT_DATA_DIR / "workspace" / "eval_scopes" / ev_valid
+                elif art_prov in ("operational", "operational_verified"):
+                    art_ws = DEFAULT_DATA_DIR / "workspace" / "portal_live"
+                else:
+                    self._send_json(403, {"ok": False, "error_code": "UNKNOWN_SESSION_SCOPE", "error": "Cannot register artifact for unknown-scope session."})
+                    return
+                try:
+                    item = FILE_LIBRARY.register_artifact(
+                        workspace_path=str(b.get("workspace_path") or ""),
+                        session_id=art_sid,
+                        session_title=str(b.get("session_title") or "").strip() or None,
+                        message_id=str(b.get("message_id") or "").strip() or None,
+                        filename=str(b.get("filename") or "").strip() or None,
+                        target_workspace=art_ws,
+                    )
+                except ValueError as exc:
+                    self._send_json(403, {"ok": False, "error_code": str(exc), "error": str(exc)})
+                    return
+                except FileNotFoundError as exc:
+                    self._send_json(404, {"ok": False, "error_code": "artifact_not_found", "error": str(exc)})
+                    return
                 self._send_json(200, {"ok": True, "item": item})
                 return
             if path in ("/api/groups", "/api/systems", "/api/endpoints", "/api/credentials", "/api/credentials/rotate", "/api/sql/inspect") or (path.startswith("/api/endpoints/") and path.endswith("/check")):
@@ -1637,16 +1681,27 @@ class Handler(BaseHTTPRequestHandler):
                 raw_len = int(self.headers.get("Content-Length") or "0")
                 raw_body = self.rfile.read(raw_len) if raw_len > 0 else b"{}"
                 try:
-                    body_obj = json.loads(raw_body.decode("utf-8")) if raw_body else {}
-                    if not isinstance(body_obj, dict):
-                        body_obj = {}
+                    body_obj = json.loads(raw_body.decode("utf-8")) if raw_body.strip() else {}
                 except Exception:
-                    body_obj = {}
+                    self._send_json(400, {"ok": False, "error_code": "INVALID_JSON", "error": "Request body must be valid JSON."})
+                    return
+                if not isinstance(body_obj, dict):
+                    self._send_json(400, {"ok": False, "error_code": "INVALID_JSON", "error": "Request body must be a JSON object."})
+                    return
 
                 hdr_prov = self.headers.get("X-AIOPS-Provenance-Scope")
                 hdr_eval = self.headers.get("X-AIOPS-Evaluation-Scope")
+                has_body_prov = "provenance_scope" in body_obj
+                has_body_eval = "evaluation_scope" in body_obj
                 body_prov = body_obj.get("provenance_scope")
                 body_eval = body_obj.get("evaluation_scope")
+
+                if has_body_prov and (not isinstance(body_prov, str) or not body_prov.strip()):
+                    self._send_json(400, {"ok": False, "error_code": "INVALID_PROVENANCE_SCOPE", "error": "provenance_scope must be a non-empty string."})
+                    return
+                if has_body_eval and (not isinstance(body_eval, str) or not body_eval.strip()):
+                    self._send_json(400, {"ok": False, "error_code": "INVALID_EVALUATION_SCOPE", "error": "evaluation_scope must be a non-empty string."})
+                    return
 
                 if hdr_prov is not None and body_prov is not None:
                     hp_norm = str(hdr_prov).strip().lower()

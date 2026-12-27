@@ -377,6 +377,311 @@ class TestV5RemediationC01C05(unittest.TestCase):
             del lib
             gc.collect()
 
+    def test_r1_verify_checkpoint_binds_canonical_candidate_input(self) -> None:
+        from runtime.auto_learning import WatcherYieldRequested, model_verify_knowledge
+
+        rnd = uuid.uuid4().hex[:8]
+        # Build a 2+ chunk trace
+        long_txt = ("EXEC_OUTPUT_" + rnd + " ") * 40
+        messages = [
+            {"id": f"m1_{rnd}", "role": "user", "parts": [{"type": "text", "text": "Inspect DB " + long_txt}]},
+            {"id": f"m2_{rnd}", "role": "assistant", "parts": [{"type": "tool", "tool": "db_read", "state": {"status": "completed", "output": long_txt}}]},
+            {"id": f"m3_{rnd}", "role": "assistant", "parts": [{"type": "tool", "tool": "db_read", "state": {"status": "completed", "output": long_txt}}]},
+            {"id": f"m4_{rnd}", "role": "assistant", "parts": [{"type": "text", "text": "Done " + long_txt}]},
+        ]
+        cand_a = {
+            "candidate_id": f"cand_a_{rnd}",
+            "version": 1,
+            "category": "sql",
+            "cue": f"cue A {rnd}",
+            "generalized_lesson": f"Lesson A {rnd}",
+            "applicability_conditions": ["SQL Server"],
+            "evidence_citations": [{"msg_id": f"m2_{rnd}", "quote": "EXEC_OUTPUT"}],
+            "evidence_coverage": {"full_coverage": True},
+        }
+        cand_b = {
+            **cand_a,
+            "generalized_lesson": f"Lesson B CHANGED {rnd}",
+        }
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            ckpt = Path(td) / "verify.ckpt.json"
+            calls: list[tuple[str, str]] = []
+
+            def mock_caller(msgs, **kwargs):
+                sys_txt = msgs[0]["content"]
+                user_txt = msgs[-1]["content"]
+                is_chunk = "chunk_observations" in sys_txt
+                st_label = f"verify_chunk_{len(calls) + 1}" if is_chunk else "verify_final"
+                calls.append((st_label, user_txt))
+                if is_chunk:
+                    tag = "OBS_FOR_B" if "CHANGED" in user_txt else "OBS_FOR_A"
+                    return {"content": json.dumps({"chunk_observations": [f"{tag}_{rnd}"]}), "model": "mock-qwen4", "request_id": f"req_{len(calls)}"}
+                return {
+                    "content": json.dumps(
+                        {
+                            "knowledge_verified": True,
+                            "verification_reason": "Verified",
+                            "verified_claims": ["ok"],
+                            "hypotheses_or_recommendations": [],
+                            "unresolved_factual_claims": [],
+                        }
+                    ),
+                    "model": "mock-qwen4",
+                    "request_id": f"req_{len(calls)}",
+                }
+
+            # 1) Candidate A populates checkpoint
+            res_a = model_verify_knowledge(cand_a, messages, max_chunk_chars=600, model_caller=mock_caller, checkpoint_path=ckpt)
+            self.assertTrue(res_a["knowledge_verified"])
+            a_chunk_calls = [c for c in calls if c[0].startswith("verify_chunk_")]
+            self.assertGreaterEqual(len(a_chunk_calls), 1)
+
+            # 2) Candidate B (same trace, changed lesson) MUST NOT reuse Candidate A's chunk observations!
+            calls.clear()
+            res_b = model_verify_knowledge(cand_b, messages, max_chunk_chars=600, model_caller=mock_caller, checkpoint_path=ckpt)
+            self.assertTrue(res_b["knowledge_verified"])
+            b_chunk_calls = [c for c in calls if c[0].startswith("verify_chunk_")]
+            self.assertGreaterEqual(len(b_chunk_calls), 1)
+            final_calls = [c for c in calls if c[0] == "verify_final"]
+            self.assertEqual(len(final_calls), 1)
+            self.assertNotIn(f"OBS_FOR_A_{rnd}", final_calls[0][1])
+            self.assertIn(f"OBS_FOR_B_{rnd}", final_calls[0][1])
+
+            # 3) Exact same Candidate B + trace + config after yield DOES resume from checkpoint
+            ckpt2 = Path(td) / "verify_resume.ckpt.json"
+            calls.clear()
+            yield_after = [0]
+
+            def yield_once():
+                yield_after[0] += 1
+                return yield_after[0] >= 2  # yield right before chunk 2
+
+            with self.assertRaises(WatcherYieldRequested):
+                model_verify_knowledge(cand_b, messages, max_chunk_chars=600, model_caller=mock_caller, should_yield=yield_once, checkpoint_path=ckpt2)
+            first_run_chunks = len([c for c in calls if c[0].startswith("verify_chunk_")])
+            self.assertEqual(first_run_chunks, 1)
+
+            calls.clear()
+            res_b2 = model_verify_knowledge(cand_b, messages, max_chunk_chars=600, model_caller=mock_caller, checkpoint_path=ckpt2)
+            self.assertTrue(res_b2["knowledge_verified"])
+            # Chunk 1 was resumed from checkpoint, so fewer chunk calls than full run!
+            resumed_chunk_calls = len([c for c in calls if c[0].startswith("verify_chunk_")])
+            self.assertLess(resumed_chunk_calls, len(b_chunk_calls))
+
+    def test_r2_resume_pending_stage_enforces_policy_and_factual_integrity(self) -> None:
+        from runtime.auto_learning import AutoLearningStore, _sha256_bytes
+
+        rnd = uuid.uuid4().hex[:8]
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            root = Path(td)
+            trace_file = root / "trace.json"
+            trace_file.write_bytes(b'{"messages": []}')
+            trace_sha = _sha256_bytes(trace_file.read_bytes())
+
+            def _make_store(auto_op: bool, auto_eval: bool) -> tuple[AutoLearningStore, str, str]:
+                st = AutoLearningStore(root / f"st_{uuid.uuid4().hex[:6]}", auto_admit=auto_op)
+                cid = f"auto_{uuid.uuid4().hex[:8]}"
+                sid = f"ses_{uuid.uuid4().hex[:8]}"
+                exp_dir = st.data_dir / "auto_learning" / "candidates" / cid
+                exp_dir.mkdir(parents=True, exist_ok=True)
+                exp_file = exp_dir / "EXPERIENCE.md"
+                exp_file.write_text(f"# Lesson {rnd}\n", encoding="utf-8")
+                art_sha = _sha256_bytes(exp_file.read_bytes())
+                state = st._load()
+                state["candidates"][cid] = {
+                    "candidate_id": cid,
+                    "session_id": sid,
+                    "category": "sql",
+                    "version": 1,
+                    "cue": f"cue {rnd}",
+                    "generalized_lesson": f"lesson {rnd}",
+                    "applicability_conditions": ["SQL"],
+                    "evidence_citations": [{"msg_id": "m1", "quote": "q"}],
+                    "evidence_coverage": {"full_coverage": True},
+                    "schema_valid": True,
+                    "knowledge_verified": True,
+                    "unresolved_factual_claims": [],
+                    "unsupported_claims": [],
+                    "dedup_status": "unique",
+                    "stale_flag": False,
+                    "admission_status": "PENDING",
+                    "provenance_scope": "operational",
+                    "artifact_path": str(exp_file),
+                    "sha256": art_sha,
+                    "verified_artifact_sha256": art_sha,
+                    "verified_source_revision": trace_sha,
+                    "provenance": {"lossless_trace_path": str(trace_file), "raw_trace_sha256": trace_sha},
+                }
+                state["reflected_sessions"][sid] = {
+                    "eligible": True,
+                    "candidate_id": cid,
+                    "admission_pending": True,
+                    "raw_trace_sha256": trace_sha,
+                    "provenance_scope": "operational",
+                }
+                st._save(state)
+                return st, sid, cid
+
+            # 1) Disabled policy -> blocked, no mutation
+            st1, sid1, cid1 = _make_store(False, False)
+            r1 = st1.resume_pending_stage(sid1)
+            self.assertFalse(r1["ok"])
+            self.assertEqual(r1["outcome"], "auto_admission_blocked")
+            self.assertEqual(st1.get_candidate(cid1)["admission_status"], "PENDING")
+
+            # 2) Reclassified to unknown -> blocked
+            st2, sid2, cid2 = _make_store(True, True)
+            s2 = st2._load()
+            s2["candidates"][cid2]["provenance_scope"] = "unknown"
+            st2._save(s2)
+            r2 = st2.resume_pending_stage(sid2)
+            self.assertFalse(r2["ok"])
+            self.assertEqual(st2.get_candidate(cid2)["admission_status"], "PENDING")
+
+            # 3) Missing full_coverage -> blocked on both resume and manual review
+            st3, sid3, cid3 = _make_store(True, True)
+            s3 = st3._load()
+            s3["candidates"][cid3]["evidence_coverage"] = {"full_coverage": False}
+            st3._save(s3)
+            r3 = st3.resume_pending_stage(sid3)
+            self.assertFalse(r3["ok"])
+            man3 = st3.review_candidate(cid3, action="admit", expected_sha256=s3["candidates"][cid3]["sha256"])
+            self.assertFalse(man3["ok"])
+            self.assertEqual(man3["error_code"], "INCOMPLETE_EVIDENCE_COVERAGE")
+
+            # 4) Unsupported claims -> blocked on both resume and manual review
+            st4, sid4, cid4 = _make_store(True, True)
+            s4 = st4._load()
+            s4["candidates"][cid4]["unsupported_claims"] = ["claim_x"]
+            st4._save(s4)
+            r4 = st4.resume_pending_stage(sid4)
+            self.assertFalse(r4["ok"])
+            man4 = st4.review_candidate(cid4, action="admit", expected_sha256=s4["candidates"][cid4]["sha256"])
+            self.assertFalse(man4["ok"])
+            self.assertEqual(man4["error_code"], "UNSUPPORTED_CLAIMS_BLOCKED")
+
+            # 5) Stale candidate -> blocked
+            st5, sid5, cid5 = _make_store(True, True)
+            s5 = st5._load()
+            s5["candidates"][cid5]["stale_flag"] = True
+            st5._save(s5)
+            r5 = st5.resume_pending_stage(sid5)
+            self.assertFalse(r5["ok"])
+
+            # 6) Valid enabled policy -> admitted with admission_actor="auto"
+            st6, sid6, cid6 = _make_store(True, True)
+            r6 = st6.resume_pending_stage(sid6)
+            self.assertTrue(r6["ok"])
+            self.assertEqual(r6["outcome"], "admitted")
+            self.assertEqual(st6.get_candidate(cid6)["admission_status"], "ADMITTED")
+            self.assertEqual(st6.get_candidate(cid6)["admission_actor"], "auto")
+
+    def test_r3_scope_contract_and_artifact_isolation_strict(self) -> None:
+        import gc
+        import http.client
+        import threading
+        from http.server import ThreadingHTTPServer
+        import runtime.web_server as ws
+        from runtime.file_library import FileLibraryStore
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            root = Path(td)
+            portal_ws = root / "workspace" / "portal_live"
+            eval_ws = root / "workspace" / "eval_scopes" / "ev_r3"
+            portal_ws.mkdir(parents=True, exist_ok=True)
+            eval_ws.mkdir(parents=True, exist_ok=True)
+
+            (portal_ws / "op_secret.txt").write_text("OP_SECRET", encoding="utf-8")
+            (eval_ws / "eval_secret.txt").write_text("EVAL_SECRET", encoding="utf-8")
+            (eval_ws / "eval_report.txt").write_text("EVAL_REPORT", encoding="utf-8")
+
+            lib = FileLibraryStore(root)
+            # Operational cannot read eval file (relative or absolute)
+            with self.assertRaises((ValueError, FileNotFoundError)):
+                lib.register_artifact(workspace_path="eval_scopes/ev_r3/eval_secret.txt", session_id="ses_op")
+            with self.assertRaises(ValueError):
+                lib.register_artifact(workspace_path="../eval_scopes/ev_r3/eval_secret.txt", session_id="ses_op")
+            with self.assertRaises(ValueError):
+                lib.register_artifact(workspace_path=str(eval_ws / "eval_secret.txt"), session_id="ses_op")
+            # Eval cannot read portal file (reverse absolute path)
+            with self.assertRaises(ValueError):
+                lib.register_artifact(workspace_path=str(portal_ws / "op_secret.txt"), session_id="ses_ev", target_workspace=eval_ws)
+
+            # Retry dedup BEFORE copy: must not leave orphan file in .artifacts/
+            r_a = lib.register_artifact(workspace_path="eval_report.txt", session_id="ses_ev", target_workspace=eval_ws)
+            r_b = lib.register_artifact(workspace_path="eval_report.txt", session_id="ses_ev", target_workspace=eval_ws)
+            self.assertEqual(r_a["id"], r_b["id"])
+            art_files = list((eval_ws / ".artifacts").iterdir())
+            self.assertEqual(len(art_files), 1)
+            del lib
+            gc.collect()
+
+            # HTTP contract tests on WebServer
+            scopes_file = root / "watcher_state.json"
+            scopes_file.write_text(json.dumps({"session_scopes": {"ses_ev_http": {"provenance_scope": "evaluation", "evaluation_scope": "ev_r3"}}}), encoding="utf-8")
+            orig_data_dir = ws.DEFAULT_DATA_DIR
+            orig_fl = ws.FILE_LIBRARY
+            orig_admin = ws._is_admin_mutation_allowed
+            orig_load_scopes = ws._load_session_scopes
+            orig_load_durable = ws._load_durable_watcher_state
+            try:
+                ws.DEFAULT_DATA_DIR = root
+                ws.FILE_LIBRARY = FileLibraryStore(root)
+                ws._is_admin_mutation_allowed = lambda hdrs: (True, 200, {})
+                ws._load_session_scopes = lambda: json.loads(scopes_file.read_text(encoding="utf-8"))["session_scopes"]
+                ws._load_durable_watcher_state = lambda: json.loads(scopes_file.read_text(encoding="utf-8"))
+
+                srv = ThreadingHTTPServer(("127.0.0.1", 0), ws.Handler)
+                port = srv.server_address[1]
+                t = threading.Thread(target=srv.serve_forever, daemon=True)
+                t.start()
+                try:
+                    def _req(method: str, path: str, body: str | None = None):
+                        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                        hdrs = {"Content-Type": "application/json"} if body is not None else {}
+                        conn.request(method, path, body=body, headers=hdrs)
+                        resp = conn.getresponse()
+                        data = json.loads(resp.read().decode("utf-8"))
+                        conn.close()
+                        return resp.status, data
+
+                    # Malformed/null/empty scope on POST /api/opencode/session -> 400 fail-closed
+                    st1, _ = _req("POST", "/api/opencode/session", "{bad json")
+                    self.assertEqual(st1, 400)
+                    st2, _ = _req("POST", "/api/opencode/session", json.dumps({"provenance_scope": None}))
+                    self.assertEqual(st2, 400)
+                    st3, _ = _req("POST", "/api/opencode/session", json.dumps({"provenance_scope": ""}))
+                    self.assertEqual(st3, 400)
+                    st4, _ = _req("POST", "/api/opencode/session", json.dumps({"evaluation_scope": None}))
+                    self.assertEqual(st4, 400)
+
+                    # GET /api/learning/session-scopes/<unknown> -> fail-closed directory=None
+                    stg, dg = _req("GET", "/api/learning/session-scopes/ses_never_seen")
+                    self.assertEqual(stg, 200)
+                    self.assertEqual(dg["provenance_scope"], "unknown")
+                    self.assertIsNone(dg["directory"])
+
+                    # POST /api/library/artifacts: unknown sid -> 403, missing sid -> 400
+                    sta1, _ = _req("POST", "/api/library/artifacts", json.dumps({"workspace_path": "op_secret.txt"}))
+                    self.assertEqual(sta1, 400)
+                    sta2, _ = _req("POST", "/api/library/artifacts", json.dumps({"session_id": "ses_unknown", "workspace_path": "op_secret.txt"}))
+                    self.assertEqual(sta2, 403)
+
+                    # POST /api/library/sessions/<unknown>/sync-artifacts -> 403
+                    sts1, _ = _req("POST", "/api/library/sessions/ses_unknown/sync-artifacts", "{}")
+                    self.assertEqual(sts1, 403)
+                finally:
+                    srv.shutdown()
+                    srv.server_close()
+            finally:
+                ws.DEFAULT_DATA_DIR = orig_data_dir
+                ws.FILE_LIBRARY = orig_fl
+                ws._is_admin_mutation_allowed = orig_admin
+                ws._load_session_scopes = orig_load_scopes
+                ws._load_durable_watcher_state = orig_load_durable
+                gc.collect()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -549,18 +549,13 @@ class FileLibraryStore:
             raise ValueError("forbidden_workspace_path")
         eff_ws = (Path(target_workspace) if target_workspace is not None else self.portal_workspace).resolve()
         is_custom_ws = eff_ws != self.portal_workspace.resolve()
-        ws_root = (self.data_dir / "workspace").resolve()
         tool_out_root = (self.data_dir / "data" / "tool_outputs").resolve()
         raw_p = Path(workspace_path)
         if raw_p.is_absolute():
             candidate = raw_p.resolve()
         else:
             candidate = (eff_ws / rel).resolve()
-            if not candidate.is_file() and not is_custom_ws:
-                candidate_alt = (ws_root / rel).resolve()
-                if candidate_alt.is_file():
-                    candidate = candidate_alt
-        allowed_roots = (eff_ws,) if is_custom_ws else (ws_root, tool_out_root)
+        allowed_roots = (eff_ws,) if is_custom_ws else (self.portal_workspace.resolve(), tool_out_root)
         in_allowed_root = False
         for allowed_root in allowed_roots:
             try:
@@ -586,20 +581,6 @@ class FileLibraryStore:
         display_name = Path(filename or candidate.name).name
         safe_name = _sanitize_filename(display_name)
         sha256 = hashlib.sha256(data_bytes).hexdigest()
-        asset_id = f"art_{uuid.uuid4().hex[:12]}"
-        mime, ext, preview_kind = _guess_mime_and_preview_kind(safe_name)
-
-        blob_rel = f"{sha256[:2]}/{sha256}_{safe_name}"
-        blob_path = (self.blobs_dir / blob_rel).resolve()
-        blob_path.parent.mkdir(parents=True, exist_ok=True)
-        if not blob_path.exists():
-            blob_path.write_bytes(data_bytes)
-            if os.name == "posix":
-                os.chmod(blob_path, 0o444)
-
-        ws_rel = f".artifacts/{asset_id}_{safe_name}"
-        ws_abs = eff_ws / ws_rel
-        self._copy_to_workspace(blob_path, ws_abs)
 
         now = _utc_now_iso()
         with self._connect() as conn:
@@ -611,6 +592,21 @@ class FileLibraryStore:
             ).fetchone()
             if existing is not None:
                 return self._row_to_record(existing)
+
+            asset_id = f"art_{uuid.uuid4().hex[:12]}"
+            mime, ext, preview_kind = _guess_mime_and_preview_kind(safe_name)
+
+            blob_rel = f"{sha256[:2]}/{sha256}_{safe_name}"
+            blob_path = (self.blobs_dir / blob_rel).resolve()
+            blob_path.parent.mkdir(parents=True, exist_ok=True)
+            if not blob_path.exists():
+                blob_path.write_bytes(data_bytes)
+                if os.name == "posix":
+                    os.chmod(blob_path, 0o444)
+
+            ws_rel = f".artifacts/{asset_id}_{safe_name}"
+            ws_abs = eff_ws / ws_rel
+            self._copy_to_workspace(blob_path, ws_abs)
             conn.execute(
                 """
                 INSERT INTO file_assets (
@@ -804,6 +800,7 @@ class FileLibraryStore:
         opencode_db_path: Path,
         *,
         session_title: str | None = None,
+        target_workspace: Path | None = None,
     ) -> list[dict[str, Any]]:
         """Discover AI-created files from OpenCode native tool parts (read-only) and register with exact provenance."""
         sid = session_id.strip()
@@ -852,6 +849,7 @@ class FileLibraryStore:
                         session_title=session_title,
                         message_id=str(mid),
                         part_id=str(pid),
+                        target_workspace=target_workspace,
                     )
                     discovered.append(rec)
                 except (ValueError, FileNotFoundError):
