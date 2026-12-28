@@ -365,14 +365,82 @@ def _load_tracked_shard_names(shards_dir: Path) -> set[str]:
     return set()
 
 
-def _is_owned_shard(path: Path, tracked_names: set[str]) -> bool:
-    if path.name in tracked_names:
-        return True
+def _is_premarker_generated_shard(path: Path) -> bool:
+    """Return True only when a pre-marker file matches exact K3-generated shard headers and line syntax."""
     try:
-        head = path.read_text(encoding="utf-8", errors="replace")[:128]
-        return head.lstrip().startswith(_MANAGED_SHARD_MARKER)
+        raw = path.read_text(encoding="utf-8", errors="replace")
     except Exception:
         return False
+    lines = [ln.rstrip("\r") for ln in raw.splitlines()]
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    if not lines:
+        return False
+    hdr = lines[0]
+    body = [ln for ln in lines[1:] if ln.strip()]
+    if hdr.startswith("# Experience Catalog Shard — "):
+        return all(re.match(r"^- `[^`]+` \(`[^`]+`, sha256=[0-9a-f]{12}\): ", ln) for ln in body)
+    if hdr == "# Validated Scripts Full Catalog":
+        return all(re.match(r"^- `[^`]+` \[v", ln) for ln in body)
+    if hdr == "# Unverified Scratch Scripts (Inspect & Test Before Reuse)":
+        return all(ln.startswith("- `scratch/") for ln in body)
+    if hdr == "# Research Notes Full Catalog":
+        return all(re.match(r"^- `[^`]+` \[v", ln) for ln in body)
+    return False
+
+
+def _is_owned_manifest(manifest_path: Path) -> bool:
+    if not manifest_path.exists():
+        return True
+    if not manifest_path.is_file():
+        return False
+    try:
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        return (
+            isinstance(data, dict)
+            and isinstance(data.get("managed_shards"), list)
+            and all(isinstance(x, str) for x in data["managed_shards"])
+            and set(data.keys()).issubset({"managed_shards", "k3_manifest"})
+        )
+    except Exception:
+        return False
+
+
+def _is_owned_shard(path: Path, tracked_names: set[str]) -> bool:
+    if not path.exists() or not path.is_file():
+        return False
+    try:
+        head = path.read_text(encoding="utf-8", errors="replace")[:128]
+        if head.lstrip().startswith(_MANAGED_SHARD_MARKER):
+            return True
+    except Exception:
+        return False
+    # Pre-marker shards may be migrated/cleaned only if exact generated format is demonstrated.
+    return _is_premarker_generated_shard(path)
+
+
+def _resolve_owned_shard_path(
+    target_dir: Path,
+    preferred_name: str,
+    tracked_names: set[str],
+    reserved_names: set[str],
+) -> Path:
+    """Resolve a deterministic shard path that never overwrites an unowned file or collides within a plan."""
+    if preferred_name not in reserved_names:
+        cand = target_dir / preferred_name
+        if not cand.exists() or _is_owned_shard(cand, tracked_names):
+            reserved_names.add(preferred_name)
+            return cand
+    stem = preferred_name[:-3] if preferred_name.endswith(".md") else preferred_name
+    for idx in range(1, 1000):
+        cand_name = f"k3_managed_{stem}.md" if idx == 1 else f"k3_managed_{stem}_{idx}.md"
+        if cand_name in reserved_names:
+            continue
+        cand = target_dir / cand_name
+        if not cand.exists() or _is_owned_shard(cand, tracked_names):
+            reserved_names.add(cand_name)
+            return cand
+    raise RuntimeError(f"SHARD_NAME_COLLISION: unable to allocate non-colliding shard for {preferred_name}")
 
 
 def _plan_catalog_shards(
@@ -384,15 +452,19 @@ def _plan_catalog_shards(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Purely compute shard writes/deletes without mutating the filesystem."""
     target_dir = shards_dir or (data_dir / "harness_library" / "aiops" / "catalog_shards")
+    manifest_path = target_dir / _MANAGED_SHARDS_MANIFEST
+    tracked_names = _load_tracked_shard_names(target_dir)
+    reserved_names: set[str] = set()
     by_cat: dict[str, list[dict[str, Any]]] = {}
     for e in entries:
         by_cat.setdefault(e["category"], []).append(e)
     shard_meta: list[dict[str, Any]] = []
     writes: dict[Path, str] = {}
     planned_names: set[str] = set()
+    extra_resolved_paths: dict[str, Path] = {}
     for cat in sorted(by_cat):
         safe_cat = re.sub(r"[^a-zA-Z0-9_-]+", "_", cat) or "general"
-        sp = target_dir / f"{safe_cat}.md"
+        sp = _resolve_owned_shard_path(target_dir, f"{safe_cat}.md", tracked_names, reserved_names)
         planned_names.add(sp.name)
         lines = [_MANAGED_SHARD_MARKER, f"# Experience Catalog Shard — {cat}", ""]
         for e in by_cat[cat]:
@@ -402,25 +474,50 @@ def _plan_catalog_shards(
         writes[sp] = "\n".join(lines) + "\n"
         shard_meta.append({"category": cat, "path": sp.as_posix(), "count": len(by_cat[cat])})
     for fname, raw_body in (extra_shards or {}).items():
-        sp = target_dir / fname
-        planned_names.add(fname)
+        sp = _resolve_owned_shard_path(target_dir, fname, tracked_names, reserved_names)
+        planned_names.add(sp.name)
+        extra_resolved_paths[fname] = sp
         body = raw_body if raw_body.lstrip().startswith(_MANAGED_SHARD_MARKER) else f"{_MANAGED_SHARD_MARKER}\n{raw_body}"
         writes[sp] = body if body.endswith("\n") else (body + "\n")
-    tracked_names = _load_tracked_shard_names(target_dir)
     deletes: list[Path] = []
     if target_dir.is_dir():
         for old_sp in sorted(target_dir.glob("*.md")):
             if old_sp.name not in planned_names and _is_owned_shard(old_sp, tracked_names):
                 deletes.append(old_sp)
-    manifest_path = target_dir / _MANAGED_SHARDS_MANIFEST
-    manifest_content = json.dumps({"managed_shards": sorted(planned_names)}, indent=2) + "\n"
+    manifest_content = json.dumps({"k3_manifest": True, "managed_shards": sorted(planned_names)}, indent=2) + "\n"
+    expected_hashes: dict[Path, str | None] = {}
+    for p in [*writes.keys(), *deletes]:
+        expected_hashes[p] = _sha256_file(p) if p.is_file() else None
+    if writes or deletes or manifest_path.exists():
+        expected_hashes[manifest_path] = _sha256_file(manifest_path) if manifest_path.is_file() else None
     return shard_meta, {
         "shards_dir": target_dir,
         "writes": writes,
         "deletes": deletes,
         "manifest_path": manifest_path,
         "manifest_content": manifest_content,
+        "extra_resolved_paths": extra_resolved_paths,
+        "tracked_names": sorted(tracked_names),
+        "expected_hashes": expected_hashes,
     }
+
+
+def _verify_shard_plan_preconditions(shard_plan: dict[str, Any]) -> None:
+    """Fail-closed recheck of hash & ownership immediately before mutating any shard or manifest."""
+    expected_hashes: dict[Path, str | None] = shard_plan.get("expected_hashes") or {}
+    manifest_path: Path | None = shard_plan.get("manifest_path")
+    tracked_names = set(shard_plan.get("tracked_names") or [])
+    for p, exp_sha in expected_hashes.items():
+        if p.exists() and not p.is_file():
+            raise RuntimeError(f"SHARD_CONFLICT: non-regular path at {p}")
+        cur_sha = _sha256_file(p) if p.is_file() else None
+        if cur_sha != exp_sha:
+            raise RuntimeError(f"SHARD_CONFLICT: {p} changed since plan (expected {exp_sha}, got {cur_sha})")
+        if manifest_path is not None and p == manifest_path:
+            if not _is_owned_manifest(p):
+                raise RuntimeError(f"UNOWNED_MANIFEST_CONFLICT: {p} is not a valid K3 shard manifest")
+        elif p.exists() and not _is_owned_shard(p, tracked_names):
+            raise RuntimeError(f"UNOWNED_SHARD_CONFLICT: {p} is not owned by K3")
 
 
 def _apply_shard_plan(shard_plan: dict[str, Any]) -> None:
@@ -429,6 +526,9 @@ def _apply_shard_plan(shard_plan: dict[str, Any]) -> None:
     manifest_path: Path | None = shard_plan.get("manifest_path")
     manifest_content: str | None = shard_plan.get("manifest_content")
     target_dir: Path | None = shard_plan.get("shards_dir")
+    if not writes and not deletes and (manifest_path is None or not manifest_path.exists()):
+        return
+    _verify_shard_plan_preconditions(shard_plan)
     if (writes or deletes) and target_dir is not None:
         target_dir.mkdir(parents=True, exist_ok=True)
     for sp, content in writes.items():
@@ -1023,32 +1123,6 @@ def _offload_historical_snapshot_ltm(ltm_text: str, *, obs_text: str = "") -> tu
     return "\n".join(kept).strip() + ("\n" if kept else ""), offloaded
 
 
-def merge_managed_agents_md(
-    existing_agents: str,
-    data_dir: Path,
-    *,
-    auto_learning_store: Any | None = None,
-    inline_limit: int | None = None,
-    scope: str = "operational",
-    evaluation_scope: str | None = None,
-) -> str:
-    """Preserve all unmanaged Owner/operational AGENTS.md content and idempotently update only the managed Knowledge pointer block."""
-    if inline_limit is None:
-        inline_limit = int(os.environ.get("AIOPS_AGENTS_INLINE_EXP_LIMIT", "10"))
-    eff_scope = str(scope or "operational").strip().lower()
-    eff_eval_scope = validate_evaluation_scope(evaluation_scope) if eff_scope in ("evaluation", "evaluation/test", "test") else None
-    verified_entries, _ = _collect_verified_experience_catalog(
-        data_dir,
-        auto_learning_store=auto_learning_store,
-        scope=eff_scope,
-        evaluation_scope=eff_eval_scope,
-    )
-    inline_entries = verified_entries if len(verified_entries) <= inline_limit else verified_entries[-inline_limit:]
-    shards_base = (
-        (data_dir / "harness_library" / "aiops" / "eval_harnesses" / eff_eval_scope / "catalog_shards")
-        if eff_eval_scope
-        else (data_dir / "harness_library" / "aiops" / "catalog_shards")
-    )
 def plan_managed_agents_and_shards(
     existing_agents: str,
     data_dir: Path,
@@ -1060,9 +1134,11 @@ def plan_managed_agents_and_shards(
 ) -> tuple[str, dict[str, Any]]:
     """Purely compute the updated AGENTS.md text and shard writes/deletes without mutating disk."""
     if inline_limit is None:
-        inline_limit = int(os.environ.get("AIOPS_AGENTS_INLINE_EXP_LIMIT", "15"))
-    eff_scope = (scope or "operational").strip().lower()
-    eff_eval_scope = validate_evaluation_scope(evaluation_scope) if eff_scope in ("evaluation", "evaluation/test", "test") else None
+        inline_limit = int(os.environ.get("AIOPS_AGENTS_INLINE_EXP_LIMIT", "10"))
+    eff_scope = str(scope or "operational").strip().lower()
+    is_eval_req = eff_scope in ("evaluation", "evaluation/test", "test")
+    eff_eval_scope = validate_evaluation_scope(evaluation_scope) if is_eval_req else None
+    allow_shard_ops = eff_scope in ("operational", "operational_verified") or (is_eval_req and bool(eff_eval_scope))
     verified_entries, _ = _collect_verified_experience_catalog(
         data_dir,
         auto_learning_store=auto_learning_store,
@@ -1097,19 +1173,19 @@ def plan_managed_agents_and_shards(
         scratch_lines.append(
             f"  - `{s['path']}` [v{s.get('version')} | {s['effective_status']} | sha256={str(s.get('sha256') or '')[:12]} | compat={compat} | auto_exec=False]: {s.get('cue')}"
         )
-    if len(reg_scripts) > 12 and (eff_scope in ("operational", "operational_verified") or eff_eval_scope):
-        sc_shard = shards_base / "scripts.md"
+    has_scripts_shard = len(reg_scripts) > 12 and allow_shard_ops
+    if has_scripts_shard:
         sc_lines = ["# Validated Scripts Full Catalog", ""] + [
             f"- `{s['path']}` [v{s.get('version')} | {s['effective_status']} | sha256={str(s.get('sha256') or '')[:12]} | auto_exec=False]: {s.get('cue')}"
             for s in reg_scripts
         ]
         extra_shards["scripts.md"] = "\n".join(sc_lines) + "\n"
-        scratch_lines.append(f"  - Full Script Catalog Shard ({len(reg_scripts)} scripts): `{sc_shard.as_posix()}`")
     scratch_dir = (
         (data_dir / "workspace" / "eval_scopes" / eff_eval_scope / "scratch")
         if eff_eval_scope
         else ((data_dir / "workspace" / "portal_live" / "scratch") if eff_scope in ("operational", "operational_verified") else None)
     )
+    has_unv_shard = False
     if scratch_dir is not None and scratch_dir.is_dir():
         unv_lines = ["# Unverified Scratch Scripts (Inspect & Test Before Reuse)", ""]
         for sp in sorted(scratch_dir.glob("*.py"), key=lambda p: p.name):
@@ -1125,33 +1201,50 @@ def plan_managed_agents_and_shards(
                 unv_lines.append(f"- `scratch/{sp.name}` [UNVERIFIED - inspect & test before reuse]" + (f": {first_doc}" if first_doc else ""))
             except Exception:
                 continue
-        if len(unv_lines) > 2 and (eff_scope in ("operational", "operational_verified") or eff_eval_scope):
-            unv_shard = shards_base / "scratch_unverified.md"
+        if len(unv_lines) > 2 and allow_shard_ops:
             extra_shards["scratch_unverified.md"] = "\n".join(unv_lines) + "\n"
-            scratch_lines.append(f"  - Unverified Scratch Inventory: `{unv_shard.as_posix()}` [UNVERIFIED - inspect & test before reuse]")
+            has_unv_shard = True
     research_notes = discover_research_notes(data_dir, scope=eff_scope, evaluation_scope=eff_eval_scope)
     research_lines = [
         f"  - `{r['research_id']}` [v{r.get('version')} | {r.get('verification_status', 'UNVERIFIED')} | {r['freshness_status']} | `{r['artifact_path']}`]: {r['cue']}"
         + (" [UNVERIFIED - revalidate before relying]" if r.get("verification_status") != "VERIFIED" else "")
         for r in research_notes[:12]
     ]
-    if len(research_notes) > 12 and (eff_scope in ("operational", "operational_verified") or eff_eval_scope):
-        rs_shard = shards_base / "research.md"
+    has_research_shard = len(research_notes) > 12 and allow_shard_ops
+    if has_research_shard:
         rs_lines = ["# Research Notes Full Catalog", ""] + [
             f"- `{r['research_id']}` [v{r.get('version')} | {r.get('verification_status', 'UNVERIFIED')} | {r['freshness_status']} | `{r['artifact_path']}`]: {r['cue']}"
             for r in research_notes
         ]
         extra_shards["research.md"] = "\n".join(rs_lines) + "\n"
-        research_lines.append(f"  - Full Research Catalog Shard ({len(research_notes)} notes): `{rs_shard.as_posix()}`")
     shard_meta: list[dict[str, Any]] = []
-    shard_plan: dict[str, Any] = {"shards_dir": shards_base, "writes": {}, "deletes": [], "manifest_path": shards_base / _MANAGED_SHARDS_MANIFEST, "manifest_content": "{}\n"}
-    if eff_scope in ("operational", "operational_verified") or eff_eval_scope:
+    shard_plan: dict[str, Any] = {
+        "shards_dir": None,
+        "writes": {},
+        "deletes": [],
+        "manifest_path": None,
+        "manifest_content": None,
+        "extra_resolved_paths": {},
+        "tracked_names": [],
+        "expected_hashes": {},
+    }
+    if allow_shard_ops:
         shard_meta, shard_plan = _plan_catalog_shards(
             data_dir,
             verified_entries,
             shards_dir=shards_base,
             extra_shards=extra_shards,
         )
+    resolved_extra = shard_plan.get("extra_resolved_paths") or {}
+    if has_scripts_shard:
+        sc_shard = resolved_extra.get("scripts.md", shards_base / "scripts.md")
+        scratch_lines.append(f"  - Full Script Catalog Shard ({len(reg_scripts)} scripts): `{sc_shard.as_posix()}`")
+    if has_unv_shard:
+        unv_shard = resolved_extra.get("scratch_unverified.md", shards_base / "scratch_unverified.md")
+        scratch_lines.append(f"  - Unverified Scratch Inventory: `{unv_shard.as_posix()}` [UNVERIFIED - inspect & test before reuse]")
+    if has_research_shard:
+        rs_shard = resolved_extra.get("research.md", shards_base / "research.md")
+        research_lines.append(f"  - Full Research Catalog Shard ({len(research_notes)} notes): `{rs_shard.as_posix()}`")
     shard_lines = [
         f"  - Shard `{s['category']}` ({s['count']} mục): `{s['path']}`"
         for s in shard_meta
@@ -1608,6 +1701,7 @@ def materialize_knowledge(
             if merged_agents is not None:
                 _stage_write(target_workspace / "AGENTS.md", merged_agents.encode("utf-8"))
             if shard_plan is not None:
+                _verify_shard_plan_preconditions(shard_plan)
                 for sp, s_content in (shard_plan.get("writes") or {}).items():
                     _stage_write(sp, s_content.encode("utf-8"))
                 m_path = shard_plan.get("manifest_path")

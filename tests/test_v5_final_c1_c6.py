@@ -750,6 +750,124 @@ class TestV5FinalC1C6(unittest.TestCase):
             self.assertTrue(owner_notes.is_file())
             self.assertEqual(owner_notes.read_bytes(), owner_bytes)
 
+    def test_r2_same_name_unowned_collision_premarker_eval_noop_and_inline_limit(self) -> None:
+        from runtime.auto_learning import AutoLearningStore, _sha256_bytes
+        from runtime.knowledge_sync import (
+            _apply_shard_plan,
+            materialize_knowledge,
+            merge_managed_agents_md,
+            plan_managed_agents_and_shards,
+        )
+
+        rnd = uuid.uuid4().hex[:8]
+        src_root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            base = Path(td)
+            target_data = base / "data"
+            target_ws = target_data / "workspace" / "portal_live"
+            target_ws.mkdir(parents=True, exist_ok=True)
+            (target_ws / "AGENTS.md").write_text("# Owner Header\n", encoding="utf-8")
+            scratch_dir = target_ws / "scratch"
+            scratch_dir.mkdir(parents=True, exist_ok=True)
+            (scratch_dir / f"helper_{rnd}.py").write_text("# Unverified helper\n", encoding="utf-8")
+
+            lib_dir = target_data / "harness_library" / "aiops"
+            shards_dir = lib_dir / "catalog_shards"
+            shards_dir.mkdir(parents=True, exist_ok=True)
+
+            # Same-name unowned files (no marker, not in manifest)
+            unowned_sql = shards_dir / "sql.md"
+            unowned_sql_bytes = f"# User SQL Notes {rnd}\nDo NOT overwrite.\n".encode("utf-8")
+            unowned_sql.write_bytes(unowned_sql_bytes)
+
+            unowned_unv = shards_dir / "scratch_unverified.md"
+            unowned_unv_bytes = f"# User Scratch Notes {rnd}\nKeep intact.\n".encode("utf-8")
+            unowned_unv.write_bytes(unowned_unv_bytes)
+
+            # Pre-marker generated shard matching exact legacy format -> safely migrated/cleaned
+            premarker_infra = shards_dir / "infra.md"
+            premarker_infra.write_text(
+                "# Experience Catalog Shard — infra\n\n"
+                "- `old_1` (`/tmp/old_1/EXPERIENCE.md`, sha256=0123456789ab): old cue\n",
+                encoding="utf-8",
+            )
+
+            st = AutoLearningStore(target_data, auto_admit=True)
+            db = st._load()
+            idx_lines: list[str] = []
+            for i in range(12):
+                cid = f"op_sql_{i:02d}_{rnd}"
+                exp_dir = lib_dir / "harnesses" / cid
+                exp_dir.mkdir(parents=True, exist_ok=True)
+                exp_f = exp_dir / "EXPERIENCE.md"
+                exp_f.write_text(f"# Exp {i}\n", encoding="utf-8")
+                db["candidates"][cid] = {
+                    "candidate_id": cid,
+                    "category": "sql",
+                    "title": f"SQL Title {i} {rnd}",
+                    "cue": f"SQL Cue {i} {rnd}",
+                    "applicability_conditions": ["PostgreSQL"],
+                    "admission_status": "ADMITTED",
+                    "stale_flag": False,
+                    "provenance_scope": "operational",
+                    "admitted_path": str(exp_f),
+                    "verified_artifact_sha256": _sha256_bytes(exp_f.read_bytes()),
+                }
+                idx_lines.append(f"## `harnesses/{cid}/`\n- harness: `harnesses/{cid}/EXPERIENCE.md` — sql v1\n- cue: SQL Cue {i} {rnd}\n")
+            st._save(db)
+            (lib_dir / "INDEX.md").write_text("\n".join(idx_lines), encoding="utf-8")
+
+            # 1) merge_managed_agents_md: preserves same-name unowned sql.md & scratch_unverified.md, routes to k3_managed_* and restores inline_limit=10
+            ag = merge_managed_agents_md("# Owner\n", target_data, auto_learning_store=st, scope="operational")
+            self.assertIn("(hiển thị 10/12):", ag)
+            self.assertEqual(unowned_sql.read_bytes(), unowned_sql_bytes)
+            self.assertEqual(unowned_unv.read_bytes(), unowned_unv_bytes)
+            managed_sql = shards_dir / "k3_managed_sql.md"
+            managed_unv = shards_dir / "k3_managed_scratch_unverified.md"
+            self.assertTrue(managed_sql.is_file())
+            self.assertTrue(managed_unv.is_file())
+            self.assertIn("k3_managed_sql.md", ag)
+            self.assertIn("k3_managed_scratch_unverified.md", ag)
+            # Pre-marker generated infra.md had 0 active infra entries -> cleaned up
+            self.assertFalse(premarker_infra.exists())
+
+            # 2) Invalid / missing evaluation_scope MUST NOT mutate operational manifest or shards
+            manifest_file = shards_dir / ".managed_shards.json"
+            manifest_before = manifest_file.read_bytes()
+            merge_managed_agents_md("# Eval\n", target_data, auto_learning_store=st, scope="evaluation", evaluation_scope=None)
+            merge_managed_agents_md("# Eval\n", target_data, auto_learning_store=st, scope="evaluation", evaluation_scope="../bad")
+            self.assertEqual(manifest_file.read_bytes(), manifest_before)
+            self.assertTrue(managed_sql.is_file())
+
+            # 3) materialize_knowledge dry_run=True + rollback + real apply all preserve same-name unowned files
+            plan = materialize_knowledge(repo_root=src_root, target_data_dir=target_data, target_workspace=target_ws, dry_run=True)
+            self.assertTrue(plan["ok"])
+            self.assertEqual(unowned_sql.read_bytes(), unowned_sql_bytes)
+
+            res_fail = materialize_knowledge(
+                repo_root=src_root,
+                target_data_dir=target_data,
+                target_workspace=target_ws,
+                dry_run=False,
+                _inject_failure_after_ltm=True,
+            )
+            self.assertFalse(res_fail["ok"])
+            self.assertTrue(res_fail["rolled_back"])
+            self.assertEqual(unowned_sql.read_bytes(), unowned_sql_bytes)
+            self.assertTrue(managed_sql.is_file())
+
+            res_ok = materialize_knowledge(repo_root=src_root, target_data_dir=target_data, target_workspace=target_ws, dry_run=False)
+            self.assertTrue(res_ok["ok"])
+            self.assertEqual(unowned_sql.read_bytes(), unowned_sql_bytes)
+            self.assertEqual(unowned_unv.read_bytes(), unowned_unv_bytes)
+            self.assertTrue(managed_sql.is_file())
+
+            # 4) Concurrent conflict check at apply time fails closed
+            _, s_plan = plan_managed_agents_and_shards("# Owner\n", target_data, auto_learning_store=st, scope="operational")
+            managed_sql.write_text("# Concurrent tampering\n", encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                _apply_shard_plan(s_plan)
+
 
 if __name__ == "__main__":
     unittest.main()
