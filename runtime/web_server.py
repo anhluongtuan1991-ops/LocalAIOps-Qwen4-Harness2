@@ -3041,7 +3041,11 @@ def _run_watcher_cycle(
                 with _ur.urlopen(f"{oc_url}/session/{urllib.parse.quote(sid, safe='')}/message?directory={cur_qdir}", timeout=6) as rm:
                     msgs = json.loads(rm.read().decode("utf-8", errors="replace")) or []
                 trace_sha = hashlib.sha256(json.dumps(msgs, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
-                if rec.get("trace_sha") == trace_sha:
+                prov_sc, ev_sc = _resolve_session_scope(scopes_map, sid)
+                scope_key = f"{prov_sc}:{ev_sc or ''}"
+                needs_ref = AUTO_LEARNING_STORE.needs_reflection(sid, msgs)
+                pending_post = None if needs_ref else AUTO_LEARNING_STORE.pending_post_reflection_stage(sid, msgs)
+                if rec.get("trace_sha") == trace_sha and pending_post not in ("admission", "registry_sync"):
                     if rec.get("status") == "awaiting_trace_change":
                         continue
                     if rec.get("status") == "deferred_error":
@@ -3051,14 +3055,10 @@ def _run_watcher_cycle(
                     if rec.get("status") == "transient_backoff" and float(rec.get("next_retry_at") or 0) > now_ts:
                         backoff_cnt += 1
                         continue
-                elif LEARNING_FAILED_SESSION_REVS.get(sid) == trace_sha:
+                elif pending_post not in ("admission", "registry_sync") and LEARNING_FAILED_SESSION_REVS.get(sid) == trace_sha:
                     deferred_cnt += 1
                     deferred_hist_cnt += 1
                     continue
-                prov_sc, ev_sc = _resolve_session_scope(scopes_map, sid)
-                scope_key = f"{prov_sc}:{ev_sc or ''}"
-                needs_ref = AUTO_LEARNING_STORE.needs_reflection(sid, msgs)
-                pending_post = None if needs_ref else AUTO_LEARNING_STORE.pending_post_reflection_stage(sid, msgs)
                 if needs_ref:
                     pending_work.append((sid, stitle, msgs, trace_sha, "reflection", cur_qdir, scope_key))
                     seen_work_sids.add(sid)
@@ -3071,9 +3071,7 @@ def _run_watcher_cycle(
                     seen_work_sids.add(sid)
                 else:
                     try:
-                        from runtime.auto_learning import AutoLearningStore
-                        _is_custom_ass = getattr(AUTO_LEARNING_STORE.assess_session_retrievals, "__func__", None) is not AutoLearningStore.assess_session_retrievals
-                        if AUTO_LEARNING_STORE.needs_assessment(sid, msgs) or (rec.get("status") == "transient_backoff" and rec.get("last_stage") == "assessment") or _is_custom_ass:
+                        if AUTO_LEARNING_STORE.needs_assessment(sid, msgs) or (rec.get("status") == "transient_backoff" and rec.get("last_stage") == "assessment"):
                             pending_work.append((sid, stitle, msgs, trace_sha, "assessment", cur_qdir, scope_key))
                             seen_work_sids.add(sid)
                     except Exception as ass_exc:
@@ -3147,13 +3145,21 @@ def _run_watcher_cycle(
         durable["dispatch_seq"] = disp_seq
         rec_s["last_dispatched_seq"] = disp_seq
         rec_s["dispatch_attempts"] = int(rec_s.get("dispatch_attempts") or 0) + 1
+        rec_s["first_queued_at"] = float(rec_s.get("first_queued_at") or now_ts)
+        rec_s["active_inference_seconds"] = float(rec_s.get("active_inference_seconds") or 0.0)
         sess_meta[sid] = rec_s
-        prior_active_s = float(rec_s.get("active_inference_seconds") or 0.0)
-        first_q_ts = float(rec_s.get("first_queued_at") or now_ts)
+        _save_durable_watcher_state(durable)
+        prior_active_s = rec_s["active_inference_seconds"]
+        first_q_ts = rec_s["first_queued_at"]
         q_wait_s = round(max(0.0, time.time() - first_q_ts), 1)
         yield_cnt_s = int(rec_s.get("yield_count") or 0)
         resume_cnt_s = int(rec_s.get("resume_count") or 0) + (1 if yield_cnt_s > 0 else 0)
         t0 = time.monotonic()
+
+        def _on_stage_change(st_name: str) -> None:
+            nonlocal cur_stage
+            cur_stage = st_name
+            _set_watcher_progress(current_stage=st_name)
 
         def _watcher_should_yield() -> bool:
             nonlocal yield_reason
@@ -3190,6 +3196,8 @@ def _run_watcher_cycle(
                 }
                 if "should_yield" in inspect.signature(AUTO_LEARNING_STORE.record_from_session).parameters:
                     rec_kwargs["should_yield"] = _watcher_should_yield
+                if "stage_callback" in inspect.signature(AUTO_LEARNING_STORE.record_from_session).parameters:
+                    rec_kwargs["stage_callback"] = _on_stage_change
                 rec_res = AUTO_LEARNING_STORE.record_from_session(sid, msgs, **rec_kwargs)
                 if rec_res.get("outcome") == "yielded_to_chat":
                     elapsed_y = round(max(0.0, time.monotonic() - t0), 1)
@@ -3255,8 +3263,12 @@ def _run_watcher_cycle(
                 sess_meta[sid] = {
                     "trace_sha": trace_sha,
                     "status": "reflection_done",
-                    "last_stage": "reflection",
+                    "last_stage": cur_stage,
                     "outcome": outcome,
+                    "first_queued_at": first_q_ts,
+                    "active_inference_seconds": round(prior_active_s + max(0.0, time.monotonic() - t0), 1),
+                    "yield_count": yield_cnt_s,
+                    "resume_count": resume_cnt_s,
                     "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 }
                 _save_durable_watcher_state(durable)
@@ -3271,18 +3283,35 @@ def _run_watcher_cycle(
                 res_stage = AUTO_LEARNING_STORE.resume_pending_stage(sid)
                 if not res_stage.get("ok"):
                     raise RuntimeError(f"resume_{start_stage}_failed: {res_stage.get('error') or res_stage.get('registry_sync_error') or res_stage.get('outcome')}")
+                res_cand = res_stage.get("candidate") or {}
+                res_prov = str(res_cand.get("provenance_scope") or "").strip().lower()
+                res_eval = str(res_cand.get("evaluation_scope") or "").strip()
+                if res_prov == "evaluation" and res_eval and res_cand.get("admission_status") == "ADMITTED":
+                    eval_ws = DEFAULT_DATA_DIR / "workspace" / "eval_scopes" / res_eval
+                    if eval_ws.is_dir():
+                        from runtime.knowledge_sync import refresh_portal_agents_pointers
+                        refresh_portal_agents_pointers(
+                            DEFAULT_DATA_DIR,
+                            workspace_dir=eval_ws,
+                            auto_learning_store=AUTO_LEARNING_STORE,
+                            scope="evaluation",
+                            evaluation_scope=res_eval,
+                        )
                 success_cnt += 1
                 sess_meta[sid] = {
                     "trace_sha": trace_sha,
                     "status": "reflection_done",
                     "last_stage": start_stage,
                     "outcome": res_stage.get("outcome"),
+                    "first_queued_at": first_q_ts,
+                    "active_inference_seconds": round(prior_active_s + max(0.0, time.monotonic() - t0), 1),
+                    "yield_count": yield_cnt_s,
+                    "resume_count": resume_cnt_s,
                     "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 }
                 _save_durable_watcher_state(durable)
-            from runtime.auto_learning import AutoLearningStore, WatcherYieldRequested
-            _is_custom_assess = getattr(AUTO_LEARNING_STORE.assess_session_retrievals, "__func__", None) is not AutoLearningStore.assess_session_retrievals
-            if AUTO_LEARNING_STORE.needs_assessment(sid, msgs) or _is_custom_assess:
+            from runtime.auto_learning import WatcherYieldRequested
+            if AUTO_LEARNING_STORE.needs_assessment(sid, msgs):
                 if start_stage != "assessment" and _watcher_should_yield():
                     elapsed_y = round(max(0.0, time.monotonic() - t0), 1)
                     rec_s["active_inference_seconds"] = round(prior_active_s + elapsed_y, 1)
@@ -3355,14 +3384,14 @@ def _run_watcher_cycle(
             dur = round(max(0.0, time.monotonic() - t0), 1)
             cum_active_s = round(prior_active_s + dur, 1)
             wall_s = round(max(0.0, time.time() - first_q_ts), 1)
-            inference_durations.append(dur)
+            inference_durations.append(cum_active_s)
             if len(inference_durations) > 20:
                 inference_durations.pop(0)
             avg_dur = round(sum(inference_durations) / len(inference_durations), 1)
             completed_in_cycle += 1
             rem = max(0, work_n - completed_in_cycle)
             _set_watcher_progress(
-                last_duration_seconds=dur,
+                last_duration_seconds=cum_active_s,
                 avg_duration_seconds=avg_dur,
                 active_inference_seconds=cum_active_s,
                 wall_elapsed_seconds=wall_s,

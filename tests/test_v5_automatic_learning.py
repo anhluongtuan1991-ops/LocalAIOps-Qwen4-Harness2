@@ -566,6 +566,17 @@ def test_f06_f07_actual_watcher_cycle_prescan_isolation_checkpoint_and_requeue(t
     (tmp_path / "harness_library" / "aiops" / "INDEX.md").write_text("# Library\n\n", encoding="utf-8")
 
     msgs_a = _make_msgs(4)
+    msgs_a[1]["parts"].append({
+        "id": "part_read_exp",
+        "type": "tool",
+        "tool": "read",
+        "state": {
+            "status": "completed",
+            "callID": "call_read_exp",
+            "input": {"filePath": str(tmp_path / "harness_library" / "aiops" / "harnesses" / "demo" / "EXPERIENCE.md")},
+            "output": "# Demo Experience\n",
+        },
+    })
     state_flags = {"fail_b_prescan": True, "fail_a_assess": True, "yield_chat": False}
 
     class MockOC(BaseHTTPRequestHandler):
@@ -609,6 +620,16 @@ def test_f06_f07_actual_watcher_cycle_prescan_isolation_checkpoint_and_requeue(t
     try:
         def stub_caller(messages):
             sys_txt = messages[0]["content"]
+            if "Knowledge Application Auditor" in sys_txt:
+                return {
+                    "content": json.dumps({
+                        "application_status": "NOT_APPLIED",
+                        "demonstrated_benefit": False,
+                        "assessment_reason": "Stubbed",
+                        "cited_evidence": [],
+                    }),
+                    "finish_reason": "stop",
+                }
             if "should_learn" in sys_txt:
                 return {
                     "content": json.dumps(
@@ -633,10 +654,10 @@ def test_f06_f07_actual_watcher_cycle_prescan_isolation_checkpoint_and_requeue(t
         store = AutoLearningStore(tmp_path, model_caller=stub_caller, auto_admit=True)
         orig_assess = store.assess_session_retrievals
 
-        def flaky_assess(sid, msgs, session_title=""):
+        def flaky_assess(sid, msgs, session_title="", should_yield=None):
             if state_flags["fail_a_assess"] and sid == "ses_a":
                 raise TimeoutError("timed out during assessment")
-            return orig_assess(sid, msgs, session_title=session_title)
+            return orig_assess(sid, msgs, session_title=session_title, should_yield=should_yield)
 
         store.assess_session_retrievals = flaky_assess
         monkeypatch.setattr(web_server, "DEFAULT_DATA_DIR", tmp_path)
@@ -963,6 +984,17 @@ def test_watcher_mixed_recovery_required_and_backoff_never_reports_100_or_idle(t
     (tmp_path / "harness_library" / "aiops" / "harnesses").mkdir(parents=True, exist_ok=True)
     (tmp_path / "harness_library" / "aiops" / "INDEX.md").write_text("# Library\n\n", encoding="utf-8")
     msgs_a = _make_msgs(4)
+    msgs_a[1]["parts"].append({
+        "id": "part_read_exp",
+        "type": "tool",
+        "tool": "read",
+        "state": {
+            "status": "completed",
+            "callID": "call_read_exp",
+            "input": {"filePath": str(tmp_path / "harness_library" / "aiops" / "harnesses" / "demo" / "EXPERIENCE.md")},
+            "output": "# Demo Experience\n",
+        },
+    })
 
     class MockOC(BaseHTTPRequestHandler):
         def do_GET(self):

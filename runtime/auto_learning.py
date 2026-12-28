@@ -386,10 +386,108 @@ def _invoke_and_validate_with_repair(
     expected_keys: tuple[str, ...] | None = None,
     repair_schema_hint: str = "a SINGLE valid JSON object",
     should_yield: Callable[[], bool] | None = None,
+    checkpoint_state: dict[str, Any] | None = None,
+    save_ckpt_fn: Callable[[], None] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Invoke model with adaptive max_tokens, escalate once on length, and run 1-shot bounded JSON repair on parse failure."""
     invs_out: list[dict[str, Any]] = []
     cur_max = _adaptive_max_tokens_for_stage(stage)
+    pend_inv = (checkpoint_state or {}).get("pending_invocation") if isinstance(checkpoint_state, dict) else None
+    resumed = isinstance(pend_inv, dict) and pend_inv.get("input_sha") == input_sha and pend_inv.get("stage") == stage
+
+    def _persist_pending(phase: str, *, raw_output: str = "", parse_error: str = "") -> None:
+        if isinstance(checkpoint_state, dict):
+            checkpoint_state["pending_invocation"] = {
+                "input_sha": input_sha,
+                "stage": stage,
+                "phase": phase,
+                "cur_max": cur_max,
+                "raw_output": raw_output,
+                "parse_error": parse_error,
+                "invs_out": invs_out,
+            }
+            if save_ckpt_fn is not None:
+                save_ckpt_fn()
+
+    def _clear_pending() -> None:
+        if isinstance(checkpoint_state, dict) and "pending_invocation" in checkpoint_state:
+            checkpoint_state.pop("pending_invocation", None)
+            if save_ckpt_fn is not None:
+                save_ckpt_fn()
+
+    if resumed:
+        invs_out = list(pend_inv.get("invs_out") or [])
+        cur_max = int(pend_inv.get("cur_max") or cur_max)
+        phase = str(pend_inv.get("phase") or "")
+        if phase == "escalate_length":
+            if should_yield is not None and should_yield():
+                raise WatcherYieldRequested("yielded_to_foreground_chat")
+            inv, b_info = _invoke_model_with_budget(model_caller, messages, stage=stage, max_tokens=16384)
+            invs_out.append(
+                {
+                    "stage": f"{stage}_escalated",
+                    "request_id": inv.get("request_id"),
+                    "model": inv.get("model"),
+                    "input_sha256": input_sha,
+                    "preflight_tokens": b_info.get("tokens"),
+                    "token_count_mode": b_info.get("mode"),
+                    "prompt_tokens": inv.get("prompt_tokens", 0),
+                    "completion_tokens": inv.get("completion_tokens", 0),
+                    "reasoning_tokens": inv.get("reasoning_tokens", 0),
+                    "cached_tokens": inv.get("cached_tokens", 0),
+                    "elapsed_s": inv.get("elapsed_s", 0.0),
+                    "finish_reason": inv.get("finish_reason"),
+                    "max_tokens": 16384,
+                }
+            )
+            try:
+                parsed = _validate_model_invocation_output(inv, required_list_key=required_list_key, expected_keys=expected_keys)
+                _clear_pending()
+                return parsed, invs_out
+            except ValueError as esc_err:
+                if isinstance(esc_err, OutputLengthExceededError):
+                    _clear_pending()
+                    raise
+                _persist_pending("json_repair", raw_output=str(inv.get("content") or ""), parse_error=str(esc_err))
+                phase = "json_repair"
+                pend_inv = checkpoint_state["pending_invocation"]  # type: ignore[index]
+        if phase == "json_repair":
+            if should_yield is not None and should_yield():
+                raise WatcherYieldRequested("yielded_to_foreground_chat")
+            raw_bad = str(pend_inv.get("raw_output") or "")[:12000]
+            parse_err_str = str(pend_inv.get("parse_error") or "Invalid JSON")
+            rep_sys = (
+                f"Repair the malformed JSON output below into {repair_schema_hint}. "
+                "Do NOT change meaning, invent facts, or add prose/markdown fences. Output ONLY the valid JSON object."
+            )
+            rep_usr = json.dumps({"original_error": parse_err_str, "raw_output": raw_bad}, ensure_ascii=False)
+            rep_inv, rep_b = _invoke_model_with_budget(
+                model_caller,
+                [{"role": "system", "content": rep_sys}, {"role": "user", "content": rep_usr}],
+                stage=f"{stage}_json_repair",
+                max_tokens=cur_max,
+            )
+            invs_out.append(
+                {
+                    "stage": f"{stage}_json_repair",
+                    "request_id": rep_inv.get("request_id"),
+                    "model": rep_inv.get("model"),
+                    "input_sha256": _sha256_text(rep_usr),
+                    "preflight_tokens": rep_b.get("tokens"),
+                    "token_count_mode": rep_b.get("mode"),
+                    "prompt_tokens": rep_inv.get("prompt_tokens", 0),
+                    "completion_tokens": rep_inv.get("completion_tokens", 0),
+                    "reasoning_tokens": rep_inv.get("reasoning_tokens", 0),
+                    "cached_tokens": rep_inv.get("cached_tokens", 0),
+                    "elapsed_s": rep_inv.get("elapsed_s", 0.0),
+                    "finish_reason": rep_inv.get("finish_reason"),
+                    "max_tokens": cur_max,
+                }
+            )
+            parsed = _validate_model_invocation_output(rep_inv, required_list_key=required_list_key, expected_keys=expected_keys)
+            _clear_pending()
+            return parsed, invs_out
+
     try:
         inv, b_info = _invoke_model_with_budget(model_caller, messages, stage=stage, max_tokens=cur_max)
         invs_out.append(
@@ -410,9 +508,11 @@ def _invoke_and_validate_with_repair(
             }
         )
         parsed = _validate_model_invocation_output(inv, required_list_key=required_list_key, expected_keys=expected_keys)
+        _clear_pending()
         return parsed, invs_out
     except OutputLengthExceededError:
         if cur_max < 16384:
+            _persist_pending("escalate_length")
             if should_yield is not None and should_yield():
                 raise WatcherYieldRequested("yielded_to_foreground_chat")
             inv, b_info = _invoke_model_with_budget(model_caller, messages, stage=stage, max_tokens=16384)
@@ -434,6 +534,7 @@ def _invoke_and_validate_with_repair(
                 }
             )
             parsed = _validate_model_invocation_output(inv, required_list_key=required_list_key, expected_keys=expected_keys)
+            _clear_pending()
             return parsed, invs_out
         raise
     except ValueError as parse_err:
@@ -441,12 +542,13 @@ def _invoke_and_validate_with_repair(
             raise
         if not invs_out:
             raise
+        invs_out[-1]["parse_error"] = str(parse_err)
+        _persist_pending("json_repair", raw_output=str(inv.get("content") or ""), parse_error=str(parse_err))
         if should_yield is not None and should_yield():
             raise WatcherYieldRequested("yielded_to_foreground_chat")
-        invs_out[-1]["parse_error"] = str(parse_err)
         raw_bad = str(inv.get("content") or "")[:12000]
         rep_sys = (
-            f"Format/repair the model output below into {repair_schema_hint}. "
+            f"Repair the malformed JSON output below into {repair_schema_hint}. "
             "Do NOT change meaning, invent facts, or add prose/markdown fences. Output ONLY the valid JSON object."
         )
         rep_usr = json.dumps({"original_error": str(parse_err), "raw_output": raw_bad}, ensure_ascii=False)
@@ -474,6 +576,7 @@ def _invoke_and_validate_with_repair(
             }
         )
         parsed = _validate_model_invocation_output(rep_inv, required_list_key=required_list_key, expected_keys=expected_keys)
+        _clear_pending()
         return parsed, invs_out
 
 
@@ -935,32 +1038,7 @@ def _consolidate_list_via_model(
                     return None
                 out.append({"condensed_summary": condensed})
     new_len = len(json.dumps(out, ensure_ascii=False))
-    return out
-
-
-def _compute_effective_catalog_sha(existing_catalog: list[dict[str, Any]] | None) -> str:
-    """Compute a deterministic SHA-256 over the effective catalog (candidate_id, stale_flag, artifact SHA, lesson)."""
-    records: list[dict[str, Any]] = []
-    for c in (existing_catalog or []):
-        if not isinstance(c, dict):
-            continue
-        records.append(
-            {
-                "candidate_id": c.get("candidate_id") or c.get("id"),
-                "category": c.get("category"),
-                "title": c.get("session_title") or c.get("title"),
-                "cue": c.get("cue"),
-                "applicability_conditions": c.get("applicability_conditions"),
-                "generalized_lesson": c.get("generalized_lesson"),
-                "admission_status": c.get("admission_status"),
-                "stale_flag": bool(c.get("stale_flag")),
-                "verified_artifact_sha256": c.get("verified_artifact_sha256") or c.get("sha256"),
-                "provenance_scope": c.get("provenance_scope"),
-                "evaluation_scope": c.get("evaluation_scope"),
-            }
-        )
-    records.sort(key=lambda r: str(r.get("candidate_id") or ""))
-    return _sha256_bytes(json.dumps({"effective": _build_full_catalog_view(existing_catalog), "records": records}, sort_keys=True, ensure_ascii=False).encode("utf-8")) if new_len < orig_len else None
+    return out if new_len < orig_len else None
 
 
 def is_session_complete(messages: list[dict[str, Any]]) -> tuple[bool, str]:
@@ -995,31 +1073,6 @@ def _build_full_catalog_view(existing_catalog: list[dict[str, Any]] | None) -> l
             }
         )
     return out
-
-
-def _compute_effective_catalog_sha(existing_catalog: list[dict[str, Any]] | None) -> str:
-    """Compute a deterministic SHA-256 over the effective catalog (candidate_id, stale_flag, artifact SHA, lesson)."""
-    records: list[dict[str, Any]] = []
-    for c in (existing_catalog or []):
-        if not isinstance(c, dict):
-            continue
-        records.append(
-            {
-                "candidate_id": c.get("candidate_id") or c.get("id"),
-                "category": c.get("category"),
-                "title": c.get("session_title") or c.get("title"),
-                "cue": c.get("cue"),
-                "applicability_conditions": c.get("applicability_conditions"),
-                "generalized_lesson": c.get("generalized_lesson"),
-                "admission_status": c.get("admission_status"),
-                "stale_flag": bool(c.get("stale_flag")),
-                "verified_artifact_sha256": c.get("verified_artifact_sha256") or c.get("sha256"),
-                "provenance_scope": c.get("provenance_scope"),
-                "evaluation_scope": c.get("evaluation_scope"),
-            }
-        )
-    records.sort(key=lambda r: str(r.get("candidate_id") or ""))
-    return _sha256_bytes(json.dumps({"effective": _build_full_catalog_view(existing_catalog), "records": records}, sort_keys=True, ensure_ascii=False).encode("utf-8"))
 
 
 def _check_request_budget(sys_str: str, user_str: str) -> tuple[bool, int]:
@@ -1098,6 +1151,8 @@ def model_reflect_session(
     chunks_viewed = 0
     final_parsed: dict[str, Any] = {}
     ckpt_done_chunks: dict[str, dict[str, Any]] = {}
+    reflect_ckpt_state: dict[str, Any] = {}
+    unsplittable_timeouts: dict[str, int] = {}
     if checkpoint_path is not None and checkpoint_path.is_file():
         try:
             ckpt_obj = json.loads(checkpoint_path.read_text(encoding="utf-8"))
@@ -1107,6 +1162,10 @@ def model_reflect_session(
                 and ckpt_obj.get("reflect_input_sha") == reflect_input_sha
             ):
                 ckpt_done_chunks = ckpt_obj.get("chunks") if isinstance(ckpt_obj.get("chunks"), dict) else {}
+                if isinstance(ckpt_obj.get("pending_invocation"), dict):
+                    reflect_ckpt_state["pending_invocation"] = ckpt_obj["pending_invocation"]
+                if isinstance(ckpt_obj.get("unsplittable_timeouts"), dict):
+                    unsplittable_timeouts = {str(k): int(v) for k, v in ckpt_obj["unsplittable_timeouts"].items()}
                 if isinstance(ckpt_obj.get("pending_chunks"), list) and ckpt_obj["pending_chunks"]:
                     pending_chunks = deque(ckpt_obj["pending_chunks"])
                     succeeded_chunks = ckpt_obj.get("succeeded_chunks") if isinstance(ckpt_obj.get("succeeded_chunks"), list) else []
@@ -1134,6 +1193,8 @@ def model_reflect_session(
                         "raw_trace_sha": raw_trace_sha,
                         "reflect_input_sha": reflect_input_sha,
                         "chunks": ckpt_done_chunks,
+                        "pending_invocation": reflect_ckpt_state.get("pending_invocation"),
+                        "unsplittable_timeouts": unsplittable_timeouts,
                         "pending_chunks": list(pending_chunks),
                         "succeeded_chunks": succeeded_chunks,
                         "prior_notes": prior_notes,
@@ -1197,6 +1258,8 @@ def model_reflect_session(
                         required_list_key="chunk_findings",
                         repair_schema_hint='JSON {"chunk_findings": ["..."], "cited_msg_ids": ["..."]}',
                         should_yield=should_yield,
+                        checkpoint_state=reflect_ckpt_state,
+                        save_ckpt_fn=_save_reflect_ckpt,
                     )
                 except WatcherYieldRequested:
                     pending_chunks.appendleft(chunk)
@@ -1223,81 +1286,31 @@ def model_reflect_session(
                 u_payload_obj["correction_feedback"] = correction_feedback
             u_payload = json.dumps(u_payload_obj, ensure_ascii=False)
             stage_name = "reflection_final" if not correction_feedback else "reflection_self_correction"
-            inv, b_info = _invoke_model_with_budget(
-                model_caller,
-                [{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}],
-                stage=stage_name,
-            )
-            invocations.append(
-                {
-                    "stage": stage_name,
-                    "request_id": inv.get("request_id"),
-                    "model": inv.get("model"),
-                    "input_sha256": _sha256_text(u_payload),
-                    "preflight_tokens": b_info.get("tokens"),
-                    "token_count_mode": b_info.get("mode"),
-                    "prompt_tokens": inv.get("prompt_tokens", 0),
-                    "completion_tokens": inv.get("completion_tokens", 0),
-                    "elapsed_s": inv.get("elapsed_s", 0.0),
-                    "finish_reason": inv.get("finish_reason"),
-                    "raw_output": inv.get("content"),
-                }
-            )
             try:
-                expected_k = ("should_learn",) if is_last else ("chunk_findings",)
-                final_parsed = _validate_model_invocation_output(inv, expected_keys=expected_k)
-            except ValueError as parse_err:
-                if isinstance(parse_err, OutputLengthExceededError):
-                    raise
-                if should_yield is not None and should_yield():
-                    pending_chunks.appendleft(chunk)
-                    _save_reflect_ckpt()
-                    raise WatcherYieldRequested("yielded_to_foreground_chat")
-                invocations[-1]["parse_error"] = str(parse_err)
-                repair_sys = (
-                    "Repair the malformed JSON output below into a SINGLE valid JSON object matching the exact schema "
-                    "(keys: should_learn, title, category, cue, applicability_conditions, generalized_lesson, "
-                    "evidence_citations, semantic_relation, target_id). "
-                    "Ground every field strictly in the original evidence provided. Return ONLY valid JSON."
-                )
-                repair_inv, rep_b = _invoke_model_with_budget(
+                final_parsed, final_invs = _invoke_and_validate_with_repair(
                     model_caller,
-                    [
-                        {"role": "system", "content": repair_sys},
-                        {
-                            "role": "user",
-                            "content": json.dumps(
-                                {
-                                    "error": str(parse_err),
-                                    "raw_output": inv.get("content") or "",
-                                    "original_evidence": u_payload,
-                                },
-                                ensure_ascii=False,
-                            ),
-                        },
-                    ],
-                    stage="reflection_json_repair",
+                    [{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}],
+                    stage=stage_name,
+                    input_sha=_sha256_text(u_payload),
+                    expected_keys=("should_learn",),
+                    repair_schema_hint=(
+                        "a SINGLE valid JSON object matching the exact schema "
+                        "(keys: should_learn, title, category, cue, applicability_conditions, "
+                        "generalized_lesson, evidence_citations, semantic_relation, target_id)"
+                    ),
+                    should_yield=should_yield,
+                    checkpoint_state=reflect_ckpt_state,
+                    save_ckpt_fn=_save_reflect_ckpt,
                 )
-                invocations.append(
-                    {
-                        "stage": "reflection_json_repair",
-                        "request_id": repair_inv.get("request_id"),
-                        "model": repair_inv.get("model"),
-                        "input_sha256": _sha256_text(str(inv.get("content") or "")),
-                        "preflight_tokens": rep_b.get("tokens"),
-                        "token_count_mode": rep_b.get("mode"),
-                        "prompt_tokens": repair_inv.get("prompt_tokens", 0),
-                        "completion_tokens": repair_inv.get("completion_tokens", 0),
-                        "elapsed_s": repair_inv.get("elapsed_s", 0.0),
-                        "finish_reason": repair_inv.get("finish_reason"),
-                        "raw_output": repair_inv.get("content"),
-                    }
-                )
-                inv = repair_inv
-                final_parsed = _validate_model_invocation_output(repair_inv, expected_keys=expected_k)
+            except WatcherYieldRequested:
+                pending_chunks.appendleft(chunk)
+                _save_reflect_ckpt()
+                raise
+            invocations.extend(final_invs)
             succeeded_chunks.append(chunk)
             viewed_chars += len(chunk_str)
             chunks_viewed += 1
+            _save_reflect_ckpt()
             break
         except (ContextBudgetExceededError, OutputLengthExceededError, StrataCallTimeoutError) as exc:
             split_pair = _split_overflowing_chunk(chunk)
@@ -1308,6 +1321,12 @@ def model_reflect_session(
                 overflow_splits += 1
                 _save_reflect_ckpt()
                 continue
+            if isinstance(exc, StrataCallTimeoutError):
+                cnt_to = unsplittable_timeouts.get(chunk_sha, 0) + 1
+                unsplittable_timeouts[chunk_sha] = cnt_to
+                _save_reflect_ckpt()
+                if cnt_to >= 2:
+                    raise exc
             if should_yield is not None and should_yield():
                 pending_chunks.appendleft(chunk)
                 _save_reflect_ckpt()
@@ -2428,8 +2447,6 @@ class AutoLearningStore:
                     review_note="Resumed auto-admission after transient failure.",
                     admission_actor="auto",
                 )
-                if not adm.get("ok"):
-                    return {"ok": False, "outcome": "admission_failed", "candidate": cand, "error": adm.get("error") or adm.get("error_code")}
                 if adm.get("registry_sync_pending") or adm.get("registry_sync_error"):
                     with self._lock:
                         st_rs = self._load()
@@ -2444,8 +2461,11 @@ class AutoLearningStore:
                         "ok": False,
                         "outcome": "registry_sync_failed",
                         "candidate": adm.get("candidate") or cand,
+                        "registry_sync_pending": True,
                         "registry_sync_error": adm.get("registry_sync_error"),
                     }
+                if not adm.get("ok"):
+                    return {"ok": False, "outcome": "admission_failed", "candidate": cand, "error": adm.get("error") or adm.get("error_code")}
                 with self._lock:
                     st_ok = self._load()
                     if session_id in st_ok.get("reflected_sessions", {}):
@@ -2457,22 +2477,46 @@ class AutoLearningStore:
                     self._save(st_ok)
                 return {"ok": True, "outcome": "admitted", "candidate": adm.get("candidate") or cand}
             if prev.get("registry_sync_pending"):
-                self._sync_admitted_registries(cand)
-                if self.last_registry_sync_error:
+                reg_err = self._sync_admitted_registries(cand)
+                if reg_err:
                     return {
                         "ok": False,
                         "outcome": "registry_sync_failed",
                         "candidate": cand,
-                        "registry_sync_error": self.last_registry_sync_error,
+                        "registry_sync_pending": True,
+                        "registry_sync_error": reg_err,
                     }
-                from .knowledge_sync import refresh_portal_agents_pointers
-                ref_res = refresh_portal_agents_pointers(self.data_dir, auto_learning_store=self)
+                cand_scope = str(cand.get("provenance_scope") or "").strip().lower() or "unknown"
+                is_eval_sc = cand_scope in ("evaluation", "evaluation/test", "test")
+                ev_sc = str(cand.get("evaluation_scope") or "").strip() if is_eval_sc else None
+                ws_dir = (self.data_dir / "workspace" / "eval_scopes" / ev_sc) if (is_eval_sc and ev_sc) else (self.data_dir / "workspace" / "portal_live")
+                if (ws_dir / "AGENTS.md").is_file():
+                    from .knowledge_sync import refresh_portal_agents_pointers
+                    ref_res = refresh_portal_agents_pointers(
+                        self.data_dir,
+                        workspace_dir=ws_dir,
+                        auto_learning_store=self,
+                        scope=("evaluation" if is_eval_sc else "operational"),
+                        evaluation_scope=ev_sc,
+                    )
+                else:
+                    ref_res = {"ok": True, "skipped": "workspace_agents_not_provisioned"}
                 self.last_agents_refresh_status = ref_res
                 self.last_agents_refresh_error = None if ref_res.get("ok") else ref_res.get("error")
+                if not ref_res.get("ok"):
+                    return {
+                        "ok": False,
+                        "outcome": "registry_sync_failed",
+                        "candidate": cand,
+                        "agents_refresh": ref_res,
+                        "registry_sync_pending": True,
+                        "registry_sync_error": ref_res.get("error") or "pointer_refresh_failed",
+                    }
                 with self._lock:
                     st_rs_ok = self._load()
                     if session_id in st_rs_ok.get("reflected_sessions", {}):
                         st_rs_ok["reflected_sessions"][session_id]["registry_sync_pending"] = False
+                        st_rs_ok["reflected_sessions"][session_id]["registry_sync_error"] = None
                     if cid in st_rs_ok.get("candidates", {}):
                         st_rs_ok["candidates"][cid]["registry_sync_pending"] = False
                     self._save(st_rs_ok)
@@ -2760,6 +2804,7 @@ class AutoLearningStore:
         provenance_scope: str | None = None,
         evaluation_scope: str | None = None,
         should_yield: Callable[[], bool] | None = None,
+        stage_callback: Callable[[str], None] | None = None,
     ) -> dict[str, Any]:
         """Run lossless Model reflection -> verification -> bounded self-correction -> re-verification."""
         from .knowledge_sync import validate_evaluation_scope
@@ -2821,6 +2866,7 @@ class AutoLearningStore:
                 or type(self.model_caller).__name__
             )
             current_catalog_sha = _compute_effective_catalog_sha(existing_catalog)
+            model_rev = getattr(self.model_caller, "model_id", None) or os.environ.get("STRATA_MODEL_ID", "qwen4-35b-a3b-compact")
             stage_ctx_sha = _sha256_bytes(
                 json.dumps(
                     {
@@ -2829,6 +2875,7 @@ class AutoLearningStore:
                         "evaluation_scope": evaluation_scope,
                         "max_chunk_chars": self.max_chunk_chars,
                         "model_caller": caller_id,
+                        "model_id": str(model_rev),
                         "prompt_schema_version": "v5.2",
                     },
                     sort_keys=True,
@@ -2861,6 +2908,8 @@ class AutoLearningStore:
                 stage_state["catalog_snapshot_sha"] = current_catalog_sha
                 _save_stage_ckpt(stage_state)
             job_catalog = stage_state["catalog_snapshot"]
+            if stage_callback is not None:
+                stage_callback("reflection")
             if isinstance(stage_state.get("reflection"), dict):
                 reflection = copy.deepcopy(stage_state["reflection"])
             else:
@@ -2936,6 +2985,8 @@ class AutoLearningStore:
             valid_msg_ids = set(reflection.pop("valid_msg_ids", []))
             schema_ok, schema_reason = validate_candidate_schema(reflection, valid_msg_ids)
             try:
+                if stage_callback is not None:
+                    stage_callback("verification")
                 if isinstance(stage_state.get("initial_verify"), dict):
                     iv = stage_state["initial_verify"]
                     ver_res = copy.deepcopy(iv["ver_res"])
@@ -2980,6 +3031,8 @@ class AutoLearningStore:
                             "unsupported_claims": ver_res["unsupported_claims"],
                         }
                     )
+                    if stage_callback is not None:
+                        stage_callback("repair")
                     repair_ckpt_path = ckpt_path.with_name(f"{ckpt_path.stem}.repair{ckpt_path.suffix}") if ckpt_path is not None else None
                     if isinstance(stage_state.get("repair_reflect"), dict):
                         revised = copy.deepcopy(stage_state["repair_reflect"])
@@ -3090,6 +3143,8 @@ class AutoLearningStore:
                     cand["verified_artifact_sha256"] = None
                     cand["verified_source_revision"] = None
 
+                if stage_callback is not None:
+                    stage_callback("admission")
                 will_auto_admit = self._is_auto_admit_eligible(cand, prov_scope, ver_res, rel_type)
                 cand["admission_retry_pending"] = bool(will_auto_admit)
                 cands[candidate_id] = cand
@@ -3116,6 +3171,8 @@ class AutoLearningStore:
                     repair_ckpt_cleanup.unlink(missing_ok=True)
                 auto_admission: dict[str, Any] | None = None
                 if will_auto_admit:
+                    if stage_callback is not None:
+                        stage_callback("registry_sync")
                     auto_admission = self.review_candidate(
                         candidate_id,
                         action="admit",
@@ -3123,7 +3180,18 @@ class AutoLearningStore:
                         review_note="Auto-admitted by verified knowledge policy (schema_valid + knowledge_verified + full_coverage + zero_unsupported_claims + verified_artifact_sha256).",
                         admission_actor="auto",
                     )
-                    if auto_admission.get("ok") and isinstance(auto_admission.get("candidate"), dict):
+                    if auto_admission.get("registry_sync_pending") or auto_admission.get("registry_sync_error"):
+                        cand = auto_admission.get("candidate") or cand
+                        with self._lock:
+                            st_adm_rs = self._load()
+                            if session_id in st_adm_rs.get("reflected_sessions", {}):
+                                st_adm_rs["reflected_sessions"][session_id]["admission_pending"] = False
+                                st_adm_rs["reflected_sessions"][session_id]["registry_sync_pending"] = True
+                            if candidate_id in st_adm_rs.get("candidates", {}):
+                                st_adm_rs["candidates"][candidate_id]["admission_retry_pending"] = False
+                                st_adm_rs["candidates"][candidate_id]["registry_sync_pending"] = True
+                            self._save(st_adm_rs)
+                    elif auto_admission.get("ok") and isinstance(auto_admission.get("candidate"), dict):
                         cand = auto_admission["candidate"]
                         with self._lock:
                             st_adm_ok = self._load()
@@ -3439,18 +3507,41 @@ class AutoLearningStore:
                 return {"ok": False, "error_code": "ADMISSION_ROLLBACK", "error": f"{type(exc).__name__}: {exc}"}
 
         # Run registry sync & AGENTS.md refresh OUTSIDE self._lock so status reads never block on Strata inference
-        self._sync_admitted_registries(cand)
-        reg_err = getattr(self, "last_registry_sync_error", None)
-        from .knowledge_sync import refresh_portal_agents_pointers
-        ref_res = refresh_portal_agents_pointers(self.data_dir, auto_learning_store=self)
+        reg_err = self._sync_admitted_registries(cand)
+        cand_scope_r = str(cand.get("provenance_scope") or "").strip().lower() or "unknown"
+        is_eval_r = cand_scope_r in ("evaluation", "evaluation/test", "test")
+        ev_sc_r = str(cand.get("evaluation_scope") or "").strip() if is_eval_r else None
+        ws_dir_r = (self.data_dir / "workspace" / "eval_scopes" / ev_sc_r) if (is_eval_r and ev_sc_r) else (self.data_dir / "workspace" / "portal_live")
+        if (ws_dir_r / "AGENTS.md").is_file():
+            from .knowledge_sync import refresh_portal_agents_pointers
+            ref_res = refresh_portal_agents_pointers(
+                self.data_dir,
+                workspace_dir=ws_dir_r,
+                auto_learning_store=self,
+                scope=("evaluation" if is_eval_r else "operational"),
+                evaluation_scope=ev_sc_r,
+            )
+        else:
+            ref_res = {"ok": True, "skipped": "workspace_agents_not_provisioned"}
         self.last_agents_refresh_status = ref_res
         self.last_agents_refresh_error = None if ref_res.get("ok") else ref_res.get("error")
+        pub_err = reg_err or (None if ref_res.get("ok") else (ref_res.get("error") or "pointer_refresh_failed"))
+        sid_ref = str(cand.get("session_id") or "")
+        cid_ref = str(cand.get("candidate_id") or "")
+        with self._lock:
+            st_pub = self._load()
+            if sid_ref and sid_ref in st_pub.get("reflected_sessions", {}):
+                st_pub["reflected_sessions"][sid_ref]["registry_sync_pending"] = bool(pub_err)
+                st_pub["reflected_sessions"][sid_ref]["registry_sync_error"] = pub_err
+            if cid_ref and cid_ref in st_pub.get("candidates", {}):
+                st_pub["candidates"][cid_ref]["registry_sync_pending"] = bool(pub_err)
+            self._save(st_pub)
         return {
-            "ok": True,
+            "ok": not bool(pub_err),
             "candidate": cand,
             "agents_refresh": ref_res,
-            "registry_sync_pending": bool(reg_err),
-            "registry_sync_error": reg_err,
+            "registry_sync_pending": bool(pub_err),
+            "registry_sync_error": pub_err,
         }
 
     def model_verify_research_claims(
@@ -3852,6 +3943,7 @@ class AutoLearningStore:
                 st_reg["reflected_sessions"][sid_k]["registry_sync_pending"] = bool(errors)
                 st_reg["reflected_sessions"][sid_k]["registry_sync_error"] = self.last_registry_sync_error
             self._save(st_reg)
+        return self.last_registry_sync_error
 
     def audit_historical_recoverability(self) -> dict[str, Any]:
         """F01 read-only audit: inspect existing candidates for legacy truncation and trace recoverability without overwriting."""
@@ -3983,15 +4075,7 @@ class AutoLearningStore:
                     cas_dir=cas_dir,
                 )
                 existing = stored.get(assess_key)
-                if not (
-                    isinstance(existing, dict)
-                    and existing.get("raw_trace_sha256") == raw_sha
-                    and existing.get("artifact_content_sha256") == prov_cmp["artifact_content_sha256"]
-                    and existing.get("current_disk_sha256") == prov_cmp.get("current_disk_sha256")
-                    and existing.get("cas_integrity_verified") == prov_cmp.get("cas_integrity_verified")
-                    and existing.get("revision_status") == prov_cmp.get("revision_status")
-                    and existing.get("file_changed_since_read") == prov_cmp.get("file_changed_since_read")
-                ):
+                if not _is_assessment_fresh(existing, raw_sha, prov_cmp):
                     return True
         return False
 
@@ -4049,15 +4133,7 @@ class AutoLearningStore:
                     with self._lock:
                         state = self._load()
                         existing = (state.get("application_assessments") or {}).get(assess_key)
-                        if (
-                            isinstance(existing, dict)
-                            and existing.get("raw_trace_sha256") == raw_sha
-                            and existing.get("artifact_content_sha256") == prov_cmp["artifact_content_sha256"]
-                            and existing.get("current_disk_sha256") == prov_cmp.get("current_disk_sha256")
-                            and existing.get("cas_integrity_verified") == prov_cmp.get("cas_integrity_verified")
-                            and existing.get("revision_status") == prov_cmp.get("revision_status")
-                            and existing.get("file_changed_since_read") == prov_cmp.get("file_changed_since_read")
-                        ):
+                        if _is_assessment_fresh(existing, raw_sha, prov_cmp):
                             results.append(existing)
                             continue
 
@@ -4181,6 +4257,19 @@ class AutoLearningStore:
             }
 
 
+def _is_assessment_fresh(stored: Any, raw_sha: str, prov_cmp: dict[str, Any]) -> bool:
+    """Unified freshness predicate for both assessment cache reuse and GET retrieval-evidence."""
+    return (
+        isinstance(stored, dict)
+        and stored.get("raw_trace_sha256") == raw_sha
+        and stored.get("artifact_content_sha256") == prov_cmp.get("artifact_content_sha256")
+        and stored.get("current_disk_sha256") == prov_cmp.get("current_disk_sha256")
+        and stored.get("cas_integrity_verified") == prov_cmp.get("cas_integrity_verified")
+        and stored.get("revision_status") == prov_cmp.get("revision_status")
+        and stored.get("file_changed_since_read") == prov_cmp.get("file_changed_since_read")
+    )
+
+
 def collect_opencode_retrieval_evidence(
     oc_url: str,
     workspace_dir: str,
@@ -4246,13 +4335,25 @@ def collect_opencode_retrieval_evidence(
                     assess_key = f"{sid}:{mid}:{part_ident}:{_sha256_text(fp)[:8]}"
 
                     stored = stored_assessments.get(assess_key)
-                    if isinstance(stored, dict) and stored.get("raw_trace_sha256") == raw_sha:
+                    if isinstance(stored, dict) and _is_assessment_fresh(stored, raw_sha, prov_cmp):
                         app_info = {
                             "application_status": stored.get("application_status", "UNKNOWN"),
                             "demonstrated_benefit": stored.get("demonstrated_benefit"),
                             "assessment_reason": stored.get("assessment_reason"),
                             "cited_evidence": stored.get("cited_evidence", []),
                             "assessment_invocation": stored.get("assessment_invocation"),
+                        }
+                    elif isinstance(stored, dict):
+                        app_info = {
+                            "application_status": "UNKNOWN",
+                            "demonstrated_benefit": None,
+                            "assessment_reason": "Stale cached verdict: trace, CAS, or disk revision changed; awaiting re-assessment.",
+                            "historical_assessment": {
+                                "application_status": stored.get("application_status"),
+                                "demonstrated_benefit": stored.get("demonstrated_benefit"),
+                                "assessed_at": stored.get("assessed_at"),
+                                "revision_status": stored.get("revision_status"),
+                            },
                         }
                     else:
                         app_info = {
