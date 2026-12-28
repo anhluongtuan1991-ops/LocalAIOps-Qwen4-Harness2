@@ -2867,7 +2867,7 @@ def _build_fair_watcher_schedule(
     from collections import defaultdict, deque
 
     fresh_by_scope: dict[str, list[tuple[int, int, tuple[str, str, list[dict[str, Any]], str, str, str, str]]]] = defaultdict(list)
-    aged_by_scope: dict[str, list[tuple[int, int, float, int, tuple[str, str, list[dict[str, Any]], str, str, str, str]]]] = defaultdict(list)
+    aged_by_scope: dict[str, list[tuple[int, int, int, float, int, tuple[str, str, list[dict[str, Any]], str, str, str, str]]]] = defaultdict(list)
     fresh_cnt = 0
     aged_cnt = 0
 
@@ -2885,8 +2885,9 @@ def _build_fair_watcher_schedule(
         if is_aged:
             aged_cnt += 1
             starving = 0 if (wc >= 6 or q_wait >= 1800.0) else 1
-            # Sort starving aged items by highest wait_cycles & longest queue_wait first (guaranteed starvation bound)
-            aged_by_scope[scope_key].append((starving, -wc, -q_wait, trace_chars, item))
+            last_disp = int(rec.get("last_dispatched_seq") or 0)
+            # Rotate intra-scope aged items by least-recently-dispatched (last_dispatched_seq), then wait_cycles/queue_wait
+            aged_by_scope[scope_key].append((starving, last_disp, -wc, -q_wait, trace_chars, item))
         else:
             fresh_cnt += 1
             fresh_by_scope[scope_key].append((trace_chars, -wc, item))
@@ -2899,7 +2900,7 @@ def _build_fair_watcher_schedule(
     else:
         scope_keys = base_scopes
     fresh_queues = {sk: deque([x[-1] for x in sorted(fresh_by_scope[sk], key=lambda t: (t[0], t[1]))]) for sk in scope_keys}
-    aged_queues = {sk: deque([x[-1] for x in sorted(aged_by_scope[sk], key=lambda t: (t[0], t[1], t[2], t[3]))]) for sk in scope_keys}
+    aged_queues = {sk: deque([x[-1] for x in sorted(aged_by_scope[sk], key=lambda t: (t[0], t[1], t[2], t[3], t[4]))]) for sk in scope_keys}
 
     ordered: list[tuple[str, str, list[dict[str, Any]], str, str, str, str]] = []
     # Interleave across scopes: up to 2 fresh then 1 aged per round (or starving aged first)
@@ -3100,6 +3101,10 @@ def _run_watcher_cycle(
             break
         cur_stage = start_stage
         rec_s = sess_meta.get(sid) or {}
+        disp_seq = int(durable.get("dispatch_seq") or 0) + 1
+        durable["dispatch_seq"] = disp_seq
+        rec_s["last_dispatched_seq"] = disp_seq
+        sess_meta[sid] = rec_s
         prior_active_s = float(rec_s.get("active_inference_seconds") or 0.0)
         first_q_ts = float(rec_s.get("first_queued_at") or now_ts)
         q_wait_s = round(max(0.0, time.time() - first_q_ts), 1)
@@ -3267,6 +3272,7 @@ def _run_watcher_cycle(
                 "active_inference_seconds": cum_active_s,
                 "wall_elapsed_seconds": wall_s,
                 "first_queued_at": first_q_ts,
+                "last_dispatched_seq": disp_seq,
                 "yield_count": yield_cnt_s,
                 "resume_count": resume_cnt_s,
                 "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

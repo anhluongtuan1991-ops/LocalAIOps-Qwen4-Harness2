@@ -1600,23 +1600,6 @@ def model_verify_knowledge(
     }
 
 
-def _wrap_long_markdown_line(line: str, max_chars: int = 1800) -> list[str]:
-    """Wrap oversized single lines on whitespace so native line-based read never hits 2000-char line truncation."""
-    if len(line) <= max_chars:
-        return [line]
-    out: list[str] = []
-    rest = line
-    while len(rest) > max_chars:
-        cut = rest.rfind(" ", 0, max_chars + 1)
-        if cut <= 0:
-            cut = max_chars
-        out.append(rest[:cut].rstrip())
-        rest = rest[cut:].lstrip()
-    if rest:
-        out.append(rest)
-    return out
-
-
 def render_candidate_experience_md(cand: dict[str, Any]) -> str:
     prov = cand.get("provenance") or {}
     inv = prov.get("model_invocation") or {}
@@ -1646,10 +1629,7 @@ def render_candidate_experience_md(cand: dict[str, Any]) -> str:
                 "",
             ]
         )
-    wrapped: list[str] = []
-    for raw_ln in "\n".join(lines).splitlines():
-        wrapped.extend(_wrap_long_markdown_line(raw_ln, max_chars=1800))
-    return "\n".join(wrapped).strip() + "\n"
+    return "\n".join(lines).strip() + "\n"
 
 
 def _compute_lifecycle_state(cand: dict[str, Any]) -> str:
@@ -2529,28 +2509,79 @@ class AutoLearningStore:
                 tmp_tr.replace(trace_path)
 
             ckpt_path = self.checkpoint_dir / f"{session_id}_{raw_sha[:12]}.json"
-            try:
-                reflection = model_reflect_session(
-                    session_id,
-                    messages,
-                    session_title=session_title,
-                    existing_catalog=existing_catalog,
-                    max_chunk_chars=self.max_chunk_chars,
-                    model_caller=self.model_caller,
-                    should_yield=should_yield,
-                    checkpoint_path=ckpt_path,
-                )
-            except WatcherYieldRequested:
-                return {
-                    "ok": False,
-                    "outcome": "yielded_to_chat",
-                    "session_id": session_id,
-                    "trace_sha256": raw_sha,
-                    "checkpoint_saved": ckpt_path.is_file(),
-                }
+            stage_ckpt_path = self.checkpoint_dir / f"{session_id}_{raw_sha[:12]}.stages.json"
+            caller_id = (
+                getattr(self.model_caller, "__qualname__", None)
+                or getattr(self.model_caller, "__name__", None)
+                or type(self.model_caller).__name__
+            )
+            stage_ctx_sha = _sha256_bytes(
+                json.dumps(
+                    {
+                        "raw_trace_sha": raw_sha,
+                        "provenance_scope": prov_scope,
+                        "evaluation_scope": evaluation_scope,
+                        "existing_catalog_ids": [
+                            [e.get("id"), e.get("sha256")] for e in (existing_catalog or []) if isinstance(e, dict)
+                        ],
+                        "max_chunk_chars": self.max_chunk_chars,
+                        "model_caller": caller_id,
+                    },
+                    sort_keys=True,
+                    ensure_ascii=False,
+                ).encode("utf-8")
+            )
+
+            def _load_stage_ckpt() -> dict[str, Any]:
+                if not stage_ckpt_path.is_file():
+                    return {}
+                try:
+                    obj = json.loads(stage_ckpt_path.read_text(encoding="utf-8"))
+                    if isinstance(obj, dict) and obj.get("stage_ctx_sha") == stage_ctx_sha:
+                        return obj
+                except Exception:
+                    pass
+                return {}
+
+            def _save_stage_ckpt(obj: dict[str, Any]) -> None:
+                obj["stage_ctx_sha"] = stage_ctx_sha
+                obj["raw_trace_sha"] = raw_sha
+                stage_ckpt_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp_sc = stage_ckpt_path.with_name(f".{stage_ckpt_path.name}.tmp.{os.getpid()}")
+                tmp_sc.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+                tmp_sc.replace(stage_ckpt_path)
+
+            stage_state = _load_stage_ckpt()
+            if isinstance(stage_state.get("reflection"), dict):
+                reflection = copy.deepcopy(stage_state["reflection"])
+            else:
+                try:
+                    reflection = model_reflect_session(
+                        session_id,
+                        messages,
+                        session_title=session_title,
+                        existing_catalog=existing_catalog,
+                        max_chunk_chars=self.max_chunk_chars,
+                        model_caller=self.model_caller,
+                        should_yield=should_yield,
+                        checkpoint_path=ckpt_path,
+                    )
+                except WatcherYieldRequested:
+                    return {
+                        "ok": False,
+                        "outcome": "yielded_to_chat",
+                        "session_id": session_id,
+                        "trace_sha256": raw_sha,
+                        "checkpoint_saved": ckpt_path.is_file() or stage_ckpt_path.is_file(),
+                    }
+                if reflection.get("eligible"):
+                    stage_state["reflection"] = copy.deepcopy(reflection)
+                    _save_stage_ckpt(stage_state)
             if not reflection.get("eligible"):
                 if ckpt_path.is_file() and not reflection.get("retry_pending"):
                     ckpt_path.unlink(missing_ok=True)
+                if stage_ckpt_path.is_file() and not reflection.get("retry_pending"):
+                    stage_ckpt_path.unlink(missing_ok=True)
                 with self._lock:
                     state = self._load()
                     cp = reflection.get("checkpoint") or {}
@@ -2596,25 +2627,31 @@ class AutoLearningStore:
             valid_msg_ids = set(reflection.pop("valid_msg_ids", []))
             schema_ok, schema_reason = validate_candidate_schema(reflection, valid_msg_ids)
             try:
-                ver_res = (
-                    model_verify_knowledge(
-                        reflection,
-                        messages,
-                        max_chunk_chars=self.max_chunk_chars,
-                        model_caller=self.model_caller,
-                        should_yield=should_yield,
-                        checkpoint_path=ckpt_path,
+                if isinstance(stage_state.get("initial_verify"), dict):
+                    iv = stage_state["initial_verify"]
+                    ver_res = copy.deepcopy(iv["ver_res"])
+                else:
+                    ver_res = (
+                        model_verify_knowledge(
+                            reflection,
+                            messages,
+                            max_chunk_chars=self.max_chunk_chars,
+                            model_caller=self.model_caller,
+                            should_yield=should_yield,
+                            checkpoint_path=ckpt_path,
+                        )
+                        if schema_ok
+                        else {
+                            "knowledge_verified": False,
+                            "verification_reason": f"Skipped verification because schema invalid: {schema_reason}",
+                            "unsupported_claims": [],
+                            "verified_claims": [],
+                            "hypotheses_or_recommendations": [],
+                            "verification_invocation": None,
+                        }
                     )
-                    if schema_ok
-                    else {
-                        "knowledge_verified": False,
-                        "verification_reason": f"Skipped verification because schema invalid: {schema_reason}",
-                        "unsupported_claims": [],
-                        "verified_claims": [],
-                        "hypotheses_or_recommendations": [],
-                        "verification_invocation": None,
-                    }
-                )
+                    stage_state["initial_verify"] = {"ver_res": copy.deepcopy(ver_res)}
+                    _save_stage_ckpt(stage_state)
 
                 self_correction_attempted = False
                 initial_verification = None
@@ -2635,17 +2672,22 @@ class AutoLearningStore:
                         }
                     )
                     repair_ckpt_path = ckpt_path.with_name(f"{ckpt_path.stem}.repair{ckpt_path.suffix}") if ckpt_path is not None else None
-                    revised = model_reflect_session(
-                        session_id,
-                        messages,
-                        session_title=session_title,
-                        existing_catalog=existing_catalog,
-                        correction_feedback=fb,
-                        max_chunk_chars=self.max_chunk_chars,
-                        model_caller=self.model_caller,
-                        should_yield=should_yield,
-                        checkpoint_path=repair_ckpt_path,
-                    )
+                    if isinstance(stage_state.get("repair_reflect"), dict):
+                        revised = copy.deepcopy(stage_state["repair_reflect"])
+                    else:
+                        revised = model_reflect_session(
+                            session_id,
+                            messages,
+                            session_title=session_title,
+                            existing_catalog=existing_catalog,
+                            correction_feedback=fb,
+                            max_chunk_chars=self.max_chunk_chars,
+                            model_caller=self.model_caller,
+                            should_yield=should_yield,
+                            checkpoint_path=repair_ckpt_path,
+                        )
+                        stage_state["repair_reflect"] = copy.deepcopy(revised)
+                        _save_stage_ckpt(stage_state)
                     rev_invs = list((revised.get("provenance") or {}).get("invocations") or revised.get("invocations") or [])
                     if revised.get("eligible"):
                         rev_msg_ids = set(revised.pop("valid_msg_ids", []))
@@ -2653,14 +2695,19 @@ class AutoLearningStore:
                         if rev_schema_ok:
                             reflection = revised
                             schema_ok, schema_reason = rev_schema_ok, rev_schema_reason
-                            ver_res = model_verify_knowledge(
-                                reflection,
-                                messages,
-                                max_chunk_chars=self.max_chunk_chars,
-                                model_caller=self.model_caller,
-                                should_yield=should_yield,
-                                checkpoint_path=repair_ckpt_path,
-                            )
+                            if isinstance(stage_state.get("repair_verify"), dict):
+                                ver_res = copy.deepcopy(stage_state["repair_verify"])
+                            else:
+                                ver_res = model_verify_knowledge(
+                                    reflection,
+                                    messages,
+                                    max_chunk_chars=self.max_chunk_chars,
+                                    model_caller=self.model_caller,
+                                    should_yield=should_yield,
+                                    checkpoint_path=repair_ckpt_path,
+                                )
+                                stage_state["repair_verify"] = copy.deepcopy(ver_res)
+                                _save_stage_ckpt(stage_state)
                     (reflection.setdefault("provenance", {}))["repair_history"] = {
                         "initial_invocations": initial_invocations,
                         "revised_invocations": rev_invs,
@@ -2671,7 +2718,7 @@ class AutoLearningStore:
                     "outcome": "yielded_to_chat",
                     "session_id": session_id,
                     "trace_sha256": raw_sha,
-                    "checkpoint_saved": ckpt_path.is_file(),
+                    "checkpoint_saved": ckpt_path.is_file() or stage_ckpt_path.is_file(),
                 }
 
             with self._lock:
@@ -2750,6 +2797,11 @@ class AutoLearningStore:
                 self._save(state)
                 if ckpt_path.is_file():
                     ckpt_path.unlink(missing_ok=True)
+                if stage_ckpt_path.is_file():
+                    stage_ckpt_path.unlink(missing_ok=True)
+                repair_ckpt_cleanup = ckpt_path.with_name(f"{ckpt_path.stem}.repair{ckpt_path.suffix}")
+                if repair_ckpt_cleanup.is_file():
+                    repair_ckpt_cleanup.unlink(missing_ok=True)
                 auto_admission: dict[str, Any] | None = None
                 if self._is_auto_admit_eligible(cand, prov_scope, ver_res, rel_type):
                     auto_admission = self.review_candidate(

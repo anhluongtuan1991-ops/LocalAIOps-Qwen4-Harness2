@@ -228,6 +228,7 @@ class TestV5FinalC1C6(unittest.TestCase):
                     "relation_reason": "new",
                 }),
                 "finish_reason": "stop",
+                "request_id": f"req_r_{rnd}",
             }
 
         ref = model_reflect_session(f"ses_c2_{rnd}", messages, max_chunk_chars=600, model_caller=mock_caller)
@@ -289,6 +290,7 @@ class TestV5FinalC1C6(unittest.TestCase):
 
             cas_bp = Path(cas_info["blob_path"])
             self.assertFalse(_verify_cas_lines_match_output(cas_bp, long_line[:2000] + " fabricated truncated suffix", 3, 3))
+            self.assertFalse(_verify_cas_lines_match_output(cas_bp, long_line[:2000] + "... (line truncated to 3 chars)", 3, 3))
             self.assertTrue(_verify_cas_lines_match_output(cas_bp, long_line[:2000] + "... (line truncated to 2000 chars)", 3, 3))
 
             # R2: Unicode >2000-char line with exact marker passes, altered fails
@@ -299,17 +301,16 @@ class TestV5FinalC1C6(unittest.TestCase):
             self.assertTrue(_verify_cas_lines_match_output(uni_cas, uni_line[:2000] + "... (line truncated to 2000 chars)", 1, 1))
             self.assertFalse(_verify_cas_lines_match_output(uni_cas, uni_line[:2000] + "... (tampered)", 1, 1))
 
-            # R2: New admission wraps >1800-char lines so native read reads 100% without truncation
-            long_lesson = " ".join([f"word{i}" for i in range(400)])
+            # Blocker 2: Lossless Experience rendering preserves exact whitespace/tabs/long tokens without wrapping!
+            exact_lesson = ("A" * 1799) + "    \t" + ("B" * 100)
             rendered = render_candidate_experience_md({
-                "candidate_id": "auto_new_wrap",
+                "candidate_id": "auto_new_lossless",
                 "category": "operational_experience",
                 "cue": "cue",
-                "generalized_lesson": long_lesson,
+                "generalized_lesson": exact_lesson,
                 "applicability_conditions": ["Linux"],
             })
-            self.assertTrue(all(len(ln) <= 1800 for ln in rendered.splitlines()))
-            self.assertIn("word399", rendered)
+            self.assertIn(exact_lesson, rendered)
 
     def test_c4_verifier_prompt_distinguishes_observed_vs_inferred_reset_claims(self) -> None:
         from runtime.auto_learning import model_verify_knowledge
@@ -327,6 +328,7 @@ class TestV5FinalC1C6(unittest.TestCase):
                     "unresolved_factual_claims": ["never vacuumed on instance"],
                 }),
                 "finish_reason": "stop",
+                "request_id": "req_c4",
             }
 
         cand = {
@@ -387,6 +389,100 @@ class TestV5FinalC1C6(unittest.TestCase):
             # C6 self-contained vs live & concise Vietnamese guidance
             self.assertIn("Phạm vi tác vụ", agents_txt)
             self.assertIn("Ngôn ngữ trả lời", agents_txt)
+
+    def test_blocker1_stage_checkpoint_301s_final_then_verify_no_rerun(self) -> None:
+        from runtime.auto_learning import AutoLearningStore
+
+        rnd = uuid.uuid4().hex[:8]
+        msgs = [
+            {"id": f"m1_{rnd}", "info": {"id": f"m1_{rnd}", "role": "user"}, "role": "user", "parts": [{"type": "text", "text": "Check PG"}]},
+            {"id": f"m2_{rnd}", "info": {"id": f"m2_{rnd}", "role": "assistant"}, "role": "assistant", "parts": [{"type": "tool", "tool": "db_read", "state": {"status": "completed", "output": f"PG14_OK_{rnd}"}}]},
+            {"id": f"m3_{rnd}", "info": {"id": f"m3_{rnd}", "role": "assistant", "time": {"completed": 1}, "finish": "stop"}, "role": "assistant", "parts": [{"type": "text", "text": "Done"}]},
+        ]
+        stage_calls: list[str] = []
+        clock = [0.0]
+
+        def mock_caller(m, max_tokens=None):
+            sys_t = m[0]["content"]
+            if "Knowledge Verification Auditor" in sys_t:
+                stage_calls.append("verify_final")
+                clock[0] += 1.0
+                return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "ok", "verified_claims": ["c"], "hypotheses_or_recommendations": [], "unresolved_factual_claims": []}), "finish_reason": "stop", "request_id": f"req_v_{rnd}"}
+            stage_calls.append("reflection_final")
+            clock[0] += 301.0
+            return {
+                "content": json.dumps({
+                    "should_learn": True,
+                    "category": "operational_experience",
+                    "title": f"PostgreSQL check {rnd}",
+                    "cue": f"PostgreSQL 14 operational check cue and symptom matching for {rnd}",
+                    "applicability_conditions": ["PostgreSQL"],
+                    "generalized_lesson": f"Always verify PostgreSQL 14 stats_reset before interpreting last_vacuum NULL for {rnd}.",
+                    "research_claims": [],
+                    "sources": [],
+                    "ephemeral_observations": [],
+                    "evidence_citations": [{"msg_id": f"m2_{rnd}", "tool": "db_read", "claim": "c", "verified_by_output": True}],
+                    "semantic_relation": "unique",
+                    "target_id": None,
+                    "relation_reason": "new",
+                }),
+                "finish_reason": "stop",
+                "request_id": f"req_r_{rnd}",
+            }
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            root = Path(td)
+            # Cycle 1: reflection_final advances clock 301s -> should_yield returns True before verify runs!
+            st1 = AutoLearningStore(root, model_caller=mock_caller, auto_admit=True)
+            r1 = st1.record_from_session(
+                f"ses_b1_{rnd}",
+                msgs,
+                provenance_scope="operational",
+                should_yield=lambda: clock[0] >= 300.0,
+            )
+            self.assertFalse(r1["ok"])
+            self.assertEqual(r1["outcome"], "yielded_to_chat")
+            self.assertTrue(r1["checkpoint_saved"])
+            self.assertEqual(stage_calls, ["reflection_final"])
+
+            # Cycle 2 (recreated AutoLearningStore, fresh clock): skips reflection_final and runs verify_final + admits ONCE!
+            clock[0] = 0.0
+            st2 = AutoLearningStore(root, model_caller=mock_caller, auto_admit=True)
+            r2 = st2.record_from_session(
+                f"ses_b1_{rnd}",
+                msgs,
+                provenance_scope="operational",
+                should_yield=lambda: clock[0] >= 300.0,
+            )
+            self.assertTrue(r2["ok"], r2)
+            self.assertEqual(r2["candidate"]["admission_status"], "ADMITTED", {k: r2["candidate"].get(k) for k in ("schema_valid", "schema_reason", "knowledge_verified", "verification_reason")})
+            self.assertEqual(r2["candidate"]["admission_actor"], "auto")
+            self.assertEqual(stage_calls, ["reflection_final", "verify_final"])
+
+    def test_blocker1_intra_scope_round_robin_alternates_a_b(self) -> None:
+        import runtime.web_server as ws
+
+        durable = {
+            "sessions": {
+                "ses_A": {"wait_cycles": 12, "first_queued_at": 100.0},
+                "ses_B": {"wait_cycles": 11, "first_queued_at": 100.0},
+            }
+        }
+        pending = [
+            ("ses_A", "A", [{"p": "x"}], "shaA", "reflection", "portal", "operational:"),
+            ("ses_B", "B", [{"p": "x"}], "shaB", "reflection", "portal", "operational:"),
+        ]
+        orders = []
+        for cyc in range(4):
+            sched, _, _ = ws._build_fair_watcher_schedule(pending, durable["sessions"], 200.0 + cyc, durable=durable)
+            first_sid = sched[0][0]
+            orders.append([x[0] for x in sched])
+            # Simulate dispatching the first item (A or B)
+            disp = int(durable.get("dispatch_seq") or 0) + 1
+            durable["dispatch_seq"] = disp
+            durable["sessions"][first_sid]["last_dispatched_seq"] = disp
+        # Must alternate [A, B], [B, A], [A, B], [B, A] instead of [A, B] every cycle!
+        self.assertEqual(orders, [["ses_A", "ses_B"], ["ses_B", "ses_A"], ["ses_A", "ses_B"], ["ses_B", "ses_A"]])
 
 
 if __name__ == "__main__":
