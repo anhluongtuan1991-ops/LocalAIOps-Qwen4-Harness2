@@ -1073,6 +1073,8 @@ def test_durable_admission_and_registry_sync_stage_recovery(tmp_path: Path, monk
             if "should_learn" in sys_txt:
                 flags["reflect_calls"] += 1
                 return {"content": json.dumps({"should_learn": True, "title": "PG16", "category": "verified_research", "cue": "pg16 wal", "applicability_conditions": ["PG16"], "generalized_lesson": "WAL caps checkpoints.", "sources": ["https://postgresql.org/docs/16/wal"], "verified_claims": ["WAL caps checkpoints."], "evidence_citations": [{"msg_id": "msg_1", "part_id": "part_1", "claim": "Observed", "verified_by_output": True}], "semantic_relation": "unique", "target_id": None}), "finish_reason": "stop", "request_id": f"r_{flags['reflect_calls']}"}
+            if "Deduplication Auditor" in sys_txt:
+                return {"content": json.dumps({"semantic_relation": "unique", "target_id": None, "relation_reason": "independent"}), "finish_reason": "stop", "request_id": "r_dedup"}
             if "research verification engine" in sys_txt:
                 if flags["fail_reg"]:
                     raise TimeoutError("timed out")

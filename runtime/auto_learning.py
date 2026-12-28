@@ -976,19 +976,23 @@ def _summarize_text_slices(
         )
         u_s = json.dumps({"label": label, "slice": sl}, ensure_ascii=False)
         try:
-            inv, _ = _invoke_model_with_budget(
+            parsed, _ = _invoke_and_validate_with_repair(
                 model_caller,
                 [{"role": "system", "content": sys_s}, {"role": "user", "content": u_s}],
                 stage=f"{stage_prefix}_slice_{idx}",
+                input_sha=_sha256_text(u_s),
+                repair_schema_hint='JSON {"summary_items": ["..."]}',
+                should_yield=should_yield,
+                checkpoint_state=checkpoint_state,
+                save_ckpt_fn=save_ckpt_fn,
             )
-            parsed = _validate_model_invocation_output(inv)
             items = parsed.get("summary_items") or []
             if isinstance(items, list) and items:
                 summaries.extend(str(x) for x in items)
             else:
                 summaries.append(json.dumps(parsed, ensure_ascii=False))
             _save_cons()
-        except (ContextBudgetExceededError, StrataCallTimeoutError):
+        except (ContextBudgetExceededError, StrataCallTimeoutError, OutputLengthExceededError):
             if len(sl) <= 1:
                 return None
             mid = len(sl) // 2
@@ -1038,15 +1042,28 @@ def _consolidate_list_via_model(
         pending: deque[list[Any]] = deque(saved["pending"])
         out: list[Any] = list(saved.get("out") or [])
         idx = int(saved.get("idx") or 0)
+        phase: str | None = str(saved.get("phase") or "") or None
+        nested_sl_sha: str | None = str(saved.get("nested_sl_sha") or "") or None
+        nested_stage_prefix: str | None = str(saved.get("nested_stage_prefix") or "") or None
     else:
         mid = len(items) // 2
         pending = deque([items[:mid], items[mid:]])
         out = []
         idx = 0
+        phase = None
+        nested_sl_sha = None
+        nested_stage_prefix = None
 
     def _save_cons_list() -> None:
         if isinstance(cons_map, dict):
-            cons_map[cons_key] = {"pending": list(pending), "out": out, "idx": idx}
+            cons_map[cons_key] = {
+                "pending": list(pending),
+                "out": out,
+                "idx": idx,
+                "phase": phase,
+                "nested_sl_sha": nested_sl_sha,
+                "nested_stage_prefix": nested_stage_prefix,
+            }
             if save_ckpt_fn is not None:
                 save_ckpt_fn()
 
@@ -1054,6 +1071,28 @@ def _consolidate_list_via_model(
         if should_yield is not None and should_yield():
             _save_cons_list()
             raise WatcherYieldRequested("yielded_to_foreground_chat")
+        if phase == "resume_nested_slice" and len(pending[0]) == 1 and nested_sl_sha and nested_stage_prefix:
+            sl_head_text = json.dumps(pending[0][0], ensure_ascii=False)
+            if _sha256_text(sl_head_text)[:12] == nested_sl_sha:
+                condensed = _summarize_text_slices(
+                    model_caller,
+                    label=label,
+                    text=sl_head_text,
+                    stage_prefix=nested_stage_prefix,
+                    should_yield=should_yield,
+                    checkpoint_state=checkpoint_state,
+                    save_ckpt_fn=save_ckpt_fn,
+                )
+                pending.popleft()
+                phase = None
+                nested_sl_sha = None
+                nested_stage_prefix = None
+                if condensed is None:
+                    _save_cons_list()
+                    return None
+                out.append({"condensed_summary": condensed})
+                _save_cons_list()
+                continue
         sl = pending.popleft()
         idx += 1
         sys_s = (
@@ -1062,38 +1101,51 @@ def _consolidate_list_via_model(
         )
         u_s = json.dumps({"label": label, "items": sl}, ensure_ascii=False)
         try:
-            inv, _ = _invoke_model_with_budget(
+            parsed, _ = _invoke_and_validate_with_repair(
                 model_caller,
                 [{"role": "system", "content": sys_s}, {"role": "user", "content": u_s}],
                 stage=f"{stage_prefix}_part_{idx}",
+                input_sha=_sha256_text(u_s),
+                repair_schema_hint='JSON {"summary_items": ["..."]}',
+                should_yield=should_yield,
+                checkpoint_state=checkpoint_state,
+                save_ckpt_fn=save_ckpt_fn,
             )
-            parsed = _validate_model_invocation_output(inv)
             s_items = parsed.get("summary_items")
             if isinstance(s_items, list) and s_items:
                 out.append({"summary_items": s_items})
             else:
                 out.append(parsed)
             _save_cons_list()
-        except (ContextBudgetExceededError, StrataCallTimeoutError):
+        except (ContextBudgetExceededError, StrataCallTimeoutError, OutputLengthExceededError):
             if len(sl) > 1:
                 m2 = len(sl) // 2
                 pending.appendleft(sl[m2:])
                 pending.appendleft(sl[:m2])
                 _save_cons_list()
             else:
+                sl_text = json.dumps(sl[0], ensure_ascii=False)
+                sl_sha = _sha256_text(sl_text)[:12]
+                phase = "resume_nested_slice"
+                nested_sl_sha = sl_sha
+                nested_stage_prefix = f"{stage_prefix}_item_{sl_sha}"
                 pending.appendleft(sl)
                 _save_cons_list()
                 condensed = _summarize_text_slices(
                     model_caller,
                     label=label,
-                    text=json.dumps(sl[0], ensure_ascii=False),
-                    stage_prefix=f"{stage_prefix}_item_{idx}",
+                    text=sl_text,
+                    stage_prefix=nested_stage_prefix,
                     should_yield=should_yield,
                     checkpoint_state=checkpoint_state,
                     save_ckpt_fn=save_ckpt_fn,
                 )
                 pending.popleft()
+                phase = None
+                nested_sl_sha = None
+                nested_stage_prefix = None
                 if condensed is None:
+                    _save_cons_list()
                     return None
                 out.append({"condensed_summary": condensed})
                 _save_cons_list()
@@ -2565,23 +2617,36 @@ class AutoLearningStore:
                 return "registry_sync"
             return None
 
-    def _collect_existing_catalog(self, prov_scope: str, evaluation_scope: str | None) -> list[dict[str, Any]]:
+    def _collect_existing_catalog(
+        self,
+        prov_scope: str,
+        evaluation_scope: str | None,
+        *,
+        exclude_candidate_id: str | None = None,
+        state_override: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
         from .knowledge_sync import validate_evaluation_scope
-        with self._lock:
-            state = self._load()
-            all_cands = list((state.get("candidates") or {}).values())
+        if isinstance(state_override, dict):
+            all_cands = list((state_override.get("candidates") or {}).values())
+        else:
+            with self._lock:
+                state = self._load()
+                all_cands = list((state.get("candidates") or {}).values())
+        if exclude_candidate_id:
+            all_cands = [c for c in all_cands if str(c.get("candidate_id") or "") != exclude_candidate_id]
         if prov_scope in ("operational", "operational_verified"):
             return [
                 c for c in all_cands
                 if str(c.get("provenance_scope") or "").strip().lower() in ("operational", "operational_verified")
             ]
         if prov_scope in ("evaluation", "evaluation/test", "test"):
+            norm_eval = validate_evaluation_scope(evaluation_scope) if evaluation_scope else evaluation_scope
             return [
                 c for c in all_cands
                 if str(c.get("provenance_scope") or "").strip().lower() in ("operational", "operational_verified")
                 or (
                     str(c.get("provenance_scope") or "").strip().lower() in ("evaluation", "evaluation/test", "test")
-                    and validate_evaluation_scope(c.get("evaluation_scope")) == evaluation_scope
+                    and validate_evaluation_scope(c.get("evaluation_scope")) == norm_eval
                 )
             ]
         return []
@@ -2590,9 +2655,14 @@ class AutoLearningStore:
         self,
         cand_like: dict[str, Any],
         current_catalog: list[dict[str, Any]],
+        *,
+        should_yield: Callable[[], bool] | None = None,
+        checkpoint_state: dict[str, Any] | None = None,
+        save_ckpt_fn: Callable[[], None] | None = None,
     ) -> dict[str, Any] | None:
         """Re-evaluate semantic_relation against updated catalog via model (never regex/string equality)."""
         cat_view = _build_full_catalog_view(current_catalog)
+        valid_ids = {str(c.get("candidate_id") or "") for c in current_catalog if c.get("candidate_id")}
         sys_dedup = (
             "You are an AIOps Knowledge Deduplication Auditor. "
             "Compare the candidate lesson against the CURRENT `existing_catalog` and determine its semantic relation. "
@@ -2613,21 +2683,32 @@ class AutoLearningStore:
             },
             ensure_ascii=False,
         )
-        parsed, _ = _invoke_and_validate_with_repair(
-            self.model_caller,
-            [{"role": "system", "content": sys_dedup}, {"role": "user", "content": usr_dedup}],
-            stage="dedup_reevaluate",
-            input_sha=_sha256_text(usr_dedup),
-            expected_keys=("semantic_relation",),
-            repair_schema_hint='JSON {"semantic_relation": "unique"|"duplicate"|"supersedes"|"contradicts", "target_id": str|null, "relation_reason": str}',
-        )
+        try:
+            parsed, _ = _invoke_and_validate_with_repair(
+                self.model_caller,
+                [{"role": "system", "content": sys_dedup}, {"role": "user", "content": usr_dedup}],
+                stage="dedup_reevaluate",
+                input_sha=_sha256_text(usr_dedup),
+                expected_keys=("semantic_relation",),
+                repair_schema_hint='JSON {"semantic_relation": "unique"|"duplicate"|"supersedes"|"contradicts", "target_id": str|null, "relation_reason": str}',
+                should_yield=should_yield,
+                checkpoint_state=checkpoint_state,
+                save_ckpt_fn=save_ckpt_fn,
+            )
+        except ValueError:
+            return None
         rel = str(parsed.get("semantic_relation") or "").strip().lower()
         if rel not in ("unique", "duplicate", "supersedes", "contradicts"):
             return None
         tid = parsed.get("target_id")
+        if rel in ("duplicate", "supersedes", "contradicts"):
+            if not isinstance(tid, str) or tid not in valid_ids:
+                return None
+        else:
+            tid = None
         return {
             "relation": rel,
-            "target_id": tid if isinstance(tid, str) else None,
+            "target_id": tid,
             "reason": str(parsed.get("relation_reason") or "").strip(),
         }
 
@@ -2647,42 +2728,60 @@ class AutoLearningStore:
             if prev.get("admission_pending"):
                 cand_scope = str(cand.get("provenance_scope") or "").strip().lower() or "unknown"
                 cand_eval = cand.get("evaluation_scope")
-                if cand.get("catalog_sha_at_reflect") and self.should_auto_admit_scope(cand_scope):
-                    cur_cat = self._collect_existing_catalog(cand_scope, cand_eval)
+                adm: dict[str, Any] = {"ok": False, "error_code": "CATALOG_CONFLICT"}
+                for _cas_try in range(4):
+                    cur_cat = self._collect_existing_catalog(cand_scope, cand_eval, exclude_candidate_id=cid)
                     cur_cat_sha = _compute_effective_catalog_sha(cur_cat)
-                    if cur_cat_sha != cand.get("catalog_sha_at_reflect"):
-                        new_rel = self._model_reevaluate_semantic_relation(cand, cur_cat)
-                        if isinstance(new_rel, dict):
+                    if cand.get("catalog_sha_at_reflect") and self.should_auto_admit_scope(cand_scope):
+                        if cur_cat_sha != cand.get("catalog_sha_at_reflect"):
+                            new_rel = self._model_reevaluate_semantic_relation(cand, cur_cat)
+                            if not isinstance(new_rel, dict):
+                                return {
+                                    "ok": False,
+                                    "outcome": "dedup_reeval_failed",
+                                    "candidate": cand,
+                                    "error": "Model failed to return valid semantic_relation against updated catalog.",
+                                }
                             with self._lock:
                                 st_re = self._load()
                                 if cid in st_re.get("candidates", {}):
-                                    st_re["candidates"][cid]["semantic_relation"] = new_rel
-                                    st_re["candidates"][cid]["dedup_status"] = new_rel["relation"]
-                                    st_re["candidates"][cid]["catalog_sha_at_reflect"] = cur_cat_sha
-                                    cand = st_re["candidates"][cid]
+                                    c_re = st_re["candidates"][cid]
+                                    c_re["semantic_relation"] = new_rel
+                                    c_re["dedup_status"] = new_rel["relation"]
+                                    if new_rel["relation"] == "supersedes" and isinstance(new_rel.get("target_id"), str) and new_rel["target_id"] in st_re.get("candidates", {}):
+                                        c_re["supersedes"] = new_rel["target_id"]
+                                        c_re["version"] = int(st_re["candidates"][new_rel["target_id"]].get("version") or 1) + 1
+                                    else:
+                                        c_re["supersedes"] = None
+                                    c_re["catalog_sha_at_reflect"] = cur_cat_sha
+                                    cand = c_re
                                 self._save(st_re)
-                cand_ver_res = {
-                    "knowledge_verified": bool(cand.get("knowledge_verified")),
-                    "unresolved_factual_claims": list(cand.get("unresolved_factual_claims") or []),
-                    "unsupported_claims": list(cand.get("unsupported_claims") or []),
-                }
-                cand_rel_type = str(cand.get("dedup_status") or "").strip().lower() or "unique"
-                if not self._is_auto_admit_eligible(cand, cand_scope, cand_ver_res, cand_rel_type):
-                    return {
-                        "ok": False,
-                        "outcome": "auto_admission_blocked",
-                        "error_code": "AUTO_ADMISSION_POLICY_DENIED",
-                        "candidate": cand,
-                        "error": f"Auto-admission blocked by current policy or factual integrity gate for scope={cand_scope}.",
+                    cand_ver_res = {
+                        "knowledge_verified": bool(cand.get("knowledge_verified")),
+                        "unresolved_factual_claims": list(cand.get("unresolved_factual_claims") or []),
+                        "unsupported_claims": list(cand.get("unsupported_claims") or []),
                     }
-                art_sha = str(cand.get("verified_artifact_sha256") or cand.get("sha256") or "")
-                adm = self.review_candidate(
-                    cid,
-                    action="admit",
-                    expected_sha256=art_sha,
-                    review_note="Resumed auto-admission after transient failure.",
-                    admission_actor="auto",
-                )
+                    cand_rel_type = str(cand.get("dedup_status") or "").strip().lower() or "unique"
+                    if not self._is_auto_admit_eligible(cand, cand_scope, cand_ver_res, cand_rel_type):
+                        return {
+                            "ok": False,
+                            "outcome": "auto_admission_blocked",
+                            "error_code": "AUTO_ADMISSION_POLICY_DENIED",
+                            "candidate": cand,
+                            "error": f"Auto-admission blocked by current policy or factual integrity gate for scope={cand_scope}.",
+                        }
+                    art_sha = str(cand.get("verified_artifact_sha256") or cand.get("sha256") or "")
+                    adm = self.review_candidate(
+                        cid,
+                        action="admit",
+                        expected_sha256=art_sha,
+                        review_note="Resumed auto-admission after transient failure.",
+                        admission_actor="auto",
+                        expected_catalog_sha=cur_cat_sha if cand.get("catalog_sha_at_reflect") else None,
+                    )
+                    if adm.get("error_code") == "CATALOG_CONFLICT":
+                        continue
+                    break
                 if adm.get("registry_sync_pending") or adm.get("registry_sync_error"):
                     err_rs = adm.get("registry_sync_error") or "registry_or_pointer_sync_pending"
                     with self._lock:
@@ -3330,186 +3429,257 @@ class AutoLearningStore:
                     "checkpoint_saved": ckpt_path.is_file() or stage_ckpt_path.is_file(),
                 }
 
-            cur_catalog_pre_pub = self._collect_existing_catalog(prov_scope, evaluation_scope)
-            cur_catalog_sha_pre_pub = _compute_effective_catalog_sha(cur_catalog_pre_pub)
-            if (
-                cur_catalog_sha_pre_pub != stage_state.get("catalog_snapshot_sha")
-                and reflection.get("eligible")
-                and schema_ok
-            ):
-                if should_yield is not None and should_yield():
-                    return {
-                        "ok": False,
-                        "outcome": "yielded_to_chat",
-                        "session_id": session_id,
-                        "trace_sha256": raw_sha,
-                        "checkpoint_saved": ckpt_path.is_file() or stage_ckpt_path.is_file(),
-                    }
-                new_rel = self._model_reevaluate_semantic_relation(reflection, cur_catalog_pre_pub)
-                if isinstance(new_rel, dict):
+            cur_catalog_sha_pre_pub = str(stage_state.get("catalog_snapshot_sha") or "")
+            cas_published = False
+            for _cas_pub_try in range(4):
+                cur_catalog_pre_pub = self._collect_existing_catalog(prov_scope, evaluation_scope)
+                cur_catalog_sha_pre_pub = _compute_effective_catalog_sha(cur_catalog_pre_pub)
+                if (
+                    cur_catalog_sha_pre_pub != stage_state.get("catalog_snapshot_sha")
+                    and reflection.get("eligible")
+                    and schema_ok
+                ):
+                    if should_yield is not None and should_yield():
+                        return {
+                            "ok": False,
+                            "outcome": "yielded_to_chat",
+                            "session_id": session_id,
+                            "trace_sha256": raw_sha,
+                            "checkpoint_saved": ckpt_path.is_file() or stage_ckpt_path.is_file(),
+                        }
+                    new_rel = self._model_reevaluate_semantic_relation(reflection, cur_catalog_pre_pub)
+                    if not isinstance(new_rel, dict):
+                        return {
+                            "ok": False,
+                            "outcome": "dedup_reeval_failed",
+                            "session_id": session_id,
+                            "trace_sha256": raw_sha,
+                            "error": "Model failed to return valid semantic_relation against updated catalog.",
+                        }
                     reflection["semantic_relation"] = new_rel
-                stage_state["catalog_snapshot"] = copy.deepcopy(cur_catalog_pre_pub)
-                stage_state["catalog_snapshot_sha"] = cur_catalog_sha_pre_pub
-                stage_state["reflection"] = copy.deepcopy(reflection)
-                _save_stage_ckpt(stage_state)
+                    stage_state["catalog_snapshot"] = copy.deepcopy(cur_catalog_pre_pub)
+                    stage_state["catalog_snapshot_sha"] = cur_catalog_sha_pre_pub
+                    stage_state["reflection"] = copy.deepcopy(reflection)
+                    _save_stage_ckpt(stage_state)
 
-            with self._lock:
-                state = self._load()
-                cands = state["candidates"]
-                prov = reflection["provenance"]
-                prov["lossless_trace_path"] = str(trace_path)
-                msg_count = prov["message_count"]
+                with self._lock:
+                    state = self._load()
+                    cands = state["candidates"]
+                    cur_cat_in_lock = self._collect_existing_catalog(prov_scope, evaluation_scope, state_override=state)
+                    cur_cat_sha_in_lock = _compute_effective_catalog_sha(cur_cat_in_lock)
+                    if (
+                        reflection.get("eligible")
+                        and schema_ok
+                        and cur_cat_sha_in_lock != stage_state.get("catalog_snapshot_sha")
+                    ):
+                        # Catalog changed concurrently while model was inferring; release lock and re-evaluate.
+                        continue
 
-                rel = reflection.get("semantic_relation") or {}
-                rel_type = rel.get("relation") or "unique"
-                target_id = rel.get("target_id")
-                version = 1
-                supersedes: str | None = None
-                if rel_type == "supersedes" and isinstance(target_id, str) and target_id in cands:
-                    version = int(cands[target_id].get("version") or 1) + 1
-                    supersedes = target_id
+                    prov = reflection["provenance"]
+                    prov["lossless_trace_path"] = str(trace_path)
+                    msg_count = prov["message_count"]
 
-                candidate_id = self._allocate_candidate_id(cands, session_id, raw_sha)
-                cand_entry_dir = self.cand_dir / candidate_id
-                cand_entry_dir.mkdir(parents=True, exist_ok=True)
-                exp_path = cand_entry_dir / "EXPERIENCE.md"
+                    valid_ids_in_lock = {str(c.get("candidate_id") or "") for c in cur_cat_in_lock}
+                    rel = reflection.get("semantic_relation") or {}
+                    rel_type = rel.get("relation") or "unique"
+                    target_id = rel.get("target_id")
+                    version = 1
+                    supersedes: str | None = None
+                    if rel_type == "supersedes" and isinstance(target_id, str) and target_id in valid_ids_in_lock and target_id in cands:
+                        version = int(cands[target_id].get("version") or 1) + 1
+                        supersedes = target_id
 
-                cand: dict[str, Any] = {
-                    "candidate_id": candidate_id,
-                    **reflection,
-                    "version": version,
-                    "supersedes": supersedes,
-                    "dedup_status": rel_type,
-                    "schema_valid": schema_ok,
-                    "schema_reason": schema_reason,
-                    "knowledge_verified": bool(ver_res["knowledge_verified"]),
-                    "verification_reason": ver_res["verification_reason"],
-                    "unsupported_claims": ver_res["unsupported_claims"],
-                    "verified_claims": ver_res.get("verified_claims", []),
-                    "hypotheses_or_recommendations": ver_res.get("hypotheses_or_recommendations", []),
-                    "verification_invocation": ver_res["verification_invocation"],
-                    "self_correction_attempted": self_correction_attempted,
-                    "initial_verification": initial_verification,
-                    "stale_flag": False,
-                    "stale_reason": None,
-                    "provenance_scope": prov_scope,
-                    "evaluation_scope": evaluation_scope,
-                    "catalog_sha_at_reflect": cur_catalog_sha_pre_pub,
-                    "admission_status": "CANDIDATE_PENDING_REVIEW" if (schema_ok and ver_res["knowledge_verified"]) else "VALIDATION_FAILED",
-                    "created_at": _now_iso(),
-                    "artifact_path": str(exp_path),
-                }
-                cand["lifecycle_state"] = _compute_lifecycle_state(cand)
+                    candidate_id = self._allocate_candidate_id(cands, session_id, raw_sha)
+                    cand_entry_dir = self.cand_dir / candidate_id
+                    cand_entry_dir.mkdir(parents=True, exist_ok=True)
+                    exp_path = cand_entry_dir / "EXPERIENCE.md"
 
-                md_bytes = render_candidate_experience_md(cand).encode("utf-8")
-                tmp_md = exp_path.with_suffix(".md.tmp")
-                tmp_md.write_bytes(md_bytes)
-                tmp_md.replace(exp_path)
-                art_sha = _sha256_bytes(md_bytes)
-                cand["sha256"] = art_sha
-                if cand["knowledge_verified"]:
-                    cand["verified_artifact_sha256"] = art_sha
-                    cand["verified_source_revision"] = raw_sha
-                else:
-                    cand["verified_artifact_sha256"] = None
-                    cand["verified_source_revision"] = None
+                    cand: dict[str, Any] = {
+                        "candidate_id": candidate_id,
+                        **reflection,
+                        "version": version,
+                        "supersedes": supersedes,
+                        "dedup_status": rel_type,
+                        "schema_valid": schema_ok,
+                        "schema_reason": schema_reason,
+                        "knowledge_verified": bool(ver_res["knowledge_verified"]),
+                        "verification_reason": ver_res["verification_reason"],
+                        "unsupported_claims": ver_res["unsupported_claims"],
+                        "verified_claims": ver_res.get("verified_claims", []),
+                        "hypotheses_or_recommendations": ver_res.get("hypotheses_or_recommendations", []),
+                        "verification_invocation": ver_res["verification_invocation"],
+                        "self_correction_attempted": self_correction_attempted,
+                        "initial_verification": initial_verification,
+                        "stale_flag": False,
+                        "stale_reason": None,
+                        "provenance_scope": prov_scope,
+                        "evaluation_scope": evaluation_scope,
+                        "catalog_sha_at_reflect": cur_cat_sha_in_lock,
+                        "admission_status": "CANDIDATE_PENDING_REVIEW" if (schema_ok and ver_res["knowledge_verified"]) else "VALIDATION_FAILED",
+                        "created_at": _now_iso(),
+                        "artifact_path": str(exp_path),
+                    }
+                    cand["lifecycle_state"] = _compute_lifecycle_state(cand)
 
-                if stage_callback is not None:
-                    stage_callback("admission")
-                will_auto_admit = self._is_auto_admit_eligible(cand, prov_scope, ver_res, rel_type)
-                cand["admission_retry_pending"] = bool(will_auto_admit)
-                cands[candidate_id] = cand
-                state["reflected_sessions"][session_id] = {
-                    "eligible": True,
-                    "retry_pending": False,
-                    "admission_pending": bool(will_auto_admit),
-                    "candidate_id": candidate_id,
-                    "message_count": msg_count,
-                    "last_message_id": prov.get("last_message_id"),
-                    "raw_trace_sha256": raw_sha,
-                    "lossless_trace_path": str(trace_path),
-                    "provenance_scope": prov_scope,
-                    "evaluation_scope": evaluation_scope,
-                    "catalog_sha_at_reflect": cur_catalog_sha_pre_pub,
-                    "checked_at": _now_iso(),
-                }
-                self._save(state)
-                if ckpt_path.is_file():
-                    ckpt_path.unlink(missing_ok=True)
-                if stage_ckpt_path.is_file():
-                    stage_ckpt_path.unlink(missing_ok=True)
-                repair_ckpt_cleanup = ckpt_path.with_name(f"{ckpt_path.stem}.repair{ckpt_path.suffix}")
-                if repair_ckpt_cleanup.is_file():
-                    repair_ckpt_cleanup.unlink(missing_ok=True)
-                auto_admission: dict[str, Any] | None = None
-                if will_auto_admit:
+                    md_bytes = render_candidate_experience_md(cand).encode("utf-8")
+                    tmp_md = exp_path.with_suffix(".md.tmp")
+                    tmp_md.write_bytes(md_bytes)
+                    tmp_md.replace(exp_path)
+                    art_sha = _sha256_bytes(md_bytes)
+                    cand["sha256"] = art_sha
+                    if cand["knowledge_verified"]:
+                        cand["verified_artifact_sha256"] = art_sha
+                        cand["verified_source_revision"] = raw_sha
+                    else:
+                        cand["verified_artifact_sha256"] = None
+                        cand["verified_source_revision"] = None
+
                     if stage_callback is not None:
-                        stage_callback("registry_sync")
+                        stage_callback("admission")
+                    will_auto_admit = self._is_auto_admit_eligible(cand, prov_scope, ver_res, rel_type)
+                    cand["admission_retry_pending"] = bool(will_auto_admit)
+                    cands[candidate_id] = cand
+                    state["reflected_sessions"][session_id] = {
+                        "eligible": True,
+                        "retry_pending": False,
+                        "admission_pending": bool(will_auto_admit),
+                        "candidate_id": candidate_id,
+                        "message_count": msg_count,
+                        "last_message_id": prov.get("last_message_id"),
+                        "raw_trace_sha256": raw_sha,
+                        "lossless_trace_path": str(trace_path),
+                        "provenance_scope": prov_scope,
+                        "evaluation_scope": evaluation_scope,
+                        "catalog_sha_at_reflect": cur_cat_sha_in_lock,
+                        "checked_at": _now_iso(),
+                    }
+                    self._save(state)
+                    if ckpt_path.is_file():
+                        ckpt_path.unlink(missing_ok=True)
+                    if stage_ckpt_path.is_file():
+                        stage_ckpt_path.unlink(missing_ok=True)
+                    repair_ckpt_cleanup = ckpt_path.with_name(f"{ckpt_path.stem}.repair{ckpt_path.suffix}")
+                    if repair_ckpt_cleanup.is_file():
+                        repair_ckpt_cleanup.unlink(missing_ok=True)
+                    cas_published = True
+                    cur_catalog_sha_pre_pub = cur_cat_sha_in_lock
+                    break
+
+            if not cas_published:
+                return {
+                    "ok": False,
+                    "outcome": "catalog_conflict",
+                    "session_id": session_id,
+                    "trace_sha256": raw_sha,
+                    "error": "Scoped catalog changed repeatedly during publication; retry pending.",
+                }
+            auto_admission: dict[str, Any] | None = None
+            if will_auto_admit:
+                if stage_callback is not None:
+                    stage_callback("registry_sync")
+                expected_cat_for_adm = cur_catalog_sha_pre_pub
+                for _adm_cas in range(3):
                     auto_admission = self.review_candidate(
                         candidate_id,
                         action="admit",
                         expected_sha256=art_sha,
                         review_note="Auto-admitted by verified knowledge policy (schema_valid + knowledge_verified + full_coverage + zero_unsupported_claims + verified_artifact_sha256).",
                         admission_actor="auto",
+                        expected_catalog_sha=expected_cat_for_adm,
                     )
-                    if auto_admission.get("registry_sync_pending") or auto_admission.get("registry_sync_error"):
-                        cand = auto_admission.get("candidate") or cand
+                    if auto_admission.get("error_code") != "CATALOG_CONFLICT":
+                        break
+                    cur_cat_adm_re = self._collect_existing_catalog(prov_scope, evaluation_scope, exclude_candidate_id=candidate_id)
+                    expected_cat_for_adm = _compute_effective_catalog_sha(cur_cat_adm_re)
+                    new_rel_adm = self._model_reevaluate_semantic_relation(cand, cur_cat_adm_re)
+                    if not isinstance(new_rel_adm, dict):
+                        auto_admission = {"ok": False, "error_code": "DEDUP_REEVAL_FAILED", "error": "Model failed to re-evaluate semantic_relation on catalog conflict."}
+                        break
+                    with self._lock:
+                        st_r = self._load()
+                        if candidate_id in st_r.get("candidates", {}):
+                            cr = st_r["candidates"][candidate_id]
+                            cr["semantic_relation"] = new_rel_adm
+                            cr["dedup_status"] = new_rel_adm["relation"]
+                            if new_rel_adm["relation"] == "supersedes" and isinstance(new_rel_adm.get("target_id"), str) and new_rel_adm["target_id"] in st_r.get("candidates", {}):
+                                cr["supersedes"] = new_rel_adm["target_id"]
+                                cr["version"] = int(st_r["candidates"][new_rel_adm["target_id"]].get("version") or 1) + 1
+                            else:
+                                cr["supersedes"] = None
+                            cr["catalog_sha_at_reflect"] = expected_cat_for_adm
+                            cand = cr
+                        if session_id in st_r.get("reflected_sessions", {}):
+                            st_r["reflected_sessions"][session_id]["catalog_sha_at_reflect"] = expected_cat_for_adm
+                        self._save(st_r)
+                    if not self._is_auto_admit_eligible(cand, prov_scope, ver_res, new_rel_adm["relation"]):
                         with self._lock:
-                            st_adm_rs = self._load()
-                            if session_id in st_adm_rs.get("reflected_sessions", {}):
-                                st_adm_rs["reflected_sessions"][session_id]["admission_pending"] = False
-                                st_adm_rs["reflected_sessions"][session_id]["registry_sync_pending"] = True
-                            if candidate_id in st_adm_rs.get("candidates", {}):
-                                st_adm_rs["candidates"][candidate_id]["admission_retry_pending"] = False
-                                st_adm_rs["candidates"][candidate_id]["registry_sync_pending"] = True
-                            self._save(st_adm_rs)
-                    elif auto_admission.get("ok") and isinstance(auto_admission.get("candidate"), dict):
-                        cand = auto_admission["candidate"]
-                        with self._lock:
-                            st_adm_ok = self._load()
-                            if session_id in st_adm_ok.get("reflected_sessions", {}):
-                                st_adm_ok["reflected_sessions"][session_id]["admission_pending"] = False
-                            if candidate_id in st_adm_ok.get("candidates", {}):
-                                st_adm_ok["candidates"][candidate_id]["admission_retry_pending"] = False
-                            self._save(st_adm_ok)
-                    elif not auto_admission.get("ok"):
-                        with self._lock:
-                            st_fail = self._load()
-                            if session_id in st_fail.get("reflected_sessions", {}):
-                                st_fail["reflected_sessions"][session_id]["admission_pending"] = True
-                            if candidate_id in st_fail.get("candidates", {}):
-                                st_fail["candidates"][candidate_id]["admission_retry_pending"] = True
-                            self._save(st_fail)
-                        return {
-                            "ok": False,
-                            "outcome": "admission_failed",
-                            "eligible": True,
-                            "candidate": cand,
-                            "auto_admission": auto_admission,
-                            "error": auto_admission.get("error") or auto_admission.get("error_code"),
-                        }
-                reg_err = (auto_admission or {}).get("registry_sync_error")
-                reg_pend = bool((auto_admission or {}).get("registry_sync_pending") or reg_err)
-                if reg_pend:
+                            st_na = self._load()
+                            if session_id in st_na.get("reflected_sessions", {}):
+                                st_na["reflected_sessions"][session_id]["admission_pending"] = False
+                            if candidate_id in st_na.get("candidates", {}):
+                                st_na["candidates"][candidate_id]["admission_retry_pending"] = False
+                            self._save(st_na)
+                        auto_admission = None
+                        will_auto_admit = False
+                        break
+                if auto_admission and (auto_admission.get("registry_sync_pending") or auto_admission.get("registry_sync_error")):
+                    cand = auto_admission.get("candidate") or cand
+                    with self._lock:
+                        st_adm_rs = self._load()
+                        if session_id in st_adm_rs.get("reflected_sessions", {}):
+                            st_adm_rs["reflected_sessions"][session_id]["admission_pending"] = False
+                            st_adm_rs["reflected_sessions"][session_id]["registry_sync_pending"] = True
+                        if candidate_id in st_adm_rs.get("candidates", {}):
+                            st_adm_rs["candidates"][candidate_id]["admission_retry_pending"] = False
+                            st_adm_rs["candidates"][candidate_id]["registry_sync_pending"] = True
+                        self._save(st_adm_rs)
+                elif auto_admission and auto_admission.get("ok") and isinstance(auto_admission.get("candidate"), dict):
+                    cand = auto_admission["candidate"]
+                    with self._lock:
+                        st_adm_ok = self._load()
+                        if session_id in st_adm_ok.get("reflected_sessions", {}):
+                            st_adm_ok["reflected_sessions"][session_id]["admission_pending"] = False
+                        if candidate_id in st_adm_ok.get("candidates", {}):
+                            st_adm_ok["candidates"][candidate_id]["admission_retry_pending"] = False
+                        self._save(st_adm_ok)
+                elif auto_admission and not auto_admission.get("ok"):
+                    with self._lock:
+                        st_fail = self._load()
+                        if session_id in st_fail.get("reflected_sessions", {}):
+                            st_fail["reflected_sessions"][session_id]["admission_pending"] = True
+                        if candidate_id in st_fail.get("candidates", {}):
+                            st_fail["candidates"][candidate_id]["admission_retry_pending"] = True
+                        self._save(st_fail)
                     return {
                         "ok": False,
-                        "outcome": "registry_sync_failed",
+                        "outcome": "admission_failed",
                         "eligible": True,
                         "candidate": cand,
                         "auto_admission": auto_admission,
-                        "registry_sync_pending": True,
-                        "registry_sync_error": reg_err,
-                        "error": reg_err,
+                        "error": auto_admission.get("error") or auto_admission.get("error_code"),
                     }
-                outcome = "admitted" if (auto_admission and auto_admission.get("ok")) else "candidate_recorded"
+            reg_err = (auto_admission or {}).get("registry_sync_error")
+            reg_pend = bool((auto_admission or {}).get("registry_sync_pending") or reg_err)
+            if reg_pend:
                 return {
-                    "ok": True,
-                    "outcome": outcome,
+                    "ok": False,
+                    "outcome": "registry_sync_failed",
                     "eligible": True,
                     "candidate": cand,
                     "auto_admission": auto_admission,
-                    "registry_sync_error": None,
+                    "registry_sync_pending": True,
+                    "registry_sync_error": reg_err,
+                    "error": reg_err,
                 }
+            outcome = "admitted" if (auto_admission and auto_admission.get("ok")) else "candidate_recorded"
+            return {
+                "ok": True,
+                "outcome": outcome,
+                "eligible": True,
+                "candidate": cand,
+                "auto_admission": auto_admission,
+                "registry_sync_error": None,
+            }
 
     def _build_index_without_entry(self, idx_path: Path, entry_id: str) -> str | None:
         if not idx_path.is_file():
@@ -3561,6 +3731,7 @@ class AutoLearningStore:
         review_note: str = "",
         target_library_root: Path | None = None,
         admission_actor: str = "manual",
+        expected_catalog_sha: str | None = None,
     ) -> dict[str, Any]:
         """V6-02 & V6-03: Full transactional admission/reject/mark_stale with trace SHA verification & tx journal."""
         if self.recovery_required:
@@ -3696,6 +3867,38 @@ class AutoLearningStore:
                         "error_code": "DEDUP_BLOCKED",
                         "error": f"Auto-admission blocked for dedup_status={cand.get('dedup_status')}.",
                     }
+            cur_cat_adm = self._collect_existing_catalog(
+                cand_scope,
+                cand.get("evaluation_scope"),
+                exclude_candidate_id=candidate_id,
+                state_override=state,
+            )
+            cur_cat_adm_sha = _compute_effective_catalog_sha(cur_cat_adm)
+            if expected_catalog_sha is not None and cur_cat_adm_sha != expected_catalog_sha:
+                return {
+                    "ok": False,
+                    "error_code": "CATALOG_CONFLICT",
+                    "current_catalog_sha": cur_cat_adm_sha,
+                    "error": "Scoped catalog changed before admission; re-evaluate semantic relation.",
+                }
+            if admission_actor == "auto" and cand.get("catalog_sha_at_reflect") and cur_cat_adm_sha != cand.get("catalog_sha_at_reflect"):
+                return {
+                    "ok": False,
+                    "error_code": "CATALOG_CONFLICT",
+                    "current_catalog_sha": cur_cat_adm_sha,
+                    "error": "Scoped catalog changed since reflection/dedup; re-evaluate semantic relation.",
+                }
+            if str(cand.get("dedup_status") or "").strip().lower() == "supersedes":
+                valid_adm_ids = {str(c.get("candidate_id") or "") for c in cur_cat_adm}
+                sup_chk = cand.get("supersedes") or (cand.get("semantic_relation") or {}).get("target_id")
+                if not isinstance(sup_chk, str) or sup_chk not in valid_adm_ids or sup_chk not in state.get("candidates", {}):
+                    return {
+                        "ok": False,
+                        "error_code": "INVALID_SUPERSEDE_TARGET",
+                        "error": "Supersede target_id is missing or not in effective scoped catalog.",
+                    }
+                cand["supersedes"] = sup_chk
+                cand["version"] = int(state["candidates"][sup_chk].get("version") or 1) + 1
             is_eval_scope = cand_scope in ("evaluation", "evaluation/test", "test")
             if is_eval_scope:
                 from .knowledge_sync import validate_evaluation_scope

@@ -695,7 +695,9 @@ class TestV5CoreCycleClosure(unittest.TestCase):
                     "request_id": f"v_{rnd}",
                 }
             # Re-evaluation or reflection sees existing lesson in catalog -> returns duplicate!
+            cat_list = (json.loads(usr_t).get("existing_catalog") or [])
             cat_has_lesson = f"Shared Lesson {rnd}" in usr_t
+            first_cid = cat_list[0].get("candidate_id") if cat_list else None
             return {
                 "content": json.dumps({
                     "should_learn": True,
@@ -706,7 +708,7 @@ class TestV5CoreCycleClosure(unittest.TestCase):
                     "generalized_lesson": f"Shared Lesson {rnd}",
                     "evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
                     "semantic_relation": "duplicate" if cat_has_lesson else "unique",
-                    "target_id": "auto_existing" if cat_has_lesson else None,
+                    "target_id": first_cid if cat_has_lesson else None,
                     "relation_reason": "Already admitted" if cat_has_lesson else "New",
                 }),
                 "finish_reason": "stop",
@@ -881,6 +883,208 @@ class TestV5CoreCycleClosure(unittest.TestCase):
         finally:
             srv.shutdown()
             srv.server_close()
+
+    def test_r3_catalog_cas_interleaving_b_admits_during_a_dedup_prevents_duplicate(self) -> None:
+        """P0 R3: B admits a duplicate lesson INSIDE A's dedup_reevaluate call; CAS under lock forces A re-eval against [C, B]."""
+        from runtime.auto_learning import AutoLearningStore
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            root = Path(td)
+            msgs_a = _make_multi_chunk_trace(n_msgs=2, payload_chars=25)
+            msgs_b = _make_multi_chunk_trace(n_msgs=2, payload_chars=30)
+            msgs_c = _make_multi_chunk_trace(n_msgs=2, payload_chars=35)
+            msgs_c[0]["parts"][0]["text"] = "Check Nginx upstream keepalive"
+
+            interleaved_done = [False]
+            dedup_catalogs_seen: list[list[str]] = []
+            should_yield_flag = [False]
+
+            def caller(messages, **kwargs):
+                sys_p = str(messages[0].get("content") or "")
+                usr_p = str(messages[1].get("content") or "")
+                if "Verification" in sys_p:
+                    return {
+                        "content": json.dumps({
+                            "knowledge_verified": True,
+                            "verification_reason": "verified",
+                            "unsupported_claims": [],
+                            "verified_claims": ["ok_1"],
+                            "hypotheses_or_recommendations": [],
+                        }),
+                        "finish_reason": "stop",
+                        "request_id": "v",
+                    }
+                if "Deduplication Auditor" in sys_p:
+                    u = json.loads(usr_p)
+                    cat = u.get("existing_catalog") or []
+                    cat_ids = [c.get("candidate_id") for c in cat]
+                    dedup_catalogs_seen.append(cat_ids)
+                    # Scheduling interleaving: during A's first dedup_reevaluate (which only sees [C]),
+                    # B runs a full record_from_session and admits a duplicate lesson!
+                    if not interleaved_done[0] and len(cat_ids) == 1:
+                        interleaved_done[0] = True
+                        rb = store.record_from_session("ses_b", msgs_b, provenance_scope="operational")
+                        self.assertTrue(rb["ok"] and rb["outcome"] == "admitted")
+                    b_match = [c["candidate_id"] for c in cat if "replication" in str(c.get("generalized_lesson") or "").lower()]
+                    if b_match:
+                        return {
+                            "content": json.dumps({
+                                "semantic_relation": "duplicate",
+                                "target_id": b_match[0],
+                                "relation_reason": "Matches B replication lesson",
+                            }),
+                            "finish_reason": "stop",
+                            "request_id": "dedup_dup",
+                        }
+                    return {
+                        "content": json.dumps({
+                            "semantic_relation": "unique",
+                            "target_id": None,
+                            "relation_reason": "Unique against [C]",
+                        }),
+                        "finish_reason": "stop",
+                        "request_id": "dedup_uniq",
+                    }
+                # Reflection
+                should_yield_flag[0] = True
+                if "Check Nginx upstream keepalive" in usr_p:
+                    lesson = "Verify Nginx upstream keepalive pool settings."
+                    title = "Nginx Keepalive"
+                else:
+                    lesson = "Verify PostgreSQL replication lag using pg_stat_replication."
+                    title = "PostgreSQL Replication Lag"
+                return {
+                    "content": json.dumps({
+                        "should_learn": True,
+                        "category": "operational_experience",
+                        "title": title,
+                        "cue": title,
+                        "applicability_conditions": ["PostgreSQL" if "PostgreSQL" in lesson else "Nginx"],
+                        "generalized_lesson": lesson,
+                        "evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
+                        "semantic_relation": "unique",
+                        "target_id": None,
+                    }),
+                    "finish_reason": "stop",
+                    "request_id": "refl",
+                }
+
+            store = AutoLearningStore(root, model_caller=caller, auto_admit=True)
+            # 1. A reflects then yields during verification (before publication)
+            res_a1 = store.record_from_session(
+                "ses_a",
+                msgs_a,
+                provenance_scope="operational",
+                should_yield=lambda: should_yield_flag[0],
+            )
+            self.assertEqual(res_a1["outcome"], "yielded_to_chat")
+
+            # 2. C admits an unrelated lesson
+            should_yield_flag[0] = False
+            res_c = store.record_from_session("ses_c", msgs_c, provenance_scope="operational")
+            self.assertEqual(res_c["outcome"], "admitted")
+
+            # 3. A resumes; inside A's dedup_reevaluate([C]), B runs and admits!
+            should_yield_flag[0] = False
+            res_a2 = store.record_from_session("ses_a", msgs_a, provenance_scope="operational", should_yield=lambda: False)
+            self.assertTrue(interleaved_done[0])
+            self.assertEqual(len(dedup_catalogs_seen), 2, "Expected 2 dedup_reevaluate calls: [C] then [C, B]")
+            self.assertEqual(res_a2["outcome"], "candidate_recorded")
+            self.assertEqual(res_a2["candidate"]["dedup_status"], "duplicate")
+
+            # Proof: only 1 replication lesson admitted (B), C admitted, A is not admitted, history preserved
+            st = store._load()
+            admitted_repl = [
+                c for c in st["candidates"].values()
+                if c.get("admission_status") == "ADMITTED" and "replication" in str(c.get("generalized_lesson") or "").lower()
+            ]
+            self.assertEqual(len(admitted_repl), 1)
+            self.assertEqual(len(st["candidates"]), 3)
+
+            # Invalid supersede target in review_candidate is blocked under lock
+            res_bad_sup = store.review_candidate(
+                res_a2["candidate"]["candidate_id"],
+                action="admit",
+                expected_sha256=res_a2["candidate"]["sha256"],
+                admission_actor="manual",
+            )
+            self.assertTrue(res_bad_sup["ok"])  # manual admit of duplicate allowed; verify invalid supersede blocked:
+            st_sup = store._load()
+            cid_a = res_a2["candidate"]["candidate_id"]
+            st_sup["candidates"][cid_a]["admission_status"] = "CANDIDATE_PENDING_REVIEW"
+            st_sup["candidates"][cid_a]["dedup_status"] = "supersedes"
+            st_sup["candidates"][cid_a]["supersedes"] = "non_existent_target"
+            st_sup["candidates"][cid_a]["semantic_relation"] = {"relation": "supersedes", "target_id": "non_existent_target"}
+            store._save(st_sup)
+            r_sup_fail = store.review_candidate(cid_a, action="admit", expected_sha256=res_a2["candidate"]["sha256"], admission_actor="manual")
+            self.assertFalse(r_sup_fail["ok"])
+            self.assertEqual(r_sup_fail["error_code"], "INVALID_SUPERSEDE_TARGET")
+
+    def test_r1_r2_nested_consolidation_timeout_resumes_child_slices_without_retrying_parent(self) -> None:
+        """P0 R1/R2: Parent part timeout (301s) enters nested slice with stable identity hash; resume continues child slices directly."""
+        import copy
+        import runtime.auto_learning as al
+        items = ["x" * 200, "y" * 200]
+        ckpt_state: dict = {}
+        saves = [0]
+
+        def save_ckpt() -> None:
+            saves[0] += 1
+
+        part_calls: list[str] = []
+        slice_calls: list[str] = []
+        yield_after_first_slice = [True]
+
+        def caller(messages, **kwargs):
+            usr_p = str(messages[1].get("content") or "")
+            u = json.loads(usr_p)
+            if "items" in u:
+                part_calls.append(usr_p)
+                raise al.StrataCallTimeoutError("parent_part_timeout_301s")
+            slice_calls.append(usr_p)
+            return {
+                "content": json.dumps({"summary_items": ["s"]}),
+                "finish_reason": "stop",
+                "request_id": f"sl_{len(slice_calls)}",
+            }
+
+        def should_yield() -> bool:
+            if yield_after_first_slice[0] and len(slice_calls) >= 1:
+                yield_after_first_slice[0] = False
+                return True
+            return False
+
+        # Cycle 1: splits [x*200, y*200] -> [x*200] times out -> enters _summarize_text_slices -> slice 1 succeeds -> yields!
+        with self.assertRaises(al.WatcherYieldRequested):
+            al._consolidate_list_via_model(
+                caller,
+                label="prior_notes",
+                items=items,
+                stage_prefix="reflect_notes",
+                should_yield=should_yield,
+                checkpoint_state=ckpt_state,
+                save_ckpt_fn=save_ckpt,
+            )
+        self.assertEqual(len(part_calls), 1, "Only [x*200] parent part should have timed out once")
+        self.assertEqual(len(slice_calls), 1)
+        keys_after_c1 = len(ckpt_state.get("consolidation") or {})
+        self.assertEqual(keys_after_c1, 2)
+
+        # Cycle 2 (simulating restart from persisted ckpt_state): MUST resume child slice directly, NOT retry [x*200] parent!
+        part_calls_before_c2 = len(part_calls)
+        res = al._consolidate_list_via_model(
+            caller,
+            label="prior_notes",
+            items=items,
+            stage_prefix="reflect_notes",
+            should_yield=lambda: False,
+            checkpoint_state=copy.deepcopy(ckpt_state),
+            save_ckpt_fn=save_ckpt,
+        )
+        self.assertIsInstance(res, list)
+        self.assertEqual(len(res), 2)
+        # Only [y*200] (1 new parent call) should have been called in Cycle 2; [x*200] was NEVER retried!
+        self.assertEqual(len(part_calls) - part_calls_before_c2, 1)
+        self.assertEqual(len(slice_calls), 4)
 
 
 if __name__ == "__main__":
