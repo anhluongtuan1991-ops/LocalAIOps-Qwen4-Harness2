@@ -220,7 +220,7 @@ def _collect_verified_experience_catalog(
 
     lib_root = data_dir / "harness_library" / "aiops"
     idx_path = lib_root / "INDEX.md"
-    if not idx_path.is_file():
+    if not idx_path.is_file() and eff_scope not in ("evaluation", "evaluation/test", "test"):
         return [], []
 
     cand_map: dict[str, dict[str, Any]] = {}
@@ -343,9 +343,14 @@ def _collect_verified_experience_catalog(
     return verified, skipped_unverified
 
 
-def _write_catalog_shards(data_dir: Path, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _write_catalog_shards(
+    data_dir: Path,
+    entries: list[dict[str, Any]],
+    *,
+    shards_dir: Path | None = None,
+) -> list[dict[str, Any]]:
     """Write per-category shard files with full original cues when catalog exceeds inline budget."""
-    shards_dir = data_dir / "harness_library" / "aiops" / "catalog_shards"
+    shards_dir = shards_dir or (data_dir / "harness_library" / "aiops" / "catalog_shards")
     shards_dir.mkdir(parents=True, exist_ok=True)
     by_cat: dict[str, list[dict[str, Any]]] = {}
     for e in entries:
@@ -951,9 +956,14 @@ def merge_managed_agents_md(
         evaluation_scope=eff_eval_scope,
     )
     inline_entries = verified_entries if len(verified_entries) <= inline_limit else verified_entries[-inline_limit:]
+    shards_base = (
+        (data_dir / "harness_library" / "aiops" / "eval_harnesses" / eff_eval_scope / "catalog_shards")
+        if eff_eval_scope
+        else (data_dir / "harness_library" / "aiops" / "catalog_shards")
+    )
     shard_meta: list[dict[str, Any]] = []
-    if len(verified_entries) > inline_limit and eff_scope in ("operational", "operational_verified"):
-        shard_meta = _write_catalog_shards(data_dir, verified_entries)
+    if len(verified_entries) > inline_limit and (eff_scope in ("operational", "operational_verified") or eff_eval_scope):
+        shard_meta = _write_catalog_shards(data_dir, verified_entries, shards_dir=shards_base)
 
     exp_lines = [
         f"  - `{e['id']}` [{e['category']}] (`{e['path']}`, sha256={e['sha256'][:12]}): {e['cue']}"
@@ -973,8 +983,8 @@ def merge_managed_agents_md(
         scratch_lines.append(
             f"  - `{s['path']}` [v{s.get('version')} | {s['effective_status']} | sha256={str(s.get('sha256') or '')[:12]} | compat={compat} | auto_exec=False]: {s.get('cue')}"
         )
-    if len(reg_scripts) > 12 and eff_scope in ("operational", "operational_verified"):
-        sc_shard = data_dir / "harness_library" / "aiops" / "catalog_shards" / "scripts.md"
+    if len(reg_scripts) > 12 and (eff_scope in ("operational", "operational_verified") or eff_eval_scope):
+        sc_shard = shards_base / "scripts.md"
         sc_shard.parent.mkdir(parents=True, exist_ok=True)
         sc_lines = ["# Validated Scripts Full Catalog", ""] + [
             f"- `{s['path']}` [v{s.get('version')} | {s['effective_status']} | sha256={str(s.get('sha256') or '')[:12]} | auto_exec=False]: {s.get('cue')}"
@@ -982,8 +992,12 @@ def merge_managed_agents_md(
         ]
         sc_shard.write_text("\n".join(sc_lines) + "\n", encoding="utf-8")
         scratch_lines.append(f"  - Full Script Catalog Shard ({len(reg_scripts)} scripts): `{sc_shard.as_posix()}`")
-    scratch_dir = data_dir / "workspace" / "portal_live" / "scratch"
-    if scratch_dir.is_dir():
+    scratch_dir = (
+        (data_dir / "workspace" / "eval_scopes" / eff_eval_scope / "scratch")
+        if eff_eval_scope
+        else ((data_dir / "workspace" / "portal_live" / "scratch") if eff_scope in ("operational", "operational_verified") else None)
+    )
+    if scratch_dir is not None and scratch_dir.is_dir():
         for sp in sorted(scratch_dir.glob("*.py"), key=lambda p: p.stat().st_mtime, reverse=True)[:12]:
             if sp.name in all_reg_names:
                 continue
@@ -1003,8 +1017,8 @@ def merge_managed_agents_md(
         + (" [UNVERIFIED - revalidate before relying]" if r.get("verification_status") != "VERIFIED" else "")
         for r in research_notes[:12]
     ]
-    if len(research_notes) > 12 and eff_scope in ("operational", "operational_verified"):
-        rs_shard = data_dir / "harness_library" / "aiops" / "catalog_shards" / "research.md"
+    if len(research_notes) > 12 and (eff_scope in ("operational", "operational_verified") or eff_eval_scope):
+        rs_shard = shards_base / "research.md"
         rs_shard.parent.mkdir(parents=True, exist_ok=True)
         rs_lines = ["# Research Notes Full Catalog", ""] + [
             f"- `{r['research_id']}` [v{r.get('version')} | {r.get('verification_status', 'UNVERIFIED')} | {r['freshness_status']} | `{r['artifact_path']}`]: {r['cue']}"
@@ -1020,8 +1034,9 @@ def merge_managed_agents_md(
     pointers = [
         MANAGED_AGENTS_BEGIN,
         "## KNOWLEDGE SOURCES & ADMITTED EXPERIENCES (ON-DEMAND)",
-        "- **Tra cứu kinh nghiệm:** Khi gặp sự cố phức tạp, lệnh hệ thống hoặc SQL đa bước, rà danh mục dưới đây/INDEX.md và gọi `read` đọc `EXPERIENCE.md` liên quan trước khi thực thi.",
-        "- **Read-only:** Trong kiểm tra sức khỏe/điều tra read-only, KHÔNG tự gửi HTTP `POST`/`PUT`/`DELETE`/`PATCH` hoặc tạo bản ghi test ngoài phạm vi yêu cầu.",
+        "- **Tra cứu kinh nghiệm:** Khi gặp sự cố phức tạp, lệnh hệ thống hoặc SQL đa bước, rà danh mục dưới đây / `INDEX.md` / Catalog Shards và gọi `read` đọc `EXPERIENCE.md` liên quan trước khi thực thi.",
+        "- **Phạm vi tác vụ & Read-only:** Phân biệt bài toán tự đủ dữ liệu (tabletop/kiến trúc) với điều tra hệ thống thật — chỉ gọi tool khi thiếu bằng chứng live hoặc được yêu cầu kiểm tra hệ thống thật; KHÔNG tự dựng staging cục bộ, khởi chạy tiến trình nền, hoặc gửi HTTP `POST`/`PUT`/`DELETE`/`PATCH` ngoài phạm vi yêu cầu.",
+        "- **Ngôn ngữ trả lời:** Trả lời tiếng Việt súc tích, đúng thuật ngữ kỹ thuật/lệnh/trích dẫn gốc; tránh pha trộn ngôn ngữ không cần thiết trong văn xuôi.",
         f"- **Local Library (`{lib_index_path.as_posix()}`):** {len(verified_entries)} bài học `ADMITTED` (hiển thị {len(inline_entries)}/{len(verified_entries)}):",
         *exp_lines,
         *(["- **Catalog Shards:**", *shard_lines] if shard_lines else []),

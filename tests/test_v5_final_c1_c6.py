@@ -1,0 +1,301 @@
+import json
+import tempfile
+import threading
+import unittest
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest import mock
+
+
+class TestV5FinalC1C6(unittest.TestCase):
+    def test_c1_watcher_fair_queue_fresh_and_aged_with_quantum_and_cumulative_elapsed(self) -> None:
+        import runtime.web_server as ws
+
+        rnd = uuid.uuid4().hex[:8]
+        aged_sids = [f"ses_aged_{i:02d}_{rnd}" for i in range(20)]
+        fresh_sids = [f"ses_fresh_{i:02d}_{rnd}" for i in range(4)]
+
+        # 20 aged sessions (large traces, wait_cycles=4) + 4 fresh sessions (2 in portal, 2 in eval_c1)
+        sessions_by_dir = {
+            "portal": [{"id": s, "title": f"Aged {s}", "time": {"updated": 1000 + i}} for i, s in enumerate(aged_sids)]
+            + [{"id": fresh_sids[0], "title": "Fresh P0", "time": {"updated": 9001}}, {"id": fresh_sids[1], "title": "Fresh P1", "time": {"updated": 9002}}],
+            "eval_c1": [{"id": fresh_sids[2], "title": "Fresh E0", "time": {"updated": 9003}}, {"id": fresh_sids[3], "title": "Fresh E1", "time": {"updated": 9004}}],
+        }
+        msgs_by_sid = {}
+        for s in aged_sids:
+            msgs_by_sid[s] = [{"info": {"id": f"m_{s}"}, "parts": [{"type": "text", "text": "AGED " * 300}]}]
+        for s in fresh_sids:
+            msgs_by_sid[s] = [{"info": {"id": f"m_{s}"}, "parts": [{"type": "text", "text": "FRESH"}]}]
+
+        class _MockOC(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                return
+
+            def do_GET(self):
+                if self.path.startswith("/session/status"):
+                    b = b"{}"
+                elif self.path.startswith("/session?directory="):
+                    d = "eval_c1" if "eval_c1" in self.path else "portal"
+                    b = json.dumps(sessions_by_dir[d]).encode("utf-8")
+                elif "/message" in self.path:
+                    sid = self.path.split("/session/")[1].split("/message")[0]
+                    b = json.dumps(msgs_by_sid.get(sid, [])).encode("utf-8")
+                else:
+                    b = b"{}"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+        oc_srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockOC)
+        oc_port = oc_srv.server_address[1]
+        threading.Thread(target=oc_srv.serve_forever, daemon=True).start()
+
+        processed_order: list[str] = []
+
+        class _MockStore:
+            def needs_reflection(self, sid, msgs):
+                return sid not in processed_order
+
+            def pending_post_reflection_stage(self, sid, msgs):
+                return None
+
+            def record_from_session(self, sid, msgs, **kwargs):
+                processed_order.append(sid)
+                return {"ok": True, "outcome": "no_learning", "eligible": False}
+
+            def assess_session_retrievals(self, sid, msgs, **kwargs):
+                return []
+
+        durable = {
+            "sessions": {
+                s: {"wait_cycles": 4, "first_queued_at": 100.0, "active_inference_seconds": 12.5, "yield_count": 1}
+                for s in aged_sids
+            },
+            "session_scopes": {
+                fresh_sids[2]: {"provenance_scope": "evaluation", "evaluation_scope": "ev_c1"},
+                fresh_sids[3]: {"provenance_scope": "evaluation", "evaluation_scope": "ev_c1"},
+            },
+        }
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            orig_store = ws.AUTO_LEARNING_STORE
+            orig_load_sc = ws._load_session_scopes
+            orig_save = ws._save_durable_watcher_state
+            try:
+                ws.AUTO_LEARNING_STORE = _MockStore()
+                ws._load_session_scopes = lambda: durable["session_scopes"]
+                ws._save_durable_watcher_state = lambda d: None
+                res = ws._run_watcher_cycle(
+                    f"http://127.0.0.1:{oc_port}",
+                    ["portal", "eval_c1"],
+                    durable,
+                    [],
+                    slot_status_fn=lambda: {"status": "measured", "running": 0, "queued": 0},
+                    max_items_per_cycle=6,
+                )
+                self.assertEqual(res, "idle")
+                # Quantum = 6 items: fresh sessions from BOTH scopes must be dispatched immediately without waiting for all 20 aged!
+                self.assertEqual(len(processed_order), 6)
+                fresh_done = [s for s in processed_order if s in fresh_sids]
+                aged_done = [s for s in processed_order if s in aged_sids]
+                self.assertGreaterEqual(len(fresh_done), 3)
+                self.assertGreaterEqual(len(aged_done), 1)
+                prog = ws.get_watcher_progress()
+                self.assertIn("fair_queue_fresh_count", prog)
+                self.assertIn("fair_queue_aged_count", prog)
+                self.assertIn("active_inference_seconds", prog)
+                self.assertIn("queue_wait_seconds", prog)
+                self.assertIn("yield_count", prog)
+                self.assertIn("resume_count", prog)
+                self.assertIn("deferred_historical_count", prog)
+            finally:
+                ws.AUTO_LEARNING_STORE = orig_store
+                ws._load_session_scopes = orig_load_sc
+                ws._save_durable_watcher_state = orig_save
+                oc_srv.shutdown()
+                oc_srv.server_close()
+
+    def test_c2_adaptive_max_tokens_and_chunk_json_repair(self) -> None:
+        from runtime.auto_learning import model_reflect_session, model_verify_knowledge
+
+        rnd = uuid.uuid4().hex[:8]
+        long_txt = ("DATA_" + rnd + " ") * 40
+        messages = [
+            {"id": f"m1_{rnd}", "info": {"id": f"m1_{rnd}", "role": "user"}, "role": "user", "parts": [{"type": "text", "text": "Check " + long_txt}]},
+            {"id": f"m2_{rnd}", "info": {"id": f"m2_{rnd}", "role": "assistant"}, "role": "assistant", "parts": [{"type": "tool", "tool": "db_read", "state": {"status": "completed", "output": long_txt}}]},
+            {"id": f"m3_{rnd}", "info": {"id": f"m3_{rnd}", "role": "assistant", "time": {"completed": 1}, "finish": "stop"}, "role": "assistant", "parts": [{"type": "text", "text": "Done " + long_txt}]},
+        ]
+        seen_max_tokens: list[int | None] = []
+        chunk_calls = [0]
+
+        def mock_caller(msgs, max_tokens=None):
+            seen_max_tokens.append(max_tokens)
+            sys_t = msgs[0]["content"]
+            if "Format/repair the model output" in sys_t:
+                if "chunk_findings" in sys_t:
+                    return {"content": json.dumps({"chunk_findings": ["repaired finding"], "cited_msg_ids": [f"m2_{rnd}"]}), "finish_reason": "stop"}
+                return {"content": json.dumps({"chunk_observations": ["repaired obs"]}), "finish_reason": "stop"}
+            if "chunk_findings" in sys_t:
+                chunk_calls[0] += 1
+                if chunk_calls[0] == 1:
+                    # Simulate invalid non-JSON prose on chunk 1 (previously failed with ValueError!)
+                    return {"content": "Here is my analysis without JSON", "finish_reason": "stop"}
+                return {"content": json.dumps({"chunk_findings": ["ok"], "cited_msg_ids": [f"m2_{rnd}"]}), "finish_reason": "stop"}
+            if "chunk_observations" in sys_t:
+                return {"content": json.dumps({"chunk_observations": ["obs ok"]}), "finish_reason": "stop"}
+            if "Knowledge Verification Auditor" in sys_t:
+                return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "ok", "verified_claims": ["c1"], "hypotheses_or_recommendations": [], "unresolved_factual_claims": []}), "finish_reason": "stop"}
+            return {
+                "content": json.dumps({
+                    "should_learn": True,
+                    "category": "operational_experience",
+                    "title": f"Title {rnd}",
+                    "cue": f"Cue {rnd}",
+                    "applicability_conditions": ["SQL"],
+                    "generalized_lesson": f"Lesson {rnd}",
+                    "research_claims": [],
+                    "sources": [],
+                    "ephemeral_observations": [],
+                    "evidence_citations": [{"msg_id": f"m2_{rnd}", "tool": "db_read", "claim": "c", "verified_by_output": True}],
+                    "semantic_relation": "unique",
+                    "target_id": None,
+                    "relation_reason": "new",
+                }),
+                "finish_reason": "stop",
+            }
+
+        ref = model_reflect_session(f"ses_c2_{rnd}", messages, max_chunk_chars=600, model_caller=mock_caller)
+        self.assertTrue(ref["eligible"], ref)
+        self.assertIn(4096, seen_max_tokens)
+        self.assertIn(8192, seen_max_tokens)
+
+        ver = model_verify_knowledge(ref, messages, max_chunk_chars=600, model_caller=mock_caller)
+        self.assertTrue(ver["knowledge_verified"])
+
+    def test_c3_cas_line_truncation_snapshot_binding(self) -> None:
+        from runtime.artifact_provenance import _sha256_text, compare_artifact_read_to_disk, store_cas_blob
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            root = Path(td)
+            cas_dir = root / "cas"
+            exp_file = (root / "EXPERIENCE.md").resolve()
+            long_line = "X" * 2670
+            exp_file.write_text(f"# Title\n\n{long_line}\n", encoding="utf-8")
+            cas_info = store_cas_blob(cas_dir, exp_file)
+            art_sha = cas_info["sha256"]
+
+            # Simulate OpenCode read output with 2000-char line truncation
+            trunc_line = long_line[:2000] + "... (line truncated to 2000 chars)"
+            out_txt = f"<path>{exp_file}</path>\n<type>file</type>\n<content>\n1: # Title\n2: \n3: {trunc_line}\n\n(End of file - total 3 lines)\n</content>"
+            out_sha = _sha256_text(out_txt)
+            snap = {
+                "artifact_id": _sha256_text(str(exp_file.resolve()))[:16],
+                "artifact_revision": f"1:1:{cas_info['size']}:{art_sha[:16]}",
+                "session_id": "ses_c3",
+                "call_id": "call_c3",
+                "filePath": str(exp_file.resolve()),
+                "read_ranges": [{"start_line": 1, "end_line": 3, "total_lines": 3, "truncated": True}],
+                "original_artifact_sha256": art_sha,
+                "read_time_artifact_sha256": art_sha,
+                "consumed_bytes_sha256": None,
+                "revision_verified": True,
+                "read_timestamp": "2026-12-28T00:00:00Z",
+                "tool_output_sha256": out_sha,
+                "artifact_size": cas_info["size"],
+                "cas_blob_path": cas_info["blob_path"],
+            }
+            res = compare_artifact_read_to_disk(
+                out_txt,
+                exp_file,
+                partial_read=False,
+                snapshot=snap,
+                session_id="ses_c3",
+                call_id="call_c3",
+                cas_dir=cas_dir,
+            )
+            self.assertNotEqual(res["provenance_note"], "snapshot_binding_failed", res)
+            self.assertEqual(res["provenance_note"], "partial_read_range_verified_full_revision_unknown")
+            self.assertTrue(res["range_content_match"])
+
+    def test_c4_verifier_prompt_distinguishes_observed_vs_inferred_reset_claims(self) -> None:
+        from runtime.auto_learning import model_verify_knowledge
+
+        captured_sys: list[str] = []
+
+        def mock_caller(msgs, **kwargs):
+            captured_sys.append(msgs[0]["content"])
+            return {
+                "content": json.dumps({
+                    "knowledge_verified": False,
+                    "verification_reason": "Unverified instance-wide negative claim from NULL counter without stats reset check.",
+                    "verified_claims": [],
+                    "hypotheses_or_recommendations": ["Check pg_stat_database.stats_reset"],
+                    "unresolved_factual_claims": ["never vacuumed on instance"],
+                }),
+                "finish_reason": "stop",
+            }
+
+        cand = {
+            "category": "sql",
+            "generalized_lesson": "last_vacuum NULL means never vacuumed on instance",
+            "applicability_conditions": ["PostgreSQL"],
+            "evidence_citations": [{"msg_id": "m1", "quote": "null"}],
+            "evidence_coverage": {"full_coverage": True},
+        }
+        msgs = [{"id": "m1", "role": "assistant", "parts": [{"type": "text", "text": "last_vacuum is null"}]}]
+        ver = model_verify_knowledge(cand, msgs, model_caller=mock_caller)
+        self.assertFalse(ver["knowledge_verified"])
+        self.assertIn("stats reset", captured_sys[0].lower())
+        self.assertIn("directly observed", captured_sys[0].lower())
+
+    def test_c5_c6_eval_no_portal_scratch_leak_and_shards_and_guidance(self) -> None:
+        from runtime.auto_learning import AutoLearningStore, _sha256_bytes
+        from runtime.knowledge_sync import merge_managed_agents_md
+
+        rnd = uuid.uuid4().hex[:8]
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            root = Path(td)
+            portal_scratch = root / "workspace" / "portal_live" / "scratch"
+            portal_scratch.mkdir(parents=True, exist_ok=True)
+            (portal_scratch / f"op_only_{rnd}.py").write_text("# OP ONLY SECRET\n", encoding="utf-8")
+
+            st = AutoLearningStore(root, auto_admit=True)
+            db = st._load()
+            for i in range(15):
+                cid = f"ev_{i:02d}_{rnd}"
+                exp_dir = root / "harness_library" / "aiops" / "eval_harnesses" / "ev_c5" / cid
+                exp_dir.mkdir(parents=True, exist_ok=True)
+                exp_f = exp_dir / "EXPERIENCE.md"
+                exp_f.write_text(f"# Eval {i}\n", encoding="utf-8")
+                sha = _sha256_bytes(exp_f.read_bytes())
+                db["candidates"][cid] = {
+                    "candidate_id": cid,
+                    "category": "infra",
+                    "cue": f"Eval cue {i} {rnd}",
+                    "applicability_conditions": ["Linux"],
+                    "admission_status": "ADMITTED",
+                    "lifecycle_state": "ADMITTED",
+                    "stale_flag": False,
+                    "provenance_scope": "evaluation",
+                    "evaluation_scope": "ev_c5",
+                    "admitted_path": str(exp_f),
+                    "verified_artifact_sha256": sha,
+                }
+            st._save(db)
+
+            agents_txt = merge_managed_agents_md("", root, auto_learning_store=st, inline_limit=10, scope="evaluation", evaluation_scope="ev_c5")
+            # Must NOT leak portal_live/scratch into eval AGENTS.md!
+            self.assertNotIn(f"op_only_{rnd}.py", agents_txt)
+            # Must write eval-scoped catalog shard so all 15 entries are discoverable (not only newest 10)!
+            shard_file = root / "harness_library" / "aiops" / "eval_harnesses" / "ev_c5" / "catalog_shards" / "infra.md"
+            self.assertTrue(shard_file.is_file())
+            self.assertIn(f"ev_00_{rnd}", shard_file.read_text(encoding="utf-8"))
+            # C6 self-contained vs live & concise Vietnamese guidance
+            self.assertIn("Phạm vi tác vụ", agents_txt)
+            self.assertIn("Ngôn ngữ trả lời", agents_txt)
+
+
+if __name__ == "__main__":
+    unittest.main()

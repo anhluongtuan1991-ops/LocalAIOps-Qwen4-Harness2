@@ -307,7 +307,10 @@ def parse_opencode_read_output(raw_output: str) -> dict[str, Any]:
             m = re.match(r"^(\d+):\s(.*)$", ln)
             if m:
                 parsed_line_nums.append(int(m.group(1)))
-                inner_lines.append(m.group(2))
+                body_ln = m.group(2)
+                inner_lines.append(body_ln)
+                if re.search(r"\.\.\.\s*\(line truncated[^)]*\)$", body_ln):
+                    truncated = True
                 continue
             m_eof = re.match(r"^\(End of file - total (\d+) lines\)$", ln.strip())
             if m_eof:
@@ -465,7 +468,15 @@ def _verify_cas_lines_match_output(cas_blob_path: Path, inner_text: str, start_l
             if idx > end_line:
                 break
             cas_lines.append(raw_line.decode("utf-8", errors="replace").rstrip("\r\n"))
-    return cas_lines == out_lines
+    if len(cas_lines) != len(out_lines):
+        return False
+    for cas_ln, out_ln in zip(cas_lines, out_lines):
+        if cas_ln == out_ln:
+            continue
+        if len(cas_ln) > 2000 and out_ln.startswith(cas_ln[:2000]) and "truncated" in out_ln[2000:]:
+            continue
+        return False
+    return True
 
 
 def compare_artifact_read_to_disk(

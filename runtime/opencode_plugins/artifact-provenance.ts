@@ -115,17 +115,24 @@ function streamHashAndCas(
 function parseReadOutput(outStr: string): {
   ranges: Array<{ start_line: number; end_line: number; total_lines: number | null; truncated: boolean }>
   lines: string[]
+  lineTruncated: boolean
 } {
   const rawLines = outStr.split(/\r?\n/)
   const nums: number[] = []
   const contentLines: string[] = []
   let totalLines: number | null = null
   let truncated = false
+  let lineTruncated = false
   for (const ln of rawLines) {
-    const m = /^(\d+):\s(.*)$/.exec(ln)
+    const m = /^(\d+):(?:\s(.*))?$/.exec(ln)
     if (m) {
+      const body = m[2] ?? ""
       nums.push(Number(m[1]))
-      contentLines.push(m[2])
+      contentLines.push(body)
+      if (/\.\.\.\s*\(line truncated[^)]*\)$/.test(body)) {
+        truncated = true
+        lineTruncated = true
+      }
     }
     const mEof = /^\(End of file - total (\d+) lines\)$/.exec(ln.trim())
     if (mEof) totalLines = Number(mEof[1])
@@ -139,7 +146,7 @@ function parseReadOutput(outStr: string): {
   const ranges = nums.length
     ? [{ start_line: nums[0], end_line: nums[nums.length - 1], total_lines: totalLines, truncated }]
     : []
-  return { ranges, lines: contentLines }
+  return { ranges, lines: contentLines, lineTruncated }
 }
 
 export const ArtifactProvenancePlugin = async () => {
@@ -298,7 +305,14 @@ export const ArtifactProvenancePlugin = async () => {
               revisionVerified = false
             } else {
               for (let i = 0; i < casChunks.length; i++) {
-                if (casChunks[i] !== parsed.lines[i]) {
+                const casLn = casChunks[i]
+                const outLn = parsed.lines[i]
+                const exactOk = casLn === outLn
+                const lineTruncOk =
+                  casLn.length > 2000 &&
+                  outLn.startsWith(casLn.slice(0, 2000)) &&
+                  outLn.slice(2000).includes("truncated")
+                if (!exactOk && !lineTruncOk) {
                   revisionVerified = false
                   break
                 }
@@ -316,6 +330,7 @@ export const ArtifactProvenancePlugin = async () => {
           revisionVerified &&
             pre &&
             !sawCR &&
+            !parsed.lineTruncated &&
             parsed.ranges.length === 1 &&
             !parsed.ranges[0].truncated &&
             parsed.ranges[0].start_line === 1 &&

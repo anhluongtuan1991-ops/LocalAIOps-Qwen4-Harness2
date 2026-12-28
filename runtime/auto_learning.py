@@ -16,6 +16,7 @@ import base64
 import copy
 from collections import deque
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -74,19 +75,37 @@ class ContextBudgetExceededError(RuntimeError):
         )
 
 
+def _adaptive_max_tokens_for_stage(stage: str) -> int:
+    st = str(stage or "").lower()
+    if "_chunk_" in st:
+        return 4096
+    if st in ("reflection_final", "reflection_self_correction", "verify_final", "json_repair"):
+        return 8192
+    return 16384
+
+
 def _invoke_model_with_budget(
     model_caller: Callable[..., dict[str, Any]],
     messages: list[dict[str, str]],
     *,
     stage: str,
+    max_tokens: int | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Shared Model invocation wrapper: records token telemetry (never blocks on telemetry failure) and catches real HTTP 400 overflow."""
     try:
         budget = count_chat_tokens(messages)
     except Exception:
         budget = {"mode": "UNKNOWN", "tokens": 0}
+    eff_max = max_tokens if max_tokens is not None else _adaptive_max_tokens_for_stage(stage)
+    call_kwargs: dict[str, Any] = {}
     try:
-        inv = model_caller(messages)
+        sig = inspect.signature(model_caller)
+        if "max_tokens" in sig.parameters or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()):
+            call_kwargs["max_tokens"] = eff_max
+    except Exception:
+        pass
+    try:
+        inv = model_caller(messages, **call_kwargs)
         return inv, budget
     except (ContextBudgetExceededError, StrataCallTimeoutError):
         raise
@@ -296,6 +315,7 @@ def default_strata_model_caller(
     *,
     model: str = DEFAULT_MODEL_ID,
     timeout_s: int = DEFAULT_STRATA_CALL_TIMEOUT_S,
+    max_tokens: int = 16384,
 ) -> dict[str, Any]:
     """Invoke Strata /v1/chat/completions and return content + invocation metadata."""
     t0 = time.monotonic()
@@ -303,7 +323,7 @@ def default_strata_model_caller(
         "model": model,
         "messages": messages,
         "temperature": 0.0,
-        "max_tokens": 16384,
+        "max_tokens": int(max_tokens or 16384),
     }
     req = urllib.request.Request(
         DEFAULT_STRATA_CHAT_URL,
@@ -339,6 +359,8 @@ def default_strata_model_caller(
         if raw_fr is not None and str(raw_fr).strip():
             finish_reason = str(raw_fr).strip()
     usage = raw.get("usage") or {}
+    comp_det = usage.get("completion_tokens_details") or {}
+    prompt_det = usage.get("prompt_tokens_details") or {}
     return {
         "request_id": str(raw.get("id") or f"strata_{int(time.time() * 1000)}"),
         "model": str(raw.get("model") or model),
@@ -348,8 +370,106 @@ def default_strata_model_caller(
         "raw_response": raw,
         "prompt_tokens": int(usage.get("prompt_tokens") or 0),
         "completion_tokens": int(usage.get("completion_tokens") or 0),
+        "reasoning_tokens": int(comp_det.get("reasoning_tokens") or usage.get("reasoning_tokens") or 0),
+        "cached_tokens": int(prompt_det.get("cached_tokens") or usage.get("cached_tokens") or 0),
         "elapsed_s": round(time.monotonic() - t0, 3),
     }
+
+
+def _invoke_and_validate_with_repair(
+    model_caller: Callable[..., dict[str, Any]],
+    messages: list[dict[str, str]],
+    *,
+    stage: str,
+    input_sha: str,
+    required_list_key: str | None = None,
+    expected_keys: tuple[str, ...] | None = None,
+    repair_schema_hint: str = "a SINGLE valid JSON object",
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Invoke model with adaptive max_tokens, escalate once on length, and run 1-shot bounded JSON repair on parse failure."""
+    invs_out: list[dict[str, Any]] = []
+    cur_max = _adaptive_max_tokens_for_stage(stage)
+    try:
+        inv, b_info = _invoke_model_with_budget(model_caller, messages, stage=stage, max_tokens=cur_max)
+        invs_out.append(
+            {
+                "stage": stage,
+                "request_id": inv.get("request_id"),
+                "model": inv.get("model"),
+                "input_sha256": input_sha,
+                "preflight_tokens": b_info.get("tokens"),
+                "token_count_mode": b_info.get("mode"),
+                "prompt_tokens": inv.get("prompt_tokens", 0),
+                "completion_tokens": inv.get("completion_tokens", 0),
+                "reasoning_tokens": inv.get("reasoning_tokens", 0),
+                "cached_tokens": inv.get("cached_tokens", 0),
+                "elapsed_s": inv.get("elapsed_s", 0.0),
+                "finish_reason": inv.get("finish_reason"),
+                "max_tokens": cur_max,
+            }
+        )
+        parsed = _validate_model_invocation_output(inv, required_list_key=required_list_key, expected_keys=expected_keys)
+        return parsed, invs_out
+    except OutputLengthExceededError:
+        if cur_max < 16384:
+            inv, b_info = _invoke_model_with_budget(model_caller, messages, stage=stage, max_tokens=16384)
+            invs_out.append(
+                {
+                    "stage": f"{stage}_escalated",
+                    "request_id": inv.get("request_id"),
+                    "model": inv.get("model"),
+                    "input_sha256": input_sha,
+                    "preflight_tokens": b_info.get("tokens"),
+                    "token_count_mode": b_info.get("mode"),
+                    "prompt_tokens": inv.get("prompt_tokens", 0),
+                    "completion_tokens": inv.get("completion_tokens", 0),
+                    "reasoning_tokens": inv.get("reasoning_tokens", 0),
+                    "cached_tokens": inv.get("cached_tokens", 0),
+                    "elapsed_s": inv.get("elapsed_s", 0.0),
+                    "finish_reason": inv.get("finish_reason"),
+                    "max_tokens": 16384,
+                }
+            )
+            parsed = _validate_model_invocation_output(inv, required_list_key=required_list_key, expected_keys=expected_keys)
+            return parsed, invs_out
+        raise
+    except ValueError as parse_err:
+        if isinstance(parse_err, OutputLengthExceededError):
+            raise
+        if not invs_out:
+            raise
+        invs_out[-1]["parse_error"] = str(parse_err)
+        raw_bad = str(inv.get("content") or "")[:12000]
+        rep_sys = (
+            f"Format/repair the model output below into {repair_schema_hint}. "
+            "Do NOT change meaning, invent facts, or add prose/markdown fences. Output ONLY the valid JSON object."
+        )
+        rep_usr = json.dumps({"original_error": str(parse_err), "raw_output": raw_bad}, ensure_ascii=False)
+        rep_inv, rep_b = _invoke_model_with_budget(
+            model_caller,
+            [{"role": "system", "content": rep_sys}, {"role": "user", "content": rep_usr}],
+            stage=f"{stage}_json_repair",
+            max_tokens=cur_max,
+        )
+        invs_out.append(
+            {
+                "stage": f"{stage}_json_repair",
+                "request_id": rep_inv.get("request_id"),
+                "model": rep_inv.get("model"),
+                "input_sha256": _sha256_text(rep_usr),
+                "preflight_tokens": rep_b.get("tokens"),
+                "token_count_mode": rep_b.get("mode"),
+                "prompt_tokens": rep_inv.get("prompt_tokens", 0),
+                "completion_tokens": rep_inv.get("completion_tokens", 0),
+                "reasoning_tokens": rep_inv.get("reasoning_tokens", 0),
+                "cached_tokens": rep_inv.get("cached_tokens", 0),
+                "elapsed_s": rep_inv.get("elapsed_s", 0.0),
+                "finish_reason": rep_inv.get("finish_reason"),
+                "max_tokens": cur_max,
+            }
+        )
+        parsed = _validate_model_invocation_output(rep_inv, required_list_key=required_list_key, expected_keys=expected_keys)
+        return parsed, invs_out
 
 
 def _build_lossless_trace(messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], set[str], set[str], bool]:
@@ -929,25 +1049,15 @@ def model_reflect_session(
                     },
                     ensure_ascii=False,
                 )
-                inv, b_info = _invoke_model_with_budget(
+                note_obj, chunk_invs = _invoke_and_validate_with_repair(
                     model_caller,
                     [{"role": "system", "content": sys_chunk}, {"role": "user", "content": u_chunk}],
                     stage=f"reflection_chunk_{chunks_viewed + 1}",
+                    input_sha=_sha256_text(u_chunk),
+                    required_list_key="chunk_findings",
+                    repair_schema_hint='JSON {"chunk_findings": ["..."], "cited_msg_ids": ["..."]}',
                 )
-                invocations.append(
-                    {
-                        "stage": f"reflection_chunk_{chunks_viewed + 1}",
-                        "request_id": inv.get("request_id"),
-                        "model": inv.get("model"),
-                        "input_sha256": _sha256_text(u_chunk),
-                        "preflight_tokens": b_info.get("tokens"),
-                        "token_count_mode": b_info.get("mode"),
-                        "prompt_tokens": inv.get("prompt_tokens", 0),
-                        "completion_tokens": inv.get("completion_tokens", 0),
-                        "elapsed_s": inv.get("elapsed_s", 0.0),
-                    }
-                )
-                note_obj = _validate_model_invocation_output(inv, required_list_key="chunk_findings")
+                invocations.extend(chunk_invs)
                 prior_notes.append(note_obj)
                 if checkpoint_path is not None and not correction_feedback:
                     ckpt_done_chunks[chunk_sha] = {"note": note_obj, "invocation": invocations[-1]}
@@ -1244,9 +1354,12 @@ def model_verify_knowledge(
     sys_msg = (
         "You are an independent Knowledge Verification Auditor. "
         "Verify whether the candidate lesson is genuinely supported by independent verified tool outputs or verified facts in the trace. "
-        "Distinguish verified factual claims from hypotheses/recommendations. "
+        "Distinguish: (1) directly observed tool/file facts, (2) claims from verified official documentation, "
+        "(3) general inference/hypotheses, and (4) ephemeral/scope/reset-dependent state. "
         "Reject (`knowledge_verified: false`) if: (a) an error occurred and an unrelated tool succeeded without fixing the original error, "
-        "(b) any factual claim contradicts tool outputs, or (c) unresolved factual claims remain unsupported. "
+        "(b) any factual claim contradicts tool outputs, (c) unresolved factual claims remain unsupported, or "
+        "(d) a NULL/zero/empty counter or single-table/single-node observation is generalized into an absolute instance-wide negative claim "
+        "without verifying stats reset, scope, or retention window via tool/source evidence. "
         "Return ONLY JSON with strict types: "
         "{\"knowledge_verified\": boolean (true/false), \"verification_reason\": string, "
         "\"verified_claims\": array of strings, \"hypotheses_or_recommendations\": array of strings, "
@@ -1320,11 +1433,18 @@ def model_verify_knowledge(
         try:
             if not is_last:
                 sys_c = (
-                    "You are an independent Knowledge Verification Auditor inspecting chunk "
-                    f"{ver_chunks_done + 1}/{est_total} of a lossless trace. Record any errors, unresolved issues, or verified outputs relevant to the candidate. "
+                    "You are an independent Knowledge Verification Auditor inspecting a chunk of a lossless trace. "
+                    "Record any errors, unresolved issues, or verified outputs relevant to the candidate. "
                     "Return ONLY JSON: {\"chunk_observations\": [\"...\"]}."
                 )
-                u_c = json.dumps({"candidate_lesson": cand.get("generalized_lesson"), "trace_chunk": chunk}, ensure_ascii=False)
+                u_c = json.dumps(
+                    {
+                        "chunk_index": f"{ver_chunks_done + 1}/{est_total}",
+                        "candidate_lesson": cand.get("generalized_lesson"),
+                        "trace_chunk": chunk,
+                    },
+                    ensure_ascii=False,
+                )
                 chunk_cache_key = _sha256_text(
                     json.dumps(
                         {
@@ -1351,22 +1471,15 @@ def model_verify_knowledge(
                     ver_succeeded.append(chunk)
                     ver_chunks_done += 1
                     continue
-                inv, b_info = _invoke_model_with_budget(
+                note_v, v_chunk_invs = _invoke_and_validate_with_repair(
                     model_caller,
                     [{"role": "system", "content": sys_c}, {"role": "user", "content": u_c}],
                     stage=f"verify_chunk_{ver_chunks_done + 1}",
+                    input_sha=_sha256_text(u_c),
+                    required_list_key="chunk_observations",
+                    repair_schema_hint='JSON {"chunk_observations": ["..."]}',
                 )
-                ver_invocations.append(
-                    {
-                        "stage": f"verify_chunk_{ver_chunks_done + 1}",
-                        "request_id": inv.get("request_id"),
-                        "model": inv.get("model"),
-                        "input_sha256": _sha256_text(u_c),
-                        "preflight_tokens": b_info.get("tokens"),
-                        "token_count_mode": b_info.get("mode"),
-                    }
-                )
-                note_v = _validate_model_invocation_output(inv, required_list_key="chunk_observations")
+                ver_invocations.extend(v_chunk_invs)
                 prior_ver_notes.append(note_v)
                 if checkpoint_path is not None:
                     ver_ckpt_chunks[chunk_cache_key] = {
@@ -1402,25 +1515,14 @@ def model_verify_knowledge(
                 },
                 ensure_ascii=False,
             )
-            inv, b_info = _invoke_model_with_budget(
+            parsed, v_final_invs = _invoke_and_validate_with_repair(
                 model_caller,
                 [{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}],
                 stage="verify_final",
+                input_sha=_sha256_text(u_payload),
+                repair_schema_hint='JSON {"knowledge_verified": bool, "verification_reason": str, "verified_claims": [...], "hypotheses_or_recommendations": [...], "unresolved_factual_claims": [...]}',
             )
-            ver_invocations.append(
-                {
-                    "stage": "verify_final",
-                    "request_id": inv.get("request_id"),
-                    "model": inv.get("model"),
-                    "input_sha256": _sha256_text(u_payload),
-                    "preflight_tokens": b_info.get("tokens"),
-                    "token_count_mode": b_info.get("mode"),
-                    "prompt_tokens": inv.get("prompt_tokens", 0),
-                    "completion_tokens": inv.get("completion_tokens", 0),
-                    "elapsed_s": inv.get("elapsed_s", 0.0),
-                }
-            )
-            parsed = _validate_model_invocation_output(inv)
+            ver_invocations.extend(v_final_invs)
             ver_succeeded.append(chunk)
             break
         except (ContextBudgetExceededError, OutputLengthExceededError, StrataCallTimeoutError) as exc:

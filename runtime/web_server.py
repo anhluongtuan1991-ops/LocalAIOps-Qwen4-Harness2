@@ -2531,6 +2531,15 @@ LEARNING_WATCHER_PROGRESS: dict[str, Any] = {
     "avg_duration_seconds": None,
     "eta_seconds": None,
     "eta_status": "UNKNOWN",
+    "queue_wait_seconds": None,
+    "active_inference_seconds": None,
+    "wall_elapsed_seconds": None,
+    "yield_count": 0,
+    "resume_count": 0,
+    "fair_queue_fresh_count": 0,
+    "fair_queue_aged_count": 0,
+    "deferred_historical_count": 0,
+    "new_failure_count": 0,
     "updated_at": None,
 }
 
@@ -2538,14 +2547,21 @@ LEARNING_WATCHER_PROGRESS: dict[str, Any] = {
 def get_watcher_progress() -> dict[str, Any]:
     with LEARNING_WATCHER_LOCK:
         snap = dict(LEARNING_WATCHER_PROGRESS)
-    if snap.get("current_started_at") and snap.get("state") in ("running_reflection", "running_assessment"):
+    if snap.get("current_started_at") and snap.get("state") in ("running_reflection", "running_assessment", "resuming_admission", "resuming_registry_sync"):
         try:
             st_dt = datetime.fromisoformat(str(snap["current_started_at"]).replace("Z", "+00:00"))
-            snap["current_elapsed_seconds"] = round(max(0.0, (datetime.now(timezone.utc) - st_dt).total_seconds()), 1)
+            run_elapsed = round(max(0.0, (datetime.now(timezone.utc) - st_dt).total_seconds()), 1)
+            snap["current_elapsed_seconds"] = run_elapsed
+            prior_active = float(snap.get("_prior_active_inference_seconds") or 0.0)
+            snap["active_inference_seconds"] = round(prior_active + run_elapsed, 1)
+            if snap.get("_first_queued_at"):
+                snap["wall_elapsed_seconds"] = round(max(0.0, time.time() - float(snap["_first_queued_at"])), 1)
         except Exception:
             snap["current_elapsed_seconds"] = None
     else:
         snap["current_elapsed_seconds"] = None
+    snap.pop("_prior_active_inference_seconds", None)
+    snap.pop("_first_queued_at", None)
     return snap
 
 
@@ -2840,131 +2856,197 @@ def _record_watcher_failure(
     return "deferred_error"
 
 
+def _build_fair_watcher_schedule(
+    pending_work: list[tuple[str, str, list[dict[str, Any]], str, str, str, str]],
+    sess_meta: dict[str, dict[str, Any]],
+    now_ts: float,
+) -> tuple[list[tuple[str, str, list[dict[str, Any]], str, str, str, str]], int, int]:
+    """Build weighted fair / round-robin schedule across fresh vs aged and across scopes with starvation bound."""
+    from collections import defaultdict, deque
+
+    fresh_by_scope: dict[str, list[tuple[int, int, tuple[str, str, list[dict[str, Any]], str, str, str, str]]]] = defaultdict(list)
+    aged_by_scope: dict[str, list[tuple[int, int, int, tuple[str, str, list[dict[str, Any]], str, str, str, str]]]] = defaultdict(list)
+    fresh_cnt = 0
+    aged_cnt = 0
+
+    for item in pending_work:
+        sid, _st, msgs, _tsha, start_st, _qd, scope_key = item
+        rec = sess_meta.get(sid) or {}
+        if not rec.get("first_queued_at"):
+            rec["first_queued_at"] = now_ts
+        rec["wait_cycles"] = int(rec.get("wait_cycles") or 0) + 1
+        sess_meta[sid] = rec
+        wc = int(rec["wait_cycles"])
+        q_wait = max(0.0, now_ts - float(rec["first_queued_at"]))
+        trace_chars = len(json.dumps(msgs, ensure_ascii=False))
+        is_aged = wc >= 2 or rec.get("status") in ("transient_backoff", "requeued") or start_st in ("admission", "registry_sync") or int(rec.get("yield_count") or 0) > 0
+        if is_aged:
+            aged_cnt += 1
+            starving = 0 if (wc >= 6 or q_wait >= 1800.0) else 1
+            aged_by_scope[scope_key].append((starving, trace_chars, -wc, item))
+        else:
+            fresh_cnt += 1
+            fresh_by_scope[scope_key].append((trace_chars, -wc, item))
+
+    scope_keys = sorted(set(fresh_by_scope.keys()) | set(aged_by_scope.keys()))
+    fresh_queues = {sk: deque([x[-1] for x in sorted(fresh_by_scope[sk], key=lambda t: (t[0], t[1]))]) for sk in scope_keys}
+    aged_queues = {sk: deque([x[-1] for x in sorted(aged_by_scope[sk], key=lambda t: (t[0], t[1], t[2]))]) for sk in scope_keys}
+
+    ordered: list[tuple[str, str, list[dict[str, Any]], str, str, str, str]] = []
+    # Interleave across scopes: up to 2 fresh then 1 aged per round (or starving aged first)
+    while any(fresh_queues.values()) or any(aged_queues.values()):
+        for sk in scope_keys:
+            for _ in range(2):
+                if fresh_queues[sk]:
+                    ordered.append(fresh_queues[sk].popleft())
+            if aged_queues[sk]:
+                ordered.append(aged_queues[sk].popleft())
+    return ordered, fresh_cnt, aged_cnt
+
+
 def _run_watcher_cycle(
     oc_url: str,
-    qdir: str,
+    qdir: str | list[str],
     durable: dict[str, Any],
     inference_durations: list[float],
     *,
     max_transient_retries: int = 3,
     slot_status_fn: Any | None = None,
+    max_items_per_cycle: int | None = None,
+    cycle_time_budget_s: float | None = None,
 ) -> str:
     global LAST_LEARNING_WATCHER_ERROR
     import urllib.request as _ur
 
     _slot_fn = slot_status_fn or _query_strata_slot_status
+    if max_items_per_cycle is None:
+        max_items_per_cycle = int(os.environ.get("AIOPS_WATCHER_CYCLE_MAX_ITEMS", "6"))
+    if cycle_time_budget_s is None:
+        cycle_time_budget_s = float(os.environ.get("AIOPS_WATCHER_CYCLE_TIME_BUDGET_S", "300.0"))
+
     sess_meta: dict[str, dict[str, Any]] = durable.setdefault("sessions", {})
     slot_st = _slot_fn()
     if slot_st.get("status") != "measured" or (slot_st.get("running") or 0) > 0 or (slot_st.get("queued") or 0) > 0:
         _set_watcher_progress(state="yielding_to_chat", current_stage=None)
         return "yielding_to_chat"
     _set_watcher_progress(state="scanning", current_stage=None, current_session_id=None, current_session_title=None)
-    with _ur.urlopen(f"{oc_url}/session/status?directory={qdir}", timeout=4) as rs:
-        statuses = json.loads(rs.read().decode("utf-8", errors="replace")) or {}
-    with _ur.urlopen(f"{oc_url}/session?directory={qdir}", timeout=6) as r:
-        sessions = json.loads(r.read().decode("utf-8", errors="replace")) or []
-    if isinstance(sessions, list):
-        sessions = sorted(sessions, key=lambda s: float(((s.get("time") or {}).get("updated") or 0)), reverse=True)
-    else:
-        sessions = []
 
-    eligible = [
-        s for s in sessions
-        if str(s.get("id") or "")
-        and not (isinstance(statuses, dict) and (statuses.get(str(s.get("id") or "")) or {}).get("type") == "busy")
-    ]
-    total_s = len(sessions)
-    elig_n = len(eligible)
-    busy_n = max(0, total_s - elig_n)
+    qdirs = [qdir] if isinstance(qdir, str) else [str(x) for x in qdir if str(x)]
     now_ts = time.time()
-
-    pending_work: list[tuple[str, str, list[dict[str, Any]], str, str]] = []
+    pending_work: list[tuple[str, str, list[dict[str, Any]], str, str, str, str]] = []
+    seen_work_sids: set[str] = set()
+    total_s = 0
+    busy_n = 0
     deferred_cnt = 0
+    deferred_hist_cnt = 0
+    new_fail_cnt = 0
     backoff_cnt = 0
     failed_cnt = 0
     success_cnt = 0
     no_learning_cnt = 0
+    scopes_map = _load_session_scopes()
 
-    for s in eligible:
-        sid = str(s.get("id") or "")
-        stitle = str(s.get("title") or "")[:120]
-        trace_sha: str | None = None
-        slot_now = _slot_fn()
-        if slot_now.get("status") != "measured" or (slot_now.get("running") or 0) > 0 or (slot_now.get("queued") or 0) > 0:
-            _set_watcher_progress(state="yielding_to_chat", current_stage=None)
-            return "yielding_to_chat"
-        try:
-            rec = sess_meta.get(sid) or {}
-            if rec.get("trace_sha") == "__prescan__":
-                if rec.get("status") == "awaiting_trace_change":
-                    continue
-                if rec.get("status") == "deferred_error":
-                    deferred_cnt += 1
-                    continue
-                if rec.get("status") == "transient_backoff" and float(rec.get("next_retry_at") or 0) > now_ts:
-                    backoff_cnt += 1
-                    continue
-            with _ur.urlopen(f"{oc_url}/session/{urllib.parse.quote(sid, safe='')}/message?directory={qdir}", timeout=6) as rm:
-                msgs = json.loads(rm.read().decode("utf-8", errors="replace")) or []
-            trace_sha = hashlib.sha256(json.dumps(msgs, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
-            if rec.get("trace_sha") == trace_sha:
-                if rec.get("status") == "awaiting_trace_change":
-                    continue
-                if rec.get("status") == "deferred_error":
-                    deferred_cnt += 1
-                    continue
-                if rec.get("status") == "transient_backoff" and float(rec.get("next_retry_at") or 0) > now_ts:
-                    backoff_cnt += 1
-                    continue
-            elif LEARNING_FAILED_SESSION_REVS.get(sid) == trace_sha:
-                deferred_cnt += 1
+    for cur_qdir in qdirs:
+        with _ur.urlopen(f"{oc_url}/session/status?directory={cur_qdir}", timeout=4) as rs:
+            statuses = json.loads(rs.read().decode("utf-8", errors="replace")) or {}
+        with _ur.urlopen(f"{oc_url}/session?directory={cur_qdir}", timeout=6) as r:
+            sessions = json.loads(r.read().decode("utf-8", errors="replace")) or []
+        if isinstance(sessions, list):
+            sessions = sorted(sessions, key=lambda s: float(((s.get("time") or {}).get("updated") or 0)), reverse=True)
+        else:
+            sessions = []
+
+        eligible = [
+            s for s in sessions
+            if str(s.get("id") or "")
+            and not (isinstance(statuses, dict) and (statuses.get(str(s.get("id") or "")) or {}).get("type") == "busy")
+        ]
+        total_s += len(sessions)
+        busy_n += max(0, len(sessions) - len(eligible))
+
+        for s in eligible:
+            sid = str(s.get("id") or "")
+            if sid in seen_work_sids:
                 continue
-            needs_ref = AUTO_LEARNING_STORE.needs_reflection(sid, msgs)
-            pending_post = None if needs_ref else AUTO_LEARNING_STORE.pending_post_reflection_stage(sid, msgs)
-            if needs_ref:
-                pending_work.append((sid, stitle, msgs, trace_sha, "reflection"))
-            elif pending_post in ("admission", "registry_sync"):
-                pending_work.append((sid, stitle, msgs, trace_sha, pending_post))
-            elif rec.get("status") in ("reflection_done", "requeued") and rec.get("trace_sha") == trace_sha:
-                start_st = "assessment" if (rec.get("status") == "reflection_done" or rec.get("last_stage") == "assessment") else "reflection"
-                pending_work.append((sid, stitle, msgs, trace_sha, start_st))
-            else:
-                try:
-                    assessed = AUTO_LEARNING_STORE.assess_session_retrievals(sid, msgs, session_title=stitle)
-                    if assessed:
-                        LEARNING_PER_SESSION_ERRORS.pop(sid, None)
-                        if sess_meta.pop(sid, None) is not None:
-                            _save_durable_watcher_state(durable)
-                except Exception as ass_exc:
-                    st_fail = _record_watcher_failure(sess_meta, durable, sid, trace_sha, "assessment", ass_exc, max_transient_retries)
-                    if st_fail == "transient_backoff":
-                        backoff_cnt += 1
-                    else:
+            stitle = str(s.get("title") or "")[:120]
+            trace_sha: str | None = None
+            slot_now = _slot_fn()
+            if slot_now.get("status") != "measured" or (slot_now.get("running") or 0) > 0 or (slot_now.get("queued") or 0) > 0:
+                _set_watcher_progress(state="yielding_to_chat", current_stage=None)
+                return "yielding_to_chat"
+            try:
+                rec = sess_meta.get(sid) or {}
+                if rec.get("trace_sha") == "__prescan__":
+                    if rec.get("status") == "awaiting_trace_change":
+                        continue
+                    if rec.get("status") == "deferred_error":
                         deferred_cnt += 1
-                    failed_cnt += 1
-        except Exception as sess_exc:
-            sha_key = trace_sha or "__prescan__"
-            st_fail = _record_watcher_failure(sess_meta, durable, sid, sha_key, "prescan", sess_exc, max_transient_retries)
-            if st_fail == "transient_backoff":
-                backoff_cnt += 1
-            else:
-                deferred_cnt += 1
-            failed_cnt += 1
+                        deferred_hist_cnt += 1
+                        continue
+                    if rec.get("status") == "transient_backoff" and float(rec.get("next_retry_at") or 0) > now_ts:
+                        backoff_cnt += 1
+                        continue
+                with _ur.urlopen(f"{oc_url}/session/{urllib.parse.quote(sid, safe='')}/message?directory={cur_qdir}", timeout=6) as rm:
+                    msgs = json.loads(rm.read().decode("utf-8", errors="replace")) or []
+                trace_sha = hashlib.sha256(json.dumps(msgs, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+                if rec.get("trace_sha") == trace_sha:
+                    if rec.get("status") == "awaiting_trace_change":
+                        continue
+                    if rec.get("status") == "deferred_error":
+                        deferred_cnt += 1
+                        deferred_hist_cnt += 1
+                        continue
+                    if rec.get("status") == "transient_backoff" and float(rec.get("next_retry_at") or 0) > now_ts:
+                        backoff_cnt += 1
+                        continue
+                elif LEARNING_FAILED_SESSION_REVS.get(sid) == trace_sha:
+                    deferred_cnt += 1
+                    deferred_hist_cnt += 1
+                    continue
+                prov_sc, ev_sc = _resolve_session_scope(scopes_map, sid)
+                scope_key = f"{prov_sc}:{ev_sc or ''}"
+                needs_ref = AUTO_LEARNING_STORE.needs_reflection(sid, msgs)
+                pending_post = None if needs_ref else AUTO_LEARNING_STORE.pending_post_reflection_stage(sid, msgs)
+                if needs_ref:
+                    pending_work.append((sid, stitle, msgs, trace_sha, "reflection", cur_qdir, scope_key))
+                    seen_work_sids.add(sid)
+                elif pending_post in ("admission", "registry_sync"):
+                    pending_work.append((sid, stitle, msgs, trace_sha, pending_post, cur_qdir, scope_key))
+                    seen_work_sids.add(sid)
+                elif rec.get("status") in ("reflection_done", "requeued") and rec.get("trace_sha") == trace_sha:
+                    start_st = "assessment" if (rec.get("status") == "reflection_done" or rec.get("last_stage") == "assessment") else "reflection"
+                    pending_work.append((sid, stitle, msgs, trace_sha, start_st, cur_qdir, scope_key))
+                    seen_work_sids.add(sid)
+                else:
+                    try:
+                        assessed = AUTO_LEARNING_STORE.assess_session_retrievals(sid, msgs, session_title=stitle)
+                        if assessed:
+                            LEARNING_PER_SESSION_ERRORS.pop(sid, None)
+                            if sess_meta.pop(sid, None) is not None:
+                                _save_durable_watcher_state(durable)
+                    except Exception as ass_exc:
+                        st_fail = _record_watcher_failure(sess_meta, durable, sid, trace_sha, "assessment", ass_exc, max_transient_retries)
+                        if st_fail == "transient_backoff":
+                            backoff_cnt += 1
+                        else:
+                            deferred_cnt += 1
+                            new_fail_cnt += 1
+                        failed_cnt += 1
+            except Exception as sess_exc:
+                sha_key = trace_sha or "__prescan__"
+                st_fail = _record_watcher_failure(sess_meta, durable, sid, sha_key, "prescan", sess_exc, max_transient_retries)
+                if st_fail == "transient_backoff":
+                    backoff_cnt += 1
+                else:
+                    deferred_cnt += 1
+                    new_fail_cnt += 1
+                failed_cnt += 1
 
-    # C01: Shortest-trace-first with aging so short sessions never starve behind long multi-hour traces
+    fresh_cnt = 0
+    aged_cnt = 0
     if pending_work:
-        for _sid, _st, _msgs, _tsha, _st_name in pending_work:
-            rec_w = sess_meta.get(_sid) or {}
-            rec_w["wait_cycles"] = int(rec_w.get("wait_cycles") or 0) + 1
-            sess_meta[_sid] = rec_w
-        pending_work.sort(
-            key=lambda item: (
-                0 if int((sess_meta.get(item[0]) or {}).get("wait_cycles") or 0) >= 3 else 1,
-                -int((sess_meta.get(item[0]) or {}).get("wait_cycles") or 0)
-                if int((sess_meta.get(item[0]) or {}).get("wait_cycles") or 0) >= 3
-                else len(json.dumps(item[2], ensure_ascii=False)),
-            )
-        )
+        pending_work, fresh_cnt, aged_cnt = _build_fair_watcher_schedule(pending_work, sess_meta, now_ts)
+        _save_durable_watcher_state(durable)
 
     work_n = len(pending_work)
     eta_val: float | None = round((sum(inference_durations) / len(inference_durations)) * work_n, 1) if (inference_durations and work_n > 0) else (0.0 if (work_n == 0 and backoff_cnt == 0 and deferred_cnt == 0) else None)
@@ -2983,22 +3065,35 @@ def _run_watcher_cycle(
         success_count=success_cnt,
         no_learning_count=no_learning_cnt,
         deferred_error_count=deferred_cnt,
+        deferred_historical_count=deferred_hist_cnt,
+        new_failure_count=new_fail_cnt,
         transient_retry_count=backoff_cnt,
+        fair_queue_fresh_count=fresh_cnt,
+        fair_queue_aged_count=aged_cnt,
         percent=init_pct,
         eta_seconds=eta_val,
         eta_status=eta_status,
     )
 
     interrupted = False
-    for idx, (sid, stitle, msgs, trace_sha, start_stage) in enumerate(pending_work):
+    cycle_t0 = time.monotonic()
+    for idx, (sid, stitle, msgs, trace_sha, start_stage, _item_qdir, _scope_key) in enumerate(pending_work):
+        if idx >= max_items_per_cycle or (idx > 0 and (time.monotonic() - cycle_t0) >= cycle_time_budget_s):
+            break
         slot_now = _slot_fn()
         if (slot_now.get("running") or 0) > 0 or (slot_now.get("queued") or 0) > 0:
             _set_watcher_progress(state="yielding_to_chat", current_stage=None)
             interrupted = True
             break
         cur_stage = start_stage
+        rec_s = sess_meta.get(sid) or {}
+        prior_active_s = float(rec_s.get("active_inference_seconds") or 0.0)
+        first_q_ts = float(rec_s.get("first_queued_at") or now_ts)
+        q_wait_s = round(max(0.0, time.time() - first_q_ts), 1)
+        yield_cnt_s = int(rec_s.get("yield_count") or 0)
+        resume_cnt_s = int(rec_s.get("resume_count") or 0) + (1 if yield_cnt_s > 0 else 0)
+        t0 = time.monotonic()
         try:
-            t0 = time.monotonic()
             if start_stage == "reflection":
                 _set_watcher_progress(
                     state="running_reflection",
@@ -3006,6 +3101,13 @@ def _run_watcher_cycle(
                     current_session_title=stitle,
                     current_stage="reflection",
                     current_started_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    queue_wait_seconds=q_wait_s,
+                    active_inference_seconds=prior_active_s,
+                    wall_elapsed_seconds=q_wait_s,
+                    yield_count=yield_cnt_s,
+                    resume_count=resume_cnt_s,
+                    _prior_active_inference_seconds=prior_active_s,
+                    _first_queued_at=first_q_ts,
                 )
                 prov_scope, eval_scope = _resolve_session_scope(_load_session_scopes(), sid)
                 def _watcher_should_yield() -> bool:
@@ -3021,7 +3123,20 @@ def _run_watcher_cycle(
                     rec_kwargs["should_yield"] = _watcher_should_yield
                 rec_res = AUTO_LEARNING_STORE.record_from_session(sid, msgs, **rec_kwargs)
                 if rec_res.get("outcome") == "yielded_to_chat":
-                    _set_watcher_progress(state="yielding_to_chat", current_stage=None)
+                    elapsed_y = round(time.monotonic() - t0, 1)
+                    rec_s["active_inference_seconds"] = round(prior_active_s + elapsed_y, 1)
+                    rec_s["yield_count"] = yield_cnt_s + 1
+                    rec_s["resume_count"] = resume_cnt_s
+                    rec_s["first_queued_at"] = first_q_ts
+                    sess_meta[sid] = rec_s
+                    _save_durable_watcher_state(durable)
+                    _set_watcher_progress(
+                        state="yielding_to_chat",
+                        current_stage=None,
+                        active_inference_seconds=rec_s["active_inference_seconds"],
+                        yield_count=rec_s["yield_count"],
+                        resume_count=resume_cnt_s,
+                    )
                     interrupted = True
                     break
                 if prov_scope == "evaluation" and eval_scope and (rec_res.get("candidate") or {}).get("admission_status") == "ADMITTED":
@@ -3214,12 +3329,8 @@ def _auto_learning_watcher() -> None:
                     d_str = str(sc_meta["directory"]).strip()
                     if d_str and d_str not in watch_dirs:
                         watch_dirs.append(d_str)
-            st = "idle"
-            for wd in watch_dirs:
-                qd = urllib.parse.quote(wd, safe="")
-                st = _run_watcher_cycle(oc_url, qd, durable, inference_durations, max_transient_retries=3)
-                if st == "yielding_to_chat":
-                    break
+            qdirs_all = [urllib.parse.quote(wd, safe="") for wd in watch_dirs]
+            st = _run_watcher_cycle(oc_url, qdirs_all, durable, inference_durations, max_transient_retries=3)
             if st == "yielding_to_chat":
                 time.sleep(10)
                 continue
