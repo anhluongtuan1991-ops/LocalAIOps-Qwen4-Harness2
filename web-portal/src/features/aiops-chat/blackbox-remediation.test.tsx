@@ -10,6 +10,12 @@ import {
 import { adminApi } from '@/lib/admin-api'
 import { opencodeClient } from '@/lib/opencode-client'
 import { resolveAiStateBadge } from './index'
+import {
+  formatExactLocalDateTime,
+  formatRelativeResponseTime,
+  normalizeEpochMs,
+  resolveAssistantTimestampInfo,
+} from './utils/relative-time'
 
 const mockState = {
   sessionId: 'ses_A',
@@ -601,5 +607,148 @@ describe('BLACKBOX-20261223-UI Workstream A & B: OpenCodeInteractionsBar', () =>
     expect(screen.getByText('Yêu cầu cấp quyền thực thi').all()).toHaveLength(2)
     // No always/grant button
     expect(screen.container.textContent).not.toContain('Cho phép lâu dài')
+  })
+
+  it('relative-time helpers: formats Vietnamese relative ages, normalizes units, and enforces streaming/error/missing guards', () => {
+    const baseNow = Date.UTC(2026, 11, 28, 12, 0, 0)
+    expect(formatRelativeResponseTime(baseNow - 15_000, baseNow)).toBe('Vừa xong')
+    expect(formatRelativeResponseTime(baseNow - 5 * 60_000, baseNow)).toBe('5 phút trước')
+    expect(formatRelativeResponseTime(baseNow - 2 * 3_600_000, baseNow)).toBe('2 giờ trước')
+    expect(formatRelativeResponseTime(baseNow - 25 * 3_600_000, baseNow)).toBe('Hôm qua')
+    expect(formatRelativeResponseTime(baseNow - 3 * 86_400_000, baseNow)).toBe('3 ngày trước')
+
+    // Seconds vs milliseconds vs ISO vs invalid
+    expect(normalizeEpochMs(1798420045)).toBe(1798420045000)
+    expect(normalizeEpochMs(1798420045001)).toBe(1798420045001)
+    expect(normalizeEpochMs('2026-12-28T01:07:25.001Z')).toBe(
+      Date.parse('2026-12-28T01:07:25.001Z')
+    )
+    expect(normalizeEpochMs(null)).toBeNull()
+    expect(normalizeEpochMs('not-a-date')).toBeNull()
+    expect(normalizeEpochMs(-10)).toBeNull()
+
+    // Exact timezone tooltip formatting
+    expect(formatExactLocalDateTime(baseNow, 'Asia/Ho_Chi_Minh')).toContain('28')
+
+    // Streaming / incomplete / error must suppress completion timestamp
+    expect(
+      resolveAssistantTimestampInfo({
+        messageStatusType: 'running',
+        originalMessage: { time: { created: baseNow - 5000, completed: baseNow } },
+      })
+    ).toBeNull()
+    expect(
+      resolveAssistantTimestampInfo({
+        messageStatusType: 'incomplete',
+        originalMessage: { time: { created: baseNow - 5000 } },
+      })
+    ).toBeNull()
+    expect(
+      resolveAssistantTimestampInfo({
+        messageStatusType: 'complete',
+        originalMessage: {
+          error: { name: 'AbortedError' },
+          time: { created: baseNow - 5000, completed: baseNow },
+        },
+      })
+    ).toBeNull()
+
+    // Created-only fallback when completed is missing
+    expect(
+      resolveAssistantTimestampInfo({
+        messageStatusType: 'complete',
+        originalMessage: { time: { created: baseNow - 120_000 } },
+      })
+    ).toEqual({ kind: 'started', timestampMs: baseNow - 120_000 })
+  })
+
+  it('mounted AssistantMessageView: displays relative completion timestamps, updates per minute with fake clock, hides while streaming/errored, and shows tooltip', async () => {
+    vi.useFakeTimers()
+    const fixedNow = new Date('2026-12-28T08:00:00+07:00').getTime()
+    vi.setSystemTime(fixedNow)
+
+    try {
+      const { AssistantMessageView } = await import('./components/message-parts')
+      const makeMsg = (
+        id: string,
+        text: string,
+        status: ThreadMessageLike['status'],
+        time?: { created?: number; completed?: number },
+        error?: unknown
+      ): ThreadMessageLike => ({
+        id,
+        role: 'assistant',
+        status,
+        content: [{ type: 'text', text }],
+        metadata: {
+          custom: {
+            opencode: {
+              originalMessage: { id, time, error },
+              parts: [{ id: `${id}_p1`, messageID: id, type: 'text', text }],
+            },
+          },
+        },
+      })
+
+      const initialMessages: ThreadMessageLike[] = [
+        makeMsg('m_just', 'Phản hồi vừa xong', { type: 'complete', reason: 'stop' }, { created: fixedNow - 15_000, completed: fixedNow - 10_000 }),
+        makeMsg('m_5m', 'Phản hồi 5 phút', { type: 'complete', reason: 'stop' }, { created: fixedNow - 310_000, completed: fixedNow - 5 * 60_000 }),
+        makeMsg('m_2h', 'Phản hồi 2 giờ', { type: 'complete', reason: 'stop' }, { created: fixedNow - 2 * 3_600_000 - 5000, completed: fixedNow - 2 * 3_600_000 }),
+        makeMsg('m_yest', 'Phản hồi hôm qua', { type: 'complete', reason: 'stop' }, { created: fixedNow - 26 * 3_600_000, completed: fixedNow - 25 * 3_600_000 }),
+        makeMsg('m_3d', 'Phản hồi 3 ngày', { type: 'complete', reason: 'stop' }, { created: fixedNow - 3 * 86_400_000 - 5000, completed: fixedNow - 3 * 86_400_000 }),
+        makeMsg('m_stream', 'Đang stream', { type: 'running' }, { created: fixedNow - 5000 }),
+        makeMsg('m_err', 'Bị lỗi', { type: 'incomplete', reason: 'error' }, { created: fixedNow - 5000 }, { message: 'boom' }),
+      ]
+
+      function TimestampHarness({ messages }: { messages: ThreadMessageLike[] }) {
+        const runtime = useExternalStoreRuntime({
+          messages,
+          convertMessage: (m) => m,
+          onNew: async () => {},
+        })
+        return (
+          <AssistantRuntimeProvider runtime={runtime}>
+            <ThreadPrimitive.Root>
+              <ThreadPrimitive.Messages
+                components={{
+                  UserMessage: () => null,
+                  AssistantMessage: AssistantMessageView,
+                }}
+              />
+            </ThreadPrimitive.Root>
+          </AssistantRuntimeProvider>
+        )
+      }
+
+      const screen = await render(<TimestampHarness messages={initialMessages} />)
+      const stamps = screen.getByTestId('assistant-response-timestamp').all()
+      // Only the 5 completed messages render a timestamp (streaming + error render nothing)
+      expect(stamps).toHaveLength(5)
+      expect(stamps[0].element().textContent).toBe('Vừa xong')
+      expect(stamps[0].element().getAttribute('title')).toContain('Hoàn tất:')
+      expect(stamps[1].element().textContent).toBe('5 phút trước')
+      expect(stamps[2].element().textContent).toBe('2 giờ trước')
+      expect(stamps[3].element().textContent).toBe('Hôm qua')
+      expect(stamps[4].element().textContent).toBe('3 ngày trước')
+
+      // Advance 60s -> "Vừa xong" (10s + 60s = 70s) updates to "1 phút trước"
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(stamps[0].element().textContent).toBe('1 phút trước')
+      expect(stamps[1].element().textContent).toBe('6 phút trước')
+
+      // Streaming message transitions to completed -> now shows "Vừa xong"
+      const nowAfterTick = fixedNow + 60_000
+      const updatedMessages = initialMessages.map((m) =>
+        m.id === 'm_stream'
+          ? makeMsg('m_stream', 'Đang stream xong', { type: 'complete', reason: 'stop' }, { created: fixedNow - 5000, completed: nowAfterTick - 2000 })
+          : m
+      )
+      await screen.rerender(<TimestampHarness messages={updatedMessages} />)
+      const stampsAfter = screen.getByTestId('assistant-response-timestamp').all()
+      expect(stampsAfter).toHaveLength(6)
+      expect(stampsAfter[5].element().textContent).toBe('Vừa xong')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

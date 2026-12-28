@@ -43,6 +43,14 @@ import {
   type FileAssetRecord,
 } from '@/mocks/file-library-fixtures'
 import type { PanelTabKind } from './evidence-side-panel'
+import {
+  formatExactLocalDateTime,
+  formatRelativeResponseTime,
+  resolveAssistantTimestampInfo,
+  useRelativeNowMs,
+  type AssistantMessageTimeInfo,
+  type ResolvedAssistantTimestamp,
+} from '../utils/relative-time'
 
 export interface SidePanelActions {
   openCatalogTab: (kind: PanelTabKind) => void
@@ -999,12 +1007,39 @@ function CompactionCollapsedNotice({
   )
 }
 
+function AssistantResponseTimestamp({
+  info,
+}: {
+  info: ResolvedAssistantTimestamp | null
+}) {
+  const nowMs = useRelativeNowMs()
+  if (!info) return null
+  const rel = formatRelativeResponseTime(info.timestampMs, nowMs)
+  const label = info.kind === 'started' ? `Bắt đầu ${rel}` : rel
+  const exact = formatExactLocalDateTime(info.timestampMs)
+  const tooltip =
+    info.kind === 'started' ? `Bắt đầu: ${exact}` : `Hoàn tất: ${exact}`
+
+  return (
+    <span
+      tabIndex={0}
+      title={tooltip}
+      aria-label={tooltip}
+      data-testid='assistant-response-timestamp'
+      className='cursor-default whitespace-nowrap text-[11px] text-slate-400 outline-none hover:text-slate-600 focus-visible:text-slate-600 focus-visible:underline'
+    >
+      {label}
+    </span>
+  )
+}
+
 export function AssistantMessageView() {
   const [expandedRuns, setExpandedRuns] = useState<Record<number, boolean>>({})
   const toggleRun = (runKey: number, currentExpanded: boolean) => {
     setExpandedRuns((prev) => ({ ...prev, [runKey]: !currentExpanded }))
   }
   const threadState = useOpenCodeThreadState()
+  const messageStatusType = useAuiState((s) => s.message.status?.type)
   const opencodeMeta = useAuiState(
     (s) =>
       s.message.metadata?.custom?.opencode as
@@ -1014,6 +1049,9 @@ export function AssistantMessageView() {
               summary?: boolean
               mode?: string
               agent?: string
+              time?: { created?: unknown; completed?: unknown } | null
+              error?: unknown
+              finish?: unknown
             }
             parts?: Array<{
               id?: string
@@ -1030,6 +1068,7 @@ export function AssistantMessageView() {
   )
   const compactionPartIds = new Set<string>()
   const compactionTexts: string[] = []
+  const partMessagesInfo: AssistantMessageTimeInfo[] = []
   let hasCompactionPart = isWholeMessageCompaction
 
   for (const p of opencodeMeta?.parts ?? []) {
@@ -1039,6 +1078,9 @@ export function AssistantMessageView() {
     const msgInfo = p.messageID
       ? threadState.messagesById[p.messageID]?.info
       : undefined
+    if (msgInfo) {
+      partMessagesInfo.push(msgInfo as AssistantMessageTimeInfo)
+    }
     const isFromCompactionMsg =
       isWholeMessageCompaction || isCompactionMessageInfo(msgInfo)
     if (isFromCompactionMsg && p.type === 'text') {
@@ -1049,6 +1091,12 @@ export function AssistantMessageView() {
     }
   }
 
+  const responseTimestamp = resolveAssistantTimestampInfo({
+    messageStatusType,
+    originalMessage: opencodeMeta?.originalMessage,
+    partMessagesInfo,
+  })
+
   return (
     <MessagePrimitive.Root className='group w-full border-b border-slate-100 bg-white px-4 py-4 md:px-6'>
       <div className='w-full'>
@@ -1056,20 +1104,23 @@ export function AssistantMessageView() {
           <span className='text-xs font-semibold text-slate-700'>
             AIOps Qwen4
           </span>
-          <ActionBarPrimitive.Root className='flex items-center gap-1'>
-            <ActionBarPrimitive.Copy asChild>
-              <Button
-                type='button'
-                variant='ghost'
-                size='icon'
-                className='size-7 text-slate-400 hover:text-slate-900'
-                aria-label='Sao chép phản hồi'
-                title='Sao chép phản hồi'
-              >
-                <Copy className='size-3.5' />
-              </Button>
-            </ActionBarPrimitive.Copy>
-          </ActionBarPrimitive.Root>
+          <div className='flex shrink-0 items-center gap-1.5'>
+            <AssistantResponseTimestamp info={responseTimestamp} />
+            <ActionBarPrimitive.Root className='flex items-center gap-1'>
+              <ActionBarPrimitive.Copy asChild>
+                <Button
+                  type='button'
+                  variant='ghost'
+                  size='icon'
+                  className='size-7 text-slate-400 hover:text-slate-900'
+                  aria-label='Sao chép phản hồi'
+                  title='Sao chép phản hồi'
+                >
+                  <Copy className='size-3.5' />
+                </Button>
+              </ActionBarPrimitive.Copy>
+            </ActionBarPrimitive.Root>
+          </div>
         </div>
 
         <CompactionPartIdsContext.Provider value={compactionPartIds}>
