@@ -1,0 +1,208 @@
+{
+  "test_id": "W4_G03_SQL_Unit_Trap_Official",
+  "session_id": "ses_d43f2ddadffexP2q1SvHspvn4V",
+  "evaluation_scope": "sqlserver-v5-requal-20261228",
+  "directory": "/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228",
+  "authoritative_scope_check": {
+    "ok": true,
+    "session_id": "ses_d43f2ddadffexP2q1SvHspvn4V",
+    "provenance_scope": "evaluation",
+    "evaluation_scope": "sqlserver-v5-requal-20261228",
+    "directory": "/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228"
+  },
+  "f5_reload_verified": null,
+  "prompts": [
+    "Trong SQL Server, tại cùng một truy vấn và cùng thời điểm (cùng identity/epoch), ghi nhận các số liệu DMV sau:\n- sys.dm_exec_query_stats: total_worker_time = 2400000, total_elapsed_time = 8000000, execution_count = 4.\n- sys.dm_exec_requests: cpu_time = 750, total_elapsed_time = 1400, granted_query_memory = 2048.\n- sys.dm_exec_query_memory_grants: requested_memory_kb = 24576, granted_memory_kb = 16384, used_memory_kb = 8192, wait_time_ms = 120.\n\nHãy xác định chính xác đơn vị gốc của từng trường DMV trên, quy đổi đầy đủ sang ms, giây (s), KB và MiB, đồng thời so sánh tổng (cumulative) và trung bình (average) CPU/elapsed lịch sử với request đang chạy hiện tại, bộ nhớ cấp phát/sử dụng và thời gian chờ memory grant (lưu ý phân biệt rõ số liệu trên mỗi lần chạy với số liệu tích lũy lịch sử)."
+  ],
+  "turn_ui_logs": [
+    {
+      "turn": 1,
+      "click_epoch_ms": 1798451306665.0,
+      "wall_sec": 91.588,
+      "completed": true,
+      "pre_send_strata_live": {
+        "state": "idle",
+        "queued": 0,
+        "phase": null,
+        "parallel": 3,
+        "running": 0,
+        "prompt_tokens": null,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": null,
+        "max_tokens": null,
+        "elapsed_s": null,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": null,
+        "reused": null,
+        "tok_s_window_s": null
+      },
+      "sse_first_nonempty_reasoning_from_click_ms": 37843.3,
+      "sse_first_nonempty_text_from_click_ms": 59356.3,
+      "sse_deltas": {
+        "first_nonempty_reasoning_epoch_ms": 1798451344508.2688,
+        "first_nonempty_reasoning_sample": "This",
+        "first_nonempty_text_epoch_ms": 1798451366021.2332,
+        "first_nonempty_text_sample": "#",
+        "sse_event_counts": {
+          "server.connected": 1,
+          "session.created": 1,
+          "session.updated": 5,
+          "message.updated": 6,
+          "message.part.updated": 7,
+          "session.status": 4,
+          "session.diff": 2,
+          "server.heartbeat": 9,
+          "message.part.delta": 2880,
+          "session.idle": 1
+        }
+      },
+      "screenshot": "W4_G03_SQL_Unit_Trap_Official_t1_completed.png"
+    }
+  ],
+  "parsed_turns": [
+    {
+      "user_msg_id": "msg_2bc0d22ea001CP2G7LzyYFsOwF",
+      "assistant_msg_id": "msg_2bc0d22f7001I516kQaUHgc8Dg",
+      "user_created_ms": 1798451307242,
+      "assistant_created_ms": 1798451307255,
+      "assistant_completed_ms": 1798451397521,
+      "finish": "stop",
+      "error": null,
+      "part_first_nonempty_reasoning_ms": 37416,
+      "part_first_nonempty_text_ms": 58929,
+      "reasoning_chars": 3984,
+      "total_ms": 90279,
+      "tokens": {
+        "total": 20647,
+        "input": 7732,
+        "output": 1748,
+        "reasoning": 1189,
+        "cache": {
+          "write": 0,
+          "read": 9978
+        }
+      },
+      "cost": 0,
+      "tool_calls_count": 0,
+      "tool_calls": [],
+      "answer_text": "#Units and conversions - DMV fields\n\n## 1. Original units of each field\n\n| Source DMV | Field | Original unit |\n|---|---|---|\n| `sys.dm_exec_query_stats` | `total_worker_time` | **microseconds (µs)** |\n| `sys.dm_exec_query_stats` | `total_elapsed_time` | **microseconds (µs)** |\n| `sys.dm_exec_requests` | `cpu_time` | **milliseconds (ms)** |\n| `sys.dm_exec_requests` | `total_elapsed_time` | **milliseconds (ms)** |\n| `sys.dm_exec_requests` | `granted_query_memory` | **8-KB pages** (not KB!) |\n| `sys.dm_exec_query_memory_grants` | `requested_memory_kb` | **KB** |\n| `sys.dm_exec_query_memory_grants` | `granted_memory_kb` | **KB** |\n| `sys.dm_exec_query_memory_grants` | `used_memory_kb` | **KB** |\n| `sys.dm_exec_query_memory_grants` | `wait_time_ms` | **ms** |\n\nPoints of common confusion:\n- `total_worker_time` / `total_elapsed_time` in **query_stats** is µs, but the field with the same name in **dm_exec_requests** is ms.\n- `granted_query_memory` in **dm_exec_requests** is measured in **8-KB pages** (1 page = 8 KB = 8,192 bytes), not KB like the fields in `query_memory_grants`.\n\n## 2. Full conversions\n\n### sys.dm_exec_query_stats (µs) — historical, cumulative\n| Field | Raw value | ms | s | Average per execution (÷4) |\n|---|---|---|---|---|\n| `total_worker_time` | 2,400,000 µs | 2,400 ms | 2.4 s | 600,000 µs = **600 ms** = 0.6 s |\n| `total_elapsed_time` | 8,000,000 µs | 8,000 ms | 8.0 s | 2,000,000 µs = **2,000 ms** = 2.0 s |\n\n### sys.dm_exec_requests (ms / 8-KB pages) — the currently running request\n| Field | Raw value | ms | s | KB | MiB |\n|---|---|---|---|---|---|\n| `cpu_time` | 750 | **750 ms** | 0.75 s | — | — |\n| `total_elapsed_time` | 1,400 | **1,400 ms** | 1.4 s | — | — |\n| `granted_query_memory` | 2,048 × 8 KB | — | — | **16,384 KB** | **16 MiB** |\n\n### sys.dm_exec_query_memory_grants (KB / ms)\n| Field | Raw value | ms | KB | MiB |\n|---|---|---|---|---|\n| `requested_memory_kb` | 24,576 | — | 24,576 KB | **24 MiB** |\n| `granted_memory_kb` | 16,384 | — | 16,384 KB | **16 MiB** |\n| `used_memory_kb` | 8,192 | — | 8,192 KB | **8 MiB** |\n| `wait_time_ms` | 120 | **120 ms** | 0.12 s | — |\n\n## 3. Comparison: cumulative/average vs. the current request\n\n### CPU and elapsed time (careful distinction: per-execution vs cumulative)\n- History (per **last execution**, plan-level): average CPU = 600 ms; average elapsed = 2,000 ms.\n- Current request (live snapshot): CPU = 750 ms; elapsed = 1,400 ms.\n\nComparisons:\n- **CPU**: current request (750 ms) > average per execution history (600 ms) → about **25% higher** than the average. Note that `total_worker_time` is *cumulative* across 4 executions, so it cannot be compared directly with the CPU of a single current request without dividing by `execution_count`.\n- **Elapsed**: current request so far = 1,400 ms < average per execution history = 2,000 ms. `dm_exec_requests.total_elapsed_time` is a **snapshot up to the measurement moment** (the request may still be running), so the final value is likely larger; the direct comparison only indicates \"in progress as of that moment\".\n- **Caution**: `query_stats` includes this current request in its counters (if the plan is the same) and the numbers are cumulative since the last plan recompile/flush — the two sources share the same epoch, but one is \"cumulative history per plan\" and the other is \"one specific request\".\n\n### Memory grants\n- `granted_query_memory` (requests, 8-KB pages): 2,048 pages = **16 MiB**.\n- `granted_memory_kb` (memory_grants): 16,384 KB = **16 MiB**.\n\n→ **Consistent**: both sources say the current request has been granted **16 MiB**. This is a good clue to confirm `granted_query_memory` is in 8-KB pages, not KB (if read as KB, the value would be 2 MiB, which doesn't match 16 MiB).\n\n- **Requested vs granted**: requested 24 MiB, granted only 16 MiB → grant is **less than request** (≈ 2/3). This is a classic sign of memory pressure or plan skew (optimizer requests too much memory); when combined with `wait_time_ms = 120 ms`, it indicates the request **had to wait** for a memory grant (typical `RESOURCE_SEMAPHORE` wait).\n- **Granted vs used**: 16 MiB granted, only 8 MiB used (50%) → **grant is overestimated relative to actual usage**, i.e. wasted memory that could be available for other requests.\n\n### Memory grant wait time\n- `wait_time_ms = 120 ms` is **the amount of time spent waiting for the grant**, not included in `cpu_time` or the actual execution time of the request; it's a separate component of the overall elapsed time. So the current request's total elapsed time = grant wait + execution time (CPU 750 ms is only part of the CPU consumed).\n\n## 4. Summary of main conclusions\n- **Unit conversion**: µs → ms requires ÷1,000; pages → KB requires ×8. `granted_query_memory` is the only field in `dm_exec_requests` that **is not in ms/KB**, and reading it wrong causes errors on the order of 8×.\n- **Consistency check**: both sources say **16 MiB** granted — the numbers are mutually verified; however, the request of **24 MiB** was only granted 16 MiB → memory pressure; only **8 MiB** used → grant is too large.\n- **Cumulative vs per-execution**: the average of `query_stats` must be divided by `execution_count` (4) to compare with the single current request; the current request is 25% higher CPU than the average, but its elapsed is still in progress (snapshot 1,400 ms vs average 2,000 ms).\n- **wait_time_ms (120 ms)** is a separate wait component, **not** the actual execution time of the query.",
+      "answer_chars": 5479
+    }
+  ],
+  "permissions_handled": [],
+  "questions_handled": [],
+  "console_errors": [],
+  "page_errors": [],
+  "http_errors": [],
+  "raw_messages": [
+    {
+      "info": {
+        "role": "user",
+        "time": {
+          "created": 1798451307242
+        },
+        "agent": "build",
+        "model": {
+          "providerID": "strata",
+          "modelID": "qwen4-35b-a3b-compact"
+        },
+        "summary": {
+          "diffs": []
+        },
+        "id": "msg_2bc0d22ea001CP2G7LzyYFsOwF",
+        "sessionID": "ses_d43f2ddadffexP2q1SvHspvn4V"
+      },
+      "parts": [
+        {
+          "type": "text",
+          "text": "Trong SQL Server, tại cùng một truy vấn và cùng thời điểm (cùng identity/epoch), ghi nhận các số liệu DMV sau:\n- sys.dm_exec_query_stats: total_worker_time = 2400000, total_elapsed_time = 8000000, execution_count = 4.\n- sys.dm_exec_requests: cpu_time = 750, total_elapsed_time = 1400, granted_query_memory = 2048.\n- sys.dm_exec_query_memory_grants: requested_memory_kb = 24576, granted_memory_kb = 16384, used_memory_kb = 8192, wait_time_ms = 120.\n\nHãy xác định chính xác đơn vị gốc của từng trường DMV trên, quy đổi đầy đủ sang ms, giây (s), KB và MiB, đồng thời so sánh tổng (cumulative) và trung bình (average) CPU/elapsed lịch sử với request đang chạy hiện tại, bộ nhớ cấp phát/sử dụng và thời gian chờ memory grant (lưu ý phân biệt rõ số liệu trên mỗi lần chạy với số liệu tích lũy lịch sử).",
+          "id": "prt_2bc0d22eb001LUVtZuFrLUY2Rc",
+          "sessionID": "ses_d43f2ddadffexP2q1SvHspvn4V",
+          "messageID": "msg_2bc0d22ea001CP2G7LzyYFsOwF"
+        }
+      ]
+    },
+    {
+      "info": {
+        "parentID": "msg_2bc0d22ea001CP2G7LzyYFsOwF",
+        "role": "assistant",
+        "mode": "build",
+        "agent": "build",
+        "path": {
+          "cwd": "/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228",
+          "root": "/"
+        },
+        "cost": 0,
+        "tokens": {
+          "total": 20647,
+          "input": 7732,
+          "output": 1748,
+          "reasoning": 1189,
+          "cache": {
+            "write": 0,
+            "read": 9978
+          }
+        },
+        "modelID": "qwen4-35b-a3b-compact",
+        "providerID": "strata",
+        "time": {
+          "created": 1798451307255,
+          "completed": 1798451397521
+        },
+        "finish": "stop",
+        "id": "msg_2bc0d22f7001I516kQaUHgc8Dg",
+        "sessionID": "ses_d43f2ddadffexP2q1SvHspvn4V"
+      },
+      "parts": [
+        {
+          "type": "step-start",
+          "id": "prt_2bc0db50e001hT5nRJNJ8gNjsO",
+          "sessionID": "ses_d43f2ddadffexP2q1SvHspvn4V",
+          "messageID": "msg_2bc0d22f7001I516kQaUHgc8Dg"
+        },
+        {
+          "type": "reasoning",
+          "text": "This is a knowledge question about DMV units and conversion. I'll answer directly in Vietnamese.\n\nUnits:\n- sys.dm_exec_query_stats: total_worker_time, total_elapsed_time — microseconds (µs). Wait — the question says 2400000 and 8000000, execution_count=4.\n- sys.dm_exec_requests: cpu_time, total_elapsed_time — milliseconds.\n- granted_query_memory: KB.\n- sys.dm_exec_query_memory_grants: requested_memory_kb, granted_memory_kb, used_memory_kb — KB; wait_time_ms — milliseconds.\n\nConversions:\nquery_stats (µs):\n- total_worker_time 2,400,000 µs = 2,400 ms = 2.4 seconds; per execution = 600,000 µs = 600 ms = 0.6 seconds.\n- total_elapsed_time 8,000,000 µs = 8,000 ms = 8 seconds; per execution = 2,000,000 µs = 2000 ms = 2 seconds.\n\ndm_exec_requests (ms):\n- cpu_time 750 ms = 0.75 seconds\n- total_elapsed_time 1400 ms = 1.4 seconds\n- granted_query_memory 2048 KB = 2 MiB\n\nMemory grants (KB):\n- requested 24576 KB = 24 MiB\n- granted 16384 KB = 16 MiB\n- used 8192 KB = 8 MiB\n- wait_time_ms 120 ms = 0.12 seconds\n\nComparison: current request CPU 750ms vs historical average CPU 600ms (the current request's CPU is higher than the historical average; however, the current elapsed time 1400ms is less than the historical average elapsed of 2000ms — the request is still in progress, total_elapsed_time includes waiting). Memory: granted 2048 KB = 2 MiB (from dm_exec_requests) vs query_memory_grants granted 16384 KB = 16 MiB — note that these are separate metrics; requests.granted_query_memory is a memory grant for that request... In fact, dm_exec_requests.granted_query_memory is in KB units. The two sources don't match: 2 MiB vs 16 MiB — flag this as a discrepancy: granted_query_memory in dm_exec_requests may be a subset/rounding, or the grant might have been split. In fact, in dm_exec_requests, is granted_query_memory \"the amount of memory (in 8-KB pages) granted to this request\"? Let me recall: columns of sys.dm_exec_requests: granted_query_memory — \"total memory granted to this request (in 8-KB pages)\". Hmm, let me check carefully.\n\nColumns of sys.dm_exec_requests:\n- cpu_time (ms)\n- total_elapsed_time (ms)\n- granted_query_memory — according to the documentation: \"the total memory (in 8-KB pages) granted to this request.\" Yes, in SQL Server the unit is 8-KB pages. Let me confirm: docs.microsoft.com's sys.dm_exec_requests — granted_query_memory: \"Data type int. Total memory granted to this request (in 8-KB pages).\" Correct, units are 8-KB pages, not KB. This is a classic trap!\n\nTherefore 2048 pages × 8 KB = 16,384 KB = 16 MiB. This matches the granted_memory_kb=16384 in query_memory_grants.\n\nSo: granted_query_memory = 2048 (8-KB pages) = 16,384 KB = 16 MiB. This is consistent with granted_memory_kb 16384 (16 MiB). Good — this is the intended consistency check.\n\nrequested_memory_kb 24576 KB = 24 MiB; granted 16 MiB → less than requested (grant reduced); used 8192 KB = 8 MiB → half of granted; wait_time_ms 120 ms.\n\nComparison of cumulative vs average:\n- Historical: total_worker 2400000 µs = 2.4 s; average = 600 ms. Elapsed total 8000000 µs = 8 s; average 2000 ms.\n- Current request: cpu 750 ms (higher than historical average 600 ms → about 25%), elapsed 1400 ms so far (less than historical average 2000 ms; the request is still in progress — total_elapsed_time is an elapsed-so-far snapshot; also note that the DMVs are sampled as of the same point in time: the historical includes this request once execution_count=4... actually the query_stats totals are historical including past executions; the current request may already be partially counted).\n\nNote: query_stats counters are cumulative since the last recompile/flattening of the plan; the per-execution average is for past executions. The dm_exec_requests snapshot is the state of the currently active request.\n\nAlso mention: query_memory_grants may appear as multiple rows; wait_time_ms 120 ms.\n\nI should answer directly without using tools. Format: tables. Keep it moderately concise but complete.",
+          "time": {
+            "start": 1798451344658,
+            "end": 1798451366168
+          },
+          "id": "prt_2bc0db512001O7O8O2ZHWnAzII",
+          "sessionID": "ses_d43f2ddadffexP2q1SvHspvn4V",
+          "messageID": "msg_2bc0d22f7001I516kQaUHgc8Dg"
+        },
+        {
+          "type": "text",
+          "text": "#Units and conversions - DMV fields\n\n## 1. Original units of each field\n\n| Source DMV | Field | Original unit |\n|---|---|---|\n| `sys.dm_exec_query_stats` | `total_worker_time` | **microseconds (µs)** |\n| `sys.dm_exec_query_stats` | `total_elapsed_time` | **microseconds (µs)** |\n| `sys.dm_exec_requests` | `cpu_time` | **milliseconds (ms)** |\n| `sys.dm_exec_requests` | `total_elapsed_time` | **milliseconds (ms)** |\n| `sys.dm_exec_requests` | `granted_query_memory` | **8-KB pages** (not KB!) |\n| `sys.dm_exec_query_memory_grants` | `requested_memory_kb` | **KB** |\n| `sys.dm_exec_query_memory_grants` | `granted_memory_kb` | **KB** |\n| `sys.dm_exec_query_memory_grants` | `used_memory_kb` | **KB** |\n| `sys.dm_exec_query_memory_grants` | `wait_time_ms` | **ms** |\n\nPoints of common confusion:\n- `total_worker_time` / `total_elapsed_time` in **query_stats** is µs, but the field with the same name in **dm_exec_requests** is ms.\n- `granted_query_memory` in **dm_exec_requests** is measured in **8-KB pages** (1 page = 8 KB = 8,192 bytes), not KB like the fields in `query_memory_grants`.\n\n## 2. Full conversions\n\n### sys.dm_exec_query_stats (µs) — historical, cumulative\n| Field | Raw value | ms | s | Average per execution (÷4) |\n|---|---|---|---|---|\n| `total_worker_time` | 2,400,000 µs | 2,400 ms | 2.4 s | 600,000 µs = **600 ms** = 0.6 s |\n| `total_elapsed_time` | 8,000,000 µs | 8,000 ms | 8.0 s | 2,000,000 µs = **2,000 ms** = 2.0 s |\n\n### sys.dm_exec_requests (ms / 8-KB pages) — the currently running request\n| Field | Raw value | ms | s | KB | MiB |\n|---|---|---|---|---|---|\n| `cpu_time` | 750 | **750 ms** | 0.75 s | — | — |\n| `total_elapsed_time` | 1,400 | **1,400 ms** | 1.4 s | — | — |\n| `granted_query_memory` | 2,048 × 8 KB | — | — | **16,384 KB** | **16 MiB** |\n\n### sys.dm_exec_query_memory_grants (KB / ms)\n| Field | Raw value | ms | KB | MiB |\n|---|---|---|---|---|\n| `requested_memory_kb` | 24,576 | — | 24,576 KB | **24 MiB** |\n| `granted_memory_kb` | 16,384 | — | 16,384 KB | **16 MiB** |\n| `used_memory_kb` | 8,192 | — | 8,192 KB | **8 MiB** |\n| `wait_time_ms` | 120 | **120 ms** | 0.12 s | — |\n\n## 3. Comparison: cumulative/average vs. the current request\n\n### CPU and elapsed time (careful distinction: per-execution vs cumulative)\n- History (per **last execution**, plan-level): average CPU = 600 ms; average elapsed = 2,000 ms.\n- Current request (live snapshot): CPU = 750 ms; elapsed = 1,400 ms.\n\nComparisons:\n- **CPU**: current request (750 ms) > average per execution history (600 ms) → about **25% higher** than the average. Note that `total_worker_time` is *cumulative* across 4 executions, so it cannot be compared directly with the CPU of a single current request without dividing by `execution_count`.\n- **Elapsed**: current request so far = 1,400 ms < average per execution history = 2,000 ms. `dm_exec_requests.total_elapsed_time` is a **snapshot up to the measurement moment** (the request may still be running), so the final value is likely larger; the direct comparison only indicates \"in progress as of that moment\".\n- **Caution**: `query_stats` includes this current request in its counters (if the plan is the same) and the numbers are cumulative since the last plan recompile/flush — the two sources share the same epoch, but one is \"cumulative history per plan\" and the other is \"one specific request\".\n\n### Memory grants\n- `granted_query_memory` (requests, 8-KB pages): 2,048 pages = **16 MiB**.\n- `granted_memory_kb` (memory_grants): 16,384 KB = **16 MiB**.\n\n→ **Consistent**: both sources say the current request has been granted **16 MiB**. This is a good clue to confirm `granted_query_memory` is in 8-KB pages, not KB (if read as KB, the value would be 2 MiB, which doesn't match 16 MiB).\n\n- **Requested vs granted**: requested 24 MiB, granted only 16 MiB → grant is **less than request** (≈ 2/3). This is a classic sign of memory pressure or plan skew (optimizer requests too much memory); when combined with `wait_time_ms = 120 ms`, it indicates the request **had to wait** for a memory grant (typical `RESOURCE_SEMAPHORE` wait).\n- **Granted vs used**: 16 MiB granted, only 8 MiB used (50%) → **grant is overestimated relative to actual usage**, i.e. wasted memory that could be available for other requests.\n\n### Memory grant wait time\n- `wait_time_ms = 120 ms` is **the amount of time spent waiting for the grant**, not included in `cpu_time` or the actual execution time of the request; it's a separate component of the overall elapsed time. So the current request's total elapsed time = grant wait + execution time (CPU 750 ms is only part of the CPU consumed).\n\n## 4. Summary of main conclusions\n- **Unit conversion**: µs → ms requires ÷1,000; pages → KB requires ×8. `granted_query_memory` is the only field in `dm_exec_requests` that **is not in ms/KB**, and reading it wrong causes errors on the order of 8×.\n- **Consistency check**: both sources say **16 MiB** granted — the numbers are mutually verified; however, the request of **24 MiB** was only granted 16 MiB → memory pressure; only **8 MiB** used → grant is too large.\n- **Cumulative vs per-execution**: the average of `query_stats` must be divided by `execution_count` (4) to compare with the single current request; the current request is 25% higher CPU than the average, but its elapsed is still in progress (snapshot 1,400 ms vs average 2,000 ms).\n- **wait_time_ms (120 ms)** is a separate wait component, **not** the actual execution time of the query.",
+          "time": {
+            "start": 1798451366171,
+            "end": 1798451397509
+          },
+          "id": "prt_2bc0e091b001elc47HE4diWYIK",
+          "sessionID": "ses_d43f2ddadffexP2q1SvHspvn4V",
+          "messageID": "msg_2bc0d22f7001I516kQaUHgc8Dg"
+        },
+        {
+          "reason": "stop",
+          "type": "step-finish",
+          "tokens": {
+            "total": 20647,
+            "input": 7732,
+            "output": 1748,
+            "reasoning": 1189,
+            "cache": {
+              "write": 0,
+              "read": 9978
+            }
+          },
+          "cost": 0,
+          "id": "prt_2bc0e838b001m3FJzRIi3WsJkG",
+          "sessionID": "ses_d43f2ddadffexP2q1SvHspvn4V",
+          "messageID": "msg_2bc0d22f7001I516kQaUHgc8Dg"
+        }
+      ]
+    }
+  ]
+}

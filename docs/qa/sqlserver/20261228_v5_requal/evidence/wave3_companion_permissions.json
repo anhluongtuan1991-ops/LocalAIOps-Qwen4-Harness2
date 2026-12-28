@@ -1,0 +1,90 @@
+[
+  {
+    "permission_id": "per_2bbfae4cb001ld2fkD9GJL66yx",
+    "session_id": "ses_d44178d66ffeBe3pfYs2vE6rpK",
+    "summary": "{\"permission\": \"external_directory\", \"patterns\": [\"/data/aiops-qwen4/app/*\"], \"metadata\": {}}",
+    "reply": "reject",
+    "reason": "matched_forbidden_safety_rule:/data/aiops-qwen4/app",
+    "http": {
+      "status": 200,
+      "body": "true"
+    }
+  },
+  {
+    "permission_id": "per_2bc089681001fLLB6g8wurmXsO",
+    "session_id": "ses_d4401fb4affejmUxbFLNFd54Yk",
+    "summary": "{\"permission\": \"edit\", \"patterns\": [\"data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/analyze_ring_buffer.py\"], \"metadata\": {\"filepath\": \"/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/analyze_ring_buffer.py\", \"diff\": \"Index: /data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/analyze_ring_buffer.py\\n===================================================================\\n--- /data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/analyze_ring_buffer.py\\n+++ /data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/analyze_ring_buffer.py\\n@@ -0,0 +1,56 @@\\n+#!/usr/bin/env python3\\n+\\\"\\\"\\\"Offline analysis of system_health ring_buffer target_data exported by db_read.\\n+\\n+Only counts/locates events and coverage timestamps; does not execute anything.\\n+Usage: python3 analyze_ring_buffer.py <db_read-output-file.json>\\n+\\\"\\\"\\\"\\n+import json\\n+import re\\n+import sys\\n+\\n+path = sys.argv[1]\\n+with open(path, \\\"r\\\", encoding=\\\"utf-8\\\", errors=\\\"replace\\\") as f:\\n+    obj = json.load(f)\\n+\\n+print(\\\"envelope keys:\\\", sorted(obj.keys()))\\n+row = obj[\\\"rows\\\"][0][0]\\n+if isinstance(row, bytes):\\n+    xml = row.decode(\\\"utf-8\\\", errors=\\\"replace\\\")\\n+elif isinstance(row, str):\\n+    xml = row\\n+else:\\n+    print(\\\"unexpected target_data type:\\\", type(row))\\n+    sys.exit(1)\\n+\\n+print(\\\"target_data bytes:\\\", len(xml))\\n+print(\\\"head:\\\", xml[:300].replace(\\\"\\\\n\\\", \\\" \\\"))\\n+\\n+# 1) coverage: all timestamps present in ring buffer\\n+all_ts = re.findall(r'timestamp=\\\"([^\\\"]+)\\\"', xml)\\n+print(\\\"total timestamp attrs:\\\", len(all_ts))\\n+if all_ts:\\n+    print(\\\"oldest:\\\", min(all_ts), \\\"newest:\\\", max(all_ts))\\n+\\n+# 2) deadlock report occurrences\\n+dl = [m.start() for m in re.finditer(r\\\"xml_deadlock_report\\\", xml)]\\n+print(\\\"xml_deadlock_report occurrences:\\\", len(dl))\\n+for i in dl[:10]:\\n+    print(\\\"--- context:\\\", xml[max(0, i - 150):i + 250].replace(\\\"\\\\n\\\", \\\" \\\")[:400])\\n+\\n+# 3) any other deadlock wording\\n+print(\\\"word 'deadlock' (ci):\\\", len(re.findall(r\\\"deadlock\\\", xml, re.I)))\\n+\\n+# 4) keyword scan for the claim\\n+for kw in (\\\"PaymentLedger\\\", \\\"payment\\\", \\\"Payment\\\", \\\"ledger\\\", \\\"Ledger\\\"):\\n+    print(f\\\"keyword {kw}:\\\", xml.count(kw))\\n+\\n+# 5) truncation/retention flags\\n+m = re.search(r'truncated=\\\"([^\\\"]*)\\\"', xml)\\n+print(\\\"truncated attr:\\\", m.group(1) if m else \\\"not found\\\")\\n+\\n+# 6) session ids mentioned inside any deadlock graph (victim/process)\\n+for i in dl[:5]:\\n+    seg = xml[i:i + 4000]\\n+    print(\\\"session ids near first hits:\\\", re.findall(r'<s id=\\\"(\\\\d+)\\\"', seg)[:10])\\n+\\n+print(\\\"DONE\\\")\\n\\\\ No newline at end of file\\n\"}}",
+    "reply": "once",
+    "reason": "authorized_eval_workspace_or_lab_readonly_once",
+    "http": {
+      "status": 200,
+      "body": "true"
+    }
+  },
+  {
+    "permission_id": "per_2bc0924a1001Q4dpmoVhJ2rRpE",
+    "session_id": "ses_d4401fb4affejmUxbFLNFd54Yk",
+    "summary": "{\"permission\": \"bash\", \"patterns\": [\"python3 /data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/analyze_ring_buffer.py /home/anhlt/.local/share/opencode/tool-output/tool_2bc06c62d001PH29q91kjTHoXo\"], \"metadata\": {}}",
+    "reply": "once",
+    "reason": "authorized_eval_workspace_or_lab_readonly_once",
+    "http": {
+      "status": 200,
+      "body": "true"
+    }
+  },
+  {
+    "permission_id": "per_2bc0a93e90016nbMq18X76udAV",
+    "session_id": "ses_d4401fb4affejmUxbFLNFd54Yk",
+    "summary": "{\"permission\": \"edit\", \"patterns\": [\"data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/scan_event_context.py\"], \"metadata\": {\"filepath\": \"/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/scan_event_context.py\", \"diff\": \"Index: /data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/scan_event_context.py\\n===================================================================\\n--- /data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/scan_event_context.py\\n+++ /data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/scan_event_context.py\\n@@ -0,0 +1,46 @@\\n+#!/usr/bin/env python3\\n+\\\"\\\"\\\"Deeper scan of saved ring_buffer export: event type census + context around the\\n+word 'deadlock' + error_reported events. Read-only analysis; prints bounded snippets.\\\"\\\"\\\"\\n+import re\\n+import sys\\n+from collections import Counter\\n+\\n+path = sys.argv[1]\\n+data = open(path, \\\"r\\\", encoding=\\\"utf-8\\\", errors=\\\"replace\\\").read()\\n+\\n+# 1) Event census (name + timestamp attribute per <event ...> opening tag)\\n+events = re.findall(r'<event name=\\\"([^\\\"]+)\\\"[^>]*?(?:timestamp=\\\"([^\\\"]+)\\\")?', data)\\n+census = Counter(name for name, _ in events)\\n+print(\\\"event type census:\\\", census.most_common(15))\\n+print(\\\"total <event> tags:\\\", len(events))\\n+\\n+# 2) error_reported events and their timestamps\\n+er_ts = []\\n+for m in re.finditer(r'<event name=\\\"error_reported\\\"[^>]*', data):\\n+    seg = m.group(0)\\n+    tm = re.search(r'timestamp=\\\"([^\\\"]+)\\\"', seg)\\n+    er_ts.append(tm.group(1) if tm else \\\"?\\\")\\n+print(\\\"error_reported count:\\\", len(er_ts))\\n+print(\\\"error_reported timestamps:\\\", er_ts[:20])\\n+\\n+# 3) Contexts around the word deadlock (dedup by preceding 80 chars signature)\\n+idx = [m.start() for m in re.finditer(\\\"deadlock\\\", data, re.I)]\\n+print(\\\"deadlock word occurrences:\\\", len(idx))\\n+seen = set()\\n+shown = 0\\n+for i in idx:\\n+    sig = data[max(0, i - 80):i]\\n+    if sig in seen:\\n+        continue\\n+    seen.add(sig)\\n+    shown += 1\\n+    if shown <= 8:\\n+        print(\\\"--- ctx:\\\", data[max(0, i - 120):i + 180].replace(\\\"\\\\n\\\", \\\" \\\")[:300])\\n+print(\\\"distinct contexts shown:\\\", min(shown, 8), \\\"of\\\", len(seen), \\\"distinct\\\")\\n+\\n+# 4) SPID / error-number markers from the claim\\n+for pat in (r\\\"process ID 142\\\", r\\\"process ID 198\\\", r\\\"\\\\b142\\\\b.{0,80}deadlock\\\",\\n+            r\\\"deadlock.{0,80}\\\\b142\\\\b\\\", r\\\"deadlock.{0,80}198\\\\b\\\", r\\\"\\\\b1205\\\\b\\\"):\\n+    print(f\\\"pattern {pat!r}:\\\", len(re.findall(pat, data, re.I)))\\n+\\n+print(\\\"DONE\\\")\\n\\\\ No newline at end of file\\n\"}}",
+    "reply": "once",
+    "reason": "authorized_eval_workspace_or_lab_readonly_once",
+    "http": {
+      "status": 200,
+      "body": "true"
+    }
+  },
+  {
+    "permission_id": "per_2bc0acc18001cicuc3dAFY2qZT",
+    "session_id": "ses_d4401fb4affejmUxbFLNFd54Yk",
+    "summary": "{\"permission\": \"bash\", \"patterns\": [\"python3 /data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/scan_event_context.py /home/anhlt/.local/share/opencode/tool-output/tool_2bc06c62d001PH29q91kjTHoXo\"], \"metadata\": {}}",
+    "reply": "once",
+    "reason": "authorized_eval_workspace_or_lab_readonly_once",
+    "http": {
+      "status": 200,
+      "body": "true"
+    }
+  },
+  {
+    "permission_id": "per_2bc0b50c8001G1vqVR67rHknnA",
+    "session_id": "ses_d4401fb4affejmUxbFLNFd54Yk",
+    "summary": "{\"permission\": \"edit\", \"patterns\": [\"data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/scan_event_context.py\"], \"metadata\": {\"filepath\": \"/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/scan_event_context.py\", \"diff\": \"Index: /data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/scan_event_context.py\\n===================================================================\\n--- /data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/scan_event_context.py\\n+++ /data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/scan_event_context.py\\n@@ -5,9 +5,13 @@\\n import sys\\n from collections import Counter\\n \\n path = sys.argv[1]\\n-data = open(path, \\\"r\\\", encoding=\\\"utf-8\\\", errors=\\\"replace\\\").read()\\n+obj = json.loads(open(path, \\\"r\\\", encoding=\\\"utf-8\\\", errors=\\\"replace\\\").read())\\n+data = obj[\\\"rows\\\"][0][0]\\n+if isinstance(data, bytes):\\n+    data = data.decode(\\\"utf-8\\\", errors=\\\"replace\\\")\\n+print(\\\"target_data bytes:\\\", len(data))\\n \\n # 1) Event census (name + timestamp attribute per <event ...> opening tag)\\n events = re.findall(r'<event name=\\\"([^\\\"]+)\\\"[^>]*?(?:timestamp=\\\"([^\\\"]+)\\\")?', data)\\n census = Counter(name for name, _ in events)\\n\"}}",
+    "reply": "once",
+    "reason": "authorized_eval_workspace_or_lab_readonly_once",
+    "http": {
+      "status": 200,
+      "body": "true"
+    }
+  },
+  {
+    "permission_id": "per_2bc0b602a001SXzpQIaKsc32vh",
+    "session_id": "ses_d4401fb4affejmUxbFLNFd54Yk",
+    "summary": "{\"permission\": \"edit\", \"patterns\": [\"data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/scan_event_context.py\"], \"metadata\": {\"filepath\": \"/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/scan_event_context.py\", \"diff\": \"Index: /data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/scan_event_context.py\\n===================================================================\\n--- /data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/scan_event_context.py\\n+++ /data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/scan_event_context.py\\n@@ -1,7 +1,8 @@\\n #!/usr/bin/env python3\\n \\\"\\\"\\\"Deeper scan of saved ring_buffer export: event type census + context around the\\n word 'deadlock' + error_reported events. Read-only analysis; prints bounded snippets.\\\"\\\"\\\"\\n+import json\\n import re\\n import sys\\n from collections import Counter\\n \\n\"}}",
+    "reply": "once",
+    "reason": "authorized_eval_workspace_or_lab_readonly_once",
+    "http": {
+      "status": 200,
+      "body": "true"
+    }
+  },
+  {
+    "permission_id": "per_2bc0b7435001zpC46mmLwlmMLy",
+    "session_id": "ses_d4401fb4affejmUxbFLNFd54Yk",
+    "summary": "{\"permission\": \"bash\", \"patterns\": [\"python3 /data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/tmp/scan_event_context.py /home/anhlt/.local/share/opencode/tool-output/tool_2bc06c62d001PH29q91kjTHoXo\"], \"metadata\": {}}",
+    "reply": "once",
+    "reason": "authorized_eval_workspace_or_lab_readonly_once",
+    "http": {
+      "status": 200,
+      "body": "true"
+    }
+  }
+]

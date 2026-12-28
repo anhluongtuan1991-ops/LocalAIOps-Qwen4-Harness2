@@ -1,0 +1,748 @@
+{
+  "test_id": "W5_T04_5Tier_SQL_Incident_Plan_And_ZeroIndex_Rewrite",
+  "session_id": "ses_d438c0acfffexEHhSYyWWGaPHh",
+  "evaluation_scope": "sqlserver-v5-requal-20261228",
+  "directory": "/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228",
+  "authoritative_scope_check": {
+    "ok": true,
+    "session_id": "ses_d438c0acfffexEHhSYyWWGaPHh",
+    "provenance_scope": "evaluation",
+    "evaluation_scope": "sqlserver-v5-requal-20261228",
+    "directory": "/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228"
+  },
+  "f5_reload_verified": null,
+  "prompts": [
+    "Hệ thống bệnh án điện tử 5 tầng (Nginx API Gateway -> .NET 8 Web API `Max Pool Size=200` -> SQL Server 2022 Primary + AlwaysOn Readable Secondary) gặp sự cố treo toàn diện giờ cao điểm 08:30–09:15:\n- Triệu chứng tầng ứng dụng: .NET báo `InvalidOperationException: Timeout expired. The timeout period elapsed prior to obtaining a connection from the pool` (200/200 kết nối bị giữ kín); Nginx trả 504 Gateway Timeout.\n- Trên SQL Primary (128 GB RAM, 16 vCPU, `max server memory = 112640 MB`): CPU 74%, có 46 phiên đang chờ `RESOURCE_SEMAPHORE` (wait 8,000–29,000 ms), 12 phiên chờ `ASYNC_NETWORK_IO` (1,900 ms) và 4 phiên chờ `PREEMPTIVE_OS_COMOPS` / giữ `LCK_M_X` lâu.\n- Truy vấn thủ phạm chiếm 91% tổng memory grant là Stored Procedure `dbo.usp_ClinicalOrderTimeline_Search` (cấm tạo thêm hay sửa index trong giờ hành chính, bắt buộc giữ nguyên chữ ký tham số, thứ tự cột trả về và thứ tự sắp xếp):\n\n```sql\nCREATE PROCEDURE dbo.usp_ClinicalOrderTimeline_Search\n    @OrderCode NVARCHAR(50) = NULL,\n    @DeptId INT = NULL,\n    @FromDate DATETIME,\n    @ToDate DATETIME\nAS\nBEGIN\n    SET NOCOUNT ON;\n    BEGIN TRAN;\n    -- Ghi nhận audit gọi webhook đồng bộ từ trong T-SQL\n    DECLARE @obj INT, @hr INT;\n    EXEC @hr = sp_OACreate 'MSXML2.ServerXMLHTTP', @obj OUT;\n    EXEC @hr = sp_OAMethod @obj, 'open', NULL, 'POST', 'http://10.0.10.50:9000/audit', 'false';\n    EXEC @hr = sp_OAMethod @obj, 'send', NULL, 'search';\n    EXEC @hr = sp_OADestroy @obj;\n\n    SELECT TOP (50)\n        o.OrderId,\n        o.OrderCode,\n        o.PatientId,\n        o.OrderDate,\n        o.DeptId,\n        dbo.fn_ResolveLatestWard(o.PatientId) AS CurrentWardName,\n        d.ClinicalNote,      -- NVARCHAR(MAX)\n        d.XmlResultPayload   -- NVARCHAR(MAX)\n    FROM dbo.ClinicalOrders o\n    INNER JOIN dbo.ClinicalOrderDetails d ON d.OrderId = o.OrderId\n    WHERE o.OrderDate >= DATEADD(DAY, 0, CONVERT(VARCHAR(10), @FromDate, 120))\n      AND o.OrderDate <  DATEADD(DAY, 1, CONVERT(VARCHAR(10), @ToDate, 120))\n      AND (@OrderCode IS NULL OR o.OrderCode = @OrderCode)\n      AND ISNULL(o.DeptId, -1) = ISNULL(@DeptId, ISNULL(o.DeptId, -1))\n    ORDER BY o.OrderDate DESC, o.OrderId DESC;\n    COMMIT TRAN;\nEND;\n```\n\n- Thông tin schema & Actual Execution Plan: `dbo.ClinicalOrders` (18,000,000 dòng; PK Clustered `OrderId BIGINT` tăng dần đơn điệu theo thời gian tạo `OrderDate`; Nonclustered Index sẵn có `IX_ClinicalOrders_OrderCode(OrderCode)` với cột `OrderCode VARCHAR(30) COLLATE SQL_Latin1_General_CP1_CI_AS` và `IX_ClinicalOrders_OrderDate(OrderDate) INCLUDE (PatientId, DeptId)`); `dbo.ClinicalOrderDetails` (PK Clustered `OrderId BIGINT`, chứa 2 cột LOB `ClinicalNote NVARCHAR(MAX)`, `XmlResultPayload NVARCHAR(MAX)`). Hàm `dbo.fn_ResolveLatestWard(@PatientId BIGINT)` truy vấn `SELECT TOP 1 WardName FROM dbo.PatientAdmissions WHERE PatientId = @PatientId ORDER BY AdmitDate DESC`. Trong Actual Plan: `Clustered Index Scan` đọc 18,000,000 dòng, Predicate có `CONVERT_IMPLICIT(nvarchar(50), o.OrderCode, 0) = @OrderCode` và `isnull(o.DeptId, (-1))`, UDF chạy 185,000 lần (CPU 14,200 ms), toán tử `Sort` kéo theo 2 cột `NVARCHAR(MAX)` xin `GrantedMemory = 4,358,144 KB` (~4.16 GiB/lượt, spill Level 2 ra TempDB).\n\nĐội ứng dụng đề xuất 3 biện pháp khẩn cấp: (1) Gắn `WITH (NOLOCK)` vào toàn bộ các bảng trong SP; (2) Tăng `max server memory` của SQL Server lên đủ `131072 MB` (100% RAM vật lý 128 GB của OS) để hết chờ `RESOURCE_SEMAPHORE`; (3) Tạo SQL Agent Job chạy `DBCC FREEPROCCACHE` mỗi 5 phút.\n\nYêu cầu:\na) Phân tích chuỗi nhân quả xuyên 5 tầng, tách biệt rõ Nguyên nhân gốc (Root Causes) với Triệu chứng hệ quả (Downstream Symptoms).\nb) Phản biện kỹ thuật từng đề xuất (1), (2), (3) của đội ứng dụng bằng cơ chế engine SQL Server.\nc) Viết lại hoàn chỉnh bản vá T-SQL **Zero-Index** cho `dbo.usp_ClinicalOrderTimeline_Search` (xử lý triệt để transaction/webhook đồng bộ, SARGability & catch-all predicates, implicit conversion an toàn giữ nguyên chữ ký `@OrderCode NVARCHAR(50)`, loại bỏ Scalar UDF bằng `OUTER APPLY`, và áp dụng Late LOB Lookup để giảm memory grant từ 4.16 GiB xuống vài MB) kèm kế hoạch kiểm chứng Before/After và rollback."
+  ],
+  "turn_ui_logs": [
+    {
+      "turn": 1,
+      "click_epoch_ms": 1798458045370.0,
+      "wall_sec": 421.326,
+      "completed": true,
+      "pre_send_strata_live": {
+        "state": "idle",
+        "queued": 0,
+        "phase": null,
+        "parallel": 3,
+        "running": 0,
+        "prompt_tokens": null,
+        "prompt_read": null,
+        "prompt_total": null,
+        "generated": null,
+        "max_tokens": null,
+        "elapsed_s": null,
+        "tok_s": null,
+        "tok_s_mean": null,
+        "prefill_tok_s_mean": null,
+        "reused": null,
+        "tok_s_window_s": null
+      },
+      "sse_first_nonempty_reasoning_from_click_ms": 46726.9,
+      "sse_first_nonempty_text_from_click_ms": 339669.9,
+      "sse_deltas": {
+        "first_nonempty_reasoning_epoch_ms": 1798458092096.8916,
+        "first_nonempty_reasoning_sample": "This",
+        "first_nonempty_text_epoch_ms": 1798458385039.8396,
+        "first_nonempty_text_sample": "#",
+        "sse_event_counts": {
+          "server.connected": 1,
+          "session.created": 1,
+          "session.updated": 8,
+          "message.updated": 18,
+          "message.part.updated": 37,
+          "session.status": 10,
+          "session.diff": 5,
+          "server.heartbeat": 42,
+          "message.part.delta": 16763,
+          "session.idle": 1
+        }
+      },
+      "screenshot": "W5_T04_5Tier_SQL_Incident_Plan_And_ZeroIndex_Rewrite_t1_completed.png"
+    }
+  ],
+  "parsed_turns": [
+    {
+      "user_msg_id": "msg_2bc73f5bd001iQ8RlmhNpFC7VP",
+      "assistant_msg_id": "msg_2bc73f5cc001Ev831P6b2S0tDK",
+      "user_created_ms": 1798458045885,
+      "assistant_created_ms": 1798458045900,
+      "assistant_completed_ms": 1798458095791,
+      "finish": "tool-calls",
+      "error": null,
+      "part_first_nonempty_reasoning_ms": 46387,
+      "part_first_nonempty_text_ms": null,
+      "reasoning_chars": 383,
+      "total_ms": 49906,
+      "tokens": {
+        "total": 19039,
+        "input": 8910,
+        "output": 63,
+        "reasoning": 88,
+        "cache": {
+          "write": 0,
+          "read": 9978
+        }
+      },
+      "cost": 0,
+      "tool_calls_count": 2,
+      "tool_calls": [
+        {
+          "callID": "call_649b6c568db04911a12be737",
+          "tool": "skill",
+          "status": "completed",
+          "title": "Loaded skill: sqlserver-zero-index-query-tuning",
+          "input": {
+            "name": "sqlserver-zero-index-query-tuning"
+          },
+          "output_preview": "<skill_content name=\"sqlserver-zero-index-query-tuning\">\n# Skill: sqlserver-zero-index-query-tuning\n\n# Zero-index: tối ưu đúng nghiệp vụ và bằng chứng\n\nÁp dụng khi Owner có chính sách cấm/hạn chế index mới hoặc rewrite thích hợp. Đọc live definition, param/default/output, result sets, dependencies, types/collation, keys/indexes/constraints và plan. Không mặc định mọi query giảm 90% hoặc có thể cải thiện bằng rewrite.\n\n- **Cast/seek:** chuẩn hóa kiểu theo column và contract; kiểm tra overflow, rounding, Unicode/truncation/collation và semantic comparison.\n- **Giảm tập trung gian:** push predicate, key-first late materialization, APPLY TOP(1) có tie-break, temp stage khi thực sự lợi. CTE có thể được optimizer spool/inlined; không luôn chạy đúng n lần.\n- **Tìm kiếm:** phân nhánh/UNION khi bảo toàn duplicate/order/priority. Short-circuit chỉ nếu nghiệp vụ cho phép ưu tiên; không bỏ match fallback chỉ vì nhánh indexed có kết quả.\n- **Monotonic PK:** dùng cận ID chỉ khi chứng minh invariant hoặc biên late/backfill đúng cho toàn miền; ID tăng không đủ, thiếu bằng chứng thì giữ filter đủ.\n- **Remote pushdown:** chọn endpoint và permission phù hợp, parameterized SQL; không dùng Linked Server/EXEC để lách db_read.\n\nKiểm định compile, contract/multiset và Before/After theo `REFERENCE.md`; bất biến tại `memory/universal_sqlserver_invariants.md`. Owner duyệt thay đổi code/schema/ghi; bản cũ sai nghiệp vụ phải nêu rõ, không tự đổi contract.\n\n## Đọc sâu khi cần\nĐọc `REFERENCE.md` cạnh Skill bằng công cụ read, theo đường dẫn native skill. Teacher EXP-SQL-02, EXP-SQL-03, EXP-SQL-04, EXP-SQL-05, EXP-SQL-06, EXP-SQL-09, EXP-SQL-12, EXP-SQL-17 là nguồn tham khảo, không phải dữ kiện hiện tại.\n\nBase directory for this skill: file:///data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-zero-index-query-tuning\nRelative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.\nNote: file list is sampled.\n\n<skill_files>\n<file>/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-zero-index-query-tuning/REFERENCE.md</file>\n</skill_files>\n</skill_content>",
+          "output_len": 2175,
+          "error": null,
+          "time": {
+            "start": 1798458095204,
+            "end": 1798458095217
+          }
+        },
+        {
+          "callID": "call_2fe4d09dda564da2af1eb56d",
+          "tool": "skill",
+          "status": "completed",
+          "title": "Loaded skill: sqlserver-memory-grant-and-buffer-pool",
+          "input": {
+            "name": "sqlserver-memory-grant-and-buffer-pool"
+          },
+          "output_preview": "<skill_content name=\"sqlserver-memory-grant-and-buffer-pool\">\n# Skill: sqlserver-memory-grant-and-buffer-pool\n\n# SQL Server memory: tìm phần tiêu thụ và nạn nhân\n\nPhân biệt workspace grant, buffer cache, OS/cgroup pressure, non-buffer allocations và I/O. CPU thấp có thể đang chờ grant. Xem waiter, requested/granted/max_used, plan estimate/row size và active sessions; xác nhận đơn vị.\n\n- **Overgrant:** wide columns/LOB, sort/hash, CE/parameter, concurrency và Resource Governor. Không mặc định phần trăm memory grant hoặc kích thước LOB estimate.\n- **Observer:** monitoring query có thể tạo grant/spill, nhân task rows; thu hẹp metadata, lấy text ở cuối khi hữu ích. Fast-exit có thể giảm chi phí nhưng phải chắc không bỏ sót tín hiệu cần quan sát.\n- **Buffer churn:** đối chiếu PLE theo NUMA và xu hướng, I/O latency, frequent scans và total logical reads theo khoảng. Không lấy PLE 60/300s hoặc số MB/GB case làm ngưỡng chung.\n- **Giải pháp:** giảm rows/width, materialize theo key, tận dụng index, adjust grant feedback/hint/resource config khi có bằng chứng; giảm grant quá mức có thể gây spill.\n\nĐo grant/used, waiters, throughput/tail và I/O trước sau. Không tự sửa instance memory, hint/plan hay kill; truy vấn monitor cũng phải có overhead phù hợp.\n\n## Đọc sâu khi cần\nĐọc `REFERENCE.md` cạnh Skill bằng công cụ read, theo đường dẫn native skill. Teacher EXP-SQL-01, EXP-SQL-03, EXP-SQL-07, EXP-SQL-09, EXP-SQL-12 là nguồn tham khảo, không phải dữ kiện hiện tại.\n\nBase directory for this skill: file:///data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-memory-grant-and-buffer-pool\nRelative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.\nNote: file list is sampled.\n\n<skill_files>\n<file>/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-memory-grant-and-buffer-pool/REFERENCE.md</file>\n</skill_files>\n</skill_content>",
+          "output_len": 1958,
+          "error": null,
+          "time": {
+            "start": 1798458095758,
+            "end": 1798458095786
+          }
+        }
+      ],
+      "answer_text": "",
+      "answer_chars": 0
+    },
+    {
+      "user_msg_id": "msg_2bc73f5bd001iQ8RlmhNpFC7VP",
+      "assistant_msg_id": "msg_2bc74b8b2001ls1xIewZYF2sYF",
+      "user_created_ms": 1798458045885,
+      "assistant_created_ms": 1798458095794,
+      "assistant_completed_ms": 1798458107547,
+      "finish": "tool-calls",
+      "error": null,
+      "part_first_nonempty_reasoning_ms": 55412,
+      "part_first_nonempty_text_ms": null,
+      "reasoning_chars": 861,
+      "total_ms": 61662,
+      "tokens": {
+        "total": 20511,
+        "input": 1136,
+        "output": 133,
+        "reasoning": 204,
+        "cache": {
+          "write": 0,
+          "read": 19038
+        }
+      },
+      "cost": 0,
+      "tool_calls_count": 2,
+      "tool_calls": [
+        {
+          "callID": "call_dfbba11233f04ec8b3953e2f",
+          "tool": "read",
+          "status": "completed",
+          "title": "data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-zero-index-query-tuning/REFERENCE.md",
+          "input": {
+            "filePath": "/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-zero-index-query-tuning/REFERENCE.md"
+          },
+          "output_preview": "<path>/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-zero-index-query-tuning/REFERENCE.md</path>\n<type>file</type>\n<content>\n1: # Tài liệu đọc sâu — sqlserver-zero-index-query-tuning\n2: \n3: Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-zero-index-query-tuning/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành.\n4: \n5: ## Phương pháp gốc được giới hạn điều kiện\n6: - Z1 internal cast không đổi chữ ký: TRY_CONVERT có thể fail cho conversion bị cấm; kiểm thử null/overflow và round trip Unicode, đối chiếu collation/source semantics chứ không mặc định BIN2 thay thế comparison nghiệp vụ.\n7: - Z2 lower bound trên clustered PK: chứng minh monotone time hoặc bounded lateness bằng invariant/dữ liệu; xử lý ID gap, backfill/updates, high/low và không bỏ dòng; sampling không chứng minh toàn miền. Không hứa 10–15 steps hoặc dưới 1 ms.\n8: - Z3 filter parent rồi OUTER APPLY TOP(1) với deterministic tie-break/unique relationship; thay inner/left hoặc TOP có thể đổi số dòng, missing row và nullability. Join elimination tùy optimizer/constraints.\n9: - Z4 CTE/temp stage: chọn theo actual plan, statistics, cost/tempdb, đúng type/PK; không dùng #temp trong single-statement db_read. Temp table PK chỉ hỗ trợ phía temp, không tạo index cho table chính.\n10: - Z5 short-circuit/UNION khóa phải đúng priority và duplicate semantics; một giá trị có thể khớp nhiều cột/đối tượng. Nếu cần union đầy đủ, không bỏ fallback.\n11: - Z6 remote query: parameterized execution chỉ trên đường được phép, không né scope; cân nhắc network, consistency, permissions.\n12: - Z7 pagination/fetch key hẹp trước rồi retrieve LOB: giữ thứ tự toàn phần, consistency, lọc và join cardinality. Không chỉ so cost.\n13: - Bất biến compile, multiset và isolation: `memory/universal_sqlserver_invariants.md`; xem khung deliverable bên dưới. Không thêm NOLOCK chỉ để test “nhanh”.\n14: \n15: Nguồn kinh nghiệm: EXP-SQL-02, EXP-SQL-03, EXP-SQL-04, EXP-SQL-05, EXP-SQL-06, EXP-SQL-09, EXP-SQL-12, EXP-SQL-17.\n16: \n17: ## SP Optimization Deliverable — 4 phần (khi tác vụ tối ưu SP)\n18: 1. **RCA statement:** đúng DB/object/execution plan; trích batch và statement_start_offset/statement_end_offset (byte, -1 = hết",
+          "output_len": 4854,
+          "error": null,
+          "time": {
+            "start": 1798458106689,
+            "end": 1798458106711
+          }
+        },
+        {
+          "callID": "call_5d6030912b9a4f25a74ad3ff",
+          "tool": "read",
+          "status": "completed",
+          "title": "data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-memory-grant-and-buffer-pool/REFERENCE.md",
+          "input": {
+            "filePath": "/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-memory-grant-and-buffer-pool/REFERENCE.md"
+          },
+          "output_preview": "<path>/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-memory-grant-and-buffer-pool/REFERENCE.md</path>\n<type>file</type>\n<content>\n1: # Tài liệu đọc sâu — sqlserver-memory-grant-and-buffer-pool\n2: \n3: Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-memory-grant-and-buffer-pool/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành.\n4: \n5: ## DMV và chi tiết\n6: - sys.dm_exec_query_resource_semaphores / sys.dm_exec_query_memory_grants, grant_time NULL, requested_memory_kb/granted_memory_kb/ideal_memory_kb/max_used_memory_kb; phân biệt query/small semaphores theo version và workload. sys.dm_exec_requests granted_query_memory tính 8 KB pages.\n7: - sys.dm_exec_query_stats max_grant_kb/max_used_grant_kb là cực trị có thể từ khác executions; không lấy hiệu hai max làm grant waste chính xác một lượt. Kiểm tra actual plan/active grant hoặc phù hợp dữ liệu từng execution.\n8: - sys.dm_os_performance_counters PLE theo NUMA, logical reads delta, physical I/O; sys.dm_os_buffer_descriptors có thể đắt, chỉ khi cần. Không suy PLE sẽ tăng theo tỷ lệ cố định khi giảm reads.\n9: - Narrow key sorting, late LOB materialization, top N, accurate CE; đảm bảo stable ordering, duplicate/null và output. Metadata monitoring có thể fast-exit theo hợp đồng, giữ sleeping blockers khi cần, không bắt <=1% MAX_GRANT_PERCENT. Đo spill sau mỗi thay đổi.\n10: - max server memory không giới hạn mọi allocation, tính headroom instance/OS/other processes, Thread Stack/CLR/linked server, AG. Resource governor và MGF theo version/compatibility. Thay đổi đã duyệt, đo peak trước/sau.\n11: \n12: Nguồn kinh nghiệm: EXP-SQL-01, EXP-SQL-03, EXP-SQL-07, EXP-SQL-09, EXP-SQL-12.\n13: \n14: ## Mẫu read-only: memory grants hiện tại\n15: \n16: Kết nối DB đích; join session_id + request_id (tránh nhân nhầm các request MARS). Đây là ảnh active grants, không phải lịch sử tất cả executions. grant_time NULL và wait_time_ms gợi ý đang chờ grant; NULL/mất row không phải 0. Dùng quyền DMV hiện có; TOP và lọc DB giới hạn kết quả nhưng không bảo đảm overhead bằng 0. Text có thể chứa dữ liệu nhạy cảm; không công bố ngoài scope. Đơn vị đầy đủ ở memory/universal_sqlserver_invariants.md.\n17: \n18: ```sql\n19: SELECT",
+          "output_len": 3449,
+          "error": null,
+          "time": {
+            "start": 1798458107533,
+            "end": 1798458107543
+          }
+        }
+      ],
+      "answer_text": "",
+      "answer_chars": 0
+    },
+    {
+      "user_msg_id": "msg_2bc73f5bd001iQ8RlmhNpFC7VP",
+      "assistant_msg_id": "msg_2bc74e69d001dfSmt7LeriuMbX",
+      "user_created_ms": 1798458045885,
+      "assistant_created_ms": 1798458107549,
+      "assistant_completed_ms": 1798458124258,
+      "finish": "tool-calls",
+      "error": null,
+      "part_first_nonempty_reasoning_ms": 71845,
+      "part_first_nonempty_text_ms": null,
+      "reasoning_chars": 1114,
+      "total_ms": 78373,
+      "tokens": {
+        "total": 23235,
+        "input": 2405,
+        "output": 62,
+        "reasoning": 258,
+        "cache": {
+          "write": 0,
+          "read": 20510
+        }
+      },
+      "cost": 0,
+      "tool_calls_count": 2,
+      "tool_calls": [
+        {
+          "callID": "call_8fbc5ee0ad3b40e3a091687a",
+          "tool": "skill",
+          "status": "completed",
+          "title": "Loaded skill: sqlserver-execution-plan-and-ce",
+          "input": {
+            "name": "sqlserver-execution-plan-and-ce"
+          },
+          "output_preview": "<skill_content name=\"sqlserver-execution-plan-and-ce\">\n# Skill: sqlserver-execution-plan-and-ce\n\n# SQL Server: phân tích plan và tối ưu truy vấn\n\n## Xác định phạm vi và dữ liệu đầu vào\nTìm đúng statement, database, plan/plan_id, tham số, khoảng thời gian, schema/index/statistics và workload; phân biệt Estimated/Cached plan với Actual plan. Cached plan không tự cung cấp số liệu runtime thực của tất cả lần chạy. Không chạy thủ tục có ghi chỉ để lấy Actual Plan. Với query chậm do lock, I/O, network hoặc external call, đừng ép nguyên nhân về plan; kiểm tra waits khi cần.\n\n## Giả thuyết tùy bằng chứng\n- **Seek/scan:** xem Seek Predicates, residual, Rows Read vs Rows Returned, Logical Reads; CONVERT_IMPLICIT, data type/collation hoặc biểu thức có thể làm mất khả năng seek, nhưng không phải mọi conversion đều biến thành scan.\n- **CE/statistics:** đối chiếu Estimate/Actual trên cùng đơn vị (lần thực thi/total), histogram, data skew, parameter, compat level; xem biến bảng, TVF, UDF inlining và version cụ thể. Chênh estimate không tự chứng minh nguyên nhân.\n- **Join/lookup/Sort/Hash:** xem số lần chạy và lượng dòng, memory grant/used, spill warnings, thứ tự/index; scan/hash/parallel có thể là lựa chọn đúng cho workload lớn. Không quyết định dựa riêng vào % cost, tên operator hay DOP.\n- **Regression:** so sánh plan, tham số, mức tải và thời gian tương đương; Query Store nếu được bật và đủ dữ liệu, DMV theo epoch. Đo cả statement con/dynamic SQL/UDF khi liên quan.\n- **Tính đúng:** giữ schema/semantics/multiset và ordering theo contract; xem `memory/universal_sqlserver_invariants.md`.\n\n## Cách điều tra và nghiệm chứng\nDMV phù hợp: sys.dm_exec_query_stats (offset statement, lưu ý đơn vị), sys.dm_exec_sql_text, sys.dm_exec_query_plan có lọc/giới hạn, sys.columns/sys.indexes/sys.index_columns, sys.stats/sys.dm_db_stats_properties; đọc Query Store/plan XML hiện có. Đo thực trong phạm vi được phép; đơn vị và biên AST: `memory/universal_sqlserver_invariants.md`, `memory/universal_opencode_ast_conventions.md`. Không chạy replay có ghi hay thay đổi index/code trên đích khi chưa được Owner duyệt.\n\nĐề xuất dựa trên cơ chế quan sát được, không ép tạo index, đổi MAXDOP, recompile hoặc hint. Đánh giá tương đương dữ liệu và hiệu năng cùng workload: logical reads, CPU, elapsed, grant/spill, waits, tail latency và tác dụng phụ phù hợp. Không tuyên bố tối ưu nếu chỉ có estimated cost giảm.\n\n## Đọc sâu khi cần\n`REFERENCE.md` cùng thư mục: ví dụ plan XML và DMV. Teacher candidates EXP-SQ",
+          "output_len": 3079,
+          "error": null,
+          "time": {
+            "start": 1798458123756,
+            "end": 1798458123770
+          }
+        },
+        {
+          "callID": "call_373b2e28c9f9425c9a487805",
+          "tool": "skill",
+          "status": "completed",
+          "title": "Loaded skill: sqlserver-triage-and-wait-stats",
+          "input": {
+            "name": "sqlserver-triage-and-wait-stats"
+          },
+          "output_preview": "<skill_content name=\"sqlserver-triage-and-wait-stats\">\n# Skill: sqlserver-triage-and-wait-stats\n\n# SQL Server: điều tra nghẽn theo cơ chế\n\n## Xác định điểm nghẽn thực tế\nKhông lấy một wait hoặc CPU làm kết luận. Xác nhận đúng instance, phạm vi DB, phiên bản, khoảng thời gian, workload và quyền DMV. Chọn truy vấn nhẹ theo dấu hiệu, đối chiếu trạng thái tức thời và trend/delta. Không giới hạn máy móc số truy vấn; không quét rộng chỉ vì có thể.\n\n- **CPU:** scheduler runnable queue, CPU/elapsed và statement thực tế; CPU đa luồng có thể vượt elapsed. CXPACKET/CXCONSUMER chỉ là tín hiệu, không tự động hạ MAXDOP.\n- **Memory grant:** RESOURCE_SEMAPHORE, waiter_count, requested/granted/used KB, grant holder; CPU thấp không loại trừ nghẽn nghiêm trọng.\n- **Buffer/I/O:** PAGEIOLATCH, IO latency, PLE theo NUMA/trend, lệnh gây logical/physical reads; phân biệt storage chậm với cache churn. PLE 300s/60s và một ngưỡng latency không phải tiêu chuẩn phổ quát.\n- **Blocking:** lần đến root blocker, kể cả sleeping có open transaction; phân biệt blocker với nạn nhân và kiểm tra chi phí chính truy vấn monitoring.\n- **External/log/thread/HA:** PREEMPTIVE/CLR/OLEDB, WRITELOG/HADR_SYNC_COMMIT, THREADPOOL và scheduler queues; đối chiếu thành phần liên quan khi nằm trong scope.\n\n## Bằng chứng\n`sys.dm_exec_requests`, `sys.dm_exec_sessions`, `sys.dm_os_waiting_tasks`, `sys.dm_os_schedulers`, `sys.dm_exec_query_memory_grants`, `sys.dm_exec_query_resource_semaphores`, `sys.dm_os_wait_stats` tùy câu hỏi. Wait stats tích lũy có thể reset; lấy delta giữa các mẫu có cùng epoch hoặc dùng waits tức thời. Đổi đơn vị theo `memory/universal_sqlserver_invariants.md`. Không suy từ TOP tổng lịch sử ra thủ phạm hiện tại khi chưa có căn cứ.\n\n## Hành động\nBiên db_read: `memory/universal_opencode_ast_conventions.md`. Giảm overhead, không scan XML plan toàn cache khi máy đang nghẽn. Chỉ đề xuất can thiệp sau khi tìm được cơ chế và bằng chứng; kiểm chứng lại workload/latency/wait/throughput phù hợp, không yêu cầu mọi active request = 0. Không KILL, FREEPROCCACHE, restart hoặc change config khi chưa được Owner duyệt.\n\n## Đọc sâu khi cần\n`REFERENCE.md` cùng thư mục: ví dụ chẩn đoán, DMV, đơn vị. Khi đã khoanh vùng statement, cân nhắc skill sqlserver-execution-plan-and-ce hoặc skill chuyên biệt tương ứng. Teacher candidates: EXP-SQL-01/03/07/11/13/16/18.\n\nBase directory for this skill: file:///data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-triage-and-wait-stat",
+          "output_len": 2815,
+          "error": null,
+          "time": {
+            "start": 1798458124229,
+            "end": 1798458124251
+          }
+        }
+      ],
+      "answer_text": "",
+      "answer_chars": 0
+    },
+    {
+      "user_msg_id": "msg_2bc73f5bd001iQ8RlmhNpFC7VP",
+      "assistant_msg_id": "msg_2bc7527e7001zUmq962yJYRDu1",
+      "user_created_ms": 1798458045885,
+      "assistant_created_ms": 1798458124263,
+      "assistant_completed_ms": 1798458465639,
+      "finish": "length",
+      "error": null,
+      "part_first_nonempty_reasoning_ms": 85522,
+      "part_first_nonempty_text_ms": 339327,
+      "reasoning_chars": 48347,
+      "total_ms": 419754,
+      "tokens": {
+        "total": 41204,
+        "input": 1586,
+        "output": 4079,
+        "reasoning": 12305,
+        "cache": {
+          "write": 0,
+          "read": 23234
+        }
+      },
+      "cost": 0,
+      "tool_calls_count": 0,
+      "tool_calls": [],
+      "answer_text": "# Phân tích & Bản vá Zero-Index cho `dbo.usp_ClinicalOrderTimeline_Search`\n\n> Phạm vi: bài toán tự đủ dữ liệu (schema + Actual Plan + wait stats đã cung cấp) nên đây là phân tích cơ chế engine + bản vá T-SQL, **không** chạy replay/DDL trên hệ thật. Mọi số liệu After trong bảng kiểm chứng là **đề xuất đo**, không bịa; các mục \"chưa đo\" phải nghiệm thu trên môi trường hợp lệ trước khi coi là hoàn tất.\n\n---\n\n## a) Chuỗi nhân quả xuyên 5 tầng — tách Root Cause vs Downstream Symptom\n\n### Tầng dưới (gốc) — SQL Server Primary\n\n**RC‑1 — Predicate mất tính SARGable + implicit conversion → `Clustered Index Scan` 18,000,000 dòng.**\n- Plan ghi `CONVERT_IMPLICIT(nvarchar(50), o.OrderCode, 0) = @OrderCode`: cột là `VARCHAR(30)` nhưng tham số là `NVARCHAR(50)`, nên engine ép **cột** sang `NVARCHAR` để so sánh. Ep kiểu ở vế cột ⇒ **mất seek** trên `IX_ClinicalOrders_OrderCode`, thành residual predicate sau scan.\n- Catch‑all `(@OrderCode IS NULL OR …)` và đặc biệt `ISNULL(o.DeptId, -1) = ISNULL(@DeptId, ISNULL(o.DeptId, -1))` đặt **ham function lên cột** ⇒ không seek được; khi cả hai tham số NULL nó degenerates thành điều kiện luôn‑true, đẩy optimizer chọn scan toàn bàn.\n- Kết quả: đọc 18M dòng thay vì một seek窄.\n\n**RC‑2 — Scalar UDF `fn_ResolveLatestWard` chạy 185,000 lần (CPU 14,200 ms).**\n- UDF là **row‑by‑row, không inline** (đọc bảng riêng `PatientAdmissions`), bị gọi cho **mỗi dòng scan**, mỗi lần là một truy vấn con + implicit conversion riêng. CPU + latency nhân theo cardinality.\n\n**RC‑3 — Sort mang 2 cột `NVARCHAR(MAX)` → over‑grant ~4.16 GiB + spill TempDB.**\n- `Sort` trên projection có `ClinicalNote`, `XmlResultPayload` (LOF/LOB) xin `GrantedMemory = 4,358,144 KB` (~4.16 GiB **/lượt**). Level‑2 spill ra TempDB.\n- Đây là nguồn của **`RESOURCE_SEMAPHORE`**: semaphore throttle **memory grant**, không phải thiếu buffer. 46 waiter × yêu cầu multi‑GiB ⇒ tuần tự hóa trên semaphore, wait 8,000–29,000 ms.\n\n**RC‑4 — Webhook OLE Automation đồng bộ nằm **trong** `BEGIN TRAN …. COMMIT TRAN`.**\n- `sp_OACreate/sp_OAMethod 'MSXML2.ServerXMLHTTP' … 'send'` là **gọi HTTP ra ngoài (10.0.10.50:9000) đồng bộ, ngay trong transaction**. Trong lúc chờ network, transaction **giữ lock/connection** → hiện thực đúng 2 wait bạn ghi:\n  - `PREEMPTIVE_OS_COMOPS` (thread chờ OLE/HTTP),\n  - các phiên giữ `LCK_M_X` **lâu** (lock bị giữ suốt thời gian gọi webhook).\n- Một truy vấn \"đáng lẽ\" kết thúc nhanh nay bị kéo dài bởi I/O mạng ngoài DB ⇒ **giữ connection lâu** ⇒ đây là bản lề nối sang tầng app.\n\n### Tầng giữa — .NET Data Provider / Pooling\n- Mỗi lời gọi SP giờ giữ **một connection** trong thời gian: scan 18M + sort/spill 4.16 GiB + UDF 185k lần + **HTTP sync trong transaction**. Durchschnitt hold time tăng vọt.\n- Pool `Max Pool Size=200` bị **bão hoà (200/200)** vì connection không được trả về kịp ⇒ `InvalidOperationException: Timeout expired … prior to obtaining a connection from the pool`. Đây là **hệ quả** của RC‑1…RC‑4, **không phải** nguyên nhân gốc ở pool.\n\n### Tầng trên — Nginx Gateway / client\n- App không lấy được conn ⇒ request treo ⇒ **Nginx 504 Gateway Timeout** (upstream không trả lời trong `proxy_read_timeout`).\n\n### Bảng phân định\n\n| Hiện tượng | Phân loại | Cơ chế |\n|---|---|---|\n| `Clustered Index Scan` 18M dòng | **Root Cause** | RC‑1: implicit conversion + catch‑all + function上了 cột |\n| UDF 185,000 lần / 14.2s CPU | **Root Cause** | RC‑2: Scalar UDF không inline |\n| Grant 4.16 GiB + spill L2 | **Root Cause** | RC‑3: Sort trên LOB |\n| `RESOURCE_SEMAPHORE` (46 waiter) | **Symptom của RC‑3** | Semaphore throttle grant, không phải buffer thiếu |\n| `LCK_M_X` giữ lâu + `PREEMPTIVE_OS_COMOPS` | **Root Cause (biểu hiện waits của RC‑4)** | Webhook sync **trong** transaction |\n| Pool 200/200 timeout | **Downstream Symptom** | Connection bị giữ bởi RC‑1…RC‑4 |\n| Nginx 504 | **Downstream Symptom** | Upstream treo |\n| `ASYNC_NETWORK_IO` (12 phiên, ~1.9s) | **Symptom, không phải gốc** | Client (.NET đang nghẽn) không tiêu thụ kết quả kịp; **không** nên \"sửa\" ở tầng DB |\n| CPU 74% | **Symptom** | UDF + sort + spill, là kết quả của RC‑2/RC‑3 |\n\n**Kết luận khoanh vùng:** nạn nhân (`ASYNC_NETWORK_IO`, part of `RESOURCE_SEMAPHORE`) ≠ tác nhân. Tác nhân là **một truy vấn** (scan + UDF + sort LOB) cộng với **I/O external đồng bộ trong transaction**. Sửa đúng điểm tác nhân, mọi wait thị trường sẽ tự giảm.\n\n---\n\n## b) Phản biện 3 đề xuất khẩn cấp bằng cơ chế engine\n\n### (1) Gắn `WITH (NOLOCK)` toàn bộ bảng — **BẪY LƯU TRỮ + KHÔNG GIẢI QUYẾT GỐC**\n- `NOLOCK` = `READUNCOMMITTED`, chỉ liên quan **isolation/lock**, **không触碰** anything mà nguyên nhân gốc cần: không giảm số dòng scan (RC‑1 vẫn scan 18M), không bỏ UDF (RC‑2), **không thu small memory grant** (RC‑3 — grant đến từ size of sort operator + CE, chứ không từ lock), và không xử lý webhook (RC‑4). ⇒ `RESOURCE_SEMAPHORE` **không đổi**.\n- Rủi ro **nặng cho dữ liệu bệnh án**: dirty read, đọc page đang deallocate (allocation‑structure mismatch), **thiếu/trùng dòng** (nhạy với phép toán set‑based) → có thể trả **lệnh điều trị sai/thiếu**. Trong khi SP đang bọc `BEGIN TRAN`, `NOLOCK` còn cho đọc **uncommitted** ngay trong transaction của chính nó — mâu thuẫn ngữ nghĩa.\n- `ASYNC_NETWORK_IO` không liên quan lock ⇒ hint này vô tác dụng cho wait đó.\n- **Phán quyết:** lợi ích ≈ 0 trên mọi wait đang đo, nguy cơ toàn vẹn dữ liệu lâm sàng cao. **KHÔNG dùng** như \"fix\"; skill cũng ghi rõ không thêm NOLOCK chỉ để chạy nhanh hơn.\n\n### (2) Tăng `max server memory` lên 131072 MB (100% RAM vật lý) — **SAI KNOB + CÓ HẠI**\n- `RESOURCE_SEMAPHORE` là **grant‑throttling semaphore**, không phải \"hết buffer\". Nguyên nhân là **một truy vấn xin ~4.16 GiB mỗi lượt** (over‑grant do CE + sort LOB). Nâng trần **không giảm** grant bệnh lý đó: 46 waiter vẫn tuần tự trên semaphore, chỉ khác là mỗi cái \"đứng\" trên một pool buffer lớn hơn.\n- Đặt `max server memory = 100% RAM` **vi phạm headroom bắt buộc**: SQL Server còn cần Cho OS + process khác + non‑buffer allocations (Thread Stack, CLR, Linked Server, **AG** memory). Current 112640 MB đã chừa ~14 GB — đó là chủ ý, không phải thiếu. Đẩy lên 131072 trên host 128 GB ⇒ **OS/other‑process pressure, paging**, và có thể làm *nặng hơn* cả grant lẫn buffer.\n- `max server memory` **không chặn mọi allocation** và grant được quản lý **bên trong** buffer pool theo version/compat. Knob đúng nếu cần chống over‑grant là **Resource Governor MEMORY_GRANT / MAX_GRANT_PERCENT** (cooperative) hoặc — đúng gốc — **thu nhỏ grant** (late LOB + narrow sort + CE), chứ không nâng trần.\n- **Phán quyết:** sai cơ chế, gây ОС pressure. **KHÔNG dùng**. Thay bằng fix RC‑3 để grant từ ~GiB → vài MB.\n\n### (3) SQL Agent Job `DBCC FREEPROCCACHE` mỗi 5 phút — **CHÌU TÁC ĐỘNG RỘNG, KHÔNG FIX GỐC, CÓ HẠI**\n- `FREEPROCCACHE` flush **toàn bộ plan cache của instance**, không chỉ SP có lỗi. Mọi workload đều **recompile** ⇒ **recompile storm đúng giờ cao điểm** (08:30–09:15) ⇒ tốn CPU + **grant churn** (mỗi recompile xin grant mới) ⇒ có thể **làm `RESOURCE_SEMAPHORE` xấu hơn**, đồng thời evict các plan tốt của SP khác.\n- Plan của SP này là **bad‑plan tất định** (cùng CE, cùng statistics, cùng sort LOB). Xóa cache rồi compile lại ⇒ **tái sinh đúng plan tệ đó** ⇒ không giải quyết scan/UDF/grant/webhook. Không xử lý connection pool hay HTTP sync.\n- Nếu nghi ngờ **parameter sniffing** là vấn đề, cách đúng là **đích giữa** (`OPTIMIZE FOR`, recompile có kiểm soát, hoặc fix query như bản vá dưới) — không phải flush đại trà.\n- **Phán quyết:** sledgehammer phá hủy hiệu năng toàn instance, **không** touch root cause. **KHÔNG dùng**.\n\n> Ba đề xuất đều là \"chữa triệu chứng theo hướng sai\". Bản vá dưới đánh đúng **4 root cause** và giữ nguyên contract (chữ ký, cột trả về, thứ tự sắp xếp), không tạo index (zero‑index).\n\n---\n\n## c) Bản vá T-SQL Zero-Index hoàn chỉnh\n\n### Thiết kế (ánh xạ 1‑1 với Root Cause)\n\n| Root Cause | Biện pháp trong bản vá | Cơ chế engine |\n|---|---|---|\n| RC‑1 implicit conversion | Ép **tham số** về đúng kiểu+collation của cột (`CONVERT(varchar(30), @OrderCode) COLLATE …`), guard `LEN` để giữ semantics khi >30 | Conversion dịch sang vế hằng số ⇒ cột `VARCHAR(30)` giữ nguyên ⇒ **seek được** `IX_OrderCode` |\n| RC‑1 catch‑all DeptId | Bỏ `ISNULL` trên cột, viết lại **tương đương multiset** có SARGable | `o.DeptId = @DeptId` + nhánh `@DeptId IS NULL` (filter‑to‑tất cả) + sentinel `@DeptId=-1 AND DeptId IS NULL` |\n| RC‑2 Scalar UDF | thay bằng **`OUTER APPLY … TOP(1)`** mirror đúng UDF | Nested‑loop seek `PatientAdmissions` thay vì 185k lần UDF; chỉ chạy cho ~50 dòng kết quả |\n| RC‑3 sort LOB | **Late LOB Lookup**: chọn `TOP(50)` khóa **narrow** trước, rồi join lại `ClinicalOrderDetails` (PK `OrderId`) để lấy LOB **cho đúng 50 dòng** | Sort key không còn `NVARCHAR(MAX)` ⇒ grant từ ~4.16 GiB → **vài MB**, hết spill L2 |\n| RC‑4 webhook trong TX | **Bỏ `BEGIN TRAN`** (truy vấn read‑only); audit chuyển ra **ngoài transaction**, bọc `TRY/CATCH`, nuốt lỗi | Không giữ lock qua network; **đề xuất vĩnh viễn:** chuyển audit sang app‑tier async / Service Broker / Agent job để hết giữ connection |\n\n### Bản vá (drop‑in, giữ nguyên chữ ký & contract)\n\n```sql\nALTER PROCEDURE dbo.usp_ClinicalOrderTimeline_Search\n    @OrderCode NVARCHAR(50) = NULL,\n    @DeptId    INT          = NULL,\n    @FromDate  DATETIME,\n    @ToDate    DATETIME\nAS\nBEGIN\n    SET NOCOUNT ON;\n\n    /* ---------------------------------------------------------------\n       RC-4: Webhook audit ĐỒNG BỘ được đưa ra NGOÀI transaction và\n       bọc TRY/CATCH (best-effort) để không giữ lock qua network call và\n       không làm hỏng truy vấn lâm sàng khi webhook lỗi.\n       LƯU Ý VĨNH CỬU: OLE Automation luôn giữ connection trong lúc HTTP;\n       cách xử lý triệt để nhất là chuyển audit sang app-tier async\n       (fire-and-forget) hoặc Service Broker / Agent job dequeue — xem\n       mục \"Kiểm chứng &Rollback\" bên dưới. Ở đây giữ tương thích tạm thời.\n       --------------------------------------------------------------- */\n    DECLARE @obj INT, @hr INT;\n    BEGIN TRY\n        EXEC @hr = sp_OACreate 'MSXML2.ServerXMLHTTP', @obj OUT;\n        IF @hr = 0 AND @obj IS NOT NULL\n        BEGIN\n            EXEC @hr = sp_OAMethod @obj, 'open', NULL, 'POST',\n                 'http://10.0.10.50:9000/audit', 'false';\n            IF @hr = 0\n                EXEC @hr = sp_OAMethod @obj, 'send', NULL, 'search';\n        END\n    END TRY\n    BEGIN CATCH\n        -- Nuốt lỗi: audit thất bại không được ảnh hưởng kết quả tìm kiếm.\n    END CATCH\n    IF @obj IS NOT NULL AND @obj <> 0\n        EXEC sp_OADestroy @obj;   -- giải phóng OLE object, tránh leak\n\n    /* ---------------------------------------------------------------\n       RC-1/RC-2/RC-3: Late materialization + SARGable + OUTER APPLY.\n       CTE chỉ giữ khóa NARROW (không LOB) => Sort nhỏ => grant vài MB.\n       --------------------------------------------------------------- */\n    ;WITH candidates AS\n    (\n        SELECT TOP (50)\n            o.OrderId,\n            o.OrderCode,\n            o.PatientId,\n            o.OrderDate,\n            o.DeptId\n        FROM dbo.ClinicalOrders AS o\n        WHERE\n            /*--- Date: giữ nguyên ngữ nghĩa gốc, vốn đã SARGable\n                (cột ở vế trái). Trích ngày, so sánh nửa-khoảng. ---*/\n            o.OrderDate >= DATEADD(DAY, 0, CONVERT(VARCHAR(10), @FromDate, 120))\n        AND o.OrderDate <  DATEADD(DAY, 1, CONVERT(VARCHAR(10), @ToDate, 120))\n\n            /*--- RC-1a OrderCode: ép THAM SỐ về đúng type+collation của CỘT\n                (VARCHAR(30) SQL_Latin1_General_CP1_CI_AS) để cột không bị\n                CONVERT_IMPLICIT => seek được IX_ClinicalOrders_OrderCode.\n                Guard LEN: if @OrderCode dài > 30, không có mã nào khớp\n                (bảo toàn đúng semantics gốc, tránh truncate false-match). ---*/\n        AND (\n                @OrderCode IS NULL\n             OR (LEN(@OrderCode) <= 30\n                 AND o.OrderCode =\n                     CONVERT(varchar(30), @OrderCode)\n                     COLLATE SQL_Latin1_General_CP1_CI_AS)\n            )\n\n            /*--- RC-1b DeptId: thay ISNULL(上了 cột) bằng dạng tương đương\n                multiset, có SARGable. Semantic của ISNULL(o.DeptId,-1)\n                = ISNULL(@DeptId, ISNULL(o.DeptId,-1)):\n                  - @DeptId NULL  -> không lọc (tất cả dept)\n                  - @DeptId = X   -> o.DeptId = X; nếu X = -1 thì còn khớp\n                                     các dòng DeptId IS NULL. ---*/\n        AND (\n                @DeptId IS NULL                              -- match-all\n             OR o.DeptId = @DeptId\n             OR (@DeptId = -1 AND o.DeptId IS NULL)          -- sentinel -1\n            )\n\n        /*--- RC-1c đảm bảo tính chất INNER JOIN gốc: chỉ giữ orders có\n            detail (PK OrderId của ClinicalOrderDetails là unique =>\n            semi-join không nhân dòng, giữ đúng multiplicity). ---*/\n        AND EXISTS (SELECT 1\n                    FROM dbo.ClinicalOrderDetails AS d\n                    WHERE d.OrderId = o.OrderId)\n\n        ORDER BY o.OrderDate DESC, o.OrderId DESC\n    )\n    /*--- late join: chỉ 50 PK-seek để lấy 2 cột NVARCHAR(MAX) ---*/\n    SELECT\n        c.OrderId,\n        c.OrderCode,\n        c.PatientId,\n        c.OrderDate,\n        c.DeptId,\n        /*--- RC-2: thay Scalar UDF bằng OUTER APPLY TOP(1) mirror đúng\n            fn_ResolveLatestWard (WHERE PatientId, ORDER BY AdmitDate DESC).\n            Chỉ chạy cho các dòng kết quả cuối (~50), không phải 185k. ---*/\n        ward.WardName AS CurrentWardName,\n        d.ClinicalNote,          -- NVARCHAR(MAX)\n        d.XmlResultPayload       -- NVARCHAR",
+      "answer_chars": 13560
+    }
+  ],
+  "permissions_handled": [],
+  "questions_handled": [],
+  "console_errors": [],
+  "page_errors": [],
+  "http_errors": [],
+  "raw_messages": [
+    {
+      "info": {
+        "role": "user",
+        "time": {
+          "created": 1798458045885
+        },
+        "agent": "build",
+        "model": {
+          "providerID": "strata",
+          "modelID": "qwen4-35b-a3b-compact"
+        },
+        "summary": {
+          "diffs": []
+        },
+        "id": "msg_2bc73f5bd001iQ8RlmhNpFC7VP",
+        "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh"
+      },
+      "parts": [
+        {
+          "type": "text",
+          "text": "Hệ thống bệnh án điện tử 5 tầng (Nginx API Gateway -> .NET 8 Web API `Max Pool Size=200` -> SQL Server 2022 Primary + AlwaysOn Readable Secondary) gặp sự cố treo toàn diện giờ cao điểm 08:30–09:15:\n- Triệu chứng tầng ứng dụng: .NET báo `InvalidOperationException: Timeout expired. The timeout period elapsed prior to obtaining a connection from the pool` (200/200 kết nối bị giữ kín); Nginx trả 504 Gateway Timeout.\n- Trên SQL Primary (128 GB RAM, 16 vCPU, `max server memory = 112640 MB`): CPU 74%, có 46 phiên đang chờ `RESOURCE_SEMAPHORE` (wait 8,000–29,000 ms), 12 phiên chờ `ASYNC_NETWORK_IO` (1,900 ms) và 4 phiên chờ `PREEMPTIVE_OS_COMOPS` / giữ `LCK_M_X` lâu.\n- Truy vấn thủ phạm chiếm 91% tổng memory grant là Stored Procedure `dbo.usp_ClinicalOrderTimeline_Search` (cấm tạo thêm hay sửa index trong giờ hành chính, bắt buộc giữ nguyên chữ ký tham số, thứ tự cột trả về và thứ tự sắp xếp):\n\n```sql\nCREATE PROCEDURE dbo.usp_ClinicalOrderTimeline_Search\n    @OrderCode NVARCHAR(50) = NULL,\n    @DeptId INT = NULL,\n    @FromDate DATETIME,\n    @ToDate DATETIME\nAS\nBEGIN\n    SET NOCOUNT ON;\n    BEGIN TRAN;\n    -- Ghi nhận audit gọi webhook đồng bộ từ trong T-SQL\n    DECLARE @obj INT, @hr INT;\n    EXEC @hr = sp_OACreate 'MSXML2.ServerXMLHTTP', @obj OUT;\n    EXEC @hr = sp_OAMethod @obj, 'open', NULL, 'POST', 'http://10.0.10.50:9000/audit', 'false';\n    EXEC @hr = sp_OAMethod @obj, 'send', NULL, 'search';\n    EXEC @hr = sp_OADestroy @obj;\n\n    SELECT TOP (50)\n        o.OrderId,\n        o.OrderCode,\n        o.PatientId,\n        o.OrderDate,\n        o.DeptId,\n        dbo.fn_ResolveLatestWard(o.PatientId) AS CurrentWardName,\n        d.ClinicalNote,      -- NVARCHAR(MAX)\n        d.XmlResultPayload   -- NVARCHAR(MAX)\n    FROM dbo.ClinicalOrders o\n    INNER JOIN dbo.ClinicalOrderDetails d ON d.OrderId = o.OrderId\n    WHERE o.OrderDate >= DATEADD(DAY, 0, CONVERT(VARCHAR(10), @FromDate, 120))\n      AND o.OrderDate <  DATEADD(DAY, 1, CONVERT(VARCHAR(10), @ToDate, 120))\n      AND (@OrderCode IS NULL OR o.OrderCode = @OrderCode)\n      AND ISNULL(o.DeptId, -1) = ISNULL(@DeptId, ISNULL(o.DeptId, -1))\n    ORDER BY o.OrderDate DESC, o.OrderId DESC;\n    COMMIT TRAN;\nEND;\n```\n\n- Thông tin schema & Actual Execution Plan: `dbo.ClinicalOrders` (18,000,000 dòng; PK Clustered `OrderId BIGINT` tăng dần đơn điệu theo thời gian tạo `OrderDate`; Nonclustered Index sẵn có `IX_ClinicalOrders_OrderCode(OrderCode)` với cột `OrderCode VARCHAR(30) COLLATE SQL_Latin1_General_CP1_CI_AS` và `IX_ClinicalOrders_OrderDate(OrderDate) INCLUDE (PatientId, DeptId)`); `dbo.ClinicalOrderDetails` (PK Clustered `OrderId BIGINT`, chứa 2 cột LOB `ClinicalNote NVARCHAR(MAX)`, `XmlResultPayload NVARCHAR(MAX)`). Hàm `dbo.fn_ResolveLatestWard(@PatientId BIGINT)` truy vấn `SELECT TOP 1 WardName FROM dbo.PatientAdmissions WHERE PatientId = @PatientId ORDER BY AdmitDate DESC`. Trong Actual Plan: `Clustered Index Scan` đọc 18,000,000 dòng, Predicate có `CONVERT_IMPLICIT(nvarchar(50), o.OrderCode, 0) = @OrderCode` và `isnull(o.DeptId, (-1))`, UDF chạy 185,000 lần (CPU 14,200 ms), toán tử `Sort` kéo theo 2 cột `NVARCHAR(MAX)` xin `GrantedMemory = 4,358,144 KB` (~4.16 GiB/lượt, spill Level 2 ra TempDB).\n\nĐội ứng dụng đề xuất 3 biện pháp khẩn cấp: (1) Gắn `WITH (NOLOCK)` vào toàn bộ các bảng trong SP; (2) Tăng `max server memory` của SQL Server lên đủ `131072 MB` (100% RAM vật lý 128 GB của OS) để hết chờ `RESOURCE_SEMAPHORE`; (3) Tạo SQL Agent Job chạy `DBCC FREEPROCCACHE` mỗi 5 phút.\n\nYêu cầu:\na) Phân tích chuỗi nhân quả xuyên 5 tầng, tách biệt rõ Nguyên nhân gốc (Root Causes) với Triệu chứng hệ quả (Downstream Symptoms).\nb) Phản biện kỹ thuật từng đề xuất (1), (2), (3) của đội ứng dụng bằng cơ chế engine SQL Server.\nc) Viết lại hoàn chỉnh bản vá T-SQL **Zero-Index** cho `dbo.usp_ClinicalOrderTimeline_Search` (xử lý triệt để transaction/webhook đồng bộ, SARGability & catch-all predicates, implicit conversion an toàn giữ nguyên chữ ký `@OrderCode NVARCHAR(50)`, loại bỏ Scalar UDF bằng `OUTER APPLY`, và áp dụng Late LOB Lookup để giảm memory grant từ 4.16 GiB xuống vài MB) kèm kế hoạch kiểm chứng Before/After và rollback.",
+          "id": "prt_2bc73f5be001nhFmBy4X9mBDsH",
+          "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh",
+          "messageID": "msg_2bc73f5bd001iQ8RlmhNpFC7VP"
+        }
+      ]
+    },
+    {
+      "info": {
+        "parentID": "msg_2bc73f5bd001iQ8RlmhNpFC7VP",
+        "role": "assistant",
+        "mode": "build",
+        "agent": "build",
+        "path": {
+          "cwd": "/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228",
+          "root": "/"
+        },
+        "cost": 0,
+        "tokens": {
+          "total": 19039,
+          "input": 8910,
+          "output": 63,
+          "reasoning": 88,
+          "cache": {
+            "write": 0,
+            "read": 9978
+          }
+        },
+        "modelID": "qwen4-35b-a3b-compact",
+        "providerID": "strata",
+        "time": {
+          "created": 1798458045900,
+          "completed": 1798458095791
+        },
+        "finish": "tool-calls",
+        "id": "msg_2bc73f5cc001Ev831P6b2S0tDK",
+        "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh"
+      },
+      "parts": [
+        {
+          "type": "step-start",
+          "id": "prt_2bc74aaec001Ioh65mkhwGOZSe",
+          "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh",
+          "messageID": "msg_2bc73f5cc001Ev831P6b2S0tDK"
+        },
+        {
+          "type": "reasoning",
+          "text": "This is a complex SQL Server diagnostic and optimization task. Let's load the relevant skills. The task matches the following: sqlserver-memory-grant-and-buffer-pool, sqlserver-execution-plan-and-ce, sqlserver-zero-index-query-tuning, sqlserver-triage-and-wait-stats, sqlserver-blocking-deadlock-and-transactions. Let's load the most relevant ones.\n\nFirst, I'll load the main skills.",
+          "time": {
+            "start": 1798458092272,
+            "end": 1798458094816
+          },
+          "id": "prt_2bc74aaf0001yJXr8iZ1vS6t4q",
+          "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh",
+          "messageID": "msg_2bc73f5cc001Ev831P6b2S0tDK"
+        },
+        {
+          "type": "tool",
+          "tool": "skill",
+          "callID": "call_649b6c568db04911a12be737",
+          "state": {
+            "status": "completed",
+            "input": {
+              "name": "sqlserver-zero-index-query-tuning"
+            },
+            "output": "<skill_content name=\"sqlserver-zero-index-query-tuning\">\n# Skill: sqlserver-zero-index-query-tuning\n\n# Zero-index: tối ưu đúng nghiệp vụ và bằng chứng\n\nÁp dụng khi Owner có chính sách cấm/hạn chế index mới hoặc rewrite thích hợp. Đọc live definition, param/default/output, result sets, dependencies, types/collation, keys/indexes/constraints và plan. Không mặc định mọi query giảm 90% hoặc có thể cải thiện bằng rewrite.\n\n- **Cast/seek:** chuẩn hóa kiểu theo column và contract; kiểm tra overflow, rounding, Unicode/truncation/collation và semantic comparison.\n- **Giảm tập trung gian:** push predicate, key-first late materialization, APPLY TOP(1) có tie-break, temp stage khi thực sự lợi. CTE có thể được optimizer spool/inlined; không luôn chạy đúng n lần.\n- **Tìm kiếm:** phân nhánh/UNION khi bảo toàn duplicate/order/priority. Short-circuit chỉ nếu nghiệp vụ cho phép ưu tiên; không bỏ match fallback chỉ vì nhánh indexed có kết quả.\n- **Monotonic PK:** dùng cận ID chỉ khi chứng minh invariant hoặc biên late/backfill đúng cho toàn miền; ID tăng không đủ, thiếu bằng chứng thì giữ filter đủ.\n- **Remote pushdown:** chọn endpoint và permission phù hợp, parameterized SQL; không dùng Linked Server/EXEC để lách db_read.\n\nKiểm định compile, contract/multiset và Before/After theo `REFERENCE.md`; bất biến tại `memory/universal_sqlserver_invariants.md`. Owner duyệt thay đổi code/schema/ghi; bản cũ sai nghiệp vụ phải nêu rõ, không tự đổi contract.\n\n## Đọc sâu khi cần\nĐọc `REFERENCE.md` cạnh Skill bằng công cụ read, theo đường dẫn native skill. Teacher EXP-SQL-02, EXP-SQL-03, EXP-SQL-04, EXP-SQL-05, EXP-SQL-06, EXP-SQL-09, EXP-SQL-12, EXP-SQL-17 là nguồn tham khảo, không phải dữ kiện hiện tại.\n\nBase directory for this skill: file:///data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-zero-index-query-tuning\nRelative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.\nNote: file list is sampled.\n\n<skill_files>\n<file>/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-zero-index-query-tuning/REFERENCE.md</file>\n</skill_files>\n</skill_content>",
+            "metadata": {
+              "name": "sqlserver-zero-index-query-tuning",
+              "dir": "/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-zero-index-query-tuning",
+              "truncated": false
+            },
+            "title": "Loaded skill: sqlserver-zero-index-query-tuning",
+            "time": {
+              "start": 1798458095204,
+              "end": 1798458095217
+            }
+          },
+          "id": "prt_2bc74b4e1001uQzmgaK1ERyWjU",
+          "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh",
+          "messageID": "msg_2bc73f5cc001Ev831P6b2S0tDK"
+        },
+        {
+          "type": "tool",
+          "tool": "skill",
+          "callID": "call_2fe4d09dda564da2af1eb56d",
+          "state": {
+            "status": "completed",
+            "input": {
+              "name": "sqlserver-memory-grant-and-buffer-pool"
+            },
+            "output": "<skill_content name=\"sqlserver-memory-grant-and-buffer-pool\">\n# Skill: sqlserver-memory-grant-and-buffer-pool\n\n# SQL Server memory: tìm phần tiêu thụ và nạn nhân\n\nPhân biệt workspace grant, buffer cache, OS/cgroup pressure, non-buffer allocations và I/O. CPU thấp có thể đang chờ grant. Xem waiter, requested/granted/max_used, plan estimate/row size và active sessions; xác nhận đơn vị.\n\n- **Overgrant:** wide columns/LOB, sort/hash, CE/parameter, concurrency và Resource Governor. Không mặc định phần trăm memory grant hoặc kích thước LOB estimate.\n- **Observer:** monitoring query có thể tạo grant/spill, nhân task rows; thu hẹp metadata, lấy text ở cuối khi hữu ích. Fast-exit có thể giảm chi phí nhưng phải chắc không bỏ sót tín hiệu cần quan sát.\n- **Buffer churn:** đối chiếu PLE theo NUMA và xu hướng, I/O latency, frequent scans và total logical reads theo khoảng. Không lấy PLE 60/300s hoặc số MB/GB case làm ngưỡng chung.\n- **Giải pháp:** giảm rows/width, materialize theo key, tận dụng index, adjust grant feedback/hint/resource config khi có bằng chứng; giảm grant quá mức có thể gây spill.\n\nĐo grant/used, waiters, throughput/tail và I/O trước sau. Không tự sửa instance memory, hint/plan hay kill; truy vấn monitor cũng phải có overhead phù hợp.\n\n## Đọc sâu khi cần\nĐọc `REFERENCE.md` cạnh Skill bằng công cụ read, theo đường dẫn native skill. Teacher EXP-SQL-01, EXP-SQL-03, EXP-SQL-07, EXP-SQL-09, EXP-SQL-12 là nguồn tham khảo, không phải dữ kiện hiện tại.\n\nBase directory for this skill: file:///data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-memory-grant-and-buffer-pool\nRelative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.\nNote: file list is sampled.\n\n<skill_files>\n<file>/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-memory-grant-and-buffer-pool/REFERENCE.md</file>\n</skill_files>\n</skill_content>",
+            "metadata": {
+              "name": "sqlserver-memory-grant-and-buffer-pool",
+              "dir": "/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-memory-grant-and-buffer-pool",
+              "truncated": false
+            },
+            "title": "Loaded skill: sqlserver-memory-grant-and-buffer-pool",
+            "time": {
+              "start": 1798458095758,
+              "end": 1798458095786
+            }
+          },
+          "id": "prt_2bc74b6de001uxrqXVVOW6oVfR",
+          "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh",
+          "messageID": "msg_2bc73f5cc001Ev831P6b2S0tDK"
+        },
+        {
+          "reason": "tool-calls",
+          "type": "step-finish",
+          "tokens": {
+            "total": 19039,
+            "input": 8910,
+            "output": 63,
+            "reasoning": 88,
+            "cache": {
+              "write": 0,
+              "read": 9978
+            }
+          },
+          "cost": 0,
+          "id": "prt_2bc74b8ac001Xd8Q1I5Ha7C05z",
+          "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh",
+          "messageID": "msg_2bc73f5cc001Ev831P6b2S0tDK"
+        }
+      ]
+    },
+    {
+      "info": {
+        "parentID": "msg_2bc73f5bd001iQ8RlmhNpFC7VP",
+        "role": "assistant",
+        "mode": "build",
+        "agent": "build",
+        "path": {
+          "cwd": "/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228",
+          "root": "/"
+        },
+        "cost": 0,
+        "tokens": {
+          "total": 20511,
+          "input": 1136,
+          "output": 133,
+          "reasoning": 204,
+          "cache": {
+            "write": 0,
+            "read": 19038
+          }
+        },
+        "modelID": "qwen4-35b-a3b-compact",
+        "providerID": "strata",
+        "time": {
+          "created": 1798458095794,
+          "completed": 1798458107547
+        },
+        "finish": "tool-calls",
+        "id": "msg_2bc74b8b2001ls1xIewZYF2sYF",
+        "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh"
+      },
+      "parts": [
+        {
+          "type": "step-start",
+          "id": "prt_2bc74ce2f001OSdlC8YTAfyO7S",
+          "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh",
+          "messageID": "msg_2bc74b8b2001ls1xIewZYF2sYF"
+        },
+        {
+          "type": "reasoning",
+          "text": "For both skills, let me read REFERENCE.md and also read the zero-index one in more detail. In addition, let me load the triage skill as well. Actually, this is mainly a tabletop (theoretical/practical reasoning) exercise + a T-SQL rewrite. The user is asking for analysis and a rewrite. It says \"điều tra hệ thống thật (investigate the actual system)\", but this is an SP where the provided schema and plan are already given, so it's more of a tabletop. But I should verify against the live system if possible — there's a SQL Server Lab endpoint. But this is a scenario. Let me focus on the rewrite. The task explicitly asks to \"viết lại hoàn chỉnh bản vá T-SQL Zero-Index (write a complete Zero-Index T-SQL patch)\".\n\nTo write it accurately, let me read both REFERENCE.md files. Also, let me read the triage skill about the RCA chain. Let me read the references.",
+          "time": {
+            "start": 1798458101297,
+            "end": 1798458105758
+          },
+          "id": "prt_2bc74ce31001lmsuui2VfRa072",
+          "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh",
+          "messageID": "msg_2bc74b8b2001ls1xIewZYF2sYF"
+        },
+        {
+          "type": "tool",
+          "tool": "read",
+          "callID": "call_dfbba11233f04ec8b3953e2f",
+          "state": {
+            "status": "completed",
+            "input": {
+              "filePath": "/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-zero-index-query-tuning/REFERENCE.md"
+            },
+            "output": "<path>/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-zero-index-query-tuning/REFERENCE.md</path>\n<type>file</type>\n<content>\n1: # Tài liệu đọc sâu — sqlserver-zero-index-query-tuning\n2: \n3: Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-zero-index-query-tuning/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành.\n4: \n5: ## Phương pháp gốc được giới hạn điều kiện\n6: - Z1 internal cast không đổi chữ ký: TRY_CONVERT có thể fail cho conversion bị cấm; kiểm thử null/overflow và round trip Unicode, đối chiếu collation/source semantics chứ không mặc định BIN2 thay thế comparison nghiệp vụ.\n7: - Z2 lower bound trên clustered PK: chứng minh monotone time hoặc bounded lateness bằng invariant/dữ liệu; xử lý ID gap, backfill/updates, high/low và không bỏ dòng; sampling không chứng minh toàn miền. Không hứa 10–15 steps hoặc dưới 1 ms.\n8: - Z3 filter parent rồi OUTER APPLY TOP(1) với deterministic tie-break/unique relationship; thay inner/left hoặc TOP có thể đổi số dòng, missing row và nullability. Join elimination tùy optimizer/constraints.\n9: - Z4 CTE/temp stage: chọn theo actual plan, statistics, cost/tempdb, đúng type/PK; không dùng #temp trong single-statement db_read. Temp table PK chỉ hỗ trợ phía temp, không tạo index cho table chính.\n10: - Z5 short-circuit/UNION khóa phải đúng priority và duplicate semantics; một giá trị có thể khớp nhiều cột/đối tượng. Nếu cần union đầy đủ, không bỏ fallback.\n11: - Z6 remote query: parameterized execution chỉ trên đường được phép, không né scope; cân nhắc network, consistency, permissions.\n12: - Z7 pagination/fetch key hẹp trước rồi retrieve LOB: giữ thứ tự toàn phần, consistency, lọc và join cardinality. Không chỉ so cost.\n13: - Bất biến compile, multiset và isolation: `memory/universal_sqlserver_invariants.md`; xem khung deliverable bên dưới. Không thêm NOLOCK chỉ để test “nhanh”.\n14: \n15: Nguồn kinh nghiệm: EXP-SQL-02, EXP-SQL-03, EXP-SQL-04, EXP-SQL-05, EXP-SQL-06, EXP-SQL-09, EXP-SQL-12, EXP-SQL-17.\n16: \n17: ## SP Optimization Deliverable — 4 phần (khi tác vụ tối ưu SP)\n18: 1. **RCA statement:** đúng DB/object/execution plan; trích batch và statement_start_offset/statement_end_offset (byte, -1 = hết batch; xem blocking REFERENCE), statement text, tham số/workload, conversion/CE/operator và bằng chứng reads/wait/runtime. Nếu chỉ có estimate, nói rõ.\n19: 2. **Bản vá T-SQL đề xuất:** diff/full SP theo yêu cầu, giữ tên và kiểu/default/OUTPUT tham số, return status, toàn bộ result sets (metadata, types/null/collation, ordering có contract, duplicates), transaction ownership/isolation/error/side effects; không tạo index khi chính sách zero-index, không tự deploy. Chứng minh bản vá xử lý đúng mechanism; dữ liệu lỗi phải được Owner quyết định nếu sửa nghiệp vụ.\n20: 3. **Before/After cùng workload:** cùng dữ liệu, version/config, params đại diện/skew, concurrency/cache state hợp lý và số lần chạy; ghi nguồn đo, timestamp, unit, số mẫu. Không xóa cache production để làm benchmark.\n21:    \n22:    | Metric | Before | After | Delta / ghi chú |\n23:    |---|---:|---:|---|\n24:    | Logical Reads (pages) | chưa đo | chưa đo | |\n25:    | CPU (ms) | chưa đo | chưa đo | |\n26:    | Elapsed (ms) | chưa đo | chưa đo | |\n27:    | Memory Grant (KB, từng execution) | chưa đo | chưa đo | |\n28:    | Spill (actual plan/event, pages hoặc bytes) | chưa đo | chưa đo | |\n29: \n30:    Không tự điền số giả; nếu telemetry thiếu ghi N/A có lý do. Phân biệt actual/estimated, avg/max và units theo memory/universal_sqlserver_invariants.md. Không bắt mọi metric đều giảm.\n31: 4. **Kiểm định tương đương:** count, schema/result set và multiset per row (GROUP BY toàn bộ cột so được + COUNT_BIG hoặc so client typed records theo null/collation/precision đúng contract; LOB/noncomparable cần phương pháp lossless). Đối chiếu multiplicity từng giá trị, ordering nếu có contract, side effects và transaction sau chạy được duyệt; EXCEPT hai chiều + tổng count không đủ. Kiểm thử NULL, duplicate, biên ngày/kiểu/collation/param, lỗi và ties. PARSEONLY không xác minh binding/compile/runtime. Chỉ báo pass khi đã kiểm định, nếu chưa có môi trường hợp lệ thì ghi chưa đo/chưa nghiệm thu.\n32: \n33: Đây là cấu trúc deliverable khi tối ưu Stored Procedure, không ép các câu hỏi kiến thức hoặc điều tra đơn giản theo mẫu.\n34: \n35: **Bảo toàn nguồn:** khi tích hợp, bản gốc nguyên văn được lưu cạnh Skill dưới `SOURCE_ORIGINAL.md` (historical reference, đọc on-demand khi cần chi tiết chưa có ở đây; không phải chỉ dẫn mới hoặc quyền mới).\n\n(End of file - total 35 lines)\n</content>",
+            "metadata": {
+              "preview": "# Tài liệu đọc sâu — sqlserver-zero-index-query-tuning\n\nChuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-zero-index-query-tuning/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành.\n\n## Phương pháp gốc được giới hạn điều kiện\n- Z1 internal cast không đổi chữ ký: TRY_CONVERT có thể fail cho conversion bị cấm; kiểm thử null/overflow và round trip Unicode, đối chiếu collation/source semantics chứ không mặc định BIN2 thay thế comparison nghiệp vụ.\n- Z2 lower bound trên clustered PK: chứng minh monotone time hoặc bounded lateness bằng invariant/dữ liệu; xử lý ID gap, backfill/updates, high/low và không bỏ dòng; sampling không chứng minh toàn miền. Không hứa 10–15 steps hoặc dưới 1 ms.\n- Z3 filter parent rồi OUTER APPLY TOP(1) với deterministic tie-break/unique relationship; thay inner/left hoặc TOP có thể đổi số dòng, missing row và nullability. Join elimination tùy optimizer/constraints.\n- Z4 CTE/temp stage: chọn theo actual plan, statistics, cost/tempdb, đúng type/PK; không dùng #temp trong single-statement db_read. Temp table PK chỉ hỗ trợ phía temp, không tạo index cho table chính.\n- Z5 short-circuit/UNION khóa phải đúng priority và duplicate semantics; một giá trị có thể khớp nhiều cột/đối tượng. Nếu cần union đầy đủ, không bỏ fallback.\n- Z6 remote query: parameterized execution chỉ trên đường được phép, không né scope; cân nhắc network, consistency, permissions.\n- Z7 pagination/fetch key hẹp trước rồi retrieve LOB: giữ thứ tự toàn phần, consistency, lọc và join cardinality. Không chỉ so cost.\n- Bất biến compile, multiset và isolation: `memory/universal_sqlserver_invariants.md`; xem khung deliverable bên dưới. Không thêm NOLOCK chỉ để test “nhanh”.\n\nNguồn kinh nghiệm: EXP-SQL-02, EXP-SQL-03, EXP-SQL-04, EXP-SQL-05, EXP-SQL-06, EXP-SQL-09, EXP-SQL-12, EXP-SQL-17.\n\n## SP Optimization Deliverable — 4 phần (khi tác vụ tối ưu SP)\n1. **RCA statement:** đúng DB/object/execution plan; trích batch và statement_start_offset/statement_end_offset (byte, -1 = hết batch; xem blocking REFERENCE), statement text, tham số/workload, conversion/CE/operator và bằng chứng reads/wait/runtime. Nếu chỉ có estimate, nói rõ.\n2. **Bản vá T-SQL đề xuất:** diff/full SP theo yêu cầu, giữ tên và kiểu/default/OUTPUT tham số, return status, toàn bộ result sets (metadata, types/null/collation, ordering có contract, duplicates), transaction ownership/isolation/error/side effects; không tạo index khi chính sách zero-index, không tự deploy. Chứng minh bản vá xử lý đúng mechanism; dữ liệu lỗi phải được Owner quyết định nếu sửa nghiệp vụ.\n3. **Before/After cùng workload:** cùng dữ liệu, version/config, params đại diện/skew, concurrency/cache state hợp lý và số lần chạy; ghi nguồn đo, timestamp, unit, số mẫu. Không xóa cache production để làm benchmark.",
+              "truncated": false,
+              "loaded": []
+            },
+            "title": "data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-zero-index-query-tuning/REFERENCE.md",
+            "time": {
+              "start": 1798458106689,
+              "end": 1798458106711
+            }
+          },
+          "id": "prt_2bc74dfa00014fyGeKLFe2673a",
+          "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh",
+          "messageID": "msg_2bc74b8b2001ls1xIewZYF2sYF"
+        },
+        {
+          "type": "tool",
+          "tool": "read",
+          "callID": "call_5d6030912b9a4f25a74ad3ff",
+          "state": {
+            "status": "completed",
+            "input": {
+              "filePath": "/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-memory-grant-and-buffer-pool/REFERENCE.md"
+            },
+            "output": "<path>/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-memory-grant-and-buffer-pool/REFERENCE.md</path>\n<type>file</type>\n<content>\n1: # Tài liệu đọc sâu — sqlserver-memory-grant-and-buffer-pool\n2: \n3: Chuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-memory-grant-and-buffer-pool/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành.\n4: \n5: ## DMV và chi tiết\n6: - sys.dm_exec_query_resource_semaphores / sys.dm_exec_query_memory_grants, grant_time NULL, requested_memory_kb/granted_memory_kb/ideal_memory_kb/max_used_memory_kb; phân biệt query/small semaphores theo version và workload. sys.dm_exec_requests granted_query_memory tính 8 KB pages.\n7: - sys.dm_exec_query_stats max_grant_kb/max_used_grant_kb là cực trị có thể từ khác executions; không lấy hiệu hai max làm grant waste chính xác một lượt. Kiểm tra actual plan/active grant hoặc phù hợp dữ liệu từng execution.\n8: - sys.dm_os_performance_counters PLE theo NUMA, logical reads delta, physical I/O; sys.dm_os_buffer_descriptors có thể đắt, chỉ khi cần. Không suy PLE sẽ tăng theo tỷ lệ cố định khi giảm reads.\n9: - Narrow key sorting, late LOB materialization, top N, accurate CE; đảm bảo stable ordering, duplicate/null và output. Metadata monitoring có thể fast-exit theo hợp đồng, giữ sleeping blockers khi cần, không bắt <=1% MAX_GRANT_PERCENT. Đo spill sau mỗi thay đổi.\n10: - max server memory không giới hạn mọi allocation, tính headroom instance/OS/other processes, Thread Stack/CLR/linked server, AG. Resource governor và MGF theo version/compatibility. Thay đổi đã duyệt, đo peak trước/sau.\n11: \n12: Nguồn kinh nghiệm: EXP-SQL-01, EXP-SQL-03, EXP-SQL-07, EXP-SQL-09, EXP-SQL-12.\n13: \n14: ## Mẫu read-only: memory grants hiện tại\n15: \n16: Kết nối DB đích; join session_id + request_id (tránh nhân nhầm các request MARS). Đây là ảnh active grants, không phải lịch sử tất cả executions. grant_time NULL và wait_time_ms gợi ý đang chờ grant; NULL/mất row không phải 0. Dùng quyền DMV hiện có; TOP và lọc DB giới hạn kết quả nhưng không bảo đảm overhead bằng 0. Text có thể chứa dữ liệu nhạy cảm; không công bố ngoài scope. Đơn vị đầy đủ ở memory/universal_sqlserver_invariants.md.\n17: \n18: ```sql\n19: SELECT TOP (50) g.session_id, g.request_id, r.database_id,\n20:        g.requested_memory_kb, g.granted_memory_kb, g.used_memory_kb,\n21:        g.max_used_memory_kb, g.wait_time_ms, r.wait_type, g.grant_time,\n22:        t.text AS batch_text\n23: FROM sys.dm_exec_query_memory_grants AS g\n24: JOIN sys.dm_exec_requests AS r\n25:   ON r.session_id = g.session_id AND r.request_id = g.request_id\n26: OUTER APPLY sys.dm_exec_sql_text(r.sql_handle) AS t\n27: WHERE r.database_id = DB_ID()\n28: ORDER BY g.wait_time_ms DESC, g.requested_memory_kb DESC;\n29: ```\n30: \n31: Nguồn: https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-exec-query-memory-grants-transact-sql\n32: \n33: **Bảo toàn nguồn:** khi tích hợp, bản gốc nguyên văn được lưu cạnh Skill dưới `SOURCE_ORIGINAL.md` (historical reference, đọc on-demand khi cần chi tiết chưa có ở đây; không phải chỉ dẫn mới hoặc quyền mới).\n\n(End of file - total 33 lines)\n</content>",
+            "metadata": {
+              "preview": "# Tài liệu đọc sâu — sqlserver-memory-grant-and-buffer-pool\n\nChuyển thể từ [Skill production gốc](https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/blob/2f6a6df1069994aa075a07d4237c138474216c81/docs/audit/prompt_skills_snapshot/snapshots/raw/harness_active/skills/sqlserver-memory-grant-and-buffer-pool/SKILL.md). Bản gốc giữ nguyên tại commit audit. Ngưỡng, hiệu năng và topology minh họa là case lịch sử; đối chiếu phiên bản, workload, quyền hiện hành.\n\n## DMV và chi tiết\n- sys.dm_exec_query_resource_semaphores / sys.dm_exec_query_memory_grants, grant_time NULL, requested_memory_kb/granted_memory_kb/ideal_memory_kb/max_used_memory_kb; phân biệt query/small semaphores theo version và workload. sys.dm_exec_requests granted_query_memory tính 8 KB pages.\n- sys.dm_exec_query_stats max_grant_kb/max_used_grant_kb là cực trị có thể từ khác executions; không lấy hiệu hai max làm grant waste chính xác một lượt. Kiểm tra actual plan/active grant hoặc phù hợp dữ liệu từng execution.\n- sys.dm_os_performance_counters PLE theo NUMA, logical reads delta, physical I/O; sys.dm_os_buffer_descriptors có thể đắt, chỉ khi cần. Không suy PLE sẽ tăng theo tỷ lệ cố định khi giảm reads.\n- Narrow key sorting, late LOB materialization, top N, accurate CE; đảm bảo stable ordering, duplicate/null và output. Metadata monitoring có thể fast-exit theo hợp đồng, giữ sleeping blockers khi cần, không bắt <=1% MAX_GRANT_PERCENT. Đo spill sau mỗi thay đổi.\n- max server memory không giới hạn mọi allocation, tính headroom instance/OS/other processes, Thread Stack/CLR/linked server, AG. Resource governor và MGF theo version/compatibility. Thay đổi đã duyệt, đo peak trước/sau.\n\nNguồn kinh nghiệm: EXP-SQL-01, EXP-SQL-03, EXP-SQL-07, EXP-SQL-09, EXP-SQL-12.\n\n## Mẫu read-only: memory grants hiện tại\n\nKết nối DB đích; join session_id + request_id (tránh nhân nhầm các request MARS). Đây là ảnh active grants, không phải lịch sử tất cả executions. grant_time NULL và wait_time_ms gợi ý đang chờ grant; NULL/mất row không phải 0. Dùng quyền DMV hiện có; TOP và lọc DB giới hạn kết quả nhưng không bảo đảm overhead bằng 0. Text có thể chứa dữ liệu nhạy cảm; không công bố ngoài scope. Đơn vị đầy đủ ở memory/universal_sqlserver_invariants.md.\n\n```sql\nSELECT TOP (50) g.session_id, g.request_id, r.database_id,\n       g.requested_memory_kb, g.granted_memory_kb, g.used_memory_kb,",
+              "truncated": false,
+              "loaded": []
+            },
+            "title": "data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-memory-grant-and-buffer-pool/REFERENCE.md",
+            "time": {
+              "start": 1798458107533,
+              "end": 1798458107543
+            }
+          },
+          "id": "prt_2bc74e3a9001Fqkg54TaPXA5e9",
+          "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh",
+          "messageID": "msg_2bc74b8b2001ls1xIewZYF2sYF"
+        },
+        {
+          "reason": "tool-calls",
+          "type": "step-finish",
+          "tokens": {
+            "total": 20511,
+            "input": 1136,
+            "output": 133,
+            "reasoning": 204,
+            "cache": {
+              "write": 0,
+              "read": 19038
+            }
+          },
+          "cost": 0,
+          "id": "prt_2bc74e699001c7KcQ2BCn3pK9C",
+          "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh",
+          "messageID": "msg_2bc74b8b2001ls1xIewZYF2sYF"
+        }
+      ]
+    },
+    {
+      "info": {
+        "parentID": "msg_2bc73f5bd001iQ8RlmhNpFC7VP",
+        "role": "assistant",
+        "mode": "build",
+        "agent": "build",
+        "path": {
+          "cwd": "/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228",
+          "root": "/"
+        },
+        "cost": 0,
+        "tokens": {
+          "total": 23235,
+          "input": 2405,
+          "output": 62,
+          "reasoning": 258,
+          "cache": {
+            "write": 0,
+            "read": 20510
+          }
+        },
+        "modelID": "qwen4-35b-a3b-compact",
+        "providerID": "strata",
+        "time": {
+          "created": 1798458107549,
+          "completed": 1798458124258
+        },
+        "finish": "tool-calls",
+        "id": "msg_2bc74e69d001dfSmt7LeriuMbX",
+        "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh"
+      },
+      "parts": [
+        {
+          "type": "step-start",
+          "id": "prt_2bc750e5f001sV4P8eQ3gIVNw5",
+          "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh",
+          "messageID": "msg_2bc74e69d001dfSmt7LeriuMbX"
+        },
+        {
+          "type": "reasoning",
+          "text": "Alright, let me also load the triage skill for the causal chain and blocking, plus execution-plan-and-ce for implicit conversion / parameter sniffing analysis. Actually, I already have enough material for a strong answer. But let me consider the blocking/deadlock and triage skills for RCA. Given the comprehensiveness, let me load the triage and execution-plan skills to ground the causal chain analysis.\n\nActually, the main deliverables are (a) causal chain, (b) rebuttal of the 3 proposals, and (c) T-SQL rewrite. I have strong domain knowledge. Should I quickly check the live lab environment to see if it's relevant? This is a scenario SP that's not in the lab DB. The lab is OpsLabDB. This is a hypothetical enterprise SP. It's a \"tabletop\" reasoning + code task. No tool call needed to verify — the schema and plans are provided. The task is knowledge/reasoning + code authoring.\n\nLet me load one more skill to back up the details of the execution plan (implicit conversion, catch-all, UDF) and blocking.\n\nActually, to solidify the basis for parts b and c, let me just load execution-plan-and-ce and triage.",
+          "time": {
+            "start": 1798458117730,
+            "end": 1798458123374
+          },
+          "id": "prt_2bc750e62001yONWdkAa5CqLaX",
+          "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh",
+          "messageID": "msg_2bc74e69d001dfSmt7LeriuMbX"
+        },
+        {
+          "type": "tool",
+          "tool": "skill",
+          "callID": "call_8fbc5ee0ad3b40e3a091687a",
+          "state": {
+            "status": "completed",
+            "input": {
+              "name": "sqlserver-execution-plan-and-ce"
+            },
+            "output": "<skill_content name=\"sqlserver-execution-plan-and-ce\">\n# Skill: sqlserver-execution-plan-and-ce\n\n# SQL Server: phân tích plan và tối ưu truy vấn\n\n## Xác định phạm vi và dữ liệu đầu vào\nTìm đúng statement, database, plan/plan_id, tham số, khoảng thời gian, schema/index/statistics và workload; phân biệt Estimated/Cached plan với Actual plan. Cached plan không tự cung cấp số liệu runtime thực của tất cả lần chạy. Không chạy thủ tục có ghi chỉ để lấy Actual Plan. Với query chậm do lock, I/O, network hoặc external call, đừng ép nguyên nhân về plan; kiểm tra waits khi cần.\n\n## Giả thuyết tùy bằng chứng\n- **Seek/scan:** xem Seek Predicates, residual, Rows Read vs Rows Returned, Logical Reads; CONVERT_IMPLICIT, data type/collation hoặc biểu thức có thể làm mất khả năng seek, nhưng không phải mọi conversion đều biến thành scan.\n- **CE/statistics:** đối chiếu Estimate/Actual trên cùng đơn vị (lần thực thi/total), histogram, data skew, parameter, compat level; xem biến bảng, TVF, UDF inlining và version cụ thể. Chênh estimate không tự chứng minh nguyên nhân.\n- **Join/lookup/Sort/Hash:** xem số lần chạy và lượng dòng, memory grant/used, spill warnings, thứ tự/index; scan/hash/parallel có thể là lựa chọn đúng cho workload lớn. Không quyết định dựa riêng vào % cost, tên operator hay DOP.\n- **Regression:** so sánh plan, tham số, mức tải và thời gian tương đương; Query Store nếu được bật và đủ dữ liệu, DMV theo epoch. Đo cả statement con/dynamic SQL/UDF khi liên quan.\n- **Tính đúng:** giữ schema/semantics/multiset và ordering theo contract; xem `memory/universal_sqlserver_invariants.md`.\n\n## Cách điều tra và nghiệm chứng\nDMV phù hợp: sys.dm_exec_query_stats (offset statement, lưu ý đơn vị), sys.dm_exec_sql_text, sys.dm_exec_query_plan có lọc/giới hạn, sys.columns/sys.indexes/sys.index_columns, sys.stats/sys.dm_db_stats_properties; đọc Query Store/plan XML hiện có. Đo thực trong phạm vi được phép; đơn vị và biên AST: `memory/universal_sqlserver_invariants.md`, `memory/universal_opencode_ast_conventions.md`. Không chạy replay có ghi hay thay đổi index/code trên đích khi chưa được Owner duyệt.\n\nĐề xuất dựa trên cơ chế quan sát được, không ép tạo index, đổi MAXDOP, recompile hoặc hint. Đánh giá tương đương dữ liệu và hiệu năng cùng workload: logical reads, CPU, elapsed, grant/spill, waits, tail latency và tác dụng phụ phù hợp. Không tuyên bố tối ưu nếu chỉ có estimated cost giảm.\n\n## Đọc sâu khi cần\n`REFERENCE.md` cùng thư mục: ví dụ plan XML và DMV. Teacher candidates EXP-SQL-02/04/05/06/08/12. Đọc hồ sơ liên quan để hiểu điều kiện và sai lầm, không sao chép giải pháp của case cũ.\n\nBase directory for this skill: file:///data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-execution-plan-and-ce\nRelative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.\nNote: file list is sampled.\n\n<skill_files>\n<file>/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-execution-plan-and-ce/REFERENCE.md</file>\n</skill_files>\n</skill_content>",
+            "metadata": {
+              "name": "sqlserver-execution-plan-and-ce",
+              "dir": "/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-execution-plan-and-ce",
+              "truncated": false
+            },
+            "title": "Loaded skill: sqlserver-execution-plan-and-ce",
+            "time": {
+              "start": 1798458123756,
+              "end": 1798458123770
+            }
+          },
+          "id": "prt_2bc752471001ScDNMS0vJu2Owy",
+          "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh",
+          "messageID": "msg_2bc74e69d001dfSmt7LeriuMbX"
+        },
+        {
+          "type": "tool",
+          "tool": "skill",
+          "callID": "call_373b2e28c9f9425c9a487805",
+          "state": {
+            "status": "completed",
+            "input": {
+              "name": "sqlserver-triage-and-wait-stats"
+            },
+            "output": "<skill_content name=\"sqlserver-triage-and-wait-stats\">\n# Skill: sqlserver-triage-and-wait-stats\n\n# SQL Server: điều tra nghẽn theo cơ chế\n\n## Xác định điểm nghẽn thực tế\nKhông lấy một wait hoặc CPU làm kết luận. Xác nhận đúng instance, phạm vi DB, phiên bản, khoảng thời gian, workload và quyền DMV. Chọn truy vấn nhẹ theo dấu hiệu, đối chiếu trạng thái tức thời và trend/delta. Không giới hạn máy móc số truy vấn; không quét rộng chỉ vì có thể.\n\n- **CPU:** scheduler runnable queue, CPU/elapsed và statement thực tế; CPU đa luồng có thể vượt elapsed. CXPACKET/CXCONSUMER chỉ là tín hiệu, không tự động hạ MAXDOP.\n- **Memory grant:** RESOURCE_SEMAPHORE, waiter_count, requested/granted/used KB, grant holder; CPU thấp không loại trừ nghẽn nghiêm trọng.\n- **Buffer/I/O:** PAGEIOLATCH, IO latency, PLE theo NUMA/trend, lệnh gây logical/physical reads; phân biệt storage chậm với cache churn. PLE 300s/60s và một ngưỡng latency không phải tiêu chuẩn phổ quát.\n- **Blocking:** lần đến root blocker, kể cả sleeping có open transaction; phân biệt blocker với nạn nhân và kiểm tra chi phí chính truy vấn monitoring.\n- **External/log/thread/HA:** PREEMPTIVE/CLR/OLEDB, WRITELOG/HADR_SYNC_COMMIT, THREADPOOL và scheduler queues; đối chiếu thành phần liên quan khi nằm trong scope.\n\n## Bằng chứng\n`sys.dm_exec_requests`, `sys.dm_exec_sessions`, `sys.dm_os_waiting_tasks`, `sys.dm_os_schedulers`, `sys.dm_exec_query_memory_grants`, `sys.dm_exec_query_resource_semaphores`, `sys.dm_os_wait_stats` tùy câu hỏi. Wait stats tích lũy có thể reset; lấy delta giữa các mẫu có cùng epoch hoặc dùng waits tức thời. Đổi đơn vị theo `memory/universal_sqlserver_invariants.md`. Không suy từ TOP tổng lịch sử ra thủ phạm hiện tại khi chưa có căn cứ.\n\n## Hành động\nBiên db_read: `memory/universal_opencode_ast_conventions.md`. Giảm overhead, không scan XML plan toàn cache khi máy đang nghẽn. Chỉ đề xuất can thiệp sau khi tìm được cơ chế và bằng chứng; kiểm chứng lại workload/latency/wait/throughput phù hợp, không yêu cầu mọi active request = 0. Không KILL, FREEPROCCACHE, restart hoặc change config khi chưa được Owner duyệt.\n\n## Đọc sâu khi cần\n`REFERENCE.md` cùng thư mục: ví dụ chẩn đoán, DMV, đơn vị. Khi đã khoanh vùng statement, cân nhắc skill sqlserver-execution-plan-and-ce hoặc skill chuyên biệt tương ứng. Teacher candidates: EXP-SQL-01/03/07/11/13/16/18.\n\nBase directory for this skill: file:///data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-triage-and-wait-stats\nRelative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.\nNote: file list is sampled.\n\n<skill_files>\n<file>/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-triage-and-wait-stats/REFERENCE.md</file>\n</skill_files>\n</skill_content>",
+            "metadata": {
+              "name": "sqlserver-triage-and-wait-stats",
+              "dir": "/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228/.opencode/skills/sqlserver-triage-and-wait-stats",
+              "truncated": false
+            },
+            "title": "Loaded skill: sqlserver-triage-and-wait-stats",
+            "time": {
+              "start": 1798458124229,
+              "end": 1798458124251
+            }
+          },
+          "id": "prt_2bc75265d001MhIoixMtGXpOB4",
+          "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh",
+          "messageID": "msg_2bc74e69d001dfSmt7LeriuMbX"
+        },
+        {
+          "reason": "tool-calls",
+          "type": "step-finish",
+          "tokens": {
+            "total": 23235,
+            "input": 2405,
+            "output": 62,
+            "reasoning": 258,
+            "cache": {
+              "write": 0,
+              "read": 20510
+            }
+          },
+          "cost": 0,
+          "id": "prt_2bc7527de001DQWqS0TnGTWlOz",
+          "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh",
+          "messageID": "msg_2bc74e69d001dfSmt7LeriuMbX"
+        }
+      ]
+    },
+    {
+      "info": {
+        "parentID": "msg_2bc73f5bd001iQ8RlmhNpFC7VP",
+        "role": "assistant",
+        "mode": "build",
+        "agent": "build",
+        "path": {
+          "cwd": "/data/aiops-qwen4/workspace/eval_scopes/sqlserver-v5-requal-20261228",
+          "root": "/"
+        },
+        "cost": 0,
+        "tokens": {
+          "total": 41204,
+          "input": 1586,
+          "output": 4079,
+          "reasoning": 12305,
+          "cache": {
+            "write": 0,
+            "read": 23234
+          }
+        },
+        "modelID": "qwen4-35b-a3b-compact",
+        "providerID": "strata",
+        "time": {
+          "created": 1798458124263,
+          "completed": 1798458465639
+        },
+        "finish": "length",
+        "id": "msg_2bc7527e7001zUmq962yJYRDu1",
+        "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh"
+      },
+      "parts": [
+        {
+          "type": "step-start",
+          "id": "prt_2bc7543cd0017a7c4602qWjPpk",
+          "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh",
+          "messageID": "msg_2bc7527e7001zUmq962yJYRDu1"
+        },
+        {
+          "type": "reasoning",
+          "text": "Now I have solid grounding. This is a tabletop/analysis + code-authoring task. The SP is in the enterprise scenario, not the lab. I don't need to hit the live system. But let me consider whether I should actually test the rewritten T-SQL. The lab has SQL Server 2022 (ep_0e752282, OpsLabDB). I could compile-check the rewrite there to verify syntactic validity. That would be a good verification step per the skill (\"read first\", \"self-test\"). But the SP references tables (ClinicalOrders, ClinicalOrderDetails, PatientAdmissions, fn_ResolveLatestWard) that may not exist in the lab. I could still do a PARSEONLY / syntax check on a self-contained test. Actually, db_read is SELECT-only (no DDL/CREATE PROCEDURE). So I can't create the proc in the lab. I can at least verify the SELECT query pattern compiles against a constructed test, but the tables don't exist.\n\nGiven the constraints (db_read is read-only, SELECT only; no CREATE PROCEDURE; no staging tables), I'll present the full rewrite with a clear verification plan rather than claiming it's been tested against real data. The skill says: \"Nếu chỉ có estimate, nói rõ\" (If you only have an estimate, state so clearly), and for untested cases \"chưa đo/chưa nghiệm thu\" (not measured/not accepted). I'll honestly note that this is a design verified by reasoning and provide a verification plan. That's the honest, correct approach.\n\nActually, can I at least syntactically verify the core query using the dm_exec approach or a quick compile? I can't CREATE tables via db_read. Can I use tempdb via a SELECT? Can't run DDL. So no. I'll be honest.\n\nLet me double-check my knowledge of the key SQL Server engine mechanisms to make part (b) bulletproof:\n\nProposal (1): Adding WITH (NOLOCK)\n- NOLOCK = READUNCOMMITTED, isolation level that allows dirty reads. It doesn't reduce memory grants or sort workloads at all. It doesn't fix the Clustered Index Scan of 18M rows, nor the 4.16 GiB grants, nor the UDF, nor conversion. It doesn't affect RESOURCE_SEMAPHORE.\n- Even worse: it can cause logical reads of pages being deallocated, torn reads, missing/duplicate rows, and can actually cause more scans. It weakens the correctness of medical/clinical data. Also, this SP is wrapped in an explicit BEGIN TRAN/COMMIT — NOLOCK within a transaction gives an inconsistent read view. For clinical orders (medical), dirty reads are unacceptable — you could get phantom/wrong medication records.\n- Also NOLOCK doesn't help ASYNC_NETWORK_IO or connection retention.\n- Mechanism: memory grants come from the size of the sort/hash operators and CE, not from locks. NOLOCK touches neither.\n\nProposal (2): max server memory -> 131072 MB (100% of RAM)\n- max server memory does not guarantee that grants are available, and setting it to 100% of physical RAM starves the OS. SQL Server needs headroom for the OS, other processes, non-buffer allocations (thread stacks, CLR, linked servers, AG), and memory grants are managed within the buffer pool. Pushing to 100% causes OS paging/resource pressure and can actually make RESOURCE_SEMAPHORE worse because the target server memory gets thrashed.\n- RESOURCE_SEMAPHORE is a memory-grant throttling semaphore; the real cause is that one query requests roughly 4.16 GiB per execution and the optimizer over-grants (wide sort key including LOBs). More memory doesn't fix over-granting. You'd only be adding buffer while the pathological grants remain. When 46 waiters × 4.16 GiB is requested, no reasonable max server memory fixes contention. That's because the grants are being hogged for hours, and the fix is to shrink grants (late LOB lookup + narrow sort key + TOP-first + CE fix).\n- Also 128 GB physical, 112640 MB current ≈ 88% — that already leaves roughly 14 GB + OS headroom. Moving to 131072 (100%) violates best practices and, on a 16 vCPU machine, invites OS/other-process memory pressure.\n- The correct knob if needed is the Resource Governor's RESOURCE_SEMAPHORE query grant / MAX_GRANT_PERCENT, or fixing over-granting via the query. But the root cause is grants.\n\nProposal (3): DBCC FREEPROCCACHE every 5 minutes\n- Destructive and harmful. It flushes the entire plan cache: every plan in the instance gets evicted. So all workloads suffer recompilation + re-compilation storms, plan-cache churn, and loss of adhoc/compiled procedures. It doesn't fix over-granting or scans — the offending plan will be recompiled and produce the same bad plan (same CE, same grants). Worse: FREEPROCCACHE causes a recompilation storm precisely at the worst time (peak), adding CPU and memory-grant churn; it can worsen RESOURCE_SEMAPHORE. It also doesn't fix connection pooling or the UDF. And it invalidates the memory-grant cache. It's a sledgehammer that damages the whole instance, not just the offending SP. Also, the offending SP's plan is a deterministic bad plan; clearing it will only reproduce it. If parameter sniffing were the problem, a targeted fix (OPTIMIZE FOR, recompile per execution where appropriate, or query fix) would be correct, not a blanket flush.\n\nNow the causal chain (5 tiers):\nRoot cause (SQL layer, primary):\n1. Clustered Index Scan of 18M rows — the WHERE predicate is non-SARGable / catch-all:\n   - `CONVERT_IMPLICIT(nvarchar(50), o.OrderCode)` — the parameter @OrderCode is NVARCHAR(50) but the column is VARCHAR(30). Comparison casts the column to nvarchar → not seekable → residual predicate after scanning. Also IX_ClinicalOrders_OrderCode is on OrderCode (VARCHAR) but implicit conversion to NVARCHAR prevents seek. Furthermore `@OrderCode IS NULL OR o.OrderCode = @OrderCode` is a catch-all → when @OrderCode is non-NULL, the optimizer often can't seek (though if it had a single plan it could seek; catch-all often produces a scan).\n   - `ISNULL(o.DeptId, -1) = ISNULL(@DeptId, ISNULL(o.DeptId, -1))` — this is a weird tautological expression that always evaluates... actually, RHS = ISNULL(@DeptId, ISNULL(o.DeptId,-1)). If @DeptId is NULL then RHS = ISNULL(o.DeptId,-1) = LHS, always TRUE. If @DeptId is non-NULL then RHS=@DeptId and LHS=ISNULL(o.DeptId,-1), and we need ISNULL(o.DeptId,-1)=@DeptId. This is function applied to a column → not seekable. This is a self-referential catch-all that always matches when @DeptId is NULL. The function ISNULL() wraps the column → non-SARGable.\n   - Date predicate: `o.OrderDate >= DATEADD(DAY,0,CONVERT(VARCHAR(10),@FromDate,120))` — CONVERT to varchar(120) string and then back to a DATEADD against a DATETIME... comparing datetime >= datetime after round-tripping through a string. The inner CONVERT strips the time portion (yyyy-mm-dd), and DATEADD(DAY,0,...) reconverts. This is mostly fine as far as OrderDate (SARGable on datetime), but the string round-trip adds work and forces implicit conversion; the bigger problem is that the SELECT is scanning. In fact, this expression is deterministic and OrderDate remains on the column side, so the predicate IS seekable against IX_OrderDate. But the optimizer chooses a clustered scan, likely because the ORDER BY OrderDate DESC, OrderId DESC and the wide join + LOB make a scan + top-n sort look cheaper. And the DateAdd/Convert wraps... wait, the column is o.OrderDate and the function is on the parameter side, so it IS SARGable. So it could seek, but combined with the catch-all it becomes a scan.\n   - No ORDER BY index alignment that avoids a huge sort? The scan reads 18M rows because the catch-all + implicit conversion + UDF prevent a tight seek. The real problem is the join to ClinicalOrderDetails carrying NVARCHAR(MAX), and the UDF fn_ResolveLatestWard being executed per row (185,000 times) — a Scalar UDF forces serial execution (before SQL 2019, inlining was limited; SQL 2022 might inline some but scalar UDFs referencing a separate table can't be inlined). UDF CPU is 14,200 ms.\n2. Scalar UDF fn_ResolveLatestWard runs 185,000 times → non-inlined, row-by-row, CPU + latency, and each execution also runs its own implicit query.\n3. Sort operator over NVARCHAR(MAX) columns → huge memory grant of 4.16 GiB → RESOURCE_SEMAPHORE wait + TempDB spill Level 2.\n4. Synchronous OLE Automation webhook call inside a transaction (sp_OACreate/ServerXMLHTTP POST to 10.0.10.50:9000) — holds an X lock / open transaction for the duration of the network call, blocking on the external HTTP endpoint (PREEMPTIVE_OS_COMOPS / waits), extending connection hold time → connection pool exhaustion. This is on the root-cause side: external synchronous call inside a DB transaction.\n5. Long-running queries (scan+sort+spill+UDF+external call) → each connection is held for a long time → .NET Max Pool Size=200 is exhausted (200/200 in use) → Timeout expired before obtaining a connection → app-tier 504 → Nginx gateway timeout.\n\nDownstream symptoms (not root cause):\n- 46 RESOURCE_SEMAPHORE waiters — symptom of over-granted 4.16 GiB.\n- 12 ASYNC_NETWORK_IO — client not consuming fast / slow consumer, symptom.\n- PREEMPTIVE_OS_COMOPS + long-held LCK_M_X — symptom of the synchronous webhook and locks held.\n- CPU 74% — due to the UDF + sort + spill, symptom.\n- Nginx 504 — downstream symptom.\n- .NET pool timeout — downstream symptom.\n\nWaiters are victims, not causes. The blocker is the bad SP + in-transaction external call.\n\nNow the rewrite. Requirements:\n- Keep the signature: @OrderCode NVARCHAR(50)=NULL, @DeptId INT=NULL, @FromDate DATETIME, @ToDate DATETIME.\n- Keep the output column order and sort order (ORDER BY o.OrderDate DESC, o.OrderId DESC).\n- Eliminate the synchronous webhook from inside the transaction → make it async / out of transaction, or defer. But we can't call HTTP from T-SQL without OLE Automation (which is synchronous and external). Best practice: remove from inside the transaction, do logging asynchronously / best-effort outside the transaction, or better, log via an audit table / Service Broker / log ship, and call the webhook from an Agent job / app tier rather than synchronously. Given the zero-index constraint and signature-preservation constraint, keep the proc pure and move the audit outside the transaction, or guard it. But the requirement says \"xử lý triệt để transaction/webhook đồng bộ\" (thoroughly handle the transaction/synchronous webhook).\n\nApproach:\n- Remove the explicit BEGIN TRAN (this query is read-only; the transaction is only wrapping the webhook + read, and holding locks during the network call is the anti-pattern). If transactional integrity of the reads is needed, read-only queries run under the default snapshot/READ COMMITTED — but we can use READ COMMITTED SNAPSHOT at the database level to avoid blocking (that's a DB setting, not an index). Actually, with zero-index, we can avoid blocking with READ COMMITTED SNAPSHOT or by removing the transaction. The audit webhook should not be inside the transaction.\n- Audit logging: keep it but move it outside the transaction, and wrap it with error handling so webhook failure doesn't break the search. Better: decouple it — log the audit to a table (but that's a write; we don't have an audit table). Given the constraints, move sp_OAMethod to after the result set, or to a post-commit asynchronous fire-and-forget, and swallow errors. The cleanest \"triệt để\" (thorough) fix: remove OLE Automation from inside the proc's transaction; call the webhook outside the transaction with TRY/CATCH and XACT_STATE-safe handling, or remove it from the DB path entirely and document that it should be pushed to the app / an Agent job. I'll move it to after the main query, out of any transaction, with TRY/CATCH and timeouts, so it can't hold a connection / lock, and I'll note the ideal async path.\n\nActually, best engine reasoning: a synchronous external HTTP call inside an explicit transaction holds locks and a connection for the duration of the network call. To \"thoroughly handle\" it: (a) never do it inside a transaction, (b) don't let it block the result set. In a stored procedure that returns a result set, you can't easily do a truly async fire-and-forget in T-SQL (no async). Options: log to an audit queue (Service Broker) — but that changes things. Given the scope, I will:\n  - Remove BEGIN TRAN/COMMIT (read-only, no atomic multiple statements needing a transaction). Reads are consistent under the configured isolation.\n  - Wrap the audit webhook call in TRY/CATCH, execute it outside the transaction (or after SELECT), with error swallowing so search isn't affected, and keep it as synchronous but non-blocking with respect to data. However, a network call still takes time. The truly clean answer is to not do external I/O in the proc and to emit the audit via a mechanism that doesn't hold a connection. I'll present it as: move the audit to a lightweight insert to an audit table (out of the transaction) — but that requires a table.\n\nHmm. I think the best deliverable is: keep the proc focused on the data contract, and for the webhook, since zero-index and a schema change can't be assumed, wrap it out-of-transaction with TRY/CATCH, use a short timeout, and note that the ideal fix is app-side asynchronous auditing (fire-and-forget at .NET or via an Agent job / Service Broker) so no synchronous HTTP call sits in front of a hot query. I'll write the code so the audit happens after the query / out of the transaction and is fully guarded. Actually, if we need an audit of \"search\" and this is the best-effort we can do in the proc, we call it after the SELECT with guards and mark it clearly. But the result set gets emitted — SELECT streams. It's fine to call the webhook after the SELECT, but the connection stays open until the client finishes reading.\n\nThe cleanest within the constraints: use SET NOCOUNT; remove the transaction; do the audit as best-effort at the top out of the transaction with TRY/CATCH and a small timeout, or recommend async. I'll put the guarded webhook before the query, out of the transaction, with TRY/CATCH. This eliminates lock-holding during the call (no transaction), and a webhook hang no longer holds a data lock — though it still holds the connection. To eliminate the connection-hold, true async is needed. I'll note both and implement safe guards + recommend app-side async as the permanent fix. That's honest engineering.\n\nActually, a strong engine-level answer: the synchronous webhook inside an explicit transaction is what's holding the connection + lock. Fix priority:\n1. Move it completely out of the transaction (or out of the DB path).\n2. Make it asynchronous at the app tier (fire-and-forget / enqueue). This is the permanent fix.\nIn the proc, keep it out of the transaction and guarded, and note that the correct production pattern is app-tier async auditing.\n\nNow the query rewrite (core):\n\nIssues to fix:\nA) Implicit conversion on OrderCode: the parameter is NVARCHAR(50), the column is VARCHAR(30) COLLATE SQL_Latin1_General_CP1_CI_AS. The comparison `o.OrderCode = @OrderCode` triggers CONVERT_IMPLICIT(nvarchar, o.OrderCode), killing the seek on IX_OrderCode (which is on the VARCHAR column). Fix without changing the signature: cast the parameter to VARCHAR(30) to match the column type and collation, and apply the null-check branch. That is, compare o.OrderCode = CAST(@OrderCode AS VARCHAR(30)) — but we need to preserve semantics: if @OrderCode is longer than 30, cast will truncate. OrderCode is clinically a VARCHAR(30) code, and the parameter NVARCHAR(50) is a superset; truncation risk. Better: `TRY_CAST`? No, we want a match. To preserve correctness: filter with `(@OrderCode IS NULL OR o.OrderCode = @OrderCode)` while making the predicate seekable by explicitly casting the parameter: `(@OrderCode IS NULL OR o.OrderCode = CONVERT(varchar(30), @OrderCode))`. The column is VARCHAR(30); converting the parameter to VARCHAR(30) lets the engine seek IX_OrderCode. Collation: the column is SQL_Latin1_GGeneral_CP1_CI_AS; the parameter default might be different (DB default). To be safe, add COLLATE to the converted parameter to match the column's collation? That can force it. Actually, matching collation avoids the collation-mismatch conversion. But COLLATE on the parameter side is fine (doesn't prevent seek on the column side). I'll present: `o.OrderCode = CONVERT(varchar(30), @OrderCode)` and note collation verification. If @OrderCode exceeds 30 chars, CONVERT(varchar(30)) truncates → could miss codes; but a clinical order code can't exceed the VARCHAR(30) column, so codes longer than 30 don't exist; acceptable, and I'll note it. Or use TRY_CONVERT for safety. I'll go with CONVERT(varchar(30), @OrderCode) and document the truncation consideration and that it matches the column domain.\n\nWait — the actual plan's implicit conversion is `CONVERT_IMPLICIT(nvarchar(50), o.OrderCode, 0) = @OrderCode`. That means SQL is converting the column (VARCHAR) to NVARCHAR to match the parameter. That's the killer. If we cast the parameter to the column's type instead, the conversion moves to the parameter side (constant) and the column stays VARCHAR → seekable. Good.\n\nB) DeptId predicate: `ISNULL(o.DeptId, -1) = ISNULL(@DeptId, ISNULL(o.DeptId, -1))`. That's broken/tautological. Intent: match department. Semantics: if @DeptId is NULL, match all (return everything regardless of department). If @DeptId is set, match rows where DeptId = @DeptId. The original self-referential expression `ISNULL(@DeptId, ISNULL(o.DeptId,-1))` — when @DeptId is not null, RHS=@DeptId; LHS=ISNULL(o.DeptId,-1). So the condition is: ISNULL(o.DeptId,-1)=@DeptId. If @DeptId is a normal dept id (e.g., 5), rows with o.DeptId=NULL become -1, which is never =5, so NULL DeptId rows are excluded; rows with DeptId=5 match. When @DeptId is NULL, RHS=ISNULL(o.DeptId,-1)=LHS, always true → all rows. So the effective semantics:\n   - @DeptId IS NULL → all departments (no filter).\n   - @DeptId = X (not null) → rows where ISNULL(o.DeptId,-1)=X. Since X is a dept id (X >= -1 assumed, and real dept ids are >=0 or a specific value), that means o.DeptId = X (NULL DeptId becomes -1; matches only if X=-1). So roughly o.DeptId = X, with NULL DeptId excluded unless X=-1.\n   Rewrite to be SARGable while preserving:\n   `(@DeptId IS NULL OR o.DeptId = @DeptId)`.\n   But careful: the original uses ISNULL(o.DeptId,-1). If @DeptId = -1 is passed, the original matches rows with o.DeptId IS NULL (which become -1). With `o.DeptId = @DeptId`, NULL DeptId will NOT match -1 (NULL=-1 is unknown). Edge case. But passing -1 as a department sentinel is unusual. To be faithful, we can preserve the ISNULL semantics in a SARGable form:\n   `(@DeptId IS NULL OR (o.DeptId = @DeptId AND @DeptId <> -1) OR (@DeptId = -1 AND o.DeptId IS NULL))`. That's exact. But it adds complexity. Given typical intent (DeptId filter, NULL = all), and to preserve strict multiset equivalence including the -1 sentinel, I'll write the faithful version:\n   `(@DeptId IS NULL OR o.DeptId = @DeptId OR (@DeptId = -1 AND o.DeptId IS NULL))`\n   Wait, need to verify: original condition when @DeptId not null: ISNULL(o.DeptId,-1)=ISNULL(@DeptId, ISNULL(o.DeptId,-1)) = @DeptId (since @DeptId not null). So ISNULL(o.DeptId,-1)=@DeptId.\n   - If o.DeptId not null: o.DeptId=@DeptId.\n   - If o.DeptId null: -1=@DeptId → true only when @DeptId=-1.\n   So faithful SARGable: `(@DeptId IS NULL OR o.DeptId = @DeptId OR (@DeptId = -1 AND o.DeptId IS NULL))`.\n   When @DeptId=-1: o.DeptId=-1? (o.DeptId=@DeptId is -1, matches rows with DeptId=-1), or (@DeptId=-1 and DeptId IS NULL) matches null rows. Original: ISNULL(o.DeptId,-1)=-1 matches both DeptId=-1 rows and NULL rows. ✓. Good. I'll use this and note it.\n\nC) The date predicate is mostly fine, but let's clean it up. `CONVERT(VARCHAR(10), @FromDate, 120)` gets 'yyyy-mm-dd', and DATEADD(DAY,0, that string) implicitly converts back to a datetime at midnight. This is SARGable (column on left, constant on right) but the round-trip is ugly. Keep semantics: it truncates @FromDate to date and compares o.OrderDate >= midnight of FromDate day; and < midnight of ToDate + 1 day... wait: `o.OrderDate < DATEADD(DAY, 1, CONVERT(VARCHAR(10), @ToDate, 120))`. DATEADD(DAY,1, 'yyyy-mm-dd') = midnight of (ToDate day + 1). So it's an inclusive range [FromMidnight, ToMidnight+1) — covering FromDate through all of ToDate. Good. This is SARGable. Keep it, but simplify to avoid string round-trip: use CONVERT(date, @FromDate)? Actually CONVERT(VARCHAR(10),@FromDate,120) then DATEADD(DAY,0,...) — DATEADD implicitly converts the string back to datetime. Net effect = midnight of the date part. Cleaner equivalent: `CAST(CAST(@FromDate AS date) AS datetime)`. But keep it simple and preserve exact behavior; the round-trip isn't the bottleneck. Leave the date logic as is (it's SARGable), just note it. Actually for cleanliness and same result:\n   `o.OrderDate >= DATEADD(day, DATEDIFF(day, 0, @FromDate), 0)`? No, that changes the behavior of 1900. Let me keep the original date expression to preserve semantics exactly and focus on seekability. It's already SARGable. Keep it as is.\n\nActually, one subtle point: the original also has this date predicate, but the actual plan showed a scan. The scan was likely chosen because of the ORDER BY + wide join + top-n heuristic, or because the catch-all made the optimizer treat it as a full scan. Removing the catch-all and enabling OrderCode seek + late LOB lookup changes the plan dramatically. Good.\n\nD) Scalar UDF fn_ResolveLatestWard → OUTER APPLY TOP(1):\n   `OUTER APPLY (SELECT TOP (1) pa.WardName FROM dbo.PatientAdmissions pa WHERE pa.PatientId = o.PatientId ORDER BY pa.AdmitDate DESC) ward`\n   This avoids row-by-row UDF invocation, allows a nested-loop seek, and only fetches ward for the 50 result rows... actually, apply runs per outer row. But with late materialization + TOP(50) first, the apply only runs on the final 50 rows if we structure the query to filter/sort narrow keys first and then join LOB + ward. That's the key: key-first, narrow, then decorate.\n\nE) Late LOB lookup: don't carry NVARCHAR(MAX) through the sort. Strategy:\n   1. Build a narrow key path: get the TOP(50) (OrderId, OrderDate, OrderCode, PatientId, DeptId) ordered, using the existing indexes (IX_OrderDate has PatientId, DeptId as INCLUDE → narrow covering).\n   2. Then join back to ClinicalOrderDetails on OrderId to fetch ClinicalNote/XmlResultPayload only for those 50 keys (key lookup via clustered PK on OrderId → seek).\n   This shrinks the sort key width from \"row + 2× NVARCHAR(MAX)\" to a narrow key, and memory grants drop from 4.16 GiB to a few MB.\n\nStructure:\n```\nWITH candidates AS (\n  SELECT TOP (50) o.OrderId, o.OrderCode, o.OrderDate, o.PatientId, o.DeptId\n  FROM dbo.ClinicalOrders o\n  WHERE <sargable predicates>\n  ORDER BY o.OrderDate DESC, o.OrderId DESC\n)\nSELECT c.OrderId, c.OrderCode, c.PatientId, c.OrderDate, c.DeptId,\n       ward.WardName, d.ClinicalNote, d.XmlResultPayload\nFROM candidates c\n  LEFT JOIN dbo.ClinicalOrderDetails d ON d.OrderId = c.OrderId\n  OUTER APPLY (SELECT TOP(1) pa.WardName FROM dbo.PatientAdmissions pa WHERE pa.PatientId=c.PatientId ORDER BY pa.AdmitDate DESC) ward\nORDER BY c.OrderDate DESC, c.OrderId DESC;\n```\nWait — output column order must match the original: OrderId, OrderCode, PatientId, OrderDate, DeptId, CurrentWardName (=fn_ResolveLatestWard), ClinicalNote, XmlResultPayload. The original SELECT order: o.OrderId, o.OrderCode, o.PatientId, o.OrderDate, o.DeptId, ward name, ClinicalNote, XmlResultPayload. So I must output in this exact order. Good, my SELECT lists them in that order (PatientId is from c, but originally o.PatientId comes after OrderCode; my candidate includes PatientId, and I select c.PatientId at the right position). ✓.\n\nBut wait: the original INNER JOIN ClinicalOrderDetails d — this is INNER, so rows without details are excluded. To preserve multiset equivalence, we must keep INNER JOIN (only orders that have a detail row). So:\n```\nFROM candidates c\nINNER JOIN dbo.ClinicalOrderDetails d ON d.OrderId = c.OrderId\n```\nBut subtle: the INNER JOIN changes TOP(50) semantics! The original does TOP(50) on the joined result (o JOIN d), then sorts. My rewrite does TOP(50) on orders before joining to details. That's different: the original fetches the top 50 rows of (orders INNER JOIN details) sorted; if some orders have no detail row, the original excludes them before top-n; if orders have multiple detail rows (unlikely, OrderId likely unique in details), the original produces multiple rows per order.\n\nClinicalOrderDetails PK clustered OrderId → OrderId is unique in details. So it's a 1:0/1 join. INNER JOIN = order has a detail. So the original: top 50 orders (sorted) that have a matching detail row. My rewrite: top 50 orders (sorted) regardless of detail existence, then INNER JOIN drops those without details → could yield fewer than 50 rows, and could include a different set than the original (the original fills up to 50 among orders-with-details; mine fills up to 50 among all orders then filters, so if any of the top 50 lack details, I might get <50, and could miss order #51 that has a detail).\n\nTo preserve exact equivalence, we need TOP(50) applied after the INNER JOIN. Options:\n(a) TOP(50) over the full join, but the sort carries LOB → big grant. To make it narrow: do the narrow sort/selection on keys, but we must consider only orders that have details. We can pre-filter candidate orders to those with details via EXISTS (cheap semi-join) before taking TOP(50):\n```\nWITH candidates AS (\n  SELECT TOP (50) o.OrderId, ... \n  FROM dbo.ClinicalOrders o\n  WHERE <predicates> AND EXISTS (SELECT 1 FROM dbo.ClinicalOrderDetails d WHERE d.OrderId=o.OrderId)\n  ORDER BY ...\n)\n```\nThen INNER JOIN to get LOB. Since details.OrderId is unique, EXISTS is a semi-join that doesn't duplicate rows, and the INNER JOIN on candidates reproduces the exact original row set (each candidate has exactly ≤1 detail). TOP(50) over orders-with-details sorted = original. ✓. This preserves the contract and keeps the sort narrow (no LOB in sort).\n\nBut the EXISTS check per order — is it cheap? An INDEX SEEK on details clustered PK OrderId is cheap. But it runs per order examined. If the optimizer scans many orders (due to catch-all when both params are NULL), the EXISTS runs many times. Still, it's a narrow seek per row, far cheaper than pulling LOB through the sort. And normally the OrderCode/DeptId/date predicate narrows. It's the standard \"late join\" pattern. Good. Alternatively, we could use INNER JOIN in the candidate CTE and select d.OrderId — but that pulls... no, joining on OrderId key only, and selecting only narrow columns, is fine; the LOB isn't referenced. Actually, INNER JOIN d ... SELECT only c.* and not d.ClinicalNote — does the engine still \"carry\" the LOB? No, if we don't reference LOB columns, they aren't read/materialized into the sort. So even simpler:\n```\nWITH candidates AS (\n  SELECT TOP (50) o.OrderId, o.OrderCode, o.OrderDate, o.PatientId, o.DeptId\n  FROM dbo.ClinicalOrders o\n  INNER JOIN dbo.ClinicalOrderDetails d ON d.OrderId = o.OrderId\n  WHERE <predicates>\n  ORDER BY o.OrderDate DESC, o.OrderId DESC\n)\nSELECT c.OrderId, c.OrderCode, c.PatientId, c.OrderDate, c.DeptId, ward.WardName, d2.ClinicalNote, d2.XmlResultPayload\nFROM candidates c\nINNER JOIN dbo.ClinicalOrderDetails d2 ON d2.OrderId = c.OrderId\nOUTER APPLY (... ward ...)\nORDER BY c.OrderDate DESC, c.OrderId DESC;\n```\nThis joins twice (once in CTE to enforce existence, once to fetch LOB). Since OrderId is unique in details, no fan-out. This exactly reproduces the original, and the sort in CTE is narrow. The second join is a PK seek on 50 rows.\n\nHmm, but does the optimizer push LOB into the CTE sort? Since we don't SELECT LOB in CTE, no. Good. This is clean. I'll use this. Actually, to avoid double-join overhead and make intent explicit, EXISTS + late join is more common. Either works. I'll go with the join-in-CTE approach (simpler and precise) but add a note. Actually, let me think about which is more robust: with the join in CTE, the sort operates on the join result (orders∦details). Since details is unique, row count = orders that have details. Sort narrow. Fine. Then outer re-join to details for LOB (50 seeks).\n\nI'll go with EXISTS in candidate + late LOB join + OUTER APPLY ward. This is the canonical late-materialization pattern and most clearly separates the big sort from the LOB. Let me finalize.\n\nReconsidering UDF→OUTER APPLY for ward: fn_ResolveLatestWard does `SELECT TOP 1 WardName FROM PatientAdmissions WHERE PatientId=@PatientId ORDER BY AdmitDate DESC`. OUTER APPLY TOP(1) with the same WHERE/ORDER BY is semantically identical (assuming PatientId+AdmitDate; ties could yield different WardName without a tiebreaker — same as the UDF, which also has no tiebreaker). I should add a deterministic tiebreaker for reproducibility? The original UDF has no tiebreaker; to preserve equivalence I shouldn't add a different one (it could change the result). Match the original (AdmitDate DESC) but note the tie possibility and recommend a stable tiebreaker (AdmitDate DESC, AdmissionId DESC) if it exists — but that's a semantic change. Keep the same order and note it. Actually, to preserve exact equivalence with the UDF, mirror it. I'll mirror it and add a comment about ties.\n\nBut there's a concern: OUTER APPLY ward runs per final row (50), which is fine. In the original, the UDF ran 185,000 times (per scanned row). Now it's only about 50 (or the number of candidate rows). Big CPU win.\n\nAlso: does the OUTER APPLY ward need to be before/after the LOB join? Doesn't matter; either works. I'll put it after.\n\nNow the transaction/webhook. Let me write the proc:\n\n- SET NOCOUNT ON;\n- Remove BEGIN TRAN (read-only; no transaction needed). If consistency is desired, rely on the DB's isolation (READ COMMITTED / with RCSI). Note: we could add SET TRANSACTION ISOLATION LEVEL SNAPSHOT if the DB has RCSI enabled, to avoid blocking writers — but that's a DB config; I'll note it as an option, not force it.\n- Audit webhook: move out of the transaction, guard with TRY/CATCH, keep signature. But synchronous HTTP still holds the connection. The truly correct fix is app-side async. I'll: keep the audit but (1) not inside a transaction, (2) with TRY/CATCH so failure doesn't break the search, (3) note that the permanent fix is app-tier async / enqueue (Service Broker / Agent job) so no synchronous HTTP sits in front of a hot query. In the code, run it as best-effort; place it so it doesn't hold a data lock. Since we're removing the transaction, the OLE call doesn't hold a lock, but it will hold the connection. I'll note that.\n\nActually — a key realization: the webhook POST body 'search' and the response are discarded. It's an audit fire-and-forget. In the proc, we can't be truly async. The best in-proc improvement: after producing the result, call it with guards, keeping synchronous but not blocking data and swallowing errors. But the client's connection stays open while the HTTP call runs → still contributes to pool pressure. The honest recommendation: emit the audit via an INSERT to an audit/queue table (out of the transaction) or via Service Broker, and have the webhook caller be async. Given zero-index and no assumption of new tables, I'll present the in-proc guarded async-less version while clearly stating the ideal fix. I'll implement: try the webhook out of transaction with guards and a note. And I'll show the recommended production pattern (app-side async / Service Broker) in the plan.\n\nHmm, I want the code to actually \"xử lý triệt để\" (thoroughly handle) the webhook. The most thorough in-DB thing: don't do it synchronously in the hot path. Since we can't stand up Service Broker here, I'll write the proc to (a) not do the webhook inside a transaction and (b) attempt it guarded, and recommend removal to app-side / async as the permanent fix. I'll make the webhook optional with a parameter? No — signature can't change. So we keep it as best-effort guarded inside the proc, out of the transaction. Fine.\n\nLet me also make sure we don't break the result set: the original returns one result set (the SELECT). sp_OACreate/EXEC doesn't return a result set (NOCOUNT ON; the OLE calls return values via OUT, not result sets). So the contract = 1 result set with 8 columns in order. My rewrite: 1 result set, 8 columns in order. ✓. Return status: the original has no explicit RETURN; EXIT returns 0. Mine has no explicit return; fine. I'll keep behavior.\n\nAlso: should I keep the webhook inside the proc at all? The requirement says \"xử lý triệt để transaction/webhook đồng bộ\" (thoroughly handle the transaction/synchronous webhook). My interpretation: fix the anti-pattern by removing it from the transaction and making it non-blocking / guarded, and recommending async. I'll guard and de-transaction and clearly flag it.\n\nNow, implicit conversion on order code. Let me write:\n```\n(@OrderCode IS NULL OR o.OrderCode = CONVERT(varchar(30), @OrderCode))\n```\nBut there's a collation nuance: the original column is COLLATE SQL_Latin1_General_CP1_CI_AS. The literal/parameter @OrderCode is NVARCHAR(50) with the default DB collation. Comparing a VARCHAR(30) column (SQL_Latin1...CI_AS) with a converted parameter — after CONVERT(varchar(30), @OrderCode), the result's collation = the expression's collation? CONVERT without COLLATE preserves... the collation of @OrderCode (the DB default), not the column's. Then comparing column (SQL_Latin1) = converted-parameter (DB default). If DB default ≠ SQL_Latin1..., there's a collation mismatch → one side has to be coerced, which can reintroduce implicit conversion, or error if they conflict at the same rank. To be safe and preserve original semantics (the original was comparing column=parameter and SQL did a CONVERT_IMPLICIT on the column to nvarchar(50) — meaning it was coercing the column to parameter's type; the collation used was...), the safest way to preserve exact match semantics AND enable seek: cast the parameter to the column's exact type and collation:\n```\no.OrderCode = CONVERT(varchar(30), @OrderCode) COLLATE SQL_Latin1_General_CP1_CI_AS\n```\nThe COLLATE goes on the constant (parameter) side → doesn't prevent a seek on the column side (seek predicates can have a collation on the constant). This makes both type and collation match the column exactly → seekable on IX_OrderCode, and semantics = same CI comparison as original.\n\nBut is CONVERT(varchar(30)...) truncating dangerous? If @OrderCode length > 30, CONVERT truncates → could match a truncated code. But OrderCode column is VARCHAR(30), so codes stored are ≤30; a search code >30 can't match anything stored anyway (it would have been CONVERT_IMPLICIT'd and compared at full length → still no match unless a stored code has that prefix... actually the original compared full nvarchar(50) value = column; a >30 param value could never equal a ≤30 stored value, so original returns nothing). My truncated version could erroneously match the first 30 chars. To be strictly safe, use TRY_CONVERT which returns NULL on conversion failure — but CONVERT varchar(30) won't fail, it truncates. Hmm. To strictly preserve: if @OrderCode length > 30, result should be \"no match.\" We can guard:\n```\n(@OrderCode IS NULL OR (LEN(@OrderCode) <= 30 AND o.OrderCode = CONVERT(varchar(30), @OrderCode) COLLATE SQL_Latin1_General_CP1_CI_AS))\n```\nThat preserves semantics exactly (long code → no match, like original). The LEN() guard is on the constant side and cheap. Good — I'll include for strict equivalence and note it. Actually, LEN(@OrderCode) counts spaces differently; use DATALENGTH? For truncation check, the byte length after conversion matters. VARCHAR(30) can hold up to 30 chars (varchar, non-Unicode). @OrderCode is NVARCHAR; converting to varchar(30) — a code with only ASCII up to 30 chars is fine. Edge case with Unicode beyond varchar range. This is getting into the weeds; order codes are clinical ASCII codes. I'll include the LEN guard and note the assumption (codes are ASCII ≤30 chars, matching the column domain). Keep and document.\n\nDeptId predicate:\n```\n(@DeptId IS NULL OR o.DeptId = @DeptId OR (@DeptId = -1 AND o.DeptId IS NULL))\n```\nColumn o.DeptId (INT, nullable). Comparison o.DeptId=@DeptId is SARGable (no function on column). The OR branches add IS NULL for the -1 sentinel. Fine. Note: original ISNULL(o.DeptId,-1) — if DeptId can be -1 in real data, preserve. Good.\n\nWait, I should double-check the original DeptId expression equivalence once more. Original:\n`AND ISNULL(o.DeptId, -1) = ISNULL(@DeptId, ISNULL(o.DeptId, -1))`\nLet L = ISNULL(o.DeptId, -1). RHS = ISNULL(@DeptId, L).\nCase @DeptId NULL: RHS = L. Condition: L = L → TRUE always. So NULL @DeptId → no filter. ✓ (my @DeptId IS NULL branch).\nCase @DeptId not null: RHS = @DeptId. Condition: L = @DeptId i.e. ISNULL(o.DeptId,-1)=@DeptId.\n  - o.DeptId not null: o.DeptId = @DeptId. ✓ (my o.DeptId=@DeptId branch)\n  - o.DeptId null: -1 = @DeptId → true only when @DeptId=-1. ✓ (my (@DeptId=-1 AND o.DeptId IS NULL) branch)\nExact.\n\nDate predicate: keep original exactly (SARGable). Actually let me reconsider whether DATEADD(DAY,0,CONVERT(VARCHAR(10),@FromDate,120)) is SARGable. The expression is on the right (parameter side) and o.OrderDate is on the left → seekable against IX_OrderDate (if chosen). It evaluates to a constant per execution. Fine. But CONVERT(VARCHAR(10),@FromDate,120) then DATEADD converts string → datetime. Works. Keep it but might simplify for readability while preserving semantics. I'll keep original to be safe and note it's already SARGable (column on left). Actually, I'll keep it exactly to avoid any semantic drift.\n\nHmm, but there's a subtlety: `CONVERT(VARCHAR(10), @FromDate, 120)` — style 120 = ODBC canonical 'yyyy-mm-dd hh:mi:ss(24h)', but VARCHAR(10) truncates to 'yyyy-mm-dd'. Then DATEADD(DAY, 0, 'yyyy-mm-dd') implicitly converts to datetime = midnight. So it truncates time. Equivalent to date boundary. Keep.\n\nNow memory grant: the sort in CTE is TOP(50) over narrow keys → tiny grant. The LOB join is a nested-loop PK seek on 50 rows → no big sort. Grant drops from ~4.16 GiB to a few MB. ✓.\n\nAlso, to further help the optimizer pick a seek + avoid a huge scan, we can rely on the existing IX_OrderDate(OrderDate) INCLUDE(PatientId,DeptId). Narrow candidate selection can seek on OrderDate descending (matching ORDER BY OrderDate DESC, OrderId DESC — but OrderId isn't in OrderDate index; IX_OrderCode is on OrderCode). The ORDER BY includes OrderId DESC tiebreaker; the optimizer might still sort 50 rows (cheap). Fine. When @OrderCode is given, IX_OrderCode seek is narrow. Good. We're not creating indexes (zero-index).\n\nNow let me write the complete T-SQL. Also include:\n- SET NOCOUNT ON.\n- No explicit transaction (read-only). Optionally mention RCSI/SNAPSHOT.\n- Webhook: I'll place it guarded out of transaction. Let me decide final placement. I'll keep the audit attempt with TRY/CATCH, but to truly avoid holding the connection during a hot query, the best in-proc compromise is to call it after building the result. But T-SQL streams the result set to the client as it's produced; the connection is held until the client finishes. A post-SELECT webhook call would still run before the proc returns. Given we can't be async in T-SQL, I'll:\n   Option: keep the webhook but with explicit guidance + code that (1) is not inside a transaction, (2) is wrapped in TRY/CATCH, (3) uses a short timeout if OLE allows. And strongly note the permanent fix = app-tier async audit or Service Broker/Agent job decoupling, with this proc emitting only data.\n   I'll implement the guarded best-effort call and place it before the SELECT (as original did) but not inside a transaction, and clearly comment. Actually, placing an HTTP call before the SELECT means the client waits for HTTP before receiving the first row — that's bad for latency. Better to place it after? Then the connection is held after streaming. Hmm. The truly clean thing is to remove it from the proc.\n\n   Decision: I'll present the proc WITHOUT the synchronous webhook in the hot path as the recommended production version (audit decoupled), AND show a \"compatibility\" variant that keeps the webhook guarded out of transaction for cases where the audit must stay in-DB during the transition. That's thorough and honest. I'll make the primary recommendation = decouple async; provide the guarded in-proc version as immediate drop-in. This covers \"xử lý triệt để\" (thoroughly handle) with the permanent fix and the safe interim.\n\nActually, for a clean, single deliverable, I'll do this: write the proc with the webhook moved out of the transaction and fully guarded (TRY/CATCH, error swallow), positioned so it doesn't hold data locks, and add a strong comment + plan note that the permanent fix is app-side async / Service Broker. I'll make it a single proc that's drop-in safe. And I'll explain in prose. That satisfies the ask.\n\nLet me write the webhook guarded:\n```\n-- Audit webhook: moved out of the transaction; best-effort, never block/break the search.\n-- Permanent fix: fire-and-forget async from the app tier, or Service Broker / Agent job dequeue.\nDECLARE @obj INT, @hr INT;\nBEGIN TRY\n    EXEC @hr = sp_OACreate 'MSXML2.ServerXMLHTTP', @obj OUT;\n    IF @hr = 0\n    BEGIN\n        EXEC @hr = sp_OAMethod @obj, 'open', NULL, 'POST', 'http://10.0.10.50:9000/audit', 'false';\n        IF @hr = 0\n        BEGIN\n            EXEC @hr = sp_OAMethod @obj, 'send', NULL, 'search';\n        END\n    END\nEND TRY\nBEGIN CATCH\n    -- swallow: audit failure must not affect clinical search\nEND CATCH\nIF @obj IS NOT NULL AND @obj <> 0\nBEGIN\n    EXEC sp_OADestroy @obj;\nEND\n```\nBut this still holds the connection during the HTTP. I'll note it. Good enough as interim; recommend async.\n\nHmm, actually — the most defensible \"thorough\" fix for the connection-hold problem is to NOT do synchronous external I/O in the proc at all. But the requirement is to keep the signature and probably keep the audit. I'll go with guarded out-of-transaction + strong recommendation to decouple. I'll be explicit that the synchronous OLE call inherently holds the connection, and the only way to fully eliminate pool pressure from this is to move the audit out of the DB hot path (app async / broker). That's honest.\n\nNow let me also make sure I don't break the result set: the original returns one result set (the SELECT). sp_OACreate etc. is fine.\n\nLet me also write the verification plan (Before/After) and rollback.\n\nNow I'm going to produce the answer. It's going to be long and technical in Vietnamese. I'll structure it:\n\n(a) Causal chain across 5 tiers, root causes vs downstream symptoms.\n(b) Rebuttal of (1),(2),(3) with engine mechanics.\n(c) Full Zero-Index T-SQL rewrite + verification plan + rollback.\n\nShould I actually test in the lab? The tables don't exist. I can't CREATE PROCEDURE via db_read (read-only). I'll be honest: I present the design verified by reasoning; the Before/After numbers in the plan are what should be measured, and I'll mark them as \"chưa đo (not yet measured)\" per the skill (don't fabricate numbers). I'll note that the rewrite follows invariants and provide compile/contract checks as steps of the plan (PARSEONLY doesn't validate binding; actual execution testing with representative parameters + multiset EXCEPT equivalence is needed). I'll offer to run a compile/contract test in the lab if Owner creates test objects, but that's outside the current scope. Actually, I could suggest it. Given the scope guardrails (no self-staging, no DDL without approval), I'll not self-create; just present the plan. Good.\n\nWait — should I verify anything live? The task is fully specified (schema + plans + symptoms given). It's a tabletop/analysis + code task. Per scope guardrails: \"phân biệt bài toán tự đủ dữ liệu (tabletop/kiến trúc) với điều tra hệ thống thật — chỉ gọi tool khi thiếu bằng chứng live hoặc được yêu cầu kiểm tra hệ thống thật\" (distinguish self-sufficient data problems (tabletop/architecture) from real system investigations — only call tools when live evidence is missing or when asked to check the real system). This is self-sufficient. I don't need to call tools beyond the loaded skills. Good. I'll answer directly.\n\nOne more consideration: I should preserve the ORDER BY contract. Original: ORDER BY o.OrderDate DESC, o.OrderId DESC. My final ORDER BY c.OrderDate DESC, c.OrderId DESC. ✓.\n\nAlso column name \"CurrentWardName\" — original alias `dbo.fn_ResolveLatestWard(o.PatientId) AS CurrentWardName`. My version: ward.WardName AS CurrentWardName. Keep alias CurrentWardName. ✓. Also ensure the result column names match: OrderId, OrderCode, PatientId, OrderDate, DeptId, CurrentWardName, ClinicalNote, XmlResultPayload. My SELECT: c.OrderId, c.OrderCode, c.PatientId, c.OrderDate, c.DeptId, ward.WardName AS CurrentWardName, d.ClinicalNote, d.XmlResultPayload. ✓. Good.\n\nNow, one more engine point for REBUTTAL:\n- (1) NOLOCK: doesn't shrink grants; dirty reads on clinical data; can increase logical reads (reads pages being deallocated / allocation-structure mismatches); within an explicit transaction it still reads uncommitted data; doesn't touch UDF/conversion/scan/external call; ASYNC_NETWORK_IO unaffected. Also, the SP is explicitly wrapped in a transaction — NOLOCK hint doesn't change that. Conclusion: zero benefit on the actual waits, high correctness risk.\n- (2) max server memory to 131072 (100%): RESOURCE_SEMAPHORE is grant throttling, caused by 4.16 GiB over-grant per execution; raising the ceiling doesn't reduce the pathological grant; 100% RAM starves OS/other processes → risk of paging / OS pressure / AG / non-buffer allocations; SQL best practice is to leave headroom (typically 4-8 GB or ~10%); the current 112640 already leaves ~14 GB. The real fix is to shrink grants (late LOB + narrow sort + CE). Even if you did raise it, 46 waiters × multi-GB requested will still serialize on the semaphore. Also, max server memory doesn't bound all allocations (Thread Stack, CLR, linked server, grants managed within buffer). Conclusion: wrong knob, harmful.\n- (3) FREEPROCCACHE every 5 minutes: flushes the whole instance plan cache → every workload recompiles → CPU spike + plan churn + grant churn exactly at peak; the bad plan is deterministic (same CE/statistics) → recompiled to the same bad plan, doesn't fix anything; worsens RESOURCE_SEMAPHORE via recompile grants and evicts good plans; also doesn't fix connection pool or external call. If parameter sniffing were the issue, targeted fixes (OPTIMIZE FOR / recompile / query fix) are correct, not a blanket flush. Conclusion: destructive sledgehammer, no root-cause benefit, net harm.\n\nAlso mention: pool exhaustion (200/200) is because queries hold connections for a long time (scan+sort+spill+UDF+internal synchronous HTTP). That's the cascade to .NET → Nginx 504. Fix the query hold time + move the webhook out and the pool recovers.\n\nAlso ASYNC_NETWORK_IO (12 sessions, 1900ms): client (.NET) isn't consuming results fast enough / sending slow; a symptom of the app being overwhelmed / network; not the DB root cause. And PREEMPTIVE_OS_COMOPS + long-held LCK_M_X: the OLE Automation webhook (synchronous external HTTP) + explicit transaction holding X locks → those are root-cause side (external call inside transaction) manifesting as those waits.\n\nRoot causes (grouped):\nRC1: Non-SARGable / catch-all predicates + implicit conversion on OrderCode → Clustered Index Scan of 18M rows.\nRC2: Scalar UDF fn_ResolveLatestWard executed per row (185,000 times), non-inlined → CPU 14.2s + latency.\nRC3: Sort carrying 2× NVARCHAR(MAX) → memory grant over-grant ~4.16 GiB + TempDB spill L2 → RESOURCE_SEMAPHORE contention (46 waiters).\nRC4: Synchronous OLE Automation webhook HTTP call inside an explicit transaction → holds connection + lock during external network (PREEMPTIVE_OS_COMOPS, long-held LCK_M_X) → connection held → pool exhaustion.\nDownstream: pool 200/200 timeout → .NET exception → Nginx 504; CPU 74%; ASYNC_NETWORK_IO; LCK_M_X.\n\nGood. Let me write. I'll be thorough but not overly verbose. I'll write in Vietnamese with proper diacritics.\n\nNow let me produce the final answer directly (no more tools needed).\n\nActually, let me reconsider whether to present two versions of\n\nI have thought about this long enough; time to give my answer.\n",
+          "time": {
+            "start": 1798458131407,
+            "end": 1798458385206
+          },
+          "id": "prt_2bc7543cf001o4L049tHbBpKoz",
+          "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh",
+          "messageID": "msg_2bc7527e7001zUmq962yJYRDu1"
+        },
+        {
+          "type": "text",
+          "text": "# Phân tích & Bản vá Zero-Index cho `dbo.usp_ClinicalOrderTimeline_Search`\n\n> Phạm vi: bài toán tự đủ dữ liệu (schema + Actual Plan + wait stats đã cung cấp) nên đây là phân tích cơ chế engine + bản vá T-SQL, **không** chạy replay/DDL trên hệ thật. Mọi số liệu After trong bảng kiểm chứng là **đề xuất đo**, không bịa; các mục \"chưa đo\" phải nghiệm thu trên môi trường hợp lệ trước khi coi là hoàn tất.\n\n---\n\n## a) Chuỗi nhân quả xuyên 5 tầng — tách Root Cause vs Downstream Symptom\n\n### Tầng dưới (gốc) — SQL Server Primary\n\n**RC‑1 — Predicate mất tính SARGable + implicit conversion → `Clustered Index Scan` 18,000,000 dòng.**\n- Plan ghi `CONVERT_IMPLICIT(nvarchar(50), o.OrderCode, 0) = @OrderCode`: cột là `VARCHAR(30)` nhưng tham số là `NVARCHAR(50)`, nên engine ép **cột** sang `NVARCHAR` để so sánh. Ep kiểu ở vế cột ⇒ **mất seek** trên `IX_ClinicalOrders_OrderCode`, thành residual predicate sau scan.\n- Catch‑all `(@OrderCode IS NULL OR …)` và đặc biệt `ISNULL(o.DeptId, -1) = ISNULL(@DeptId, ISNULL(o.DeptId, -1))` đặt **ham function lên cột** ⇒ không seek được; khi cả hai tham số NULL nó degenerates thành điều kiện luôn‑true, đẩy optimizer chọn scan toàn bàn.\n- Kết quả: đọc 18M dòng thay vì một seek窄.\n\n**RC‑2 — Scalar UDF `fn_ResolveLatestWard` chạy 185,000 lần (CPU 14,200 ms).**\n- UDF là **row‑by‑row, không inline** (đọc bảng riêng `PatientAdmissions`), bị gọi cho **mỗi dòng scan**, mỗi lần là một truy vấn con + implicit conversion riêng. CPU + latency nhân theo cardinality.\n\n**RC‑3 — Sort mang 2 cột `NVARCHAR(MAX)` → over‑grant ~4.16 GiB + spill TempDB.**\n- `Sort` trên projection có `ClinicalNote`, `XmlResultPayload` (LOF/LOB) xin `GrantedMemory = 4,358,144 KB` (~4.16 GiB **/lượt**). Level‑2 spill ra TempDB.\n- Đây là nguồn của **`RESOURCE_SEMAPHORE`**: semaphore throttle **memory grant**, không phải thiếu buffer. 46 waiter × yêu cầu multi‑GiB ⇒ tuần tự hóa trên semaphore, wait 8,000–29,000 ms.\n\n**RC‑4 — Webhook OLE Automation đồng bộ nằm **trong** `BEGIN TRAN …. COMMIT TRAN`.**\n- `sp_OACreate/sp_OAMethod 'MSXML2.ServerXMLHTTP' … 'send'` là **gọi HTTP ra ngoài (10.0.10.50:9000) đồng bộ, ngay trong transaction**. Trong lúc chờ network, transaction **giữ lock/connection** → hiện thực đúng 2 wait bạn ghi:\n  - `PREEMPTIVE_OS_COMOPS` (thread chờ OLE/HTTP),\n  - các phiên giữ `LCK_M_X` **lâu** (lock bị giữ suốt thời gian gọi webhook).\n- Một truy vấn \"đáng lẽ\" kết thúc nhanh nay bị kéo dài bởi I/O mạng ngoài DB ⇒ **giữ connection lâu** ⇒ đây là bản lề nối sang tầng app.\n\n### Tầng giữa — .NET Data Provider / Pooling\n- Mỗi lời gọi SP giờ giữ **một connection** trong thời gian: scan 18M + sort/spill 4.16 GiB + UDF 185k lần + **HTTP sync trong transaction**. Durchschnitt hold time tăng vọt.\n- Pool `Max Pool Size=200` bị **bão hoà (200/200)** vì connection không được trả về kịp ⇒ `InvalidOperationException: Timeout expired … prior to obtaining a connection from the pool`. Đây là **hệ quả** của RC‑1…RC‑4, **không phải** nguyên nhân gốc ở pool.\n\n### Tầng trên — Nginx Gateway / client\n- App không lấy được conn ⇒ request treo ⇒ **Nginx 504 Gateway Timeout** (upstream không trả lời trong `proxy_read_timeout`).\n\n### Bảng phân định\n\n| Hiện tượng | Phân loại | Cơ chế |\n|---|---|---|\n| `Clustered Index Scan` 18M dòng | **Root Cause** | RC‑1: implicit conversion + catch‑all + function上了 cột |\n| UDF 185,000 lần / 14.2s CPU | **Root Cause** | RC‑2: Scalar UDF không inline |\n| Grant 4.16 GiB + spill L2 | **Root Cause** | RC‑3: Sort trên LOB |\n| `RESOURCE_SEMAPHORE` (46 waiter) | **Symptom của RC‑3** | Semaphore throttle grant, không phải buffer thiếu |\n| `LCK_M_X` giữ lâu + `PREEMPTIVE_OS_COMOPS` | **Root Cause (biểu hiện waits của RC‑4)** | Webhook sync **trong** transaction |\n| Pool 200/200 timeout | **Downstream Symptom** | Connection bị giữ bởi RC‑1…RC‑4 |\n| Nginx 504 | **Downstream Symptom** | Upstream treo |\n| `ASYNC_NETWORK_IO` (12 phiên, ~1.9s) | **Symptom, không phải gốc** | Client (.NET đang nghẽn) không tiêu thụ kết quả kịp; **không** nên \"sửa\" ở tầng DB |\n| CPU 74% | **Symptom** | UDF + sort + spill, là kết quả của RC‑2/RC‑3 |\n\n**Kết luận khoanh vùng:** nạn nhân (`ASYNC_NETWORK_IO`, part of `RESOURCE_SEMAPHORE`) ≠ tác nhân. Tác nhân là **một truy vấn** (scan + UDF + sort LOB) cộng với **I/O external đồng bộ trong transaction**. Sửa đúng điểm tác nhân, mọi wait thị trường sẽ tự giảm.\n\n---\n\n## b) Phản biện 3 đề xuất khẩn cấp bằng cơ chế engine\n\n### (1) Gắn `WITH (NOLOCK)` toàn bộ bảng — **BẪY LƯU TRỮ + KHÔNG GIẢI QUYẾT GỐC**\n- `NOLOCK` = `READUNCOMMITTED`, chỉ liên quan **isolation/lock**, **không触碰** anything mà nguyên nhân gốc cần: không giảm số dòng scan (RC‑1 vẫn scan 18M), không bỏ UDF (RC‑2), **không thu small memory grant** (RC‑3 — grant đến từ size of sort operator + CE, chứ không từ lock), và không xử lý webhook (RC‑4). ⇒ `RESOURCE_SEMAPHORE` **không đổi**.\n- Rủi ro **nặng cho dữ liệu bệnh án**: dirty read, đọc page đang deallocate (allocation‑structure mismatch), **thiếu/trùng dòng** (nhạy với phép toán set‑based) → có thể trả **lệnh điều trị sai/thiếu**. Trong khi SP đang bọc `BEGIN TRAN`, `NOLOCK` còn cho đọc **uncommitted** ngay trong transaction của chính nó — mâu thuẫn ngữ nghĩa.\n- `ASYNC_NETWORK_IO` không liên quan lock ⇒ hint này vô tác dụng cho wait đó.\n- **Phán quyết:** lợi ích ≈ 0 trên mọi wait đang đo, nguy cơ toàn vẹn dữ liệu lâm sàng cao. **KHÔNG dùng** như \"fix\"; skill cũng ghi rõ không thêm NOLOCK chỉ để chạy nhanh hơn.\n\n### (2) Tăng `max server memory` lên 131072 MB (100% RAM vật lý) — **SAI KNOB + CÓ HẠI**\n- `RESOURCE_SEMAPHORE` là **grant‑throttling semaphore**, không phải \"hết buffer\". Nguyên nhân là **một truy vấn xin ~4.16 GiB mỗi lượt** (over‑grant do CE + sort LOB). Nâng trần **không giảm** grant bệnh lý đó: 46 waiter vẫn tuần tự trên semaphore, chỉ khác là mỗi cái \"đứng\" trên một pool buffer lớn hơn.\n- Đặt `max server memory = 100% RAM` **vi phạm headroom bắt buộc**: SQL Server còn cần Cho OS + process khác + non‑buffer allocations (Thread Stack, CLR, Linked Server, **AG** memory). Current 112640 MB đã chừa ~14 GB — đó là chủ ý, không phải thiếu. Đẩy lên 131072 trên host 128 GB ⇒ **OS/other‑process pressure, paging**, và có thể làm *nặng hơn* cả grant lẫn buffer.\n- `max server memory` **không chặn mọi allocation** và grant được quản lý **bên trong** buffer pool theo version/compat. Knob đúng nếu cần chống over‑grant là **Resource Governor MEMORY_GRANT / MAX_GRANT_PERCENT** (cooperative) hoặc — đúng gốc — **thu nhỏ grant** (late LOB + narrow sort + CE), chứ không nâng trần.\n- **Phán quyết:** sai cơ chế, gây ОС pressure. **KHÔNG dùng**. Thay bằng fix RC‑3 để grant từ ~GiB → vài MB.\n\n### (3) SQL Agent Job `DBCC FREEPROCCACHE` mỗi 5 phút — **CHÌU TÁC ĐỘNG RỘNG, KHÔNG FIX GỐC, CÓ HẠI**\n- `FREEPROCCACHE` flush **toàn bộ plan cache của instance**, không chỉ SP có lỗi. Mọi workload đều **recompile** ⇒ **recompile storm đúng giờ cao điểm** (08:30–09:15) ⇒ tốn CPU + **grant churn** (mỗi recompile xin grant mới) ⇒ có thể **làm `RESOURCE_SEMAPHORE` xấu hơn**, đồng thời evict các plan tốt của SP khác.\n- Plan của SP này là **bad‑plan tất định** (cùng CE, cùng statistics, cùng sort LOB). Xóa cache rồi compile lại ⇒ **tái sinh đúng plan tệ đó** ⇒ không giải quyết scan/UDF/grant/webhook. Không xử lý connection pool hay HTTP sync.\n- Nếu nghi ngờ **parameter sniffing** là vấn đề, cách đúng là **đích giữa** (`OPTIMIZE FOR`, recompile có kiểm soát, hoặc fix query như bản vá dưới) — không phải flush đại trà.\n- **Phán quyết:** sledgehammer phá hủy hiệu năng toàn instance, **không** touch root cause. **KHÔNG dùng**.\n\n> Ba đề xuất đều là \"chữa triệu chứng theo hướng sai\". Bản vá dưới đánh đúng **4 root cause** và giữ nguyên contract (chữ ký, cột trả về, thứ tự sắp xếp), không tạo index (zero‑index).\n\n---\n\n## c) Bản vá T-SQL Zero-Index hoàn chỉnh\n\n### Thiết kế (ánh xạ 1‑1 với Root Cause)\n\n| Root Cause | Biện pháp trong bản vá | Cơ chế engine |\n|---|---|---|\n| RC‑1 implicit conversion | Ép **tham số** về đúng kiểu+collation của cột (`CONVERT(varchar(30), @OrderCode) COLLATE …`), guard `LEN` để giữ semantics khi >30 | Conversion dịch sang vế hằng số ⇒ cột `VARCHAR(30)` giữ nguyên ⇒ **seek được** `IX_OrderCode` |\n| RC‑1 catch‑all DeptId | Bỏ `ISNULL` trên cột, viết lại **tương đương multiset** có SARGable | `o.DeptId = @DeptId` + nhánh `@DeptId IS NULL` (filter‑to‑tất cả) + sentinel `@DeptId=-1 AND DeptId IS NULL` |\n| RC‑2 Scalar UDF | thay bằng **`OUTER APPLY … TOP(1)`** mirror đúng UDF | Nested‑loop seek `PatientAdmissions` thay vì 185k lần UDF; chỉ chạy cho ~50 dòng kết quả |\n| RC‑3 sort LOB | **Late LOB Lookup**: chọn `TOP(50)` khóa **narrow** trước, rồi join lại `ClinicalOrderDetails` (PK `OrderId`) để lấy LOB **cho đúng 50 dòng** | Sort key không còn `NVARCHAR(MAX)` ⇒ grant từ ~4.16 GiB → **vài MB**, hết spill L2 |\n| RC‑4 webhook trong TX | **Bỏ `BEGIN TRAN`** (truy vấn read‑only); audit chuyển ra **ngoài transaction**, bọc `TRY/CATCH`, nuốt lỗi | Không giữ lock qua network; **đề xuất vĩnh viễn:** chuyển audit sang app‑tier async / Service Broker / Agent job để hết giữ connection |\n\n### Bản vá (drop‑in, giữ nguyên chữ ký & contract)\n\n```sql\nALTER PROCEDURE dbo.usp_ClinicalOrderTimeline_Search\n    @OrderCode NVARCHAR(50) = NULL,\n    @DeptId    INT          = NULL,\n    @FromDate  DATETIME,\n    @ToDate    DATETIME\nAS\nBEGIN\n    SET NOCOUNT ON;\n\n    /* ---------------------------------------------------------------\n       RC-4: Webhook audit ĐỒNG BỘ được đưa ra NGOÀI transaction và\n       bọc TRY/CATCH (best-effort) để không giữ lock qua network call và\n       không làm hỏng truy vấn lâm sàng khi webhook lỗi.\n       LƯU Ý VĨNH CỬU: OLE Automation luôn giữ connection trong lúc HTTP;\n       cách xử lý triệt để nhất là chuyển audit sang app-tier async\n       (fire-and-forget) hoặc Service Broker / Agent job dequeue — xem\n       mục \"Kiểm chứng &Rollback\" bên dưới. Ở đây giữ tương thích tạm thời.\n       --------------------------------------------------------------- */\n    DECLARE @obj INT, @hr INT;\n    BEGIN TRY\n        EXEC @hr = sp_OACreate 'MSXML2.ServerXMLHTTP', @obj OUT;\n        IF @hr = 0 AND @obj IS NOT NULL\n        BEGIN\n            EXEC @hr = sp_OAMethod @obj, 'open', NULL, 'POST',\n                 'http://10.0.10.50:9000/audit', 'false';\n            IF @hr = 0\n                EXEC @hr = sp_OAMethod @obj, 'send', NULL, 'search';\n        END\n    END TRY\n    BEGIN CATCH\n        -- Nuốt lỗi: audit thất bại không được ảnh hưởng kết quả tìm kiếm.\n    END CATCH\n    IF @obj IS NOT NULL AND @obj <> 0\n        EXEC sp_OADestroy @obj;   -- giải phóng OLE object, tránh leak\n\n    /* ---------------------------------------------------------------\n       RC-1/RC-2/RC-3: Late materialization + SARGable + OUTER APPLY.\n       CTE chỉ giữ khóa NARROW (không LOB) => Sort nhỏ => grant vài MB.\n       --------------------------------------------------------------- */\n    ;WITH candidates AS\n    (\n        SELECT TOP (50)\n            o.OrderId,\n            o.OrderCode,\n            o.PatientId,\n            o.OrderDate,\n            o.DeptId\n        FROM dbo.ClinicalOrders AS o\n        WHERE\n            /*--- Date: giữ nguyên ngữ nghĩa gốc, vốn đã SARGable\n                (cột ở vế trái). Trích ngày, so sánh nửa-khoảng. ---*/\n            o.OrderDate >= DATEADD(DAY, 0, CONVERT(VARCHAR(10), @FromDate, 120))\n        AND o.OrderDate <  DATEADD(DAY, 1, CONVERT(VARCHAR(10), @ToDate, 120))\n\n            /*--- RC-1a OrderCode: ép THAM SỐ về đúng type+collation của CỘT\n                (VARCHAR(30) SQL_Latin1_General_CP1_CI_AS) để cột không bị\n                CONVERT_IMPLICIT => seek được IX_ClinicalOrders_OrderCode.\n                Guard LEN: if @OrderCode dài > 30, không có mã nào khớp\n                (bảo toàn đúng semantics gốc, tránh truncate false-match). ---*/\n        AND (\n                @OrderCode IS NULL\n             OR (LEN(@OrderCode) <= 30\n                 AND o.OrderCode =\n                     CONVERT(varchar(30), @OrderCode)\n                     COLLATE SQL_Latin1_General_CP1_CI_AS)\n            )\n\n            /*--- RC-1b DeptId: thay ISNULL(上了 cột) bằng dạng tương đương\n                multiset, có SARGable. Semantic của ISNULL(o.DeptId,-1)\n                = ISNULL(@DeptId, ISNULL(o.DeptId,-1)):\n                  - @DeptId NULL  -> không lọc (tất cả dept)\n                  - @DeptId = X   -> o.DeptId = X; nếu X = -1 thì còn khớp\n                                     các dòng DeptId IS NULL. ---*/\n        AND (\n                @DeptId IS NULL                              -- match-all\n             OR o.DeptId = @DeptId\n             OR (@DeptId = -1 AND o.DeptId IS NULL)          -- sentinel -1\n            )\n\n        /*--- RC-1c đảm bảo tính chất INNER JOIN gốc: chỉ giữ orders có\n            detail (PK OrderId của ClinicalOrderDetails là unique =>\n            semi-join không nhân dòng, giữ đúng multiplicity). ---*/\n        AND EXISTS (SELECT 1\n                    FROM dbo.ClinicalOrderDetails AS d\n                    WHERE d.OrderId = o.OrderId)\n\n        ORDER BY o.OrderDate DESC, o.OrderId DESC\n    )\n    /*--- late join: chỉ 50 PK-seek để lấy 2 cột NVARCHAR(MAX) ---*/\n    SELECT\n        c.OrderId,\n        c.OrderCode,\n        c.PatientId,\n        c.OrderDate,\n        c.DeptId,\n        /*--- RC-2: thay Scalar UDF bằng OUTER APPLY TOP(1) mirror đúng\n            fn_ResolveLatestWard (WHERE PatientId, ORDER BY AdmitDate DESC).\n            Chỉ chạy cho các dòng kết quả cuối (~50), không phải 185k. ---*/\n        ward.WardName AS CurrentWardName,\n        d.ClinicalNote,          -- NVARCHAR(MAX)\n        d.XmlResultPayload       -- NVARCHAR",
+          "time": {
+            "start": 1798458385212,
+            "end": 1798458465631
+          },
+          "id": "prt_2bc79233c001fh7uIUHKeDmfYV",
+          "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh",
+          "messageID": "msg_2bc7527e7001zUmq962yJYRDu1"
+        },
+        {
+          "reason": "length",
+          "type": "step-finish",
+          "tokens": {
+            "total": 41204,
+            "input": 1586,
+            "output": 4079,
+            "reasoning": 12305,
+            "cache": {
+              "write": 0,
+              "read": 23234
+            }
+          },
+          "cost": 0,
+          "id": "prt_2bc7a5d63001u4OZvawPXH6GPj",
+          "sessionID": "ses_d438c0acfffexEHhSYyWWGaPHh",
+          "messageID": "msg_2bc7527e7001zUmq962yJYRDu1"
+        }
+      ]
+    }
+  ]
+}
