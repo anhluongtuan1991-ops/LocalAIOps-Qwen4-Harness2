@@ -20,7 +20,11 @@ const STATE_BADGE: Record<string, { label: string; className: string }> = {
     className: 'border-sky-200 bg-sky-50 text-sky-700',
   },
   yielding_to_chat: {
-    label: 'Nhường Chat Live',
+    label: 'Nhường Chat Live (yielding_to_chat)',
+    className: 'border-amber-200 bg-amber-50 text-amber-800',
+  },
+  quantum_yielded: {
+    label: 'Nhường lượt hết quantum (quantum_yielded)',
     className: 'border-amber-200 bg-amber-50 text-amber-800',
   },
   running_reflection: {
@@ -78,13 +82,14 @@ export function WatcherProgressBar({
     label: st,
     className: 'border-slate-200 bg-slate-100 text-slate-600',
   }
+  const isYielded = st === 'yielding_to_chat' || st === 'quantum_yielded'
   const isActive =
     st === 'scanning' ||
     st === 'running_reflection' ||
     st === 'running_assessment' ||
     st === 'resuming_admission' ||
     st === 'resuming_registry_sync' ||
-    st === 'yielding_to_chat'
+    isYielded
 
   const isPartialOrDeferred =
     st === 'partial_pending' || st === 'deferred_pending' || st === 'all_backoff'
@@ -148,7 +153,7 @@ export function WatcherProgressBar({
           className={`h-full transition-all duration-300 ${
             st === 'error'
               ? 'bg-rose-500'
-              : isPartialOrDeferred
+              : isPartialOrDeferred || isYielded
                 ? 'bg-amber-500'
                 : isActive
                   ? 'bg-sky-500'
@@ -181,6 +186,16 @@ export function WatcherProgressBar({
           {typeof wp.busy_skipped_sessions === 'number' && wp.busy_skipped_sessions > 0 && (
             <span>· Bỏ qua bận: {wp.busy_skipped_sessions}</span>
           )}
+          {typeof wp.new_failure_count === 'number' && (
+            <span>
+              · Lỗi mới: <strong>{wp.new_failure_count}</strong>
+            </span>
+          )}
+          {typeof wp.deferred_historical_count === 'number' && (
+            <span>
+              · Hoãn lịch sử: <strong>{wp.deferred_historical_count}</strong>
+            </span>
+          )}
         </div>
         <span>
           ETA: <strong>{etaDisplay}</strong>
@@ -189,6 +204,41 @@ export function WatcherProgressBar({
             : ''}
         </span>
       </div>
+
+      {(typeof wp.fair_queue_fresh_count === 'number' ||
+        typeof wp.fair_queue_aged_count === 'number' ||
+        typeof wp.yield_count === 'number' ||
+        typeof wp.resume_count === 'number' ||
+        typeof wp.active_inference_seconds === 'number' ||
+        typeof wp.queue_wait_seconds === 'number' ||
+        typeof wp.wall_elapsed_seconds === 'number') && (
+        <div className='flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-slate-600'>
+          {(typeof wp.fair_queue_fresh_count === 'number' ||
+            typeof wp.fair_queue_aged_count === 'number') && (
+            <span>
+              Hàng đợi: Mới <strong>{wp.fair_queue_fresh_count ?? '—'}</strong> · Cũ{' '}
+              <strong>{wp.fair_queue_aged_count ?? '—'}</strong>
+            </span>
+          )}
+          {(typeof wp.yield_count === 'number' || typeof wp.resume_count === 'number') && (
+            <span>
+              Nhường/Tiếp tục:{' '}
+              <strong>
+                {wp.yield_count ?? 0}/{wp.resume_count ?? 0}
+              </strong>
+            </span>
+          )}
+          {(typeof wp.active_inference_seconds === 'number' ||
+            typeof wp.queue_wait_seconds === 'number' ||
+            typeof wp.wall_elapsed_seconds === 'number') && (
+            <span>
+              Active: <strong>{formatDuration(wp.active_inference_seconds)}</strong> · Chờ hàng:{' '}
+              <strong>{formatDuration(wp.queue_wait_seconds)}</strong> · Tổng:{' '}
+              <strong>{formatDuration(wp.wall_elapsed_seconds)}</strong>
+            </span>
+          )}
+        </div>
+      )}
 
       {(wp.current_session_id || wp.current_session_title) && (
         <div className='truncate font-mono text-[10px] text-slate-600' title={wp.current_session_id ?? undefined}>

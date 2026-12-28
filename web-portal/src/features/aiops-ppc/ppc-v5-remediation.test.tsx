@@ -4,7 +4,9 @@ import { render } from 'vitest-browser-react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createOpencodeClient } from '@opencode-ai/sdk/v2/client'
 import { SidebarProvider } from '@/components/ui/sidebar'
+import { WatcherProgressBar } from '@/components/watcher-progress-bar'
 import { adminApi, type LearningCandidateEntry } from '@/lib/admin-api'
+import { fileLibraryApi } from '@/lib/file-library-api'
 import {
   getPendingNewSessionScope,
   liveFetchWithDirectory,
@@ -613,5 +615,80 @@ describe('U01–U03 V5 Web UI Integration & Stability Remediation', () => {
       provenance_scope: 'evaluation',
       evaluation_scope: 'sql',
     })
+  })
+
+  it('U1: WatcherProgressBar renders quantum_yielded, yielding_to_chat, fresh/aged queue, active/queue/wall timers, yield/resume, and historical vs new failures accurately', async () => {
+    const screen = await render(
+      <WatcherProgressBar
+        wp={{
+          state: 'quantum_yielded',
+          eligible_sessions: 39,
+          processed_sessions: 3,
+          remaining_sessions: 36,
+          pending_count: 36,
+          retry_count: 0,
+          deferred_count: 6,
+          failed_count: 0,
+          success_count: 2,
+          no_learning_count: 1,
+          percent: 100,
+          eta_status: 'UNKNOWN',
+          eta_seconds: null,
+          fair_queue_fresh_count: 4,
+          fair_queue_aged_count: 35,
+          yield_count: 2,
+          resume_count: 1,
+          active_inference_seconds: 290.6,
+          queue_wait_seconds: 27.0,
+          wall_elapsed_seconds: 317.4,
+          deferred_historical_count: 6,
+          new_failure_count: 0,
+        }}
+        recoveryRequired={false}
+      />
+    )
+    const text = screen.container.textContent || ''
+    expect(text).toContain('Nhường lượt hết quantum (quantum_yielded)')
+    expect(text).toContain('99.9%')
+    expect(text).toContain('UNKNOWN (chưa đủ dữ liệu)')
+    expect(text).toContain('Mới 4 · Cũ 35')
+    expect(text).toContain('Nhường/Tiếp tục: 2/1')
+    expect(text).toContain('Active: 4m 51s')
+    expect(text).toContain('Chờ hàng: 27s')
+    expect(text).toContain('Tổng: 5m 17s')
+    expect(text).toContain('Lỗi mới: 0')
+    expect(text).toContain('Hoãn lịch sử: 6')
+  })
+
+  it('U2: fileLibraryApi.listFiles labels __pending__ session_id clearly without faking ready or hiding status', async () => {
+    vi.spyOn(window, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          contract_version: 'v1.0.0',
+          core_contract_ready: true,
+          is_mock: false,
+          items: [
+            {
+              id: 'file_pend_1',
+              session_id: '__pending__',
+              session_title: null,
+              filename: 'al_attach.txt',
+              mime_type: 'text/plain',
+              size_bytes: 21,
+              direction: 'input',
+              source: 'owner_upload',
+              status: 'ready',
+              created_at: '2026-12-28T00:00:00Z',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    )
+    const res = await fileLibraryApi.listFiles()
+    expect(res.items).toHaveLength(1)
+    expect(res.items[0].session_id).toBe('__pending__')
+    expect(res.items[0].session_title).toBe('Chưa gắn phiên (__pending__)')
   })
 })

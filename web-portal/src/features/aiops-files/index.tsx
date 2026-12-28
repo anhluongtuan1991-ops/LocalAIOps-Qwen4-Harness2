@@ -375,6 +375,14 @@ export function AiopsFilesPage() {
                                   : 'Không khả dụng'}
                               </Badge>
                             )}
+                            {item.session_id === '__pending__' && (
+                              <Badge
+                                variant='outline'
+                                className='border-amber-200 bg-amber-50 px-1.5 py-0 font-sans text-[10px] text-amber-800'
+                              >
+                                Chưa gắn phiên
+                              </Badge>
+                            )}
                             {dupCount > 1 && (
                               <>
                                 <Badge

@@ -173,6 +173,7 @@ export interface WatcherProgressInfo {
     | 'idle'
     | 'scanning'
     | 'yielding_to_chat'
+    | 'quantum_yielded'
     | 'running_reflection'
     | 'running_assessment'
     | 'all_backoff'
@@ -199,6 +200,15 @@ export interface WatcherProgressInfo {
   current_stage?: string | null
   current_started_at?: string | null
   current_elapsed_seconds?: number | null
+  queue_wait_seconds?: number | null
+  active_inference_seconds?: number | null
+  wall_elapsed_seconds?: number | null
+  yield_count?: number | null
+  resume_count?: number | null
+  fair_queue_fresh_count?: number | null
+  fair_queue_aged_count?: number | null
+  deferred_historical_count?: number | null
+  new_failure_count?: number | null
   last_duration_seconds?: number | null
   avg_duration_seconds?: number | null
   eta_seconds?: number | null

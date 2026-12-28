@@ -124,7 +124,12 @@ function normalizeServerAsset(raw: Record<string, unknown>): FileAssetRecord {
   return {
     id: String(raw.id ?? ''),
     session_id: String(raw.session_id ?? ''),
-    session_title: String(raw.session_title ?? raw.session_id ?? ''),
+    session_title:
+      typeof raw.session_title === 'string' && raw.session_title
+        ? raw.session_title
+        : raw.session_id === '__pending__'
+          ? 'Chưa gắn phiên (__pending__)'
+          : String(raw.session_id ?? ''),
     message_id:
       typeof raw.message_id === 'string' ? raw.message_id : null,
     filename,
