@@ -307,7 +307,8 @@ def test_al_experience_library_reports_active_vs_stale_archived_counts(tmp_path:
     store._save(st)
     refresh_portal_agents_pointers(data_dir, ws, auto_learning_store=store)
     agents_txt = (ws / "AGENTS.md").read_text(encoding="utf-8")
-    assert "scratch/reusable_auditor.py" in agents_txt
+    assert "scratch_unverified.md" in agents_txt
+    assert "scratch/reusable_auditor.py" in (lib / "catalog_shards" / "scratch_unverified.md").read_text(encoding="utf-8")
     assert "Áp dụng: Linux" in agents_txt
 
     ig = compute_harness_integrity(repo_root=repo_root, data_dir=data_dir, workspace_dir=ws, auto_learning_store=store)

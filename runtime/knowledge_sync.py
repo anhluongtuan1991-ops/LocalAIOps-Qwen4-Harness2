@@ -294,6 +294,7 @@ def _collect_verified_experience_catalog(
                 skipped_unverified.append(f"non_operational_scope:{eid}")
                 continue
             cue_full = str(c.get("cue") or item["cue"]).strip()
+            title_val = str(c.get("title") or "").strip()
             cat = str(c.get("category") or item["category"]).strip() or "general"
             app_conds = [str(x).strip() for x in (c.get("applicability_conditions") or []) if str(x).strip()]
         else:
@@ -303,6 +304,7 @@ def _collect_verified_experience_catalog(
             {
                 "id": eid,
                 "category": cat,
+                "title": title_val,
                 "cue": cue_full,
                 "applicability": "; ".join(app_conds[:3]),
                 "path": exp_path.as_posix(),
@@ -332,6 +334,7 @@ def _collect_verified_experience_catalog(
                 {
                     "id": eid,
                     "category": str(c.get("category") or "general").strip() or "general",
+                    "title": str(c.get("title") or "").strip(),
                     "cue": str(c.get("cue") or "").strip(),
                     "applicability": "; ".join(app_conds[:3]),
                     "path": ap.as_posix(),
@@ -356,16 +359,22 @@ def _write_catalog_shards(
     for e in entries:
         by_cat.setdefault(e["category"], []).append(e)
     shard_meta: list[dict[str, Any]] = []
+    written_files: set[str] = set()
     for cat in sorted(by_cat):
         safe_cat = re.sub(r"[^a-zA-Z0-9_-]+", "_", cat) or "general"
         sp = shards_dir / f"{safe_cat}.md"
+        written_files.add(sp.name)
         lines = [f"# Experience Catalog Shard — {cat}", ""]
         for e in by_cat[cat]:
-            lines.append(f"- `{e['id']}` (`{e['path']}`, sha256={e['sha256'][:12]}): {e['cue']}")
+            app_sfx = f" | Áp dụng: {e['applicability']}" if e.get("applicability") else ""
+            lines.append(f"- `{e['id']}` (`{e['path']}`, sha256={e['sha256'][:12]}): {e['cue']}{app_sfx}")
         tmp = sp.with_name(f".{sp.name}.tmp.{os.getpid()}")
         tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
         tmp.replace(sp)
         shard_meta.append({"category": cat, "path": sp.as_posix(), "count": len(by_cat[cat])})
+    for old_sp in shards_dir.glob("*.md"):
+        if old_sp.name not in written_files and old_sp.name not in ("scripts.md", "research.md", "scratch_unverified.md"):
+            old_sp.unlink(missing_ok=True)
     return shard_meta
 
 
@@ -962,11 +971,17 @@ def merge_managed_agents_md(
         else (data_dir / "harness_library" / "aiops" / "catalog_shards")
     )
     shard_meta: list[dict[str, Any]] = []
-    if len(verified_entries) > inline_limit and (eff_scope in ("operational", "operational_verified") or eff_eval_scope):
+    if verified_entries and (eff_scope in ("operational", "operational_verified") or eff_eval_scope):
         shard_meta = _write_catalog_shards(data_dir, verified_entries, shards_dir=shards_base)
 
+    def _compact_routing_summary(entry: dict[str, Any]) -> str:
+        t = str(entry.get("title") or "").strip()
+        if len(t) >= 8 and t.lower() != str(entry.get("id") or "").strip().lower():
+            return t
+        return str(entry.get("cue") or "").strip()
+
     exp_lines = [
-        f"  - `{e['id']}` [{e['category']}] (`{e['path']}`, sha256={e['sha256'][:12]}): {e['cue']}"
+        f"  - `{e['id']}` [{e['category']}] (`{e['path']}`, sha256={e['sha256'][:12]}): {_compact_routing_summary(e)}"
         + (f" | Áp dụng: {e['applicability']}" if e.get("applicability") else "")
         for e in inline_entries
     ]
@@ -998,7 +1013,8 @@ def merge_managed_agents_md(
         else ((data_dir / "workspace" / "portal_live" / "scratch") if eff_scope in ("operational", "operational_verified") else None)
     )
     if scratch_dir is not None and scratch_dir.is_dir():
-        for sp in sorted(scratch_dir.glob("*.py"), key=lambda p: p.stat().st_mtime, reverse=True)[:12]:
+        unv_lines = ["# Unverified Scratch Scripts (Inspect & Test Before Reuse)", ""]
+        for sp in sorted(scratch_dir.glob("*.py"), key=lambda p: p.name):
             if sp.name in all_reg_names:
                 continue
             try:
@@ -1008,9 +1024,16 @@ def merge_managed_agents_md(
                     if s_ln and not s_ln.startswith("!/") and not s_ln.startswith("import "):
                         first_doc = s_ln[:140]
                         break
-                scratch_lines.append(f"  - `scratch/{sp.name}` [UNVERIFIED - inspect & test before reuse]" + (f": {first_doc}" if first_doc else ""))
+                unv_lines.append(f"- `scratch/{sp.name}` [UNVERIFIED - inspect & test before reuse]" + (f": {first_doc}" if first_doc else ""))
             except Exception:
                 continue
+        if len(unv_lines) > 2 and (eff_scope in ("operational", "operational_verified") or eff_eval_scope):
+            unv_shard = shards_base / "scratch_unverified.md"
+            unv_shard.parent.mkdir(parents=True, exist_ok=True)
+            tmp_unv = unv_shard.with_name(f".{unv_shard.name}.tmp.{os.getpid()}")
+            tmp_unv.write_text("\n".join(unv_lines) + "\n", encoding="utf-8")
+            tmp_unv.replace(unv_shard)
+            scratch_lines.append(f"  - Unverified Scratch Inventory: `{unv_shard.as_posix()}` [UNVERIFIED - inspect & test before reuse]")
     research_notes = discover_research_notes(data_dir, scope=eff_scope, evaluation_scope=eff_eval_scope)
     research_lines = [
         f"  - `{r['research_id']}` [v{r.get('version')} | {r.get('verification_status', 'UNVERIFIED')} | {r['freshness_status']} | `{r['artifact_path']}`]: {r['cue']}"

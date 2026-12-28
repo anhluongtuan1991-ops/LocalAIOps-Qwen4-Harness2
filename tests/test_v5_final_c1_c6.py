@@ -484,6 +484,120 @@ class TestV5FinalC1C6(unittest.TestCase):
         # Must alternate [A, B], [B, A], [A, B], [B, A] instead of [A, B] every cycle!
         self.assertEqual(orders, [["ses_A", "ses_B"], ["ses_B", "ses_A"], ["ses_A", "ses_B"], ["ses_B", "ses_A"]])
 
+    def test_ctx_opt_lossless_title_routing_stable_scratch_and_stale_exclusion(self) -> None:
+        import hashlib
+        from runtime.auto_learning import AutoLearningStore, _sha256_bytes
+        from runtime.knowledge_sync import merge_managed_agents_md
+
+        rnd = uuid.uuid4().hex[:8]
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            root = Path(td)
+            op_scratch = root / "workspace" / "portal_live" / "scratch"
+            op_scratch.mkdir(parents=True, exist_ok=True)
+            (op_scratch / f"tool_a_{rnd}.py").write_text("# Tool A\n", encoding="utf-8")
+
+            lib_dir = root / "harness_library" / "aiops"
+            lib_dir.mkdir(parents=True, exist_ok=True)
+            idx_lines = ["# Library", ""]
+
+            st = AutoLearningStore(root, auto_admit=True)
+            db = st._load()
+
+            # Entry 1: has model-authored title + very long full cue (>300 chars)
+            long_cue_1 = "Full semantic cue for PostgreSQL vacuum and stats_reset verification " + ("detail " * 40) + rnd
+            e1_dir = lib_dir / "harnesses" / f"op_1_{rnd}"
+            e1_dir.mkdir(parents=True, exist_ok=True)
+            e1_f = e1_dir / "EXPERIENCE.md"
+            e1_f.write_text("# Op 1\n", encoding="utf-8")
+            e1_sha = _sha256_bytes(e1_f.read_bytes())
+            db["candidates"][f"op_1_{rnd}"] = {
+                "candidate_id": f"op_1_{rnd}",
+                "category": "sql",
+                "title": f"PostgreSQL stats_reset check {rnd}",
+                "cue": long_cue_1,
+                "applicability_conditions": ["PostgreSQL 14"],
+                "admission_status": "ADMITTED",
+                "lifecycle_state": "ADMITTED",
+                "stale_flag": False,
+                "provenance_scope": "operational",
+                "admitted_path": str(e1_f),
+                "verified_artifact_sha256": e1_sha,
+            }
+            idx_lines.append(f"## `harnesses/op_1_{rnd}/`\n- harness: `harnesses/op_1_{rnd}/EXPERIENCE.md` — sql v1\n- cue: {long_cue_1}\n")
+
+            # Entry 2: NO title -> must fall back to FULL cue in AGENTS.md (no 160-char truncation!)
+            long_cue_2 = "Fallback full cue without title " + ("extra " * 35) + rnd
+            e2_dir = lib_dir / "harnesses" / f"op_2_{rnd}"
+            e2_dir.mkdir(parents=True, exist_ok=True)
+            e2_f = e2_dir / "EXPERIENCE.md"
+            e2_f.write_text("# Op 2\n", encoding="utf-8")
+            e2_sha = _sha256_bytes(e2_f.read_bytes())
+            db["candidates"][f"op_2_{rnd}"] = {
+                "candidate_id": f"op_2_{rnd}",
+                "category": "infra",
+                "title": "",
+                "cue": long_cue_2,
+                "applicability_conditions": ["Linux"],
+                "admission_status": "ADMITTED",
+                "lifecycle_state": "ADMITTED",
+                "stale_flag": False,
+                "provenance_scope": "operational",
+                "admitted_path": str(e2_f),
+                "verified_artifact_sha256": e2_sha,
+            }
+            idx_lines.append(f"## `harnesses/op_2_{rnd}/`\n- harness: `harnesses/op_2_{rnd}/EXPERIENCE.md` — infra v1\n- cue: {long_cue_2}\n")
+
+            # Entry 3: Eval entry -> MUST NEVER leak into operational!
+            e3_dir = lib_dir / "eval_harnesses" / "ev_leak" / f"ev_3_{rnd}"
+            e3_dir.mkdir(parents=True, exist_ok=True)
+            e3_f = e3_dir / "EXPERIENCE.md"
+            e3_f.write_text("# Eval 3\n", encoding="utf-8")
+            db["candidates"][f"ev_3_{rnd}"] = {
+                "candidate_id": f"ev_3_{rnd}",
+                "category": "infra",
+                "title": f"Eval only secret {rnd}",
+                "cue": f"Eval only cue {rnd}",
+                "admission_status": "ADMITTED",
+                "stale_flag": False,
+                "provenance_scope": "evaluation",
+                "evaluation_scope": "ev_leak",
+                "admitted_path": str(e3_f),
+                "verified_artifact_sha256": _sha256_bytes(e3_f.read_bytes()),
+            }
+
+            st._save(db)
+            (lib_dir / "INDEX.md").write_text("\n".join(idx_lines), encoding="utf-8")
+
+            ag1 = merge_managed_agents_md("# Owner\n", root, auto_learning_store=st, scope="operational")
+            ag1_sha = hashlib.sha256(ag1.encode("utf-8")).hexdigest()
+            # Entry 1 uses model-authored title in AGENTS.md; Entry 2 falls back to full cue; Eval 3 excluded
+            self.assertIn(f"PostgreSQL stats_reset check {rnd}", ag1)
+            self.assertNotIn(long_cue_1, ag1)
+            self.assertIn(long_cue_2, ag1)
+            self.assertNotIn(f"ev_3_{rnd}", ag1)
+
+            # Even when <= 10 entries, catalog_shards/sql.md has FULL unmodified cue + applicability!
+            sql_shard = lib_dir / "catalog_shards" / "sql.md"
+            self.assertTrue(sql_shard.is_file())
+            self.assertIn(long_cue_1, sql_shard.read_text(encoding="utf-8"))
+
+            # Modifying/adding scratch/*.py updates scratch_unverified.md WITHOUT changing AGENTS.md SHA-256!
+            (op_scratch / f"tool_b_{rnd}.py").write_text("# Tool B\n", encoding="utf-8")
+            ag2 = merge_managed_agents_md("# Owner\n", root, auto_learning_store=st, scope="operational")
+            ag2_sha = hashlib.sha256(ag2.encode("utf-8")).hexdigest()
+            self.assertEqual(ag1_sha, ag2_sha)
+            unv_shard = lib_dir / "catalog_shards" / "scratch_unverified.md"
+            self.assertTrue(unv_shard.is_file())
+            self.assertIn(f"tool_b_{rnd}.py", unv_shard.read_text(encoding="utf-8"))
+
+            # Marking Entry 1 stale removes it from AGENTS.md and removes stale sql.md shard!
+            db2 = st._load()
+            db2["candidates"][f"op_1_{rnd}"]["stale_flag"] = True
+            st._save(db2)
+            ag3 = merge_managed_agents_md("# Owner\n", root, auto_learning_store=st, scope="operational")
+            self.assertNotIn(f"op_1_{rnd}", ag3)
+            self.assertFalse(sql_shard.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
