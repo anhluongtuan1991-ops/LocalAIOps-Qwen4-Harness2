@@ -1,0 +1,125 @@
+﻿{
+  "promoted_commit_sha": "9860af5eb600d91506a6be61a2bc9d9c8e473746",
+  "knowledge_sync_sha256": "7d5a42fa218dd789d424fa047848a560fddb48aa96aef266e612a159f0db8997",
+  "learning_status_summary": {
+    "auto_reflection_enabled": true,
+    "auto_admit_enabled": false,
+    "teacher_mcp_enabled": false,
+    "total_candidates": 100,
+    "counts_by_lifecycle_state": {
+      "FAILED_UNKNOWN": 46,
+      "ADMITTED": 37,
+      "STALE": 3,
+      "KNOWLEDGE_VERIFIED": 14
+    },
+    "provenance_counts": {
+      "total_stored_candidates": 100,
+      "operational_stored": 20,
+      "operational_usable": 4,
+      "evaluation_archived": 69,
+      "unknown_provenance": 11,
+      "teacher_experiences": 34,
+      "excluded_by_provenance": 3
+    },
+    "reflected_sessions_count": 182,
+    "recovery_required": false
+  },
+  "latency_measurements": [
+    {
+      "label": "simple_cold",
+      "session_id": "ses_d450b9adaffe3UTnRAH7KuwZ4x",
+      "total_s": 42.967,
+      "ttft_reasoning_s": null,
+      "first_visible_text_s": null,
+      "finish": "stop",
+      "tokens": {
+        "total": 17431,
+        "input": 7367,
+        "output": 65,
+        "reasoning": 21,
+        "cache": {
+          "write": 0,
+          "read": 9978
+        }
+      },
+      "tools": [],
+      "answer_preview": "Tôi là trợ lý AIOps/SRE/DBA nội bộ, chịu trách nhiệm điều tra, chẩn đoán và xử lý sự cố hạ tầng (Linux, SQL Server, PostgreSQL, Nginx/HAProxy, Docker, HA/Cluster) dựa trên bằng chứng thực tế từ các hệ thống trong Inventory."
+    },
+    {
+      "label": "simple_warm_followup",
+      "session_id": "ses_d450b9adaffe3UTnRAH7KuwZ4x",
+      "total_s": 9.917,
+      "ttft_reasoning_s": null,
+      "first_visible_text_s": null,
+      "finish": "stop",
+      "tokens": {
+        "total": 17719,
+        "input": 32,
+        "output": 200,
+        "reasoning": 57,
+        "cache": {
+          "write": 0,
+          "read": 17430
+        }
+      },
+      "tools": [],
+      "answer_preview": "1. Chỉ thực thi lệnh với quyền tối thiểu cần thiết: dùng đọc qua kênh read-only (SSH read-only, SQL chỉ `SELECT`/DMV đã AST-check), không dùng kênh ghi trừ khi có yêu cầu và được duyệt rõ ràng — không tự nâng quyền, không lách guardrail.\n\n2"
+    },
+    {
+      "label": "technical_lab_pg",
+      "session_id": "ses_d450acbaeffeyMu0ruLgoIqgoF",
+      "total_s": 64.434,
+      "ttft_reasoning_s": null,
+      "first_visible_text_s": null,
+      "finish": "stop",
+      "tokens": {
+        "total": 18197,
+        "input": 255,
+        "output": 407,
+        "reasoning": 48,
+        "cache": {
+          "write": 0,
+          "read": 17487
+        }
+      },
+      "tools": [],
+      "answer_preview": "**Kết quả kiểm tra phiên bản PostgreSQL Lab (lab-pg)**\n\n- **Endpoint:** `ep_c9ae9c17` — PostgreSQL 127.0.0.1:5432, db `opslab_pg` (theo Inventory, alias `lab-pg`/`pg-lab`)\n- **Phiên bản:** **PostgreSQL 14.25** (Debian 14.25-1.pgdg13+1) on x"
+    }
+  ],
+  "ttft_sse_verified": {
+    "total_s": 48.754,
+    "ttft_reasoning_s": 46.745,
+    "first_visible_text_s": 0.175,
+    "finish": "stop"
+  },
+  "cross_session_retrieval": {
+    "session_A": "ses_d45084e55ffeSIBfo3q9TuRuPw",
+    "tools_A": [
+      "db_read",
+      "db_read",
+      "db_read"
+    ],
+    "reflect": {
+      "ok": true,
+      "outcome": "candidate_recorded"
+    },
+    "candidate_id": null,
+    "session_B": "ses_d45034f8cffewACPgZQAWhOsuw",
+    "tools_B": [
+      [
+        "read",
+        {
+          "filePath": "/data/aiops-qwen4/harness_library/aiops/harnesses/auto_dd4b517e0f/EXPERIENCE.md"
+        }
+      ],
+      [
+        "db_read",
+        {
+          "endpoint_id": "ep_c9ae9c17",
+          "sql": "SELECT pg_is_in_recovery() AS is_standby, version() AS pg_version",
+          "description": "Kiểm tra vai trò primary/standby và phiên bản PostgreSQL Lab"
+        }
+      ]
+    ]
+  }
+}
