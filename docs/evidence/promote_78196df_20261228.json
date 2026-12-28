@@ -1,0 +1,93 @@
+{
+  "schema_version": "core_promote_78196df_v1",
+  "recorded_at": "2026-12-28T20:51:00Z",
+  "status": "BLOCKED",
+  "blocker_reason": "Native V5 A->B Watcher end-to-end verification blocked by 51 aged backlog sessions ahead of Session A in watcher_state.json (ETA ~21214.5s / ~5.8h at avg 416.0s/session). Manual record_from_session/review_candidate and queue reset/reordering are prohibited.",
+  "target_host": "10.176.69.41",
+  "branch": "release/k3-go-live",
+  "previous_deployed_sha": "9860af5eb600d91506a6be61a2bc9d9c8e473746",
+  "deployed_sha": "78196dfee3f74e28c8043f53f9acd04d36b36c29",
+  "runtime_sha256": {
+    "runtime/auto_learning.py": "f64f9547a413e7202d0cebd5d385fcb6fef9122486d9ab5f2f53863eedae478b",
+    "runtime/web_server.py": "75e52e1c6777f4f03756307e1cc1228edaebf797cf08a7cea48246d0cb7facbb",
+    "runtime/opencode_plugins/artifact-provenance.ts": "d04c4ba483e46f47b127de0159beb711bcb2418532d647e658c033a78ef05dbd"
+  },
+  "backup": {
+    "path": "/data/aiops-qwen4/backups/promote_78196df_20261228_154307",
+    "file_count": 931,
+    "sha256sums_verified": true
+  },
+  "preflight_regression": {
+    "v5_r01_13_modules": "103 passed, 0 failed, 0 skipped (35.01s)",
+    "k3_v3_harness2_3_modules": "30 passed, 0 failed, 0 skipped (26.56s)",
+    "known_baseline_discrepancies": [
+      "tests/test_v15_d01_d04_closure.py::test_d03_missing_snapshot_message_or_part_id_returns_unknown",
+      "tests/test_auto_learning.py (4 legacy pre-P01-P04 failures)"
+    ]
+  },
+  "integrity_and_policy": {
+    "overall_status": "MATCH",
+    "upstream_harness2": "39/39 MATCH",
+    "skills": "22/22 MATCH",
+    "teacher_library": "34 MATCH",
+    "teacher_mcp_enabled": false,
+    "auto_reflection_enabled": true,
+    "auto_admit_enabled": true,
+    "auto_admit_policy": {
+      "operational": true,
+      "evaluation": true,
+      "unknown": false
+    },
+    "requires_owner_admission": false,
+    "recovery_required": false,
+    "index_md_sha256": "65db9503042c59375473fb14b88276351ea399880b3f15a9fc66a6caa3ac5718",
+    "portal_live_agents_md_sha256": "213017882dae3405538eb66eacaf3b4c21534d0249a7577cf50a5685f86b8ca8"
+  },
+  "live_checks_3a": {
+    "evaluation_scope": "core-v5-live-78196df-20261228",
+    "cold_greeting": {
+      "session_id": "ses_d41aa16aeffezUmonL8WxB6Ubt",
+      "total_s": 28.371,
+      "finish": "stop",
+      "tokens": {"total": 13249, "input": 4444, "output": 8, "reasoning": 44, "cache_read": 8753}
+    },
+    "warm_followup": {
+      "session_id": "ses_d41aa16aeffezUmonL8WxB6Ubt",
+      "total_s": 4.036,
+      "finish": "stop",
+      "tokens": {"total": 13353, "input": 29, "output": 8, "reasoning": 68, "cache_read": 13248}
+    },
+    "sql_readonly_with_dir": {
+      "session_id": "ses_d41a8394dffeUNWY9om9N3RhrG",
+      "total_s": 146.938,
+      "finish": "stop",
+      "raw_trace_sha256": "e818c663ceae393c8c63d98d7c4e53f53b96b4c284bd99fa539db52c9de00928",
+      "tokens": {"total": 18193, "input": 293, "output": 160, "reasoning": 13, "cache_read": 17727}
+    },
+    "browser_ui_check": "BLOCKED by built-in webview net::ERR_CERT_AUTHORITY_INVALID on self-signed :8443; /api/learning/status and /api/learning/candidates verified HTTP 200 via HTTPS."
+  },
+  "native_ab_3b": {
+    "session_a": {
+      "session_id": "ses_d41a5f9cbffeujUcSuEL88Q0yN",
+      "evaluation_scope": "core-v5-live-78196df-20261228",
+      "finish": "stop",
+      "total_s": 135.964,
+      "msg_count": 5,
+      "raw_trace_sha256": "e4f03e59de4f86b2c277686e6c0a7a1d7c1db7ee17825cb16dbe532f47f79d0e",
+      "watcher_queue_position": 49,
+      "watcher_first_queued_at": 1798490046.7,
+      "watcher_status": null
+    },
+    "watcher_progress_snapshot": {
+      "state": "running_reflection",
+      "eligible_sessions": 51,
+      "remaining_sessions": 51,
+      "fair_queue_fresh_count": 0,
+      "fair_queue_aged_count": 51,
+      "current_session_id": "ses_d4a67ef2affeNXS9udujArgAAo",
+      "current_stage": "reflection",
+      "eta_seconds": 21214.5
+    },
+    "session_b": "NOT_RUN (waiting for Watcher to process Session A)"
+  }
+}
