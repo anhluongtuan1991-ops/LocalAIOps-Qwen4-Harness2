@@ -95,7 +95,7 @@ class TestV5FinalC1C6(unittest.TestCase):
                     slot_status_fn=lambda: {"status": "measured", "running": 0, "queued": 0},
                     max_items_per_cycle=6,
                 )
-                self.assertEqual(res, "idle")
+                self.assertEqual(res, "quantum_yielded")
                 # Quantum = 6 items: fresh sessions from BOTH scopes must be dispatched immediately without waiting for all 20 aged!
                 self.assertEqual(len(processed_order), 6)
                 fresh_done = [s for s in processed_order if s in fresh_sids]
@@ -103,6 +103,11 @@ class TestV5FinalC1C6(unittest.TestCase):
                 self.assertGreaterEqual(len(fresh_done), 3)
                 self.assertGreaterEqual(len(aged_done), 1)
                 prog = ws.get_watcher_progress()
+                self.assertEqual(prog["state"], "quantum_yielded")
+                self.assertEqual(prog["remaining_sessions"], 18)
+                self.assertEqual(prog["pending_count"], 18)
+                self.assertLess(prog["percent"], 100.0)
+                self.assertNotEqual(prog["eta_status"], "DONE")
                 self.assertIn("fair_queue_fresh_count", prog)
                 self.assertIn("fair_queue_aged_count", prog)
                 self.assertIn("active_inference_seconds", prog)
@@ -110,6 +115,65 @@ class TestV5FinalC1C6(unittest.TestCase):
                 self.assertIn("yield_count", prog)
                 self.assertIn("resume_count", prog)
                 self.assertIn("deferred_historical_count", prog)
+
+                # R1: 2 sessions A/B with fake clock advancing +600s inside A -> should_yield=True on quantum_expired, B not started, state!=idle/DONE
+                fake_mono = [1000.0]
+                ab_durable = {
+                    "sessions": {},
+                    "session_scopes": {},
+                }
+                ab_msgs = {
+                    "ses_A": [{"info": {"id": "mA"}, "parts": [{"type": "text", "text": "A"}]}],
+                    "ses_B": [{"info": {"id": "mB"}, "parts": [{"type": "text", "text": "B"}]}],
+                }
+                msgs_by_sid.update(ab_msgs)
+                sessions_by_dir["portal"] = [
+                    {"id": "ses_A", "title": "A", "time": {"updated": 100}},
+                    {"id": "ses_B", "title": "B", "time": {"updated": 200}},
+                ]
+                processed_order.clear()
+                yield_checks = []
+
+                class _YieldingStore:
+                    def needs_reflection(self, sid, msgs):
+                        return True
+
+                    def pending_post_reflection_stage(self, sid, msgs):
+                        return None
+
+                    def record_from_session(self, sid, msgs, should_yield=None, **kwargs):
+                        processed_order.append(sid)
+                        fake_mono[0] += 600.0
+                        y = bool(should_yield()) if should_yield else False
+                        yield_checks.append(y)
+                        if y:
+                            return {"ok": False, "outcome": "yielded_to_chat"}
+                        return {"ok": True, "outcome": "no_learning", "eligible": False}
+
+                    def assess_session_retrievals(self, sid, msgs, **kwargs):
+                        return []
+
+                ws.AUTO_LEARNING_STORE = _YieldingStore()
+                with mock.patch.object(ws.time, "monotonic", side_effect=lambda: fake_mono[0]):
+                    res_ab = ws._run_watcher_cycle(
+                        f"http://127.0.0.1:{oc_port}",
+                        ["portal"],
+                        ab_durable,
+                        [],
+                        slot_status_fn=lambda: {"status": "measured", "running": 0, "queued": 0},
+                        max_items_per_cycle=6,
+                        cycle_time_budget_s=300.0,
+                    )
+                self.assertEqual(res_ab, "quantum_yielded")
+                self.assertEqual(yield_checks, [True])
+                self.assertEqual(len(processed_order), 1)
+                first_sid = processed_order[0]
+                prog_ab = ws.get_watcher_progress()
+                self.assertEqual(prog_ab["state"], "quantum_yielded")
+                self.assertEqual(prog_ab["remaining_sessions"], 2)
+                self.assertNotEqual(prog_ab["eta_status"], "DONE")
+                self.assertGreaterEqual(ab_durable["sessions"][first_sid]["active_inference_seconds"], 600.0)
+                self.assertEqual(ab_durable["sessions"][first_sid]["yield_count"], 1)
             finally:
                 ws.AUTO_LEARNING_STORE = orig_store
                 ws._load_session_scopes = orig_load_sc
@@ -218,6 +282,34 @@ class TestV5FinalC1C6(unittest.TestCase):
             self.assertNotEqual(res["provenance_note"], "snapshot_binding_failed", res)
             self.assertEqual(res["provenance_note"], "partial_read_range_verified_full_revision_unknown")
             self.assertTrue(res["range_content_match"])
+
+            # R2: fabricated truncated suffix MUST be rejected!
+            from runtime.artifact_provenance import _verify_cas_lines_match_output
+            from runtime.auto_learning import render_candidate_experience_md
+
+            cas_bp = Path(cas_info["blob_path"])
+            self.assertFalse(_verify_cas_lines_match_output(cas_bp, long_line[:2000] + " fabricated truncated suffix", 3, 3))
+            self.assertTrue(_verify_cas_lines_match_output(cas_bp, long_line[:2000] + "... (line truncated to 2000 chars)", 3, 3))
+
+            # R2: Unicode >2000-char line with exact marker passes, altered fails
+            uni_line = ("Kiểm_tra_tiếng_Việt_" * 150)[:2600]
+            uni_file = (root / "UNI.md").resolve()
+            uni_file.write_text(uni_line + "\n", encoding="utf-8")
+            uni_cas = Path(store_cas_blob(cas_dir, uni_file)["blob_path"])
+            self.assertTrue(_verify_cas_lines_match_output(uni_cas, uni_line[:2000] + "... (line truncated to 2000 chars)", 1, 1))
+            self.assertFalse(_verify_cas_lines_match_output(uni_cas, uni_line[:2000] + "... (tampered)", 1, 1))
+
+            # R2: New admission wraps >1800-char lines so native read reads 100% without truncation
+            long_lesson = " ".join([f"word{i}" for i in range(400)])
+            rendered = render_candidate_experience_md({
+                "candidate_id": "auto_new_wrap",
+                "category": "operational_experience",
+                "cue": "cue",
+                "generalized_lesson": long_lesson,
+                "applicability_conditions": ["Linux"],
+            })
+            self.assertTrue(all(len(ln) <= 1800 for ln in rendered.splitlines()))
+            self.assertIn("word399", rendered)
 
     def test_c4_verifier_prompt_distinguishes_observed_vs_inferred_reset_claims(self) -> None:
         from runtime.auto_learning import model_verify_knowledge

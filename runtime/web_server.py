@@ -2860,12 +2860,14 @@ def _build_fair_watcher_schedule(
     pending_work: list[tuple[str, str, list[dict[str, Any]], str, str, str, str]],
     sess_meta: dict[str, dict[str, Any]],
     now_ts: float,
+    *,
+    durable: dict[str, Any] | None = None,
 ) -> tuple[list[tuple[str, str, list[dict[str, Any]], str, str, str, str]], int, int]:
     """Build weighted fair / round-robin schedule across fresh vs aged and across scopes with starvation bound."""
     from collections import defaultdict, deque
 
     fresh_by_scope: dict[str, list[tuple[int, int, tuple[str, str, list[dict[str, Any]], str, str, str, str]]]] = defaultdict(list)
-    aged_by_scope: dict[str, list[tuple[int, int, int, tuple[str, str, list[dict[str, Any]], str, str, str, str]]]] = defaultdict(list)
+    aged_by_scope: dict[str, list[tuple[int, int, float, int, tuple[str, str, list[dict[str, Any]], str, str, str, str]]]] = defaultdict(list)
     fresh_cnt = 0
     aged_cnt = 0
 
@@ -2883,14 +2885,21 @@ def _build_fair_watcher_schedule(
         if is_aged:
             aged_cnt += 1
             starving = 0 if (wc >= 6 or q_wait >= 1800.0) else 1
-            aged_by_scope[scope_key].append((starving, trace_chars, -wc, item))
+            # Sort starving aged items by highest wait_cycles & longest queue_wait first (guaranteed starvation bound)
+            aged_by_scope[scope_key].append((starving, -wc, -q_wait, trace_chars, item))
         else:
             fresh_cnt += 1
             fresh_by_scope[scope_key].append((trace_chars, -wc, item))
 
-    scope_keys = sorted(set(fresh_by_scope.keys()) | set(aged_by_scope.keys()))
+    base_scopes = sorted(set(fresh_by_scope.keys()) | set(aged_by_scope.keys()))
+    if base_scopes and isinstance(durable, dict):
+        cursor = int(durable.get("scheduler_cursor") or 0) % len(base_scopes)
+        scope_keys = base_scopes[cursor:] + base_scopes[:cursor]
+        durable["scheduler_cursor"] = (cursor + 1) % len(base_scopes)
+    else:
+        scope_keys = base_scopes
     fresh_queues = {sk: deque([x[-1] for x in sorted(fresh_by_scope[sk], key=lambda t: (t[0], t[1]))]) for sk in scope_keys}
-    aged_queues = {sk: deque([x[-1] for x in sorted(aged_by_scope[sk], key=lambda t: (t[0], t[1], t[2]))]) for sk in scope_keys}
+    aged_queues = {sk: deque([x[-1] for x in sorted(aged_by_scope[sk], key=lambda t: (t[0], t[1], t[2], t[3]))]) for sk in scope_keys}
 
     ordered: list[tuple[str, str, list[dict[str, Any]], str, str, str, str]] = []
     # Interleave across scopes: up to 2 fresh then 1 aged per round (or starving aged first)
@@ -3045,7 +3054,7 @@ def _run_watcher_cycle(
     fresh_cnt = 0
     aged_cnt = 0
     if pending_work:
-        pending_work, fresh_cnt, aged_cnt = _build_fair_watcher_schedule(pending_work, sess_meta, now_ts)
+        pending_work, fresh_cnt, aged_cnt = _build_fair_watcher_schedule(pending_work, sess_meta, now_ts, durable=durable)
         _save_durable_watcher_state(durable)
 
     work_n = len(pending_work)
@@ -3076,12 +3085,16 @@ def _run_watcher_cycle(
     )
 
     interrupted = False
+    yield_reason: str | None = None
+    completed_in_cycle = 0
     cycle_t0 = time.monotonic()
     for idx, (sid, stitle, msgs, trace_sha, start_stage, _item_qdir, _scope_key) in enumerate(pending_work):
         if idx >= max_items_per_cycle or (idx > 0 and (time.monotonic() - cycle_t0) >= cycle_time_budget_s):
+            yield_reason = "quantum_expired"
             break
         slot_now = _slot_fn()
         if (slot_now.get("running") or 0) > 0 or (slot_now.get("queued") or 0) > 0:
+            yield_reason = "foreground_chat"
             _set_watcher_progress(state="yielding_to_chat", current_stage=None)
             interrupted = True
             break
@@ -3111,8 +3124,15 @@ def _run_watcher_cycle(
                 )
                 prov_scope, eval_scope = _resolve_session_scope(_load_session_scopes(), sid)
                 def _watcher_should_yield() -> bool:
+                    nonlocal yield_reason
                     sn = _slot_fn()
-                    return sn.get("status") != "measured" or (sn.get("running") or 0) > 0 or (sn.get("queued") or 0) > 0
+                    if sn.get("status") != "measured" or (sn.get("running") or 0) > 0 or (sn.get("queued") or 0) > 0:
+                        yield_reason = "foreground_chat"
+                        return True
+                    if (time.monotonic() - cycle_t0) >= cycle_time_budget_s:
+                        yield_reason = "quantum_expired"
+                        return True
+                    return False
 
                 rec_kwargs: dict[str, Any] = {
                     "session_title": stitle,
@@ -3123,17 +3143,23 @@ def _run_watcher_cycle(
                     rec_kwargs["should_yield"] = _watcher_should_yield
                 rec_res = AUTO_LEARNING_STORE.record_from_session(sid, msgs, **rec_kwargs)
                 if rec_res.get("outcome") == "yielded_to_chat":
-                    elapsed_y = round(time.monotonic() - t0, 1)
+                    elapsed_y = round(max(0.0, time.monotonic() - t0), 1)
                     rec_s["active_inference_seconds"] = round(prior_active_s + elapsed_y, 1)
+                    rec_s["wall_elapsed_seconds"] = round(max(0.0, time.time() - first_q_ts), 1)
                     rec_s["yield_count"] = yield_cnt_s + 1
                     rec_s["resume_count"] = resume_cnt_s
                     rec_s["first_queued_at"] = first_q_ts
                     sess_meta[sid] = rec_s
                     _save_durable_watcher_state(durable)
+                    rem_y = max(0, work_n - completed_in_cycle)
                     _set_watcher_progress(
-                        state="yielding_to_chat",
+                        state="quantum_yielded" if yield_reason == "quantum_expired" else "yielding_to_chat",
                         current_stage=None,
+                        current_started_at=None,
+                        remaining_sessions=rem_y,
+                        pending_count=rem_y,
                         active_inference_seconds=rec_s["active_inference_seconds"],
+                        wall_elapsed_seconds=rec_s["wall_elapsed_seconds"],
                         yield_count=rec_s["yield_count"],
                         resume_count=resume_cnt_s,
                     )
@@ -3214,15 +3240,20 @@ def _run_watcher_cycle(
                 current_started_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             )
             AUTO_LEARNING_STORE.assess_session_retrievals(sid, msgs, session_title=stitle)
-            dur = round(time.monotonic() - t0, 1)
+            dur = round(max(0.0, time.monotonic() - t0), 1)
+            cum_active_s = round(prior_active_s + dur, 1)
+            wall_s = round(max(0.0, time.time() - first_q_ts), 1)
             inference_durations.append(dur)
             if len(inference_durations) > 20:
                 inference_durations.pop(0)
             avg_dur = round(sum(inference_durations) / len(inference_durations), 1)
-            rem = max(0, work_n - (idx + 1))
+            completed_in_cycle += 1
+            rem = max(0, work_n - completed_in_cycle)
             _set_watcher_progress(
                 last_duration_seconds=dur,
                 avg_duration_seconds=avg_dur,
+                active_inference_seconds=cum_active_s,
+                wall_elapsed_seconds=wall_s,
                 eta_seconds=round(avg_dur * rem, 1) if rem > 0 else 0.0,
                 eta_status="ESTIMATED" if rem > 0 else "DONE",
             )
@@ -3233,18 +3264,32 @@ def _run_watcher_cycle(
                 "status": "completed",
                 "last_stage": "assessment",
                 "duration_s": dur,
+                "active_inference_seconds": cum_active_s,
+                "wall_elapsed_seconds": wall_s,
+                "first_queued_at": first_q_ts,
+                "yield_count": yield_cnt_s,
+                "resume_count": resume_cnt_s,
                 "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             }
             _save_durable_watcher_state(durable)
         except Exception as sess_exc:
             failed_cnt += 1
+            completed_in_cycle += 1
+            elapsed_f = round(max(0.0, time.monotonic() - t0), 1)
             st_fail = _record_watcher_failure(sess_meta, durable, sid, trace_sha, cur_stage, sess_exc, max_transient_retries)
+            if sid in sess_meta:
+                sess_meta[sid]["active_inference_seconds"] = round(prior_active_s + elapsed_f, 1)
+                sess_meta[sid]["wall_elapsed_seconds"] = round(max(0.0, time.time() - first_q_ts), 1)
+                sess_meta[sid]["first_queued_at"] = first_q_ts
+                sess_meta[sid]["yield_count"] = yield_cnt_s
+                sess_meta[sid]["resume_count"] = resume_cnt_s
+                _save_durable_watcher_state(durable)
             if st_fail == "transient_backoff":
                 backoff_cnt += 1
             else:
                 deferred_cnt += 1
 
-        done_n = idx + 1
+        done_n = completed_in_cycle
         rem_n = max(0, work_n - done_n)
         total_tracked = work_n + (backoff_cnt + deferred_cnt - failed_cnt)
         completed_ok = success_cnt + no_learning_cnt
@@ -3263,8 +3308,28 @@ def _run_watcher_cycle(
             percent=pct,
         )
 
+    remaining_after = max(0, work_n - completed_in_cycle)
     if interrupted:
+        if yield_reason == "quantum_expired":
+            return "quantum_yielded"
         return "yielding_to_chat"
+    if remaining_after > 0:
+        avg_eta = round((sum(inference_durations) / len(inference_durations)) * remaining_after, 1) if inference_durations else None
+        eta_st = "ESTIMATED" if avg_eta is not None else "UNKNOWN"
+        pct_q = round((completed_in_cycle / work_n) * 100.0, 1) if work_n > 0 else 0.0
+        _set_watcher_progress(
+            state="quantum_yielded",
+            current_session_id=None,
+            current_session_title=None,
+            current_stage=None,
+            current_started_at=None,
+            remaining_sessions=remaining_after,
+            pending_count=remaining_after,
+            percent=pct_q,
+            eta_seconds=avg_eta,
+            eta_status=eta_st,
+        )
+        return "quantum_yielded"
 
     total_tracked_end = success_cnt + no_learning_cnt + backoff_cnt + deferred_cnt
     final_state = "idle"
@@ -3333,6 +3398,9 @@ def _auto_learning_watcher() -> None:
             st = _run_watcher_cycle(oc_url, qdirs_all, durable, inference_durations, max_transient_retries=3)
             if st == "yielding_to_chat":
                 time.sleep(10)
+                continue
+            if st == "quantum_yielded":
+                time.sleep(1)
                 continue
         except Exception as exc:
             LAST_LEARNING_WATCHER_ERROR = f"{type(exc).__name__}: {exc}"

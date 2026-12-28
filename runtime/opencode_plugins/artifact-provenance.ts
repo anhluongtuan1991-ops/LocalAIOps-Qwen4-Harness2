@@ -129,7 +129,7 @@ function parseReadOutput(outStr: string): {
       const body = m[2] ?? ""
       nums.push(Number(m[1]))
       contentLines.push(body)
-      if (/\.\.\.\s*\(line truncated[^)]*\)$/.test(body)) {
+      if (body.length > 2000 && /^\.\.\.\s*\(line truncated to \d+ chars\)$/.test(body.slice(2000))) {
         truncated = true
         lineTruncated = true
       }
@@ -311,7 +311,7 @@ export const ArtifactProvenancePlugin = async () => {
                 const lineTruncOk =
                   casLn.length > 2000 &&
                   outLn.startsWith(casLn.slice(0, 2000)) &&
-                  outLn.slice(2000).includes("truncated")
+                  /^\.\.\.\s*\(line truncated to \d+ chars\)$/.test(outLn.slice(2000))
                 if (!exactOk && !lineTruncOk) {
                   revisionVerified = false
                   break

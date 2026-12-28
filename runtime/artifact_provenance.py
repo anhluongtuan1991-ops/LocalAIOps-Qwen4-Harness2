@@ -309,7 +309,7 @@ def parse_opencode_read_output(raw_output: str) -> dict[str, Any]:
                 parsed_line_nums.append(int(m.group(1)))
                 body_ln = m.group(2)
                 inner_lines.append(body_ln)
-                if re.search(r"\.\.\.\s*\(line truncated[^)]*\)$", body_ln):
+                if re.fullmatch(r"\.\.\.\s*\(line truncated to \d+ chars\)", body_ln[2000:] if len(body_ln) > 2000 else ""):
                     truncated = True
                 continue
             m_eof = re.match(r"^\(End of file - total (\d+) lines\)$", ln.strip())
@@ -473,7 +473,7 @@ def _verify_cas_lines_match_output(cas_blob_path: Path, inner_text: str, start_l
     for cas_ln, out_ln in zip(cas_lines, out_lines):
         if cas_ln == out_ln:
             continue
-        if len(cas_ln) > 2000 and out_ln.startswith(cas_ln[:2000]) and "truncated" in out_ln[2000:]:
+        if len(cas_ln) > 2000 and out_ln.startswith(cas_ln[:2000]) and re.fullmatch(r"\.\.\.\s*\(line truncated to \d+ chars\)", out_ln[2000:]):
             continue
         return False
     return True

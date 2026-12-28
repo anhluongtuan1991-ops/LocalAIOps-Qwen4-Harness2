@@ -1600,6 +1600,23 @@ def model_verify_knowledge(
     }
 
 
+def _wrap_long_markdown_line(line: str, max_chars: int = 1800) -> list[str]:
+    """Wrap oversized single lines on whitespace so native line-based read never hits 2000-char line truncation."""
+    if len(line) <= max_chars:
+        return [line]
+    out: list[str] = []
+    rest = line
+    while len(rest) > max_chars:
+        cut = rest.rfind(" ", 0, max_chars + 1)
+        if cut <= 0:
+            cut = max_chars
+        out.append(rest[:cut].rstrip())
+        rest = rest[cut:].lstrip()
+    if rest:
+        out.append(rest)
+    return out
+
+
 def render_candidate_experience_md(cand: dict[str, Any]) -> str:
     prov = cand.get("provenance") or {}
     inv = prov.get("model_invocation") or {}
@@ -1629,7 +1646,10 @@ def render_candidate_experience_md(cand: dict[str, Any]) -> str:
                 "",
             ]
         )
-    return "\n".join(lines).strip() + "\n"
+    wrapped: list[str] = []
+    for raw_ln in "\n".join(lines).splitlines():
+        wrapped.extend(_wrap_long_markdown_line(raw_ln, max_chars=1800))
+    return "\n".join(wrapped).strip() + "\n"
 
 
 def _compute_lifecycle_state(cand: dict[str, Any]) -> str:
