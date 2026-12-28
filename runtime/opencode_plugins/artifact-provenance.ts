@@ -149,10 +149,11 @@ function parseReadOutput(outStr: string): {
   return { ranges, lines: contentLines, lineTruncated }
 }
 
-export const ArtifactProvenancePlugin = async () => {
+export const ArtifactProvenancePlugin = async (ctx: any = {}) => {
   const snapDir = process.env.AIOPS_READ_SNAPSHOT_DIR || "/data/aiops-qwen4/auto_learning/read_snapshots"
   const execSnapDir = process.env.AIOPS_EXEC_SNAPSHOT_DIR || "/data/aiops-qwen4/auto_learning/exec_snapshots"
   const casDir = process.env.AIOPS_CAS_DIR || "/data/aiops-qwen4/auto_learning/cas_blobs"
+  const workspaceDir = String(ctx?.directory || ctx?.worktree || process.cwd() || "/data/aiops-qwen4/workspace/portal_live").replace(/\/+$/, "")
   const preReads = new Map<string, PreReadState>()
   const preExecs = new Map<string, { command: string; files: Record<string, PreReadState> }>()
 
@@ -161,7 +162,7 @@ export const ArtifactProvenancePlugin = async () => {
     const rx = /((?:\/[^\s"'`]+)?scratch\/[^\s"'`;|&]+\.py)\b/g
     let m: RegExpExecArray | null
     while ((m = rx.exec(cmd)) !== null) {
-      const p = m[1].startsWith("/") ? m[1] : `/data/aiops-qwen4/workspace/portal_live/${m[1]}`
+      const p = m[1].startsWith("/") ? m[1] : `${workspaceDir}/${m[1]}`
       if (existsSync(p)) out.add(p)
     }
     return Array.from(out)

@@ -385,6 +385,7 @@ def _invoke_and_validate_with_repair(
     required_list_key: str | None = None,
     expected_keys: tuple[str, ...] | None = None,
     repair_schema_hint: str = "a SINGLE valid JSON object",
+    should_yield: Callable[[], bool] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Invoke model with adaptive max_tokens, escalate once on length, and run 1-shot bounded JSON repair on parse failure."""
     invs_out: list[dict[str, Any]] = []
@@ -412,6 +413,8 @@ def _invoke_and_validate_with_repair(
         return parsed, invs_out
     except OutputLengthExceededError:
         if cur_max < 16384:
+            if should_yield is not None and should_yield():
+                raise WatcherYieldRequested("yielded_to_foreground_chat")
             inv, b_info = _invoke_model_with_budget(model_caller, messages, stage=stage, max_tokens=16384)
             invs_out.append(
                 {
@@ -438,6 +441,8 @@ def _invoke_and_validate_with_repair(
             raise
         if not invs_out:
             raise
+        if should_yield is not None and should_yield():
+            raise WatcherYieldRequested("yielded_to_foreground_chat")
         invs_out[-1]["parse_error"] = str(parse_err)
         raw_bad = str(inv.get("content") or "")[:12000]
         rep_sys = (
@@ -538,6 +543,31 @@ def _split_oversized_part(msg: dict[str, Any], p_idx: int, part: dict[str, Any],
             }
         )
     return out
+
+
+def _compute_effective_catalog_sha(existing_catalog: list[dict[str, Any]] | None) -> str:
+    """Compute a deterministic SHA-256 over the effective catalog (candidate_id, stale_flag, artifact SHA, lesson)."""
+    records: list[dict[str, Any]] = []
+    for c in (existing_catalog or []):
+        if not isinstance(c, dict):
+            continue
+        records.append(
+            {
+                "candidate_id": c.get("candidate_id") or c.get("id"),
+                "category": c.get("category"),
+                "title": c.get("session_title") or c.get("title"),
+                "cue": c.get("cue"),
+                "applicability_conditions": c.get("applicability_conditions"),
+                "generalized_lesson": c.get("generalized_lesson"),
+                "admission_status": c.get("admission_status"),
+                "stale_flag": bool(c.get("stale_flag")),
+                "verified_artifact_sha256": c.get("verified_artifact_sha256") or c.get("sha256"),
+                "provenance_scope": c.get("provenance_scope"),
+                "evaluation_scope": c.get("evaluation_scope"),
+            }
+        )
+    records.sort(key=lambda r: str(r.get("candidate_id") or ""))
+    return _sha256_bytes(json.dumps({"effective": _build_full_catalog_view(existing_catalog), "records": records}, sort_keys=True, ensure_ascii=False).encode("utf-8"))
 
 
 def _chunk_lossless_trace(full_trace: list[dict[str, Any]], max_chunk_chars: int) -> list[list[dict[str, Any]]]:
@@ -905,7 +935,32 @@ def _consolidate_list_via_model(
                     return None
                 out.append({"condensed_summary": condensed})
     new_len = len(json.dumps(out, ensure_ascii=False))
-    return out if new_len < orig_len else None
+    return out
+
+
+def _compute_effective_catalog_sha(existing_catalog: list[dict[str, Any]] | None) -> str:
+    """Compute a deterministic SHA-256 over the effective catalog (candidate_id, stale_flag, artifact SHA, lesson)."""
+    records: list[dict[str, Any]] = []
+    for c in (existing_catalog or []):
+        if not isinstance(c, dict):
+            continue
+        records.append(
+            {
+                "candidate_id": c.get("candidate_id") or c.get("id"),
+                "category": c.get("category"),
+                "title": c.get("session_title") or c.get("title"),
+                "cue": c.get("cue"),
+                "applicability_conditions": c.get("applicability_conditions"),
+                "generalized_lesson": c.get("generalized_lesson"),
+                "admission_status": c.get("admission_status"),
+                "stale_flag": bool(c.get("stale_flag")),
+                "verified_artifact_sha256": c.get("verified_artifact_sha256") or c.get("sha256"),
+                "provenance_scope": c.get("provenance_scope"),
+                "evaluation_scope": c.get("evaluation_scope"),
+            }
+        )
+    records.sort(key=lambda r: str(r.get("candidate_id") or ""))
+    return _sha256_bytes(json.dumps({"effective": _build_full_catalog_view(existing_catalog), "records": records}, sort_keys=True, ensure_ascii=False).encode("utf-8")) if new_len < orig_len else None
 
 
 def is_session_complete(messages: list[dict[str, Any]]) -> tuple[bool, str]:
@@ -940,6 +995,31 @@ def _build_full_catalog_view(existing_catalog: list[dict[str, Any]] | None) -> l
             }
         )
     return out
+
+
+def _compute_effective_catalog_sha(existing_catalog: list[dict[str, Any]] | None) -> str:
+    """Compute a deterministic SHA-256 over the effective catalog (candidate_id, stale_flag, artifact SHA, lesson)."""
+    records: list[dict[str, Any]] = []
+    for c in (existing_catalog or []):
+        if not isinstance(c, dict):
+            continue
+        records.append(
+            {
+                "candidate_id": c.get("candidate_id") or c.get("id"),
+                "category": c.get("category"),
+                "title": c.get("session_title") or c.get("title"),
+                "cue": c.get("cue"),
+                "applicability_conditions": c.get("applicability_conditions"),
+                "generalized_lesson": c.get("generalized_lesson"),
+                "admission_status": c.get("admission_status"),
+                "stale_flag": bool(c.get("stale_flag")),
+                "verified_artifact_sha256": c.get("verified_artifact_sha256") or c.get("sha256"),
+                "provenance_scope": c.get("provenance_scope"),
+                "evaluation_scope": c.get("evaluation_scope"),
+            }
+        )
+    records.sort(key=lambda r: str(r.get("candidate_id") or ""))
+    return _sha256_bytes(json.dumps({"effective": _build_full_catalog_view(existing_catalog), "records": records}, sort_keys=True, ensure_ascii=False).encode("utf-8"))
 
 
 def _check_request_budget(sys_str: str, user_str: str) -> tuple[bool, int]:
@@ -995,6 +1075,18 @@ def model_reflect_session(
         sys_prompt=sys_msg,
         catalog_view=catalog_view,
     )
+    reflect_input_sha = _sha256_text(
+        json.dumps(
+            {
+                "raw_trace_sha": raw_trace_sha,
+                "correction_feedback": correction_feedback or None,
+                "eff_chunk_chars": eff_chunk_chars,
+                "catalog_view_sha": _sha256_text(json.dumps(catalog_view, sort_keys=True, ensure_ascii=False)),
+            },
+            sort_keys=True,
+            ensure_ascii=False,
+        )
+    )
     initial_chunks = _chunk_lossless_trace(full_trace, eff_chunk_chars)
     pending_chunks: deque[list[dict[str, Any]]] = deque(initial_chunks)
     overflow_splits = 0
@@ -1006,16 +1098,63 @@ def model_reflect_session(
     chunks_viewed = 0
     final_parsed: dict[str, Any] = {}
     ckpt_done_chunks: dict[str, dict[str, Any]] = {}
-    if checkpoint_path is not None and not correction_feedback and checkpoint_path.is_file():
+    if checkpoint_path is not None and checkpoint_path.is_file():
         try:
             ckpt_obj = json.loads(checkpoint_path.read_text(encoding="utf-8"))
-            if isinstance(ckpt_obj, dict) and ckpt_obj.get("raw_trace_sha") == raw_trace_sha:
+            if (
+                isinstance(ckpt_obj, dict)
+                and ckpt_obj.get("raw_trace_sha") == raw_trace_sha
+                and ckpt_obj.get("reflect_input_sha") == reflect_input_sha
+            ):
                 ckpt_done_chunks = ckpt_obj.get("chunks") if isinstance(ckpt_obj.get("chunks"), dict) else {}
+                if isinstance(ckpt_obj.get("pending_chunks"), list) and ckpt_obj["pending_chunks"]:
+                    pending_chunks = deque(ckpt_obj["pending_chunks"])
+                    succeeded_chunks = ckpt_obj.get("succeeded_chunks") if isinstance(ckpt_obj.get("succeeded_chunks"), list) else []
+                    prior_notes = ckpt_obj.get("prior_notes") if isinstance(ckpt_obj.get("prior_notes"), list) else []
+                    if isinstance(ckpt_obj.get("catalog_view"), list):
+                        catalog_view = ckpt_obj["catalog_view"]
+                    overflow_splits = int(ckpt_obj.get("overflow_splits") or 0)
+                    dispatched_chunks = int(ckpt_obj.get("dispatched_chunks") or 0)
+                    viewed_chars = int(ckpt_obj.get("viewed_chars") or 0)
+                    chunks_viewed = int(ckpt_obj.get("chunks_viewed") or 0)
+                    if isinstance(ckpt_obj.get("invocations"), list):
+                        invocations = ckpt_obj["invocations"]
         except Exception:
             ckpt_done_chunks = {}
 
+    def _save_reflect_ckpt() -> None:
+        if checkpoint_path is None:
+            return
+        try:
+            checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_ck = checkpoint_path.with_name(f".{checkpoint_path.name}.tmp.{os.getpid()}")
+            tmp_ck.write_text(
+                json.dumps(
+                    {
+                        "raw_trace_sha": raw_trace_sha,
+                        "reflect_input_sha": reflect_input_sha,
+                        "chunks": ckpt_done_chunks,
+                        "pending_chunks": list(pending_chunks),
+                        "succeeded_chunks": succeeded_chunks,
+                        "prior_notes": prior_notes,
+                        "catalog_view": catalog_view,
+                        "overflow_splits": overflow_splits,
+                        "dispatched_chunks": dispatched_chunks,
+                        "viewed_chars": viewed_chars,
+                        "chunks_viewed": chunks_viewed,
+                        "invocations": invocations,
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            tmp_ck.replace(checkpoint_path)
+        except Exception:
+            pass
+
     while pending_chunks:
         if should_yield is not None and should_yield():
+            _save_reflect_ckpt()
             raise WatcherYieldRequested("yielded_to_foreground_chat")
         chunk = pending_chunks.popleft()
         chunk_str = json.dumps(chunk, ensure_ascii=False)
@@ -1049,31 +1188,27 @@ def model_reflect_session(
                     },
                     ensure_ascii=False,
                 )
-                note_obj, chunk_invs = _invoke_and_validate_with_repair(
-                    model_caller,
-                    [{"role": "system", "content": sys_chunk}, {"role": "user", "content": u_chunk}],
-                    stage=f"reflection_chunk_{chunks_viewed + 1}",
-                    input_sha=_sha256_text(u_chunk),
-                    required_list_key="chunk_findings",
-                    repair_schema_hint='JSON {"chunk_findings": ["..."], "cited_msg_ids": ["..."]}',
-                )
+                try:
+                    note_obj, chunk_invs = _invoke_and_validate_with_repair(
+                        model_caller,
+                        [{"role": "system", "content": sys_chunk}, {"role": "user", "content": u_chunk}],
+                        stage=f"reflection_chunk_{chunks_viewed + 1}",
+                        input_sha=_sha256_text(u_chunk),
+                        required_list_key="chunk_findings",
+                        repair_schema_hint='JSON {"chunk_findings": ["..."], "cited_msg_ids": ["..."]}',
+                        should_yield=should_yield,
+                    )
+                except WatcherYieldRequested:
+                    pending_chunks.appendleft(chunk)
+                    _save_reflect_ckpt()
+                    raise
                 invocations.extend(chunk_invs)
                 prior_notes.append(note_obj)
-                if checkpoint_path is not None and not correction_feedback:
-                    ckpt_done_chunks[chunk_sha] = {"note": note_obj, "invocation": invocations[-1]}
-                    try:
-                        checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
-                        tmp_ck = checkpoint_path.with_name(f".{checkpoint_path.name}.tmp.{os.getpid()}")
-                        tmp_ck.write_text(
-                            json.dumps({"raw_trace_sha": raw_trace_sha, "chunks": ckpt_done_chunks}, ensure_ascii=False),
-                            encoding="utf-8",
-                        )
-                        tmp_ck.replace(checkpoint_path)
-                    except Exception:
-                        pass
+                ckpt_done_chunks[chunk_sha] = {"note": note_obj, "invocation": invocations[-1]}
                 succeeded_chunks.append(chunk)
                 viewed_chars += len(chunk_str)
                 chunks_viewed += 1
+                _save_reflect_ckpt()
                 continue
 
             u_payload_obj: dict[str, Any] = {
@@ -1114,6 +1249,10 @@ def model_reflect_session(
             except ValueError as parse_err:
                 if isinstance(parse_err, OutputLengthExceededError):
                     raise
+                if should_yield is not None and should_yield():
+                    pending_chunks.appendleft(chunk)
+                    _save_reflect_ckpt()
+                    raise WatcherYieldRequested("yielded_to_foreground_chat")
                 invocations[-1]["parse_error"] = str(parse_err)
                 repair_sys = (
                     "Repair the malformed JSON output below into a SINGLE valid JSON object matching the exact schema "
@@ -1167,7 +1306,12 @@ def model_reflect_session(
                 pending_chunks.appendleft(right_c)
                 pending_chunks.appendleft(left_c)
                 overflow_splits += 1
+                _save_reflect_ckpt()
                 continue
+            if should_yield is not None and should_yield():
+                pending_chunks.appendleft(chunk)
+                _save_reflect_ckpt()
+                raise WatcherYieldRequested("yielded_to_foreground_chat")
             condensed_notes = _consolidate_list_via_model(
                 model_caller,
                 label="prior_chunk_findings",
@@ -1178,8 +1322,13 @@ def model_reflect_session(
                 prior_notes = condensed_notes
                 pending_chunks.appendleft(chunk)
                 overflow_splits += 1
+                _save_reflect_ckpt()
                 continue
             if is_last and catalog_view:
+                if should_yield is not None and should_yield():
+                    pending_chunks.appendleft(chunk)
+                    _save_reflect_ckpt()
+                    raise WatcherYieldRequested("yielded_to_foreground_chat")
                 condensed_cat = _consolidate_list_via_model(
                     model_caller,
                     label="existing_catalog",
@@ -1190,6 +1339,7 @@ def model_reflect_session(
                     catalog_view = condensed_cat
                     pending_chunks.appendleft(chunk)
                     overflow_splits += 1
+                    _save_reflect_ckpt()
                     continue
             if isinstance(exc, (OutputLengthExceededError, StrataCallTimeoutError)):
                 raise exc
@@ -1418,12 +1568,49 @@ def model_verify_knowledge(
                 ckpt_obj_full = loaded_ck
                 if loaded_ck.get("verify_input_sha") == verify_input_sha and isinstance(loaded_ck.get("verify_chunks"), dict):
                     ver_ckpt_chunks = loaded_ck["verify_chunks"]
+                if (
+                    loaded_ck.get("verify_input_sha") == verify_input_sha
+                    and isinstance(loaded_ck.get("verify_pending_chunks"), list)
+                    and loaded_ck["verify_pending_chunks"]
+                ):
+                    pending_ver = deque(loaded_ck["verify_pending_chunks"])
+                    if isinstance(loaded_ck.get("verify_succeeded"), list):
+                        ver_succeeded = loaded_ck["verify_succeeded"]
+                    if isinstance(loaded_ck.get("verify_prior_notes"), list):
+                        prior_ver_notes = loaded_ck["verify_prior_notes"]
+                    ver_overflow_splits = int(loaded_ck.get("verify_overflow_splits") or 0)
+                    ver_dispatched = int(loaded_ck.get("verify_dispatched") or 0)
+                    ver_chunks_done = int(loaded_ck.get("verify_chunks_done") or 0)
+                    if isinstance(loaded_ck.get("verify_invocations"), list):
+                        ver_invocations = loaded_ck["verify_invocations"]
         except Exception:
             ckpt_obj_full = {}
             ver_ckpt_chunks = {}
 
+    def _save_verify_ckpt() -> None:
+        if checkpoint_path is None:
+            return
+        try:
+            ckpt_obj_full["raw_trace_sha"] = raw_trace_sha
+            ckpt_obj_full["verify_input_sha"] = verify_input_sha
+            ckpt_obj_full["verify_chunks"] = ver_ckpt_chunks
+            ckpt_obj_full["verify_pending_chunks"] = list(pending_ver)
+            ckpt_obj_full["verify_succeeded"] = ver_succeeded
+            ckpt_obj_full["verify_prior_notes"] = prior_ver_notes
+            ckpt_obj_full["verify_overflow_splits"] = ver_overflow_splits
+            ckpt_obj_full["verify_dispatched"] = ver_dispatched
+            ckpt_obj_full["verify_chunks_done"] = ver_chunks_done
+            ckpt_obj_full["verify_invocations"] = ver_invocations
+            checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_ck = checkpoint_path.with_name(f".{checkpoint_path.name}.tmp.{os.getpid()}")
+            tmp_ck.write_text(json.dumps(ckpt_obj_full, ensure_ascii=False), encoding="utf-8")
+            tmp_ck.replace(checkpoint_path)
+        except Exception:
+            pass
+
     while pending_ver:
         if should_yield is not None and should_yield():
+            _save_verify_ckpt()
             raise WatcherYieldRequested("yielded_to_foreground_chat")
         chunk = pending_ver.popleft()
         chunk_sha = _sha256_text(json.dumps(chunk, ensure_ascii=False))
@@ -1471,35 +1658,31 @@ def model_verify_knowledge(
                     ver_succeeded.append(chunk)
                     ver_chunks_done += 1
                     continue
-                note_v, v_chunk_invs = _invoke_and_validate_with_repair(
-                    model_caller,
-                    [{"role": "system", "content": sys_c}, {"role": "user", "content": u_c}],
-                    stage=f"verify_chunk_{ver_chunks_done + 1}",
-                    input_sha=_sha256_text(u_c),
-                    required_list_key="chunk_observations",
-                    repair_schema_hint='JSON {"chunk_observations": ["..."]}',
-                )
+                try:
+                    note_v, v_chunk_invs = _invoke_and_validate_with_repair(
+                        model_caller,
+                        [{"role": "system", "content": sys_c}, {"role": "user", "content": u_c}],
+                        stage=f"verify_chunk_{ver_chunks_done + 1}",
+                        input_sha=_sha256_text(u_c),
+                        required_list_key="chunk_observations",
+                        repair_schema_hint='JSON {"chunk_observations": ["..."]}',
+                        should_yield=should_yield,
+                    )
+                except WatcherYieldRequested:
+                    pending_ver.appendleft(chunk)
+                    _save_verify_ckpt()
+                    raise
                 ver_invocations.extend(v_chunk_invs)
                 prior_ver_notes.append(note_v)
-                if checkpoint_path is not None:
-                    ver_ckpt_chunks[chunk_cache_key] = {
-                        "verify_input_sha": verify_input_sha,
-                        "chunk_sha": chunk_sha,
-                        "note": note_v,
-                        "invocation": ver_invocations[-1],
-                    }
-                    try:
-                        ckpt_obj_full["raw_trace_sha"] = raw_trace_sha
-                        ckpt_obj_full["verify_input_sha"] = verify_input_sha
-                        ckpt_obj_full["verify_chunks"] = ver_ckpt_chunks
-                        checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
-                        tmp_ck = checkpoint_path.with_name(f".{checkpoint_path.name}.tmp.{os.getpid()}")
-                        tmp_ck.write_text(json.dumps(ckpt_obj_full, ensure_ascii=False), encoding="utf-8")
-                        tmp_ck.replace(checkpoint_path)
-                    except Exception:
-                        pass
+                ver_ckpt_chunks[chunk_cache_key] = {
+                    "verify_input_sha": verify_input_sha,
+                    "chunk_sha": chunk_sha,
+                    "note": note_v,
+                    "invocation": ver_invocations[-1],
+                }
                 ver_succeeded.append(chunk)
                 ver_chunks_done += 1
+                _save_verify_ckpt()
                 continue
 
             u_payload = json.dumps(
@@ -1515,13 +1698,19 @@ def model_verify_knowledge(
                 },
                 ensure_ascii=False,
             )
-            parsed, v_final_invs = _invoke_and_validate_with_repair(
-                model_caller,
-                [{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}],
-                stage="verify_final",
-                input_sha=_sha256_text(u_payload),
-                repair_schema_hint='JSON {"knowledge_verified": bool, "verification_reason": str, "verified_claims": [...], "hypotheses_or_recommendations": [...], "unresolved_factual_claims": [...]}',
-            )
+            try:
+                parsed, v_final_invs = _invoke_and_validate_with_repair(
+                    model_caller,
+                    [{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}],
+                    stage="verify_final",
+                    input_sha=_sha256_text(u_payload),
+                    repair_schema_hint='JSON {"knowledge_verified": bool, "verification_reason": str, "verified_claims": [...], "hypotheses_or_recommendations": [...], "unresolved_factual_claims": [...]}',
+                    should_yield=should_yield,
+                )
+            except WatcherYieldRequested:
+                pending_ver.appendleft(chunk)
+                _save_verify_ckpt()
+                raise
             ver_invocations.extend(v_final_invs)
             ver_succeeded.append(chunk)
             break
@@ -1532,7 +1721,12 @@ def model_verify_knowledge(
                 pending_ver.appendleft(right_c)
                 pending_ver.appendleft(left_c)
                 ver_overflow_splits += 1
+                _save_verify_ckpt()
                 continue
+            if should_yield is not None and should_yield():
+                pending_ver.appendleft(chunk)
+                _save_verify_ckpt()
+                raise WatcherYieldRequested("yielded_to_foreground_chat")
             condensed_ver = _consolidate_list_via_model(
                 model_caller,
                 label="prior_chunk_observations",
@@ -1543,6 +1737,7 @@ def model_verify_knowledge(
                 prior_ver_notes = condensed_ver
                 pending_ver.appendleft(chunk)
                 ver_overflow_splits += 1
+                _save_verify_ckpt()
                 continue
             if isinstance(exc, (OutputLengthExceededError, StrataCallTimeoutError)):
                 raise exc
@@ -1666,6 +1861,8 @@ def assess_knowledge_application(
     file_changed_since_read: bool | str = False,
     max_chunk_chars: int = DEFAULT_TRACE_CHUNK_CHARS,
     model_caller: Callable[..., dict[str, Any]] = default_strata_model_caller,
+    should_yield: Callable[[], bool] | None = None,
+    checkpoint_path: Path | None = None,
 ) -> dict[str, Any]:
     """C02: Model-driven assessment with per-message part_id/tool/part-level chronology validation."""
     complete, comp_reason = is_session_complete(messages)
@@ -1725,13 +1922,82 @@ def assess_knowledge_application(
     inv_meta: dict[str, Any] | None = None
     retrieved_text = retrieved_content
     app_chunks_done = 0
+    assess_input_sha = _sha256_text(
+        json.dumps(
+            {
+                "session_id": session_id,
+                "retrieved_path": retrieved_path,
+                "retrieved_content_sha": _sha256_text(retrieved_content),
+                "partial_read": partial_read,
+                "file_changed_since_read": file_changed_since_read,
+                "eff_chunk_chars": eff_chunk_chars,
+                "trace_sha": _sha256_text(json.dumps(full_trace, sort_keys=True, ensure_ascii=False)),
+            },
+            sort_keys=True,
+            ensure_ascii=False,
+        )
+    )
+    app_ckpt_chunks: dict[str, dict[str, Any]] = {}
+    if checkpoint_path is not None and checkpoint_path.is_file():
+        try:
+            loaded_app = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+            if isinstance(loaded_app, dict) and loaded_app.get("assess_input_sha") == assess_input_sha:
+                if isinstance(loaded_app.get("chunks"), dict):
+                    app_ckpt_chunks = loaded_app["chunks"]
+                if isinstance(loaded_app.get("pending_chunks"), list) and loaded_app["pending_chunks"]:
+                    pending_app = deque(loaded_app["pending_chunks"])
+                    app_succeeded = loaded_app.get("succeeded_chunks") if isinstance(loaded_app.get("succeeded_chunks"), list) else []
+                    prior_notes = loaded_app.get("prior_notes") if isinstance(loaded_app.get("prior_notes"), list) else []
+                    if isinstance(loaded_app.get("retrieved_text"), str):
+                        retrieved_text = loaded_app["retrieved_text"]
+                    app_overflow_splits = int(loaded_app.get("overflow_splits") or 0)
+                    app_dispatched = int(loaded_app.get("dispatched_chunks") or 0)
+                    app_chunks_done = int(loaded_app.get("chunks_done") or 0)
+        except Exception:
+            app_ckpt_chunks = {}
+
+    def _save_assess_ckpt() -> None:
+        if checkpoint_path is None:
+            return
+        try:
+            checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_ak = checkpoint_path.with_name(f".{checkpoint_path.name}.tmp.{os.getpid()}")
+            tmp_ak.write_text(
+                json.dumps(
+                    {
+                        "assess_input_sha": assess_input_sha,
+                        "chunks": app_ckpt_chunks,
+                        "pending_chunks": list(pending_app),
+                        "succeeded_chunks": app_succeeded,
+                        "prior_notes": prior_notes,
+                        "retrieved_text": retrieved_text,
+                        "overflow_splits": app_overflow_splits,
+                        "dispatched_chunks": app_dispatched,
+                        "chunks_done": app_chunks_done,
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            tmp_ak.replace(checkpoint_path)
+        except Exception:
+            pass
 
     while pending_app:
+        if should_yield is not None and should_yield():
+            _save_assess_ckpt()
+            raise WatcherYieldRequested("yielded_to_foreground_chat")
         chunk = pending_app.popleft()
+        chunk_sha = _sha256_text(json.dumps(chunk, ensure_ascii=False))
         is_last = len(pending_app) == 0
         app_dispatched += 1
         try:
             if not is_last:
+                if chunk_sha in app_ckpt_chunks:
+                    prior_notes.append(app_ckpt_chunks[chunk_sha]["note"])
+                    app_succeeded.append(chunk)
+                    app_chunks_done += 1
+                    continue
                 sys_c = "Inspect trace chunk for actions/reasoning related to the retrieved Experience. Return JSON: {\"notes\": [\"...\"]}."
                 u_c = json.dumps({"retrieved_path": retrieved_path, "trace_chunk": chunk}, ensure_ascii=False)
                 inv_c, _ = _invoke_model_with_budget(
@@ -1739,9 +2005,12 @@ def assess_knowledge_application(
                     [{"role": "system", "content": sys_c}, {"role": "user", "content": u_c}],
                     stage=f"assess_chunk_{app_chunks_done + 1}",
                 )
-                prior_notes.append(_validate_model_invocation_output(inv_c, required_list_key="notes"))
+                note_obj = _validate_model_invocation_output(inv_c, required_list_key="notes")
+                prior_notes.append(note_obj)
+                app_ckpt_chunks[chunk_sha] = {"note": note_obj}
                 app_succeeded.append(chunk)
                 app_chunks_done += 1
+                _save_assess_ckpt()
                 continue
 
             u_payload = json.dumps(
@@ -1782,7 +2051,12 @@ def assess_knowledge_application(
                 pending_app.appendleft(right_c)
                 pending_app.appendleft(left_c)
                 app_overflow_splits += 1
+                _save_assess_ckpt()
                 continue
+            if should_yield is not None and should_yield():
+                pending_app.appendleft(chunk)
+                _save_assess_ckpt()
+                raise WatcherYieldRequested("yielded_to_foreground_chat")
             condensed_notes = _consolidate_list_via_model(
                 model_caller,
                 label="prior_chunk_notes",
@@ -1793,8 +2067,13 @@ def assess_knowledge_application(
                 prior_notes = condensed_notes
                 pending_app.appendleft(chunk)
                 app_overflow_splits += 1
+                _save_assess_ckpt()
                 continue
             if is_last and len(retrieved_text) > 1:
+                if should_yield is not None and should_yield():
+                    pending_app.appendleft(chunk)
+                    _save_assess_ckpt()
+                    raise WatcherYieldRequested("yielded_to_foreground_chat")
                 condensed_ret = _summarize_text_slices(
                     model_caller,
                     label="retrieved_content",
@@ -1805,6 +2084,7 @@ def assess_knowledge_application(
                     retrieved_text = condensed_ret
                     pending_app.appendleft(chunk)
                     app_overflow_splits += 1
+                    _save_assess_ckpt()
                     continue
             if isinstance(exc, (OutputLengthExceededError, StrataCallTimeoutError)):
                 raise exc
@@ -2151,12 +2431,30 @@ class AutoLearningStore:
                 if not adm.get("ok"):
                     return {"ok": False, "outcome": "admission_failed", "candidate": cand, "error": adm.get("error") or adm.get("error_code")}
                 if adm.get("registry_sync_pending") or adm.get("registry_sync_error"):
+                    with self._lock:
+                        st_rs = self._load()
+                        if session_id in st_rs.get("reflected_sessions", {}):
+                            st_rs["reflected_sessions"][session_id]["admission_pending"] = False
+                            st_rs["reflected_sessions"][session_id]["registry_sync_pending"] = True
+                        if cid in st_rs.get("candidates", {}):
+                            st_rs["candidates"][cid]["admission_retry_pending"] = False
+                            st_rs["candidates"][cid]["registry_sync_pending"] = True
+                        self._save(st_rs)
                     return {
                         "ok": False,
                         "outcome": "registry_sync_failed",
                         "candidate": adm.get("candidate") or cand,
                         "registry_sync_error": adm.get("registry_sync_error"),
                     }
+                with self._lock:
+                    st_ok = self._load()
+                    if session_id in st_ok.get("reflected_sessions", {}):
+                        st_ok["reflected_sessions"][session_id]["admission_pending"] = False
+                        st_ok["reflected_sessions"][session_id]["registry_sync_pending"] = False
+                    if cid in st_ok.get("candidates", {}):
+                        st_ok["candidates"][cid]["admission_retry_pending"] = False
+                        st_ok["candidates"][cid]["registry_sync_pending"] = False
+                    self._save(st_ok)
                 return {"ok": True, "outcome": "admitted", "candidate": adm.get("candidate") or cand}
             if prev.get("registry_sync_pending"):
                 self._sync_admitted_registries(cand)
@@ -2171,6 +2469,13 @@ class AutoLearningStore:
                 ref_res = refresh_portal_agents_pointers(self.data_dir, auto_learning_store=self)
                 self.last_agents_refresh_status = ref_res
                 self.last_agents_refresh_error = None if ref_res.get("ok") else ref_res.get("error")
+                with self._lock:
+                    st_rs_ok = self._load()
+                    if session_id in st_rs_ok.get("reflected_sessions", {}):
+                        st_rs_ok["reflected_sessions"][session_id]["registry_sync_pending"] = False
+                    if cid in st_rs_ok.get("candidates", {}):
+                        st_rs_ok["candidates"][cid]["registry_sync_pending"] = False
+                    self._save(st_rs_ok)
                 return {"ok": True, "outcome": "registry_synced", "candidate": cand, "agents_refresh": ref_res}
             return {"ok": True, "outcome": "noop", "candidate": cand}
 
@@ -2515,17 +2820,16 @@ class AutoLearningStore:
                 or getattr(self.model_caller, "__name__", None)
                 or type(self.model_caller).__name__
             )
+            current_catalog_sha = _compute_effective_catalog_sha(existing_catalog)
             stage_ctx_sha = _sha256_bytes(
                 json.dumps(
                     {
                         "raw_trace_sha": raw_sha,
                         "provenance_scope": prov_scope,
                         "evaluation_scope": evaluation_scope,
-                        "existing_catalog_ids": [
-                            [e.get("id"), e.get("sha256")] for e in (existing_catalog or []) if isinstance(e, dict)
-                        ],
                         "max_chunk_chars": self.max_chunk_chars,
                         "model_caller": caller_id,
+                        "prompt_schema_version": "v5.2",
                     },
                     sort_keys=True,
                     ensure_ascii=False,
@@ -2552,6 +2856,11 @@ class AutoLearningStore:
                 tmp_sc.replace(stage_ckpt_path)
 
             stage_state = _load_stage_ckpt()
+            if not isinstance(stage_state.get("catalog_snapshot"), list):
+                stage_state["catalog_snapshot"] = copy.deepcopy(existing_catalog)
+                stage_state["catalog_snapshot_sha"] = current_catalog_sha
+                _save_stage_ckpt(stage_state)
+            job_catalog = stage_state["catalog_snapshot"]
             if isinstance(stage_state.get("reflection"), dict):
                 reflection = copy.deepcopy(stage_state["reflection"])
             else:
@@ -2560,7 +2869,7 @@ class AutoLearningStore:
                         session_id,
                         messages,
                         session_title=session_title,
-                        existing_catalog=existing_catalog,
+                        existing_catalog=job_catalog,
                         max_chunk_chars=self.max_chunk_chars,
                         model_caller=self.model_caller,
                         should_yield=should_yield,
@@ -2679,7 +2988,7 @@ class AutoLearningStore:
                             session_id,
                             messages,
                             session_title=session_title,
-                            existing_catalog=existing_catalog,
+                            existing_catalog=job_catalog,
                             correction_feedback=fb,
                             max_chunk_chars=self.max_chunk_chars,
                             model_caller=self.model_caller,
@@ -2781,10 +3090,13 @@ class AutoLearningStore:
                     cand["verified_artifact_sha256"] = None
                     cand["verified_source_revision"] = None
 
+                will_auto_admit = self._is_auto_admit_eligible(cand, prov_scope, ver_res, rel_type)
+                cand["admission_retry_pending"] = bool(will_auto_admit)
                 cands[candidate_id] = cand
                 state["reflected_sessions"][session_id] = {
                     "eligible": True,
                     "retry_pending": False,
+                    "admission_pending": bool(will_auto_admit),
                     "candidate_id": candidate_id,
                     "message_count": msg_count,
                     "last_message_id": prov.get("last_message_id"),
@@ -2803,7 +3115,7 @@ class AutoLearningStore:
                 if repair_ckpt_cleanup.is_file():
                     repair_ckpt_cleanup.unlink(missing_ok=True)
                 auto_admission: dict[str, Any] | None = None
-                if self._is_auto_admit_eligible(cand, prov_scope, ver_res, rel_type):
+                if will_auto_admit:
                     auto_admission = self.review_candidate(
                         candidate_id,
                         action="admit",
@@ -2813,6 +3125,13 @@ class AutoLearningStore:
                     )
                     if auto_admission.get("ok") and isinstance(auto_admission.get("candidate"), dict):
                         cand = auto_admission["candidate"]
+                        with self._lock:
+                            st_adm_ok = self._load()
+                            if session_id in st_adm_ok.get("reflected_sessions", {}):
+                                st_adm_ok["reflected_sessions"][session_id]["admission_pending"] = False
+                            if candidate_id in st_adm_ok.get("candidates", {}):
+                                st_adm_ok["candidates"][candidate_id]["admission_retry_pending"] = False
+                            self._save(st_adm_ok)
                     elif not auto_admission.get("ok"):
                         with self._lock:
                             st_fail = self._load()
@@ -2829,7 +3148,7 @@ class AutoLearningStore:
                             "auto_admission": auto_admission,
                             "error": auto_admission.get("error") or auto_admission.get("error_code"),
                         }
-                reg_err = (auto_admission or {}).get("registry_sync_error") or getattr(self, "last_registry_sync_error", None)
+                reg_err = (auto_admission or {}).get("registry_sync_error")
                 reg_pend = bool((auto_admission or {}).get("registry_sync_pending") or reg_err)
                 if reg_pend:
                     return {
@@ -3621,7 +3940,69 @@ class AutoLearningStore:
                 "repaired_index": repaired_index,
             }
 
-    def assess_session_retrievals(self, session_id: str, messages: list[dict[str, Any]], *, session_title: str = "") -> list[dict[str, Any]]:
+    def needs_assessment(self, session_id: str, messages: list[dict[str, Any]]) -> bool:
+        """Read-only prescan check: return True if any EXPERIENCE.md read lacks a valid cached assessment."""
+        if self.recovery_required:
+            return False
+        complete, _ = is_session_complete(messages)
+        if not complete:
+            return False
+        raw_sha = _sha256_text(json.dumps(messages, sort_keys=True, ensure_ascii=False))
+        snap_dir = Path(os.environ.get("AIOPS_READ_SNAPSHOT_DIR", str(self.root / "read_snapshots")))
+        cas_dir = Path(os.environ.get("AIOPS_CAS_DIR", str(self.root / "cas_blobs")))
+        with self._lock:
+            stored = dict((self._load().get("application_assessments") or {}))
+        for m_idx, m in enumerate(messages):
+            info = m.get("info") or {}
+            mid = str(info.get("id") or f"unindexed_msg_{m_idx}")
+            for p_idx, p in enumerate(m.get("parts") or []):
+                if p.get("type") != "tool" or p.get("tool") != "read":
+                    continue
+                st = p.get("state") or {}
+                if st.get("status") != "completed":
+                    continue
+                out_txt = str(st.get("output") or "")
+                inp = st.get("input") or {}
+                fp = str(inp.get("filePath") or "")
+                if "EXPERIENCE.md" not in fp or not out_txt.strip():
+                    continue
+                part_ident = str(p.get("id") or st.get("callID") or f"part_{p_idx}")
+                assess_key = f"{session_id}:{mid}:{part_ident}:{_sha256_text(fp)[:8]}"
+                partial_read = bool(inp.get("offset") is not None or inp.get("limit") is not None or (st.get("metadata") or {}).get("truncated"))
+                call_id = str(st.get("callID") or p.get("callID") or "")
+                snapshot = load_read_snapshot(snap_dir, session_id, call_id)
+                prov_cmp = compare_artifact_read_to_disk(
+                    out_txt,
+                    Path(fp),
+                    partial_read=partial_read,
+                    snapshot=snapshot,
+                    session_id=session_id,
+                    call_id=call_id or None,
+                    msg_id=mid,
+                    part_id=part_ident,
+                    cas_dir=cas_dir,
+                )
+                existing = stored.get(assess_key)
+                if not (
+                    isinstance(existing, dict)
+                    and existing.get("raw_trace_sha256") == raw_sha
+                    and existing.get("artifact_content_sha256") == prov_cmp["artifact_content_sha256"]
+                    and existing.get("current_disk_sha256") == prov_cmp.get("current_disk_sha256")
+                    and existing.get("cas_integrity_verified") == prov_cmp.get("cas_integrity_verified")
+                    and existing.get("revision_status") == prov_cmp.get("revision_status")
+                    and existing.get("file_changed_since_read") == prov_cmp.get("file_changed_since_read")
+                ):
+                    return True
+        return False
+
+    def assess_session_retrievals(
+        self,
+        session_id: str,
+        messages: list[dict[str, Any]],
+        *,
+        session_title: str = "",
+        should_yield: Callable[[], bool] | None = None,
+    ) -> list[dict[str, Any]]:
         """C01 & C06: Persistent assessment keyed by (session, msg, part/call, artifact) with CRLF-safe provenance."""
         if self.recovery_required:
             return []
@@ -3672,10 +4053,15 @@ class AutoLearningStore:
                             isinstance(existing, dict)
                             and existing.get("raw_trace_sha256") == raw_sha
                             and existing.get("artifact_content_sha256") == prov_cmp["artifact_content_sha256"]
+                            and existing.get("current_disk_sha256") == prov_cmp.get("current_disk_sha256")
+                            and existing.get("cas_integrity_verified") == prov_cmp.get("cas_integrity_verified")
+                            and existing.get("revision_status") == prov_cmp.get("revision_status")
+                            and existing.get("file_changed_since_read") == prov_cmp.get("file_changed_since_read")
                         ):
                             results.append(existing)
                             continue
 
+                    assess_ckpt = self.checkpoint_dir / f"{session_id}_{raw_sha[:12]}_{_sha256_text(assess_key)[:8]}.assess.json"
                     app_res = assess_knowledge_application(
                         session_id,
                         messages,
@@ -3687,7 +4073,11 @@ class AutoLearningStore:
                         file_changed_since_read=prov_cmp["file_changed_since_read"],
                         max_chunk_chars=self.max_chunk_chars,
                         model_caller=self.model_caller,
+                        should_yield=should_yield,
+                        checkpoint_path=assess_ckpt,
                     )
+                    if assess_ckpt.is_file():
+                        assess_ckpt.unlink(missing_ok=True)
                     record = {
                         "assessment_key": assess_key,
                         "session_id": session_id,
