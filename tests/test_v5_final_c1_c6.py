@@ -598,6 +598,158 @@ class TestV5FinalC1C6(unittest.TestCase):
             self.assertNotIn(f"op_1_{rnd}", ag3)
             self.assertFalse(sql_shard.exists())
 
+    def test_r1_model_reflect_session_title_and_full_applicability_roundtrip(self) -> None:
+        from runtime.auto_learning import AutoLearningStore
+        from runtime.knowledge_sync import merge_managed_agents_md
+
+        rnd = uuid.uuid4().hex[:8]
+        title_txt = f"PgBouncer pool saturation check {rnd}"
+        long_cue = f"Investigate PgBouncer waiting clients and max_client_conn saturation before restarting service {rnd} with full trace"
+        conds = [f"PgBouncer-{rnd}", f"PostgreSQL-16-{rnd}", f"Ubuntu-22-{rnd}", f"Cond4-{rnd}", f"Cond5-{rnd}"]
+        msgs = [
+            {"id": f"u_{rnd}", "info": {"id": f"u_{rnd}", "role": "user"}, "role": "user", "parts": [{"type": "text", "text": "Check pool"}]},
+            {"id": f"a_{rnd}", "info": {"id": f"a_{rnd}", "role": "assistant", "time": {"completed": 1}, "finish": "stop"}, "role": "assistant", "parts": [{"type": "tool", "tool": "ssh_read", "state": {"status": "completed", "output": f"cl_waiting=42_{rnd}"}}, {"type": "text", "text": "Checked pool"}]},
+        ]
+
+        def mock_caller(m, max_tokens=None):
+            sys_t = m[0]["content"]
+            if "Knowledge Verification Auditor" in sys_t:
+                return {
+                    "content": json.dumps({
+                        "knowledge_verified": True,
+                        "verification_reason": "Direct tool output observed",
+                        "verified_claims": [f"cl_waiting=42_{rnd}"],
+                        "hypotheses_or_recommendations": [],
+                        "unresolved_factual_claims": [],
+                    }),
+                    "finish_reason": "stop",
+                    "request_id": f"req_r1_v_{rnd}",
+                }
+            return {
+                "content": json.dumps({
+                    "should_learn": True,
+                    "category": "operational_experience",
+                    "title": title_txt,
+                    "cue": long_cue,
+                    "applicability_conditions": conds,
+                    "generalized_lesson": f"Always inspect SHOW POOLS cl_waiting before restarting PgBouncer {rnd}.",
+                    "evidence_citations": [{"msg_id": f"a_{rnd}", "claim": f"cl_waiting=42_{rnd}", "verified_by_output": True}],
+                    "semantic_relation": "unique",
+                    "target_id": None,
+                }),
+                "finish_reason": "stop",
+                "request_id": f"req_r1_{rnd}",
+            }
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            root = Path(td)
+            st = AutoLearningStore(root, model_caller=mock_caller, auto_admit=True)
+            res = st.record_from_session(
+                f"ses_r1_{rnd}",
+                msgs,
+                provenance_scope="operational",
+            )
+            self.assertTrue(res.get("ok"), res)
+            cand = res.get("candidate") or {}
+            self.assertEqual(cand.get("session_title"), title_txt)
+            self.assertEqual(cand.get("admission_status"), "ADMITTED")
+
+            ag = merge_managed_agents_md("# Owner\n", root, auto_learning_store=st, scope="operational")
+            self.assertIn(title_txt, ag)
+            self.assertNotIn(long_cue, ag)
+            shard_txt = (root / "harness_library" / "aiops" / "catalog_shards" / "operational_experience.md").read_text(encoding="utf-8")
+            for c_item in conds:
+                self.assertIn(c_item, shard_txt)
+
+    def test_r2_dry_run_purity_owner_notes_preservation_rollback_and_zero_entry_cleanup(self) -> None:
+        from runtime.auto_learning import AutoLearningStore, _sha256_bytes
+        from runtime.knowledge_sync import materialize_knowledge
+
+        rnd = uuid.uuid4().hex[:8]
+        src_root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            base = Path(td)
+            target_data = base / "data"
+            target_ws = target_data / "workspace" / "portal_live"
+            target_ws.mkdir(parents=True, exist_ok=True)
+            (target_ws / "AGENTS.md").write_text("# Owner Header\n", encoding="utf-8")
+            scratch_dir = target_ws / "scratch"
+            scratch_dir.mkdir(parents=True, exist_ok=True)
+            scratch_py = scratch_dir / f"check_{rnd}.py"
+            scratch_py.write_text("# Unverified helper\n", encoding="utf-8")
+
+            lib_dir = target_data / "harness_library" / "aiops"
+            shards_dir = lib_dir / "catalog_shards"
+            shards_dir.mkdir(parents=True, exist_ok=True)
+            owner_notes = shards_dir / "owner_notes.md"
+            owner_bytes = f"# Owner Custom Notes {rnd}\nDo not delete.\n".encode("utf-8")
+            owner_notes.write_bytes(owner_bytes)
+
+            st = AutoLearningStore(target_data, auto_admit=True)
+            db = st._load()
+            exp_dir = lib_dir / "harnesses" / f"op_r2_{rnd}"
+            exp_dir.mkdir(parents=True, exist_ok=True)
+            exp_f = exp_dir / "EXPERIENCE.md"
+            exp_f.write_text("# Exp R2\n", encoding="utf-8")
+            db["candidates"][f"op_r2_{rnd}"] = {
+                "candidate_id": f"op_r2_{rnd}",
+                "category": "sql",
+                "title": f"SQL R2 title {rnd}",
+                "cue": f"SQL R2 cue {rnd}",
+                "applicability_conditions": ["PostgreSQL"],
+                "admission_status": "ADMITTED",
+                "stale_flag": False,
+                "provenance_scope": "operational",
+                "admitted_path": str(exp_f),
+                "verified_artifact_sha256": _sha256_bytes(exp_f.read_bytes()),
+            }
+            st._save(db)
+            (lib_dir / "INDEX.md").write_text(
+                f"## `harnesses/op_r2_{rnd}/`\n- harness: `harnesses/op_r2_{rnd}/EXPERIENCE.md` — sql v1\n- cue: SQL R2 cue {rnd}\n",
+                encoding="utf-8",
+            )
+
+            # 1) dry_run=True MUST make zero filesystem mutations in catalog_shards/
+            plan = materialize_knowledge(repo_root=src_root, target_data_dir=target_data, target_workspace=target_ws, dry_run=True)
+            self.assertTrue(plan["ok"])
+            self.assertEqual(sorted(p.name for p in shards_dir.iterdir()), ["owner_notes.md"])
+            self.assertEqual(owner_notes.read_bytes(), owner_bytes)
+
+            # 2) Real apply writes owned shards + preserves owner_notes.md
+            res1 = materialize_knowledge(repo_root=src_root, target_data_dir=target_data, target_workspace=target_ws, dry_run=False)
+            self.assertTrue(res1["ok"])
+            sql_shard = shards_dir / "sql.md"
+            unv_shard = shards_dir / "scratch_unverified.md"
+            self.assertTrue(sql_shard.is_file())
+            self.assertTrue(unv_shard.is_file())
+            self.assertEqual(owner_notes.read_bytes(), owner_bytes)
+
+            # 3) Mark all entries stale & empty scratch; test rollback restores shards, then real run cleans both owned shards while keeping owner_notes.md
+            db2 = st._load()
+            db2["candidates"][f"op_r2_{rnd}"]["stale_flag"] = True
+            st._save(db2)
+            scratch_py.unlink()
+
+            res_fail = materialize_knowledge(
+                repo_root=src_root,
+                target_data_dir=target_data,
+                target_workspace=target_ws,
+                dry_run=False,
+                _inject_failure_after_ltm=True,
+            )
+            self.assertFalse(res_fail["ok"])
+            self.assertTrue(res_fail["rolled_back"])
+            self.assertTrue(sql_shard.is_file())
+            self.assertTrue(unv_shard.is_file())
+            self.assertEqual(owner_notes.read_bytes(), owner_bytes)
+
+            res2 = materialize_knowledge(repo_root=src_root, target_data_dir=target_data, target_workspace=target_ws, dry_run=False)
+            self.assertTrue(res2["ok"])
+            self.assertFalse(sql_shard.exists())
+            self.assertFalse(unv_shard.exists())
+            self.assertTrue(owner_notes.is_file())
+            self.assertEqual(owner_notes.read_bytes(), owner_bytes)
+
 
 if __name__ == "__main__":
     unittest.main()
