@@ -3045,7 +3045,7 @@ def _run_watcher_cycle(
                 scope_key = f"{prov_sc}:{ev_sc or ''}"
                 needs_ref = AUTO_LEARNING_STORE.needs_reflection(sid, msgs)
                 pending_post = None if needs_ref else AUTO_LEARNING_STORE.pending_post_reflection_stage(sid, msgs)
-                if rec.get("trace_sha") == trace_sha and pending_post not in ("admission", "registry_sync"):
+                if rec.get("trace_sha") == trace_sha:
                     if rec.get("status") == "awaiting_trace_change":
                         continue
                     if rec.get("status") == "deferred_error":
@@ -3055,7 +3055,7 @@ def _run_watcher_cycle(
                     if rec.get("status") == "transient_backoff" and float(rec.get("next_retry_at") or 0) > now_ts:
                         backoff_cnt += 1
                         continue
-                elif pending_post not in ("admission", "registry_sync") and LEARNING_FAILED_SESSION_REVS.get(sid) == trace_sha:
+                elif LEARNING_FAILED_SESSION_REVS.get(sid) == trace_sha:
                     deferred_cnt += 1
                     deferred_hist_cnt += 1
                     continue

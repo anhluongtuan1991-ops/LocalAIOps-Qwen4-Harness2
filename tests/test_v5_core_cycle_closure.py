@@ -575,6 +575,313 @@ class TestV5CoreCycleClosure(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
 
+    def test_a_verifier_and_assessment_invocation_resume_and_consolidation_slices(self) -> None:
+        from runtime.auto_learning import (
+            WatcherYieldRequested,
+            assess_knowledge_application,
+            model_verify_knowledge,
+        )
+
+        rnd = uuid.uuid4().hex[:8]
+        msgs = _make_multi_chunk_trace(n_msgs=2, payload_chars=40)
+        cand = {
+            "category": "operational_experience",
+            "generalized_lesson": f"Lesson {rnd}",
+            "applicability_conditions": ["PostgreSQL"],
+            "evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
+        }
+
+        # 1) Verifier persistent malformed JSON + yield -> resumes repair WITHOUT re-calling original
+        clock = [0.0]
+        v_calls: list[str] = []
+
+        def v_caller(m, max_tokens=None):
+            sys_t = m[0]["content"]
+            is_rep = ("Repair" in sys_t)
+            v_calls.append("repair" if is_rep else "original")
+            clock[0] += 301.0
+            if is_rep:
+                return {
+                    "content": json.dumps({
+                        "knowledge_verified": True,
+                        "verification_reason": "OK",
+                        "verified_claims": ["ok_1"],
+                        "hypotheses_or_recommendations": [],
+                        "unresolved_factual_claims": [],
+                    }),
+                    "finish_reason": "stop",
+                    "request_id": f"vr_{rnd}",
+                }
+            return {"content": "{broken_verify", "finish_reason": "stop", "request_id": f"vo_{rnd}"}
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            ckpt = Path(td) / "v.json"
+            v_res = None
+            for _ in range(4):
+                clock[0] = 0.0
+                try:
+                    v_res = model_verify_knowledge(cand, msgs, model_caller=v_caller, should_yield=lambda: clock[0] >= 300.0, checkpoint_path=ckpt)
+                    break
+                except WatcherYieldRequested:
+                    continue
+            self.assertIsNotNone(v_res)
+            self.assertTrue(v_res["knowledge_verified"])
+            self.assertEqual(v_calls, ["original", "repair"])
+
+            # 2) Assessment persistent malformed JSON + yield -> resumes repair WITHOUT re-calling original
+            a_calls: list[str] = []
+
+            def a_caller(m, max_tokens=None):
+                sys_t = m[0]["content"]
+                is_rep = ("Repair" in sys_t)
+                a_calls.append("repair" if is_rep else "original")
+                clock[0] += 301.0
+                if is_rep:
+                    return {
+                        "content": json.dumps({
+                            "application_status": "NOT_APPLIED",
+                            "demonstrated_benefit": False,
+                            "assessment_reason": "Repaired",
+                            "cited_evidence": [],
+                        }),
+                        "finish_reason": "stop",
+                        "request_id": f"ar_{rnd}",
+                    }
+                return {"content": "{broken_assess", "finish_reason": "stop", "request_id": f"ao_{rnd}"}
+
+            a_ckpt = Path(td) / "a.json"
+            a_res = None
+            for _ in range(4):
+                clock[0] = 0.0
+                try:
+                    a_res = assess_knowledge_application(
+                        f"ses_a_{rnd}",
+                        msgs,
+                        retrieved_path="/tmp/EXPERIENCE.md",
+                        retrieved_content="# Exp\n",
+                        model_caller=a_caller,
+                        should_yield=lambda: clock[0] >= 300.0,
+                        checkpoint_path=a_ckpt,
+                    )
+                    break
+                except WatcherYieldRequested:
+                    continue
+            self.assertIsNotNone(a_res)
+            self.assertEqual(a_res["application_status"], "NOT_APPLIED")
+            self.assertEqual(a_calls, ["original", "repair"])
+
+    def test_b_catalog_change_during_yield_triggers_model_dedup_reevaluation_before_publish(self) -> None:
+        from runtime.auto_learning import AutoLearningStore
+
+        rnd = uuid.uuid4().hex[:8]
+        msgs_a = _make_multi_chunk_trace(n_msgs=2, payload_chars=30)
+        msgs_b = _make_multi_chunk_trace(n_msgs=2, payload_chars=35)
+        clock = [0.0]
+
+        def dedup_aware_caller(m, max_tokens=None):
+            sys_t = m[0]["content"]
+            usr_t = m[1]["content"]
+            clock[0] += 301.0
+            if "Knowledge Verification Auditor" in sys_t:
+                return {
+                    "content": json.dumps({
+                        "knowledge_verified": True,
+                        "verification_reason": "OK",
+                        "verified_claims": ["ok_1"],
+                        "hypotheses_or_recommendations": [],
+                        "unresolved_factual_claims": [],
+                    }),
+                    "finish_reason": "stop",
+                    "request_id": f"v_{rnd}",
+                }
+            # Re-evaluation or reflection sees existing lesson in catalog -> returns duplicate!
+            cat_has_lesson = f"Shared Lesson {rnd}" in usr_t
+            return {
+                "content": json.dumps({
+                    "should_learn": True,
+                    "category": "operational_experience",
+                    "title": f"Shared Title {rnd}",
+                    "cue": f"Shared Cue {rnd}",
+                    "applicability_conditions": ["PostgreSQL"],
+                    "generalized_lesson": f"Shared Lesson {rnd}",
+                    "evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
+                    "semantic_relation": "duplicate" if cat_has_lesson else "unique",
+                    "target_id": "auto_existing" if cat_has_lesson else None,
+                    "relation_reason": "Already admitted" if cat_has_lesson else "New",
+                }),
+                "finish_reason": "stop",
+                "request_id": f"r_{rnd}",
+            }
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            root = Path(td)
+            (root / "workspace" / "portal_live").mkdir(parents=True, exist_ok=True)
+            (root / "workspace" / "portal_live" / "AGENTS.md").write_text("# Portal\n", encoding="utf-8")
+            st = AutoLearningStore(root, model_caller=dedup_aware_caller, auto_admit=True)
+            # 1) A reflects unique and yields before verification
+            clock[0] = 0.0
+            r_a1 = st.record_from_session(f"ses_ba_{rnd}", msgs_a, provenance_scope="operational", should_yield=lambda: clock[0] >= 300.0)
+            self.assertEqual(r_a1["outcome"], "yielded_to_chat")
+            # 2) B runs to completion and admits the same lesson
+            r_b = st.record_from_session(f"ses_bb_{rnd}", msgs_b, provenance_scope="operational")
+            self.assertEqual(r_b["outcome"], "admitted")
+            # 3) A resumes -> must re-evaluate against updated catalog and NOT admit duplicate!
+            clock[0] = -1000.0
+            r_a2 = st.record_from_session(f"ses_ba_{rnd}", msgs_a, provenance_scope="operational", should_yield=lambda: clock[0] >= 300.0)
+            self.assertNotEqual(r_a2.get("outcome"), "admitted", f"Duplicate candidate was wrongly auto-admitted: {r_a2}")
+            self.assertEqual((r_a2.get("candidate") or {}).get("dedup_status"), "duplicate")
+
+    def test_c_crash_between_registry_and_pointer_refresh_preserves_registry_sync_pending(self) -> None:
+        from runtime.auto_learning import AutoLearningStore
+        import runtime.knowledge_sync as ks
+
+        rnd = uuid.uuid4().hex[:8]
+        msgs = _make_multi_chunk_trace(n_msgs=2, payload_chars=30)
+
+        def ok_caller(m, max_tokens=None):
+            sys_t = m[0]["content"]
+            if "Knowledge Verification Auditor" in sys_t:
+                return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "verified_claims": ["ok_1"], "hypotheses_or_recommendations": [], "unresolved_factual_claims": []}), "finish_reason": "stop", "request_id": f"vc_{rnd}"}
+            return {
+                "content": json.dumps({
+                    "should_learn": True,
+                    "category": "operational_experience",
+                    "title": f"Crash Title {rnd}",
+                    "cue": f"Crash Cue {rnd}",
+                    "applicability_conditions": ["PostgreSQL"],
+                    "generalized_lesson": f"Crash Lesson {rnd}",
+                    "evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
+                    "semantic_relation": "unique",
+                    "target_id": None,
+                }),
+                "finish_reason": "stop",
+                "request_id": f"rc_{rnd}",
+            }
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            root = Path(td)
+            eval_ws = root / "workspace" / "eval_scopes" / f"ev_c_{rnd}"
+            eval_ws.mkdir(parents=True, exist_ok=True)
+            (eval_ws / "AGENTS.md").write_text("# Eval\n", encoding="utf-8")
+            st1 = AutoLearningStore(root, model_caller=ok_caller, auto_admit=True)
+            orig_refresh = ks.refresh_portal_agents_pointers
+
+            def crash_refresh(*args, **kwargs):
+                raise SystemExit("simulated_kill_after_registry_sync")
+
+            ks.refresh_portal_agents_pointers = crash_refresh  # type: ignore[assignment]
+            try:
+                with self.assertRaises(SystemExit):
+                    st1.record_from_session(f"ses_c_{rnd}", msgs, provenance_scope="evaluation", evaluation_scope=f"ev_c_{rnd}")
+            finally:
+                ks.refresh_portal_agents_pointers = orig_refresh  # type: ignore[assignment]
+
+            # Reopen fresh AutoLearningStore -> pending_post_reflection_stage MUST still be 'registry_sync'!
+            st2 = AutoLearningStore(root, model_caller=ok_caller, auto_admit=True)
+            self.assertEqual(st2.pending_post_reflection_stage(f"ses_c_{rnd}", msgs), "registry_sync")
+            resumed = st2.resume_pending_stage(f"ses_c_{rnd}")
+            self.assertTrue(resumed.get("ok"), resumed)
+            self.assertIsNone(st2.pending_post_reflection_stage(f"ses_c_{rnd}", msgs))
+            self.assertIn(f"Crash Title {rnd}", (eval_ws / "AGENTS.md").read_text(encoding="utf-8"))
+
+    def test_d_scheduler_respects_backoff_and_deferred_on_pending_admission_or_registry_sync(self) -> None:
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import threading
+        from runtime import web_server
+        from runtime.auto_learning import AutoLearningStore
+
+        rnd = uuid.uuid4().hex[:8]
+        msgs = _make_multi_chunk_trace(n_msgs=2, payload_chars=30)
+
+        class FakeOC(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                if self.path.startswith("/session?"):
+                    body = json.dumps([{"id": f"ses_d_{rnd}", "title": "D", "time": {"updated": 100}}]).encode()
+                elif self.path.startswith("/session/status"):
+                    body = b"{}"
+                else:
+                    body = json.dumps(msgs).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), FakeOC)
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+                root = Path(td)
+                (root / "workspace" / "portal_live").mkdir(parents=True, exist_ok=True)
+                (root / "workspace" / "portal_live" / "AGENTS.md").write_text("# Portal\n", encoding="utf-8")
+
+                def ok_caller(m, max_tokens=None):
+                    sys_t = m[0]["content"]
+                    if "Knowledge Verification Auditor" in sys_t:
+                        return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "verified_claims": ["ok_1"], "hypotheses_or_recommendations": [], "unresolved_factual_claims": []}), "finish_reason": "stop", "request_id": f"vd_{rnd}"}
+                    return {
+                        "content": json.dumps({
+                            "should_learn": True,
+                            "category": "operational_experience",
+                            "title": f"D Title {rnd}",
+                            "cue": f"D Cue {rnd}",
+                            "applicability_conditions": ["PostgreSQL"],
+                            "generalized_lesson": f"D Lesson {rnd}",
+                            "evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
+                            "semantic_relation": "unique",
+                            "target_id": None,
+                        }),
+                        "finish_reason": "stop",
+                        "request_id": f"rd_{rnd}",
+                    }
+
+                st = AutoLearningStore(root, model_caller=ok_caller, auto_admit=True)
+                # Force registry_sync_pending on ses_d
+                st.record_from_session(f"ses_d_{rnd}", msgs, provenance_scope="operational")
+                db = st._load()
+                db["reflected_sessions"][f"ses_d_{rnd}"]["registry_sync_pending"] = True
+                st._save(db)
+
+                calls = [0]
+
+                def fail_resume(sid):
+                    calls[0] += 1
+                    raise TimeoutError("transient_timeout_during_resume")
+
+                st.resume_pending_stage = fail_resume  # type: ignore[method-assign]
+
+                orig_data_dir = web_server.DEFAULT_DATA_DIR
+                orig_store = web_server.AUTO_LEARNING_STORE
+                web_server.DEFAULT_DATA_DIR = root
+                web_server.AUTO_LEARNING_STORE = st
+                web_server.LEARNING_PER_SESSION_ERRORS.clear()
+                web_server.LEARNING_FAILED_SESSION_REVS.clear()
+                try:
+                    web_server._persist_session_scope(f"ses_d_{rnd}", "operational", None)
+                    durable = web_server._load_durable_watcher_state()
+                    durations: list[float] = []
+                    idle_slots = lambda: {"status": "measured", "running": 0, "queued": 0}
+                    oc_url = f"http://127.0.0.1:{srv.server_address[1]}"
+
+                    # Cycle 1: fails -> transient_backoff (next_retry_at in future)
+                    web_server._run_watcher_cycle(oc_url, "portal_live", durable, durations, max_transient_retries=1, slot_status_fn=idle_slots)
+                    self.assertEqual(calls[0], 1)
+                    self.assertEqual(durable["sessions"][f"ses_d_{rnd}"]["status"], "transient_backoff")
+
+                    # Cycle 2 (before next_retry_at expires): MUST NOT spin-loop fail_resume!
+                    web_server._run_watcher_cycle(oc_url, "portal_live", durable, durations, max_transient_retries=1, slot_status_fn=idle_slots)
+                    self.assertEqual(calls[0], 1, "Watcher bypassed transient_backoff for pending registry_sync")
+                finally:
+                    web_server.DEFAULT_DATA_DIR = orig_data_dir
+                    web_server.AUTO_LEARNING_STORE = orig_store
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()
