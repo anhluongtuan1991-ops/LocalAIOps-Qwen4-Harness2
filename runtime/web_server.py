@@ -3223,6 +3223,20 @@ def _run_watcher_cycle(
         cycle_time_budget_s = float(os.environ.get("AIOPS_WATCHER_CYCLE_TIME_BUDGET_S", "300.0"))
 
     sess_meta: dict[str, dict[str, Any]] = durable.setdefault("sessions", {})
+    # Sync any concurrent HTTP mutations (priority_requests / requeue-deferred) from disk into in-memory durable state.
+    disk_sync = _load_durable_watcher_state()
+    if isinstance(disk_sync.get("priority_requests"), dict):
+        cur_pri = durable.setdefault("priority_requests", {})
+        for p_sid, d_prec in disk_sync["priority_requests"].items():
+            if isinstance(d_prec, dict):
+                m_prec = cur_pri.get(p_sid)
+                if not isinstance(m_prec, dict) or str(d_prec.get("updated_at") or "") > str(m_prec.get("updated_at") or ""):
+                    cur_pri[p_sid] = dict(d_prec)
+    for d_sid, d_rec in (disk_sync.get("sessions") or {}).items():
+        if isinstance(d_rec, dict) and d_rec.get("requeued_at"):
+            m_rec = sess_meta.get(d_sid)
+            if not isinstance(m_rec, dict) or str(d_rec.get("requeued_at") or "") > str(m_rec.get("requeued_at") or ""):
+                sess_meta[d_sid] = dict(d_rec)
     slot_st = _slot_fn()
     if slot_st.get("status") != "measured" or (slot_st.get("running") or 0) > 0 or (slot_st.get("queued") or 0) > 0:
         _set_watcher_progress(state="yielding_to_chat", current_stage=None)

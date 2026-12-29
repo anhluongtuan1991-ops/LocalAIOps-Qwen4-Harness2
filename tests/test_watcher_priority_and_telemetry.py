@@ -192,6 +192,8 @@ def test_concurrent_save_preserves_priority_and_requeued_and_incomplete_finish_t
 
     monkeypatch.setattr(_ur, "urlopen", fake_urlopen)
     monkeypatch.setattr(ws, "AUTO_LEARNING_STORE", FakeStore())
+    # Simulate stale in-memory durable from watcher loop startup while HTTP API wrote priority_requests to disk
+    assert ws.manage_watcher_priority({"session_id": "ses_nolearn", "max_dispatches": 1, "ttl_seconds": 300})[1] == 200
     durable = {"sessions": {}, "priority_requests": {}}
     st_cycle = ws._run_watcher_cycle(
         "http://127.0.0.1:4096",
@@ -207,4 +209,6 @@ def test_concurrent_save_preserves_priority_and_requeued_and_incomplete_finish_t
     assert prog["awaiting_trace_change_count"] == 1
     assert prog["no_learning_count"] == 1
     assert prog["processed_sessions"] == 1
+    assert prog["last_dispatch_kind"] in ("normal", "priority")
+    assert durable["priority_requests"]["ses_nolearn"]["status"] in ("completed", "exhausted")
     assert durable["sessions"]["ses_inc"]["status"] == "awaiting_trace_change"
