@@ -1,0 +1,48 @@
+{
+  "schema_version": "promote_evidence_v1",
+  "generated_at": "2026-12-29T13:59:00Z",
+  "baseline_sha": "487a8f8ef02d6f276fbacb11dcaa3ec1e20f7499",
+  "r2_fix_sha": "3ec5d5561f2641fcd7a4294ca7088f8145270ef1",
+  "deployed_sha": "3d2129b62b66f8fd4311374cdcd7b03989fe1b62",
+  "backup_dir": "/data/aiops-qwen4/backups/pre_promote_3ec5d55_20261229T130221Z",
+  "tests": {
+    "17_modules_at_3ec5d55": "140 passed in 99.34s",
+    "affected_3_modules_at_3d2129b": "31 passed in 41.16s"
+  },
+  "production_health": {
+    "mode": "chat_live_exclusive",
+    "opencode_serve_up": true,
+    "strata_up": true,
+    "integrity_overall_status": "MATCH",
+    "harness2": "39/39",
+    "skills": 22,
+    "teacher_library": 34,
+    "compaction": {"auto": true, "prune": false},
+    "permissions_preserved": ["bash", "edit", "external_directory", "db_read", "ssh_read"],
+    "ttft_latency": {"cold_s": 156.22, "warm_s": 2.88}
+  },
+  "l02_native_compaction": {
+    "status": "PASS",
+    "scope": "core-l02-3ec5d55-20261229",
+    "session_id": "ses_d3e198682ffekn1Dhtb1CnycWQ",
+    "turn_tokens": [18099, 18167, 109885, 93476, 190773, 191117],
+    "compaction_message_id": "msg_2c1f03363001zTQEwDpxPxuaHG",
+    "post_compaction_recall_id": "msg_2c1fd4319001QKmNPgnEt6bIQp",
+    "recalled_anchors": [
+      "ANCHOR_START_K3_3EC5D55",
+      "ANCHOR_MID_K3_50K = DB_LOG_9914",
+      "ANCHOR_LATE_K3_220K = SQL_HASH_7742",
+      "TABLE_CHECK = OpsLabDB.dbo._k2r_s2_invoices"
+    ]
+  },
+  "v5_and_l04": {
+    "session_a_id": "ses_d3df97910ffeEcm2wR2D0KxpQ0",
+    "session_a_scope": "core-v5-live-3ec5d55-20261229",
+    "session_a_watcher": "checkpointed stages.json, queued in Watcher aged backlog (46 sessions)",
+    "session_b_id": "ses_d3decf738ffei4hn3jfWTfaJ2f",
+    "session_b_scope": "sqlserver-v5-requal-20261228",
+    "session_b_tool_trace": "loaded sqlserver-index-and-statistics-architecture and completed 3 parallel db_read queries cleanly",
+    "l04_48k_requeued": "ses_d4d31c2abffee4hDnCLCKIa6ox status=requeued persisted under active Watcher after 3d2129b fix; remaining 6 deferred sessions await sequential drain"
+  },
+  "gate_status": "PARTIAL_LIVE_VERIFIED / WATCHER_DRAINING"
+}
