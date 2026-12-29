@@ -1,0 +1,30 @@
+{
+  "schema_version": "promote_evidence_v5",
+  "generated_at": "2026-12-29T18:11:30Z",
+  "baseline_sha": "9ce6ede45f63250b7e3e7307f6c1c0230be4c3a4",
+  "deployed_sha": "5135a0bc7786fd7d9a82baa6580ed8bcf480efdd",
+  "backup_dir": "/data/aiops-qwen4/backups/pre_promote_5135a0b_20261229T181042Z",
+  "verification_contract_v54": {
+    "canonical_payload_helper": "_canonical_candidate_for_verification",
+    "shared_between": ["verify_input_sha", "u_payload_v_obj['candidate']"],
+    "enforced_invariants": [
+      "Unique claim_id, non-empty claims when present, claim_type in {observed_fact, conditional_inference}, non-empty evidence_refs (msg_id + part_id/offset + quote)",
+      "Exact 1-to-1 claim_id coverage between candidate.claims and claim_verdicts (no missing, no extra, no duplicate)",
+      "Strict status enum {supported, unsupported, contradicted}",
+      "Supported verdicts require exact normalized statement match + non-empty evidence_refs with msg_id + part_id + quote verified in full_trace",
+      "Persisted claim_verdicts and verification_identity {verify_input_sha, canonical_candidate_sha, prompt_schema_version} on candidate"
+    ]
+  },
+  "regression_on_final_sha": {
+    "command": "python -m pytest -q tests/test_v5_evidence_grounded_reflection.py tests/test_watcher_priority_and_telemetry.py tests/test_v5_long_conversation_learning.py tests/test_v5_automatic_learning.py tests/test_v5_core_cycle_closure.py tests/test_v5_final_c1_c6.py tests/test_v5_remediation_c01_c05.py tests/test_k3_knowledge_integration.py tests/test_k4_native_learning.py tests/test_chat_status_and_telemetry_contract.py tests/test_chat_live_guard.py tests/test_harness_integrity_sync.py tests/test_runtime_and_harness2.py tests/test_scoped_grants_and_permissions.py tests/test_sql_native_permission.py tests/test_core_completion_and_learning.py tests/test_r01_output_validator.py tests/test_qa_metrics_m1.py tests/test_v15_final_acceptance.py",
+    "result": "147 passed in 101.45s (0 failed, 0 skipped)",
+    "harness2_integrity": "MATCH (39/39, skills=22, teacher=34)"
+  },
+  "read_only_audit_9ce6ede_prod_admissions": "0 production candidates/admissions created after 9ce6ede",
+  "l04_status": {
+    "ses_d4d31c2abffee4hDnCLCKIa6ox": "completed (1196.1s, VALIDATION_FAILED, unknown scope preserved)",
+    "ses_d49ce2cf9ffeGfThUCWZ6kACqE": "requeued (2815.8s, operational scope preserved)",
+    "remaining_5": "deferred_error awaiting sequential recovery"
+  },
+  "gate_status": "PARTIAL_LIVE_VERIFIED / VERIFICATION_CONTRACT_CLOSED_L04_DRAINING"
+}
