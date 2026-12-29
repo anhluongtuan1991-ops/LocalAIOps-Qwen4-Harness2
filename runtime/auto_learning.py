@@ -1334,31 +1334,142 @@ def _resolve_archive_refs(
     full_trace: list[dict[str, Any]],
     *,
     max_chars: int = 48000,
-) -> list[dict[str, Any]]:
-    """R2: Resolve model-requested claim_id / chunk_sha / msg_id refs from full archive & raw trace within budget."""
-    wanted = {str(r).strip() for r in requested_refs if str(r).strip()}
-    resolved: list[dict[str, Any]] = []
+) -> dict[str, Any]:
+    """R2: Resolve model-requested claim_id / chunk_sha / msg_id (with optional #part=&offset= cursor) within budget."""
+    clean_refs = [str(r).strip() for r in requested_refs if str(r).strip()]
+    items: list[dict[str, Any]] = []
+    statuses: dict[str, str] = {}
+    continuation_refs: list[str] = []
     used_chars = 0
-    for idx, entry in enumerate(archive, 1):
-        cid = f"claim_chunk_{idx}"
-        csha = str(entry.get("chunk_sha") or "")
-        note = entry.get("note") if isinstance(entry, dict) else {}
-        mids = set(str(m) for m in (note.get("cited_msg_ids") or [])) if isinstance(note, dict) else set()
-        if cid in wanted or csha[:12] in wanted or csha in wanted or (mids & wanted):
-            item = {"ref_type": "archived_finding", "claim_id": cid, "chunk_sha": csha[:12], "note": note}
-            item_s = json.dumps(item, ensure_ascii=False)
-            if used_chars + len(item_s) <= max_chars or not resolved:
-                resolved.append(item)
-                used_chars += len(item_s)
-    for msg in full_trace:
-        mid = str(msg.get("msg_id") or "")
-        if mid and mid in wanted:
-            item_m = {"ref_type": "raw_trace_message", "msg_id": mid, "parts": msg.get("parts") or []}
-            item_ms = json.dumps(item_m, ensure_ascii=False)
-            if used_chars + len(item_ms) <= max_chars or not resolved:
-                resolved.append(item_m)
+    per_ref_cap = max(2048, min(max_chars, max_chars // max(1, len(clean_refs))))
+
+    for raw_ref in clean_refs:
+        if used_chars >= max_chars:
+            statuses[raw_ref] = "partial"
+            continuation_refs.append(raw_ref)
+            continue
+
+        # Parse optional cursor: "<msg_id>#part=<part_id>&offset=<int>"
+        base_ref = raw_ref
+        req_part: str | None = None
+        req_offset = 0
+        if "#" in raw_ref:
+            base_ref, frag = raw_ref.split("#", 1)
+            for kv in frag.split("&"):
+                if kv.startswith("part="):
+                    req_part = kv[5:]
+                elif kv.startswith("offset="):
+                    try:
+                        req_offset = max(0, int(kv[7:]))
+                    except ValueError:
+                        req_offset = 0
+
+        matched_any = False
+        # 1. Check archive entries (claim_chunk_i, chunk_sha, or cited_msg_ids when no #part cursor)
+        if "#" not in raw_ref:
+            for idx, entry in enumerate(archive, 1):
+                cid = f"claim_chunk_{idx}"
+                csha = str(entry.get("chunk_sha") or "")
+                note = entry.get("note") if isinstance(entry, dict) else {}
+                mids = {str(m) for m in (note.get("cited_msg_ids") or [])} if isinstance(note, dict) else set()
+                if base_ref == cid or base_ref == csha or (len(base_ref) >= 6 and csha.startswith(base_ref)) or base_ref in mids:
+                    matched_any = True
+                    item = {"ref": raw_ref, "ref_type": "archived_finding", "claim_id": cid, "chunk_sha": csha[:12], "note": note}
+                    item_s = json.dumps(item, ensure_ascii=False)
+                    avail_here = max_chars - used_chars
+                    if len(item_s) <= min(avail_here, per_ref_cap) or (len(item_s) <= avail_here and len(clean_refs) == 1):
+                        items.append(item)
+                        used_chars += len(item_s)
+                        statuses[raw_ref] = "fulfilled"
+                    else:
+                        # Bounded preview of note so archive never silently drops or overflows max_chars
+                        note_s = json.dumps(note, ensure_ascii=False)
+                        take = max(256, min(avail_here, per_ref_cap) - 200)
+                        if take < len(note_s) and avail_here > 300:
+                            items.append({
+                                "ref": raw_ref,
+                                "ref_type": "archived_finding",
+                                "claim_id": cid,
+                                "chunk_sha": csha[:12],
+                                "status": "partial",
+                                "note_excerpt": note_s[:take],
+                                "full_sha256": _sha256_text(note_s),
+                                "total_chars": len(note_s),
+                            })
+                            used_chars += take + 200
+                            statuses[raw_ref] = "partial"
+                        else:
+                            statuses[raw_ref] = "partial"
+                            continuation_refs.append(raw_ref)
+
+        # 2. Check full_trace raw messages by msg_id (with bounded part paging so oversized tool outputs never exceed max_chars)
+        for msg in full_trace:
+            mid = str(msg.get("msg_id") or "")
+            if not mid or mid != base_ref:
+                continue
+            matched_any = True
+            parts = msg.get("parts") or []
+            any_partial = False
+            any_added = False
+            for p_idx, part in enumerate(parts):
+                pid = str(part.get("id") or part.get("part_index") or p_idx)
+                if req_part is not None and pid != req_part:
+                    continue
+                part_json = json.dumps(part, ensure_ascii=False)
+                total_p = len(part_json)
+                full_sha = _sha256_text(part_json)
+                start_off = req_offset if req_part == pid or req_part is None else 0
+                if start_off >= total_p:
+                    continue
+                avail_here = max_chars - used_chars
+                if avail_here < 400:
+                    any_partial = True
+                    continuation_refs.append(f"{mid}#part={pid}&offset={start_off}")
+                    break
+                slice_cap = max(300, min(avail_here - 220, per_ref_cap - 220))
+                chunk_slice = part_json[start_off : start_off + slice_cap]
+                end_off = start_off + len(chunk_slice)
+                is_partial = end_off < total_p
+                cont = f"{mid}#part={pid}&offset={end_off}" if is_partial else None
+                item_m = {
+                    "ref": raw_ref,
+                    "ref_type": "raw_trace_part_slice",
+                    "msg_id": mid,
+                    "part_id": pid,
+                    "offset": start_off,
+                    "end_offset": end_off,
+                    "total_chars": total_p,
+                    "full_sha256": full_sha,
+                    "status": "partial" if is_partial else "fulfilled",
+                    "content_slice": chunk_slice,
+                    "continuation_ref": cont,
+                }
+                item_ms = json.dumps(item_m, ensure_ascii=False)
+                items.append(item_m)
                 used_chars += len(item_ms)
-    return resolved
+                any_added = True
+                if is_partial:
+                    any_partial = True
+                    continuation_refs.append(cont)  # type: ignore[arg-type]
+                if used_chars >= max_chars:
+                    break
+            if any_partial or not any_added:
+                statuses[raw_ref] = "partial"
+                if not any_added and raw_ref not in continuation_refs:
+                    continuation_refs.append(raw_ref)
+            else:
+                statuses[raw_ref] = "fulfilled"
+
+        if not matched_any:
+            statuses[raw_ref] = "not_found"
+
+    return {
+        "items": items,
+        "statuses": statuses,
+        "continuation_refs": continuation_refs,
+        "budget_chars_used": used_chars,
+        "max_chars": max_chars,
+    }
 
 
 def model_reflect_session(
@@ -1400,6 +1511,8 @@ def model_reflect_session(
         "`evidence_citations` (array of {\"msg_id\": string (MUST be an exact msg_id from trace_chunk), \"tool\": string, \"claim\": string, \"verified_by_output\": boolean}), "
         "`semantic_relation` (\"unique\"|\"duplicate\"|\"supersedes\"|\"contradicts\"), "
         "`target_id` (string or null), `relation_reason` (string). "
+        "When `archived_findings_index` is present and you need full details of a finding or raw trace message (or next page via `continuation_ref`), "
+        "you MAY output ONLY `{\"request_archive_refs\": [\"claim_chunk_1\", \"msg_02#part=prt_02&offset=0\"]}` (NEVER mix `request_archive_refs` with final schema keys). "
         "If `correction_feedback` is provided, revise the lesson to fix any schema/citation/verification issues using ONLY exact msg_ids and facts proven in the trace."
     )
     catalog_view = _build_full_catalog_view(existing_catalog)
@@ -1452,6 +1565,10 @@ def model_reflect_session(
                     reflect_ckpt_state["consolidation"] = ckpt_obj["consolidation"]
                 if isinstance(ckpt_obj.get("full_findings_archive"), list):
                     full_findings_archive = ckpt_obj["full_findings_archive"]
+                if isinstance(ckpt_obj.get("readback_ledger"), dict):
+                    reflect_ckpt_state["readback_ledger"] = ckpt_obj["readback_ledger"]
+                if ckpt_obj.get("readback_turns_done") is not None:
+                    reflect_ckpt_state["readback_turns_done"] = int(ckpt_obj["readback_turns_done"])
                 if isinstance(ckpt_obj.get("pending_chunks"), list) and (ckpt_obj["pending_chunks"] or ckpt_obj.get("reflect_finished")):
                     pending_chunks = deque(ckpt_obj["pending_chunks"])
                     succeeded_chunks = ckpt_obj.get("succeeded_chunks") if isinstance(ckpt_obj.get("succeeded_chunks"), list) else []
@@ -1513,6 +1630,8 @@ def model_reflect_session(
                         "unsplittable_timeouts": unsplittable_timeouts,
                         "consolidation": reflect_ckpt_state.get("consolidation"),
                         "full_findings_archive": full_findings_archive,
+                        "readback_ledger": reflect_ckpt_state.get("readback_ledger"),
+                        "readback_turns_done": reflect_ckpt_state.get("readback_turns_done"),
                         "pending_chunks": list(pending_chunks),
                         "succeeded_chunks": succeeded_chunks,
                         "prior_notes": prior_notes,
@@ -1671,18 +1790,30 @@ def model_reflect_session(
                     raise
                 except Exception:
                     pass
+            if isinstance(reflect_ckpt_state.get("readback_ledger"), dict):
+                u_payload_obj["retrieved_archive_details"] = reflect_ckpt_state["readback_ledger"]
+                u_payload = json.dumps(u_payload_obj, ensure_ascii=False)
+
             def _reflect_or_readback_validator(obj: dict[str, Any]) -> None:
-                if (
-                    full_findings_archive
-                    and isinstance(obj.get("request_archive_refs"), list)
-                    and obj["request_archive_refs"]
-                    and all(isinstance(x, str) for x in obj["request_archive_refs"])
-                ):
+                if "request_archive_refs" in obj:
+                    forbidden = {"should_learn", "category", "title", "cue", "applicability_conditions", "generalized_lesson", "evidence_citations", "semantic_relation"}
+                    if forbidden & set(obj.keys()):
+                        raise InvalidModelOutputError(
+                            "Mixed read-back request and final reflection keys; output must be mutually exclusive",
+                            error_kind="schema_invalid",
+                        )
+                    refs = obj.get("request_archive_refs")
+                    if not isinstance(refs, list) or not refs or not all(isinstance(x, str) and x.strip() for x in refs):
+                        raise InvalidModelOutputError("request_archive_refs must be a non-empty list of strings", error_kind="schema_invalid")
                     return
                 _validate_reflection_final_schema(obj)
 
             try:
-                for _rb_turn in range(3):
+                rb_start = int(reflect_ckpt_state.get("readback_turns_done") or 0)
+                for _rb_turn in range(rb_start, 3):
+                    if should_yield is not None and should_yield():
+                        _save_reflect_ckpt()
+                        raise WatcherYieldRequested("yielded_to_foreground_chat")
                     turn_stage = stage_name if _rb_turn == 0 else f"{stage_name}_readback_{_rb_turn}"
                     allow_rb = bool(full_findings_archive and _rb_turn < 2)
                     turn_parsed, final_invs = _invoke_and_validate_with_repair(
@@ -1702,12 +1833,24 @@ def model_reflect_session(
                         save_ckpt_fn=_save_reflect_ckpt,
                     )
                     invocations.extend(final_invs)
-                    if allow_rb and isinstance(turn_parsed.get("request_archive_refs"), list) and "should_learn" not in turn_parsed:
+                    if allow_rb and "request_archive_refs" in turn_parsed:
                         details = _resolve_archive_refs(turn_parsed["request_archive_refs"], full_findings_archive, full_trace)
-                        u_payload_obj["retrieved_archive_details"] = details
+                        ledger = reflect_ckpt_state.setdefault("readback_ledger", {"items": [], "statuses": {}, "continuation_refs": []})
+                        seen_keys = {(it.get("ref_type"), it.get("claim_id"), it.get("msg_id"), it.get("part_id"), it.get("offset")) for it in ledger["items"]}
+                        for it in details["items"]:
+                            k = (it.get("ref_type"), it.get("claim_id"), it.get("msg_id"), it.get("part_id"), it.get("offset"))
+                            if k not in seen_keys:
+                                ledger["items"].append(it)
+                                seen_keys.add(k)
+                        ledger["statuses"].update(details["statuses"])
+                        ledger["continuation_refs"] = details["continuation_refs"]
+                        reflect_ckpt_state["readback_turns_done"] = _rb_turn + 1
+                        _save_reflect_ckpt()
+                        u_payload_obj["retrieved_archive_details"] = ledger
                         u_payload = json.dumps(u_payload_obj, ensure_ascii=False)
                         continue
                     final_parsed = turn_parsed
+                    reflect_ckpt_state.pop("readback_turns_done", None)
                     break
             except WatcherYieldRequested:
                 _save_reflect_ckpt()
@@ -1965,6 +2108,8 @@ def model_verify_knowledge(
         "(b) any factual claim contradicts tool outputs, (c) unresolved factual claims remain unsupported, or "
         "(d) a NULL/zero/empty counter or single-table/single-node observation is generalized into an absolute instance-wide negative claim "
         "without verifying stats reset, scope, or retention window via tool/source evidence. "
+        "When `archived_findings_index` is present and you need full details of an observation or raw trace message (or next page via `continuation_ref`), "
+        "you MAY output ONLY `{\"request_archive_refs\": [\"claim_chunk_1\", \"msg_02#part=prt_02&offset=0\"]}` (NEVER mix `request_archive_refs` with final verification keys). "
         "Return ONLY JSON with strict types: "
         "{\"knowledge_verified\": boolean (true/false), \"verification_reason\": string, "
         "\"verified_claims\": array of strings, \"hypotheses_or_recommendations\": array of strings, "
@@ -2221,18 +2366,30 @@ def model_verify_knowledge(
                     raise
                 except Exception:
                     pass
+            if isinstance(ckpt_obj_full.get("verify_readback_ledger"), dict):
+                u_payload_v_obj["retrieved_archive_details"] = ckpt_obj_full["verify_readback_ledger"]
+                u_payload = json.dumps(u_payload_v_obj, ensure_ascii=False)
+
             def _verify_or_readback_validator(obj: dict[str, Any]) -> None:
-                if (
-                    full_ver_findings_archive
-                    and isinstance(obj.get("request_archive_refs"), list)
-                    and obj["request_archive_refs"]
-                    and all(isinstance(x, str) for x in obj["request_archive_refs"])
-                ):
+                if "request_archive_refs" in obj:
+                    forbidden = {"knowledge_verified", "verification_reason", "verified_claims", "unresolved_factual_claims", "unsupported_claims"}
+                    if forbidden & set(obj.keys()):
+                        raise InvalidModelOutputError(
+                            "Mixed read-back request and final verification keys; output must be mutually exclusive",
+                            error_kind="schema_invalid",
+                        )
+                    refs = obj.get("request_archive_refs")
+                    if not isinstance(refs, list) or not refs or not all(isinstance(x, str) and x.strip() for x in refs):
+                        raise InvalidModelOutputError("request_archive_refs must be a non-empty list of strings", error_kind="schema_invalid")
                     return
                 _validate_verify_final_schema(obj)
 
             try:
-                for _vrb_turn in range(3):
+                v_rb_start = int(ckpt_obj_full.get("verify_readback_turns_done") or 0)
+                for _vrb_turn in range(v_rb_start, 3):
+                    if should_yield is not None and should_yield():
+                        _save_verify_ckpt()
+                        raise WatcherYieldRequested("yielded_to_foreground_chat")
                     v_turn_stage = "verify_final" if _vrb_turn == 0 else f"verify_final_readback_{_vrb_turn}"
                     v_allow_rb = bool(full_ver_findings_archive and _vrb_turn < 2)
                     v_turn_parsed, v_final_invs = _invoke_and_validate_with_repair(
@@ -2247,12 +2404,24 @@ def model_verify_knowledge(
                         save_ckpt_fn=_save_verify_ckpt,
                     )
                     ver_invocations.extend(v_final_invs)
-                    if v_allow_rb and isinstance(v_turn_parsed.get("request_archive_refs"), list) and "knowledge_verified" not in v_turn_parsed:
+                    if v_allow_rb and "request_archive_refs" in v_turn_parsed:
                         v_details = _resolve_archive_refs(v_turn_parsed["request_archive_refs"], full_ver_findings_archive, full_trace)
-                        u_payload_v_obj["retrieved_archive_details"] = v_details
+                        v_ledger = ckpt_obj_full.setdefault("verify_readback_ledger", {"items": [], "statuses": {}, "continuation_refs": []})
+                        v_seen = {(it.get("ref_type"), it.get("claim_id"), it.get("msg_id"), it.get("part_id"), it.get("offset")) for it in v_ledger["items"]}
+                        for it in v_details["items"]:
+                            k = (it.get("ref_type"), it.get("claim_id"), it.get("msg_id"), it.get("part_id"), it.get("offset"))
+                            if k not in v_seen:
+                                v_ledger["items"].append(it)
+                                v_seen.add(k)
+                        v_ledger["statuses"].update(v_details["statuses"])
+                        v_ledger["continuation_refs"] = v_details["continuation_refs"]
+                        ckpt_obj_full["verify_readback_turns_done"] = _vrb_turn + 1
+                        _save_verify_ckpt()
+                        u_payload_v_obj["retrieved_archive_details"] = v_ledger
                         u_payload = json.dumps(u_payload_v_obj, ensure_ascii=False)
                         continue
                     parsed = v_turn_parsed
+                    ckpt_obj_full.pop("verify_readback_turns_done", None)
                     break
             except WatcherYieldRequested:
                 _save_verify_ckpt()

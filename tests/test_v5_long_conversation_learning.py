@@ -684,6 +684,126 @@ class TestV5LongConversationLearning(unittest.TestCase):
             self.assertEqual(readback_requested[0], 1, "Model should request archive readback when consolidated")
             self.assertIn("MIDDLE_CRITICAL_CONFLICT", res["generalized_lesson"])
 
+    def test_r2_contract_574k_paging_missing_ref_mutual_exclusion_and_interrupted_readback(self) -> None:
+        """R2 contract: 574K raw tool output paged within max_chars; missing ref=not_found; mixed keys rejected; yield mid-readback preserves ledger."""
+        # 1. Oversized 574K raw tool output + multiple refs + missing ref
+        big_out = "B" * 574_161
+        full_t = [
+            {"msg_id": "msg_02", "parts": [{"id": "prt_02", "type": "tool", "state": {"output": big_out}}]}
+        ]
+        archive = [{"chunk_sha": "abc123456789", "note": {"chunk_findings": ["small note"], "cited_msg_ids": ["msg_02"]}}]
+        res_rb = al._resolve_archive_refs(["claim_chunk_1", "msg_02", "msg_missing_999"], archive, full_t, max_chars=48_000)
+        res_json_len = len(json.dumps(res_rb, ensure_ascii=False))
+        self.assertLessEqual(res_json_len, 49_000, f"Read-back exceeded max_chars cap: {res_json_len}")
+        self.assertEqual(res_rb["statuses"]["claim_chunk_1"], "fulfilled")
+        self.assertEqual(res_rb["statuses"]["msg_02"], "partial")
+        self.assertEqual(res_rb["statuses"]["msg_missing_999"], "not_found")
+        self.assertTrue(any("msg_02#part=prt_02&offset=" in c for c in res_rb["continuation_refs"]))
+
+        # Page 2 via continuation_ref advances offset cleanly
+        cont_ref = [c for c in res_rb["continuation_refs"] if c.startswith("msg_02#")][0]
+        res_rb2 = al._resolve_archive_refs([cont_ref], archive, full_t, max_chars=48_000)
+        self.assertGreater(res_rb2["items"][0]["offset"], 0)
+
+        # 2. Mixed mutual-exclusion rejected in Reflection and Verification (never commits finished=True)
+        msgs = _make_long_trace(prefix_fact="P1", middle_fact="M_CONFLICT", tail_fact="T1", filler_chars_per_part=2500)
+        mixed_calls = [0]
+
+        def mixed_caller(messages, **kwargs):
+            sys_p = messages[0]["content"]
+            if "reading a multi-chunk lossless session trace" in sys_p:
+                return {"content": json.dumps({"chunk_findings": ["f1"], "cited_msg_ids": ["msg_02"]}), "finish_reason": "stop"}
+            mixed_calls[0] += 1
+            return {"content": json.dumps({"request_archive_refs": ["claim_chunk_1"], "should_learn": True}), "finish_reason": "stop"}
+
+        with tempfile.TemporaryDirectory() as td:
+            ckpt = Path(td) / "mixed.ckpt.json"
+            with self.assertRaises(al.InvalidModelOutputError):
+                al.model_reflect_session("ses_mix", msgs, max_chunk_chars=1200, model_caller=mixed_caller, checkpoint_path=ckpt)
+            ck_data = json.loads(ckpt.read_text(encoding="utf-8"))
+            self.assertFalse(ck_data.get("reflect_finished", False))
+
+        # 3. Prompt contract visible + interrupted readback preserves ledger across yield (Reflection + Verification)
+        rb_turns = [0]
+        yield_after_rb = [False]
+
+        def rb_yield_caller(messages, **kwargs):
+            sys_p = messages[0]["content"]
+            usr_p = messages[1]["content"]
+            if "Consolidate/summarize" in sys_p:
+                return {"content": json.dumps({"summary_items": ["condensed"]}), "finish_reason": "stop"}
+            if "reading a multi-chunk lossless session trace" in sys_p:
+                return {"content": json.dumps({"chunk_findings": ["M_CONFLICT"], "cited_msg_ids": ["msg_02"]}), "finish_reason": "stop"}
+            if "Knowledge Verification Auditor" in sys_p:
+                if "inspecting a chunk" in sys_p:
+                    return {"content": json.dumps({"chunk_observations": ["obs1"]}), "finish_reason": "stop"}
+                self.assertIn("request_archive_refs", sys_p)
+                u = json.loads(usr_p)
+                if "retrieved_archive_details" not in u and "archived_findings_index" in u:
+                    return {"content": json.dumps({"request_archive_refs": ["claim_chunk_1"]}), "finish_reason": "stop"}
+                return {
+                    "content": json.dumps({
+                        "knowledge_verified": True,
+                        "verification_reason": "Verified",
+                        "verified_claims": ["M_CONFLICT"],
+                        "hypotheses_or_recommendations": [],
+                        "unresolved_factual_claims": [],
+                    }),
+                    "finish_reason": "stop",
+                }
+            self.assertIn("request_archive_refs", sys_p)
+            u = json.loads(usr_p)
+            if "retrieved_archive_details" not in u:
+                rb_turns[0] += 1
+                yield_after_rb[0] = True
+                return {"content": json.dumps({"request_archive_refs": ["claim_chunk_1"]}), "finish_reason": "stop"}
+            return {
+                "content": json.dumps({
+                    "should_learn": True,
+                    "category": "sql_optimization",
+                    "title": "R2 Ledger Resume",
+                    "cue": "R2 Cue",
+                    "applicability_conditions": ["SQL"],
+                    "generalized_lesson": "Lesson from ledger: " + ("M_CONFLICT" if "M_CONFLICT" in usr_p else "missing"),
+                    "evidence_citations": [{"msg_id": "msg_02", "part_id": "prt_02", "claim": "M_CONFLICT", "verified_by_output": True}],
+                    "semantic_relation": "unique",
+                    "target_id": None,
+                }),
+                "finish_reason": "stop",
+            }
+
+        with tempfile.TemporaryDirectory() as td:
+            ckpt_rb = Path(td) / "rb_yield.ckpt.json"
+            with mock.patch.object(
+                al,
+                "get_runtime_context_capability",
+                return_value={"context_limit": 20000, "output_reserve": 16384},
+            ):
+                with self.assertRaises(al.WatcherYieldRequested):
+                    al.model_reflect_session(
+                        "ses_rb_y",
+                        msgs,
+                        max_chunk_chars=1200,
+                        model_caller=rb_yield_caller,
+                        should_yield=lambda: yield_after_rb[0],
+                        checkpoint_path=ckpt_rb,
+                    )
+                self.assertEqual(rb_turns[0], 1)
+                res_rb_done = al.model_reflect_session(
+                    "ses_rb_y",
+                    msgs,
+                    max_chunk_chars=1200,
+                    model_caller=rb_yield_caller,
+                    should_yield=lambda: False,
+                    checkpoint_path=ckpt_rb,
+                )
+                self.assertTrue(res_rb_done["eligible"])
+                self.assertEqual(rb_turns[0], 1, "Read-back turn 0 must not re-run after ledger persisted")
+                self.assertIn("M_CONFLICT", res_rb_done["generalized_lesson"])
+
+                ver_rb = al.model_verify_knowledge(res_rb_done, msgs, max_chunk_chars=1200, model_caller=rb_yield_caller)
+                self.assertTrue(ver_rb["knowledge_verified"])
+
 
 if __name__ == "__main__":
     unittest.main()
