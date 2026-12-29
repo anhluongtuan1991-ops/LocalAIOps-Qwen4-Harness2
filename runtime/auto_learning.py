@@ -64,6 +64,14 @@ class CorruptLearningMetadataError(RuntimeError):
     """Raised when auto_learning/candidates.json or tx_journal.json is corrupt."""
 
 
+class InvalidModelOutputError(ValueError):
+    """Raised when model output is empty, non-JSON, or fails strict schema validation (distinct from transport/cancel/length)."""
+
+    def __init__(self, message: str, *, error_kind: str = "invalid_json") -> None:
+        self.error_kind = error_kind
+        super().__init__(message)
+
+
 class ContextBudgetExceededError(RuntimeError):
     """Raised at the unified Model invocation boundary when full request exceeds context budget."""
 
@@ -303,24 +311,45 @@ def _validate_model_invocation_output(
     *,
     required_list_key: str | None = None,
     expected_keys: tuple[str, ...] | None = None,
+    schema_validator: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    """Validate model invocation did not truncate/cancel, has valid finish_reason, and returned a non-empty JSON object."""
+    """Validate model invocation did not truncate/cancel, has valid finish_reason, and returned a schema-valid JSON object."""
     raw_fr = inv.get("finish_reason") if "finish_reason" in inv else inv.get("finish")
     if ("finish_reason" in inv or "raw_response" in inv) and (raw_fr is None or not str(raw_fr).strip()):
-        raise ValueError("Missing finish_reason in model response")
+        raise InvalidModelOutputError("Missing finish_reason in model response", error_kind="invalid_json")
     finish = str(raw_fr or "").strip().lower()
     if finish == "length":
         raise OutputLengthExceededError("Model output truncated or incomplete (finish_reason=length)")
     if finish in ("cancel", "cancelled", "aborted", "error"):
         raise ValueError(f"Model output truncated or incomplete (finish_reason={finish})")
     if finish and finish not in ("stop", "tool_calls", "end_turn"):
-        raise ValueError(f"Unexpected model finish_reason={finish}")
-    obj = _extract_json_object(inv.get("content") or "", expected_keys=expected_keys)
+        raise InvalidModelOutputError(f"Unexpected model finish_reason={finish}", error_kind="invalid_json")
+    raw_content = str(inv.get("content") or "")
+    if not raw_content.strip():
+        raise InvalidModelOutputError("Invalid or empty chunk model output", error_kind="empty_output")
+    try:
+        obj = _extract_json_object(raw_content, expected_keys=expected_keys)
+    except ValueError as ej_exc:
+        raise InvalidModelOutputError(str(ej_exc), error_kind="invalid_json") from ej_exc
     if not obj:
-        raise ValueError("Invalid or empty chunk model output")
+        raise InvalidModelOutputError("Model output did not contain a valid JSON object", error_kind="invalid_json")
+    if expected_keys:
+        for ek in expected_keys:
+            if ek not in obj:
+                raise InvalidModelOutputError(f"Strict schema error: missing expected key '{ek}'", error_kind="schema_invalid")
     if required_list_key is not None:
         if required_list_key not in obj or not isinstance(obj[required_list_key], list):
-            raise ValueError(f"Invalid chunk model output: '{required_list_key}' must be a present list")
+            raise InvalidModelOutputError(
+                f"Invalid chunk model output: '{required_list_key}' must be a present list",
+                error_kind="schema_invalid",
+            )
+    if schema_validator is not None:
+        try:
+            schema_validator(obj)
+        except InvalidModelOutputError:
+            raise
+        except ValueError as sv_exc:
+            raise InvalidModelOutputError(str(sv_exc), error_kind="schema_invalid") from sv_exc
     return obj
 
 
@@ -398,12 +427,13 @@ def _invoke_and_validate_with_repair(
     input_sha: str,
     required_list_key: str | None = None,
     expected_keys: tuple[str, ...] | None = None,
+    schema_validator: Callable[[dict[str, Any]], None] | None = None,
     repair_schema_hint: str = "a SINGLE valid JSON object",
     should_yield: Callable[[], bool] | None = None,
     checkpoint_state: dict[str, Any] | None = None,
     save_ckpt_fn: Callable[[], None] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Invoke model with adaptive max_tokens, escalate once on length, and run 1-shot bounded JSON repair on parse failure."""
+    """Invoke model with adaptive max_tokens, escalate once on length, and run 1-shot lossless JSON repair on parse/schema failure."""
     invs_out: list[dict[str, Any]] = []
     cur_max = _adaptive_max_tokens_for_stage(stage)
     pend_inv = (checkpoint_state or {}).get("pending_invocation") if isinstance(checkpoint_state, dict) else None
@@ -417,6 +447,7 @@ def _invoke_and_validate_with_repair(
                 "phase": phase,
                 "cur_max": cur_max,
                 "raw_output": raw_output,
+                "raw_output_sha256": _sha256_text(raw_output) if raw_output else "",
                 "parse_error": parse_error,
                 "invs_out": invs_out,
             }
@@ -428,6 +459,64 @@ def _invoke_and_validate_with_repair(
             checkpoint_state.pop("pending_invocation", None)
             if save_ckpt_fn is not None:
                 save_ckpt_fn()
+
+    def _run_json_repair(raw_bad_full: str, parse_err_str: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        if should_yield is not None and should_yield():
+            raise WatcherYieldRequested("yielded_to_foreground_chat")
+        rep_sys = (
+            f"Repair the malformed JSON output below into {repair_schema_hint}. "
+            "Do NOT change meaning, invent facts, or add prose/markdown fences. Output ONLY the valid JSON object."
+        )
+        rep_usr = json.dumps(
+            {
+                "original_error": parse_err_str,
+                "raw_output": raw_bad_full,
+                "raw_output_sha256": _sha256_text(raw_bad_full),
+            },
+            ensure_ascii=False,
+        )
+        try:
+            cap_r = get_runtime_context_capability()
+            avail_r = max(512, int(cap_r.get("context_limit") or 262144) - max(int(cap_r.get("output_reserve") or 16384), cur_max))
+            tok_r = count_chat_tokens([{"role": "system", "content": rep_sys}, {"role": "user", "content": rep_usr}])
+            if tok_r.get("mode") in ("EXACT", "ESTIMATED") and int(tok_r.get("tokens") or 0) > avail_r:
+                # Never truncate raw_output to a prefix for repair (Q1); force regeneration from full evidence.
+                raise OutputLengthExceededError("JSON repair input exceeds context budget; regenerate from full evidence")
+        except OutputLengthExceededError:
+            raise
+        except Exception:
+            pass
+        rep_inv, rep_b = _invoke_model_with_budget(
+            model_caller,
+            [{"role": "system", "content": rep_sys}, {"role": "user", "content": rep_usr}],
+            stage=f"{stage}_json_repair",
+            max_tokens=cur_max,
+        )
+        invs_out.append(
+            {
+                "stage": f"{stage}_json_repair",
+                "request_id": rep_inv.get("request_id"),
+                "model": rep_inv.get("model"),
+                "input_sha256": _sha256_text(rep_usr),
+                "preflight_tokens": rep_b.get("tokens"),
+                "token_count_mode": rep_b.get("mode"),
+                "prompt_tokens": rep_inv.get("prompt_tokens", 0),
+                "completion_tokens": rep_inv.get("completion_tokens", 0),
+                "reasoning_tokens": rep_inv.get("reasoning_tokens", 0),
+                "cached_tokens": rep_inv.get("cached_tokens", 0),
+                "elapsed_s": rep_inv.get("elapsed_s", 0.0),
+                "finish_reason": rep_inv.get("finish_reason"),
+                "max_tokens": cur_max,
+            }
+        )
+        parsed_rep = _validate_model_invocation_output(
+            rep_inv,
+            required_list_key=required_list_key,
+            expected_keys=expected_keys,
+            schema_validator=schema_validator,
+        )
+        _clear_pending()
+        return parsed_rep, invs_out
 
     if resumed:
         invs_out = list(pend_inv.get("invs_out") or [])
@@ -455,64 +544,24 @@ def _invoke_and_validate_with_repair(
                 }
             )
             try:
-                parsed = _validate_model_invocation_output(inv, required_list_key=required_list_key, expected_keys=expected_keys)
+                parsed = _validate_model_invocation_output(
+                    inv,
+                    required_list_key=required_list_key,
+                    expected_keys=expected_keys,
+                    schema_validator=schema_validator,
+                )
                 _clear_pending()
                 return parsed, invs_out
             except ValueError as esc_err:
                 if isinstance(esc_err, OutputLengthExceededError):
                     _clear_pending()
                     raise
+                invs_out[-1]["parse_error"] = str(esc_err)
                 _persist_pending("json_repair", raw_output=str(inv.get("content") or ""), parse_error=str(esc_err))
                 phase = "json_repair"
                 pend_inv = checkpoint_state["pending_invocation"]  # type: ignore[index]
         if phase == "json_repair":
-            if should_yield is not None and should_yield():
-                raise WatcherYieldRequested("yielded_to_foreground_chat")
-            raw_bad_full = str(pend_inv.get("raw_output") or "")
-            raw_bad = raw_bad_full
-            parse_err_str = str(pend_inv.get("parse_error") or "Invalid JSON")
-            rep_sys = (
-                f"Repair the malformed JSON output below into {repair_schema_hint}. "
-                "Do NOT change meaning, invent facts, or add prose/markdown fences. Output ONLY the valid JSON object."
-            )
-            rep_usr = json.dumps({"original_error": parse_err_str, "raw_output": raw_bad, "raw_output_sha256": _sha256_text(raw_bad_full)}, ensure_ascii=False)
-            try:
-                cap_r = get_runtime_context_capability()
-                avail_r = max(512, int(cap_r.get("context_limit") or 262144) - max(int(cap_r.get("output_reserve") or 16384), cur_max))
-                tok_r = count_chat_tokens([{"role": "system", "content": rep_sys}, {"role": "user", "content": rep_usr}])
-                if tok_r.get("mode") in ("EXACT", "ESTIMATED") and int(tok_r.get("tokens") or 0) > avail_r and len(raw_bad_full) > 2000:
-                    ratio = max(0.1, (avail_r * 0.8) / max(1, int(tok_r.get("tokens") or 1)))
-                    keep_n = max(1000, int(len(raw_bad_full) * ratio))
-                    raw_bad = raw_bad_full[:keep_n]
-                    rep_usr = json.dumps({"original_error": parse_err_str, "raw_output": raw_bad, "raw_output_truncated_for_budget": True, "raw_output_sha256": _sha256_text(raw_bad_full)}, ensure_ascii=False)
-            except Exception:
-                pass
-            rep_inv, rep_b = _invoke_model_with_budget(
-                model_caller,
-                [{"role": "system", "content": rep_sys}, {"role": "user", "content": rep_usr}],
-                stage=f"{stage}_json_repair",
-                max_tokens=cur_max,
-            )
-            invs_out.append(
-                {
-                    "stage": f"{stage}_json_repair",
-                    "request_id": rep_inv.get("request_id"),
-                    "model": rep_inv.get("model"),
-                    "input_sha256": _sha256_text(rep_usr),
-                    "preflight_tokens": rep_b.get("tokens"),
-                    "token_count_mode": rep_b.get("mode"),
-                    "prompt_tokens": rep_inv.get("prompt_tokens", 0),
-                    "completion_tokens": rep_inv.get("completion_tokens", 0),
-                    "reasoning_tokens": rep_inv.get("reasoning_tokens", 0),
-                    "cached_tokens": rep_inv.get("cached_tokens", 0),
-                    "elapsed_s": rep_inv.get("elapsed_s", 0.0),
-                    "finish_reason": rep_inv.get("finish_reason"),
-                    "max_tokens": cur_max,
-                }
-            )
-            parsed = _validate_model_invocation_output(rep_inv, required_list_key=required_list_key, expected_keys=expected_keys)
-            _clear_pending()
-            return parsed, invs_out
+            return _run_json_repair(str(pend_inv.get("raw_output") or ""), str(pend_inv.get("parse_error") or "Invalid JSON"))
 
     try:
         inv, b_info = _invoke_model_with_budget(model_caller, messages, stage=stage, max_tokens=cur_max)
@@ -533,7 +582,12 @@ def _invoke_and_validate_with_repair(
                 "max_tokens": cur_max,
             }
         )
-        parsed = _validate_model_invocation_output(inv, required_list_key=required_list_key, expected_keys=expected_keys)
+        parsed = _validate_model_invocation_output(
+            inv,
+            required_list_key=required_list_key,
+            expected_keys=expected_keys,
+            schema_validator=schema_validator,
+        )
         _clear_pending()
         return parsed, invs_out
     except OutputLengthExceededError:
@@ -560,7 +614,12 @@ def _invoke_and_validate_with_repair(
                 }
             )
             try:
-                parsed = _validate_model_invocation_output(inv, required_list_key=required_list_key, expected_keys=expected_keys)
+                parsed = _validate_model_invocation_output(
+                    inv,
+                    required_list_key=required_list_key,
+                    expected_keys=expected_keys,
+                    schema_validator=schema_validator,
+                )
                 _clear_pending()
                 return parsed, invs_out
             except ValueError as esc_err:
@@ -569,95 +628,18 @@ def _invoke_and_validate_with_repair(
                     raise
                 invs_out[-1]["parse_error"] = str(esc_err)
                 _persist_pending("json_repair", raw_output=str(inv.get("content") or ""), parse_error=str(esc_err))
-                if should_yield is not None and should_yield():
-                    raise WatcherYieldRequested("yielded_to_foreground_chat")
-                raw_bad_full = str(inv.get("content") or "")
-                raw_bad = raw_bad_full
-                rep_sys = (
-                    f"Repair the malformed JSON output below into {repair_schema_hint}. "
-                    "Do NOT change meaning, invent facts, or add prose/markdown fences. Output ONLY the valid JSON object."
-                )
-                rep_usr = json.dumps({"original_error": str(esc_err), "raw_output": raw_bad, "raw_output_sha256": _sha256_text(raw_bad_full)}, ensure_ascii=False)
-                rep_inv, rep_b = _invoke_model_with_budget(
-                    model_caller,
-                    [{"role": "system", "content": rep_sys}, {"role": "user", "content": rep_usr}],
-                    stage=f"{stage}_json_repair",
-                    max_tokens=cur_max,
-                )
-                invs_out.append(
-                    {
-                        "stage": f"{stage}_json_repair",
-                        "request_id": rep_inv.get("request_id"),
-                        "model": rep_inv.get("model"),
-                        "input_sha256": _sha256_text(rep_usr),
-                        "preflight_tokens": rep_b.get("tokens"),
-                        "token_count_mode": rep_b.get("mode"),
-                        "prompt_tokens": rep_inv.get("prompt_tokens", 0),
-                        "completion_tokens": rep_inv.get("completion_tokens", 0),
-                        "reasoning_tokens": rep_inv.get("reasoning_tokens", 0),
-                        "cached_tokens": rep_inv.get("cached_tokens", 0),
-                        "elapsed_s": rep_inv.get("elapsed_s", 0.0),
-                        "finish_reason": rep_inv.get("finish_reason"),
-                        "max_tokens": cur_max,
-                    }
-                )
-                parsed = _validate_model_invocation_output(rep_inv, required_list_key=required_list_key, expected_keys=expected_keys)
-                _clear_pending()
-                return parsed, invs_out
+                return _run_json_repair(str(inv.get("content") or ""), str(esc_err))
         raise
     except ValueError as parse_err:
         if isinstance(parse_err, OutputLengthExceededError):
             raise
         if not invs_out:
             raise
+        if isinstance(parse_err, InvalidModelOutputError) is False and "finish_reason=" in str(parse_err):
+            raise
         invs_out[-1]["parse_error"] = str(parse_err)
         _persist_pending("json_repair", raw_output=str(inv.get("content") or ""), parse_error=str(parse_err))
-        if should_yield is not None and should_yield():
-            raise WatcherYieldRequested("yielded_to_foreground_chat")
-        raw_bad_full = str(inv.get("content") or "")
-        raw_bad = raw_bad_full
-        rep_sys = (
-            f"Repair the malformed JSON output below into {repair_schema_hint}. "
-            "Do NOT change meaning, invent facts, or add prose/markdown fences. Output ONLY the valid JSON object."
-        )
-        rep_usr = json.dumps({"original_error": str(parse_err), "raw_output": raw_bad, "raw_output_sha256": _sha256_text(raw_bad_full)}, ensure_ascii=False)
-        try:
-            cap_r2 = get_runtime_context_capability()
-            avail_r2 = max(512, int(cap_r2.get("context_limit") or 262144) - max(int(cap_r2.get("output_reserve") or 16384), cur_max))
-            tok_r2 = count_chat_tokens([{"role": "system", "content": rep_sys}, {"role": "user", "content": rep_usr}])
-            if tok_r2.get("mode") in ("EXACT", "ESTIMATED") and int(tok_r2.get("tokens") or 0) > avail_r2 and len(raw_bad_full) > 2000:
-                ratio2 = max(0.1, (avail_r2 * 0.8) / max(1, int(tok_r2.get("tokens") or 1)))
-                keep_n2 = max(1000, int(len(raw_bad_full) * ratio2))
-                raw_bad = raw_bad_full[:keep_n2]
-                rep_usr = json.dumps({"original_error": str(parse_err), "raw_output": raw_bad, "raw_output_truncated_for_budget": True, "raw_output_sha256": _sha256_text(raw_bad_full)}, ensure_ascii=False)
-        except Exception:
-            pass
-        rep_inv, rep_b = _invoke_model_with_budget(
-            model_caller,
-            [{"role": "system", "content": rep_sys}, {"role": "user", "content": rep_usr}],
-            stage=f"{stage}_json_repair",
-            max_tokens=cur_max,
-        )
-        invs_out.append(
-            {
-                "stage": f"{stage}_json_repair",
-                "request_id": rep_inv.get("request_id"),
-                "model": rep_inv.get("model"),
-                "input_sha256": _sha256_text(rep_usr),
-                "preflight_tokens": rep_b.get("tokens"),
-                "token_count_mode": rep_b.get("mode"),
-                "prompt_tokens": rep_inv.get("prompt_tokens", 0),
-                "completion_tokens": rep_inv.get("completion_tokens", 0),
-                "reasoning_tokens": rep_inv.get("reasoning_tokens", 0),
-                "cached_tokens": rep_inv.get("cached_tokens", 0),
-                "elapsed_s": rep_inv.get("elapsed_s", 0.0),
-                "finish_reason": rep_inv.get("finish_reason"),
-                "max_tokens": cur_max,
-            }
-        )
-        parsed = _validate_model_invocation_output(rep_inv, required_list_key=required_list_key, expected_keys=expected_keys)
-        _clear_pending()
-        return parsed, invs_out
+        return _run_json_repair(str(inv.get("content") or ""), str(parse_err))
 
 
 def _build_lossless_trace(messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], set[str], set[str], bool]:
@@ -1177,7 +1159,8 @@ def _consolidate_list_via_model(
         idx += 1
         sys_s = (
             f"Consolidate/summarize this {label} list into a compact structured summary preserving all IDs, "
-            "paths, commands, and factual details. Return ONLY JSON: {\"summary_items\": [\"...\"]}."
+            "paths, commands, applicability conditions, contradicting or negative evidence, and factual details. "
+            "Return ONLY JSON: {\"summary_items\": [\"...\"]}."
         )
         u_s = json.dumps({"label": label, "items": sl}, ensure_ascii=False)
         try:
@@ -1275,6 +1258,71 @@ def _check_request_budget(sys_str: str, user_str: str) -> tuple[bool, int]:
     """C05-A: Verify complete request fits runtime token budget (system + user + output reserve)."""
     b = count_chat_tokens([{"role": "system", "content": sys_str}, {"role": "user", "content": user_str}])
     return bool(b.get("fits")), int(b.get("tokens") or 0)
+
+
+def _validate_reflection_final_schema(obj: dict[str, Any]) -> None:
+    """Q3: Full strict schema validation for reflection_final / reflection_self_correction before durable finish."""
+    should_learn = _require_bool(obj, "should_learn")
+    if not should_learn:
+        return
+    category = _require_str(obj, "category")
+    if category not in LEARNING_CATEGORIES:
+        raise ValueError(f"Strict schema error: invalid category '{category}'")
+    _require_str(obj, "title")
+    _require_str(obj, "cue")
+    _require_str_list(obj, "applicability_conditions")
+    _require_str(obj, "generalized_lesson")
+    if "ephemeral_observations" in obj:
+        _require_str_list(obj, "ephemeral_observations")
+    cites = obj.get("evidence_citations")
+    if not isinstance(cites, list) or not cites:
+        raise ValueError("Strict schema error: 'evidence_citations' must be a non-empty list")
+    for c_item in cites:
+        if not isinstance(c_item, dict):
+            raise ValueError("Strict schema error: each citation must be an object")
+        _require_str(c_item, "msg_id")
+        _require_str(c_item, "claim")
+        _require_bool(c_item, "verified_by_output")
+    sem_rel = _require_str(obj, "semantic_relation").lower()
+    if sem_rel not in ("unique", "duplicate", "supersedes", "contradicts"):
+        raise ValueError(f"Strict schema error: invalid semantic_relation '{sem_rel}'")
+    target_id = obj.get("target_id")
+    if target_id is not None and not isinstance(target_id, str):
+        raise ValueError("Strict schema type mismatch: 'target_id' must be string or null")
+
+
+def _validate_verify_final_schema(obj: dict[str, Any]) -> None:
+    """Q3: Full strict schema validation for verify_final before durable finish."""
+    _require_bool(obj, "knowledge_verified")
+    _require_str(obj, "verification_reason")
+    unsup_key = "unresolved_factual_claims" if "unresolved_factual_claims" in obj else "unsupported_claims"
+    if unsup_key in obj:
+        _require_str_list(obj, unsup_key)
+    if "verified_claims" in obj:
+        _require_str_list(obj, "verified_claims")
+    if "hypotheses_or_recommendations" in obj:
+        _require_str_list(obj, "hypotheses_or_recommendations")
+
+
+def _build_archived_findings_index(archive: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Q4: Build compact claim/msg/part reference index from full_findings_archive when notes are consolidated."""
+    refs: list[dict[str, Any]] = []
+    for idx, entry in enumerate(archive, 1):
+        note = entry.get("note") if isinstance(entry, dict) else {}
+        if not isinstance(note, dict):
+            continue
+        findings = note.get("chunk_findings") or note.get("chunk_observations") or []
+        refs.append(
+            {
+                "claim_id": f"claim_chunk_{idx}",
+                "chunk_sha": str(entry.get("chunk_sha") or "")[:12],
+                "cited_msg_ids": list(note.get("cited_msg_ids") or []),
+                "findings_count": len(findings) if isinstance(findings, list) else 0,
+                "findings_head": str(findings[0])[:180] if isinstance(findings, list) and findings else "",
+                "findings_tail": str(findings[-1])[:180] if isinstance(findings, list) and len(findings) > 1 else "",
+            }
+        )
+    return refs
 
 
 def model_reflect_session(
@@ -1381,8 +1429,12 @@ def model_reflect_session(
                     if isinstance(ckpt_obj.get("invocations"), list):
                         invocations = ckpt_obj["invocations"]
                     if ckpt_obj.get("reflect_finished") and isinstance(ckpt_obj.get("final_parsed"), dict) and not pending_chunks:
-                        final_parsed = ckpt_obj["final_parsed"]
-                        reflect_finished = True
+                        try:
+                            _validate_reflection_final_schema(ckpt_obj["final_parsed"])
+                            final_parsed = ckpt_obj["final_parsed"]
+                            reflect_finished = True
+                        except ValueError:
+                            reflect_finished = False
         except Exception as ck_exc:
             warnings.warn(f"Failed to load reflection checkpoint {checkpoint_path}: {ck_exc}", RuntimeWarning)
             ckpt_done_chunks = {}
@@ -1396,6 +1448,7 @@ def model_reflect_session(
             tmp_ck.write_text(
                 json.dumps(
                     {
+                        "ckpt_version": 2,
                         "raw_trace_sha": raw_trace_sha,
                         "reflect_input_sha": reflect_input_sha,
                         "chunks": ckpt_done_chunks,
@@ -1528,6 +1581,8 @@ def model_reflect_session(
                 "trace_chunk": chunk,
                 "existing_catalog": catalog_view,
             }
+            if full_findings_archive and len(prior_notes) < len(full_findings_archive):
+                u_payload_obj["archived_findings_index"] = _build_archived_findings_index(full_findings_archive)
             if correction_feedback:
                 u_payload_obj["correction_feedback"] = correction_feedback
             u_payload = json.dumps(u_payload_obj, ensure_ascii=False)
@@ -1551,6 +1606,8 @@ def model_reflect_session(
                             prior_notes = condensed_pro_f
                             _save_reflect_ckpt()
                             u_payload_obj["prior_chunk_findings"] = prior_notes
+                            if full_findings_archive:
+                                u_payload_obj["archived_findings_index"] = _build_archived_findings_index(full_findings_archive)
                             u_payload = json.dumps(u_payload_obj, ensure_ascii=False)
                 except WatcherYieldRequested:
                     _save_reflect_ckpt()
@@ -1564,6 +1621,7 @@ def model_reflect_session(
                     stage=stage_name,
                     input_sha=_sha256_text(u_payload),
                     expected_keys=("should_learn",),
+                    schema_validator=_validate_reflection_final_schema,
                     repair_schema_hint=(
                         "a SINGLE valid JSON object matching the exact schema "
                         "(keys: should_learn, title, category, cue, applicability_conditions, "
@@ -1584,7 +1642,25 @@ def model_reflect_session(
             reflect_finished = True
             _save_reflect_ckpt()
             break
-        except (ContextBudgetExceededError, OutputLengthExceededError, StrataCallTimeoutError) as exc:
+        except (ContextBudgetExceededError, OutputLengthExceededError, StrataCallTimeoutError, InvalidModelOutputError) as exc:
+            if isinstance(exc, InvalidModelOutputError):
+                inv_key = f"inv:{chunk_sha}"
+                cnt_inv = unsplittable_timeouts.get(inv_key, 0) + 1
+                cnt_inv_total = unsplittable_timeouts.get("__invalid_json_splits__", 0) + 1
+                unsplittable_timeouts[inv_key] = cnt_inv
+                unsplittable_timeouts["__invalid_json_splits__"] = cnt_inv_total
+                reflect_ckpt_state.pop("pending_invocation", None)
+                split_pair_inv = _split_overflowing_chunk(chunk)
+                if split_pair_inv is not None and cnt_inv < 2 and cnt_inv_total <= 2:
+                    left_c, right_c = split_pair_inv
+                    pending_chunks.popleft()
+                    pending_chunks.appendleft(right_c)
+                    pending_chunks.appendleft(left_c)
+                    overflow_splits += 1
+                    _save_reflect_ckpt()
+                    continue
+                _save_reflect_ckpt()
+                raise exc
             split_pair = _split_overflowing_chunk(chunk)
             if split_pair is not None:
                 left_c, right_c = split_pair
@@ -1894,8 +1970,12 @@ def model_verify_knowledge(
                     if isinstance(loaded_ck.get("verify_invocations"), list):
                         ver_invocations = loaded_ck["verify_invocations"]
                     if loaded_ck.get("verify_finished") and isinstance(loaded_ck.get("verify_final_parsed"), dict) and not pending_ver:
-                        parsed = loaded_ck["verify_final_parsed"]
-                        verify_finished = True
+                        try:
+                            _validate_verify_final_schema(loaded_ck["verify_final_parsed"])
+                            parsed = loaded_ck["verify_final_parsed"]
+                            verify_finished = True
+                        except ValueError:
+                            verify_finished = False
         except Exception as ck_exc:
             warnings.warn(f"Failed to load verification checkpoint {checkpoint_path}: {ck_exc}", RuntimeWarning)
             ckpt_obj_full = {}
@@ -2019,6 +2099,8 @@ def model_verify_knowledge(
                 "prior_chunk_observations": prior_ver_notes,
                 "authoritative_trace_chunk": chunk,
             }
+            if full_ver_findings_archive and len(prior_ver_notes) < len(full_ver_findings_archive):
+                u_payload_v_obj["archived_findings_index"] = _build_archived_findings_index(full_ver_findings_archive)
             u_payload = json.dumps(u_payload_v_obj, ensure_ascii=False)
             if prior_ver_notes:
                 try:
@@ -2039,6 +2121,8 @@ def model_verify_knowledge(
                             prior_ver_notes = condensed_v_pro
                             _save_verify_ckpt()
                             u_payload_v_obj["prior_chunk_observations"] = prior_ver_notes
+                            if full_ver_findings_archive:
+                                u_payload_v_obj["archived_findings_index"] = _build_archived_findings_index(full_ver_findings_archive)
                             u_payload = json.dumps(u_payload_v_obj, ensure_ascii=False)
                 except WatcherYieldRequested:
                     _save_verify_ckpt()
@@ -2051,6 +2135,7 @@ def model_verify_knowledge(
                     [{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}],
                     stage="verify_final",
                     input_sha=_sha256_text(u_payload),
+                    schema_validator=_validate_verify_final_schema,
                     repair_schema_hint='JSON {"knowledge_verified": bool, "verification_reason": str, "verified_claims": [...], "hypotheses_or_recommendations": [...], "unresolved_factual_claims": [...]}',
                     should_yield=should_yield,
                     checkpoint_state=ckpt_obj_full,
@@ -2066,7 +2151,25 @@ def model_verify_knowledge(
             verify_finished = True
             _save_verify_ckpt()
             break
-        except (ContextBudgetExceededError, OutputLengthExceededError, StrataCallTimeoutError) as exc:
+        except (ContextBudgetExceededError, OutputLengthExceededError, StrataCallTimeoutError, InvalidModelOutputError) as exc:
+            if isinstance(exc, InvalidModelOutputError):
+                inv_key = f"inv:{chunk_sha}"
+                cnt_inv = ver_unsplittable_timeouts.get(inv_key, 0) + 1
+                cnt_inv_total = ver_unsplittable_timeouts.get("__invalid_json_splits__", 0) + 1
+                ver_unsplittable_timeouts[inv_key] = cnt_inv
+                ver_unsplittable_timeouts["__invalid_json_splits__"] = cnt_inv_total
+                ckpt_obj_full.pop("pending_invocation", None)
+                split_pair_inv = _split_overflowing_chunk(chunk)
+                if split_pair_inv is not None and cnt_inv < 2 and cnt_inv_total <= 2:
+                    left_c, right_c = split_pair_inv
+                    pending_ver.popleft()
+                    pending_ver.appendleft(right_c)
+                    pending_ver.appendleft(left_c)
+                    ver_overflow_splits += 1
+                    _save_verify_ckpt()
+                    continue
+                _save_verify_ckpt()
+                raise exc
             split_pair = _split_overflowing_chunk(chunk)
             if split_pair is not None:
                 left_c, right_c = split_pair

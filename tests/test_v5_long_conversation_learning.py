@@ -397,6 +397,148 @@ class TestV5LongConversationLearning(unittest.TestCase):
             self.assertEqual(len(ass), 1)
             self.assertEqual(ass[0]["application_status"], "APPLIED")
 
+    def test_q1_json_repair_refuses_prefix_truncation_when_exceeding_budget(self) -> None:
+        """Q1: When raw_output exceeds repair budget, MUST NOT send truncated prefix and accept should_learn=false."""
+        long_raw = '{"should_learn": true, "pad": "' + ("X" * 13000) + '", "tail": "TAIL_FACT_CRITICAL" BAD'
+        repair_called = [0]
+
+        def caller(messages, **kwargs):
+            sys_p = messages[0]["content"]
+            if "Repair the malformed JSON" in sys_p:
+                repair_called[0] += 1
+                return {"content": json.dumps({"should_learn": False}), "finish_reason": "stop"}
+            return {"content": long_raw, "finish_reason": "stop"}
+
+        ckpt: dict = {}
+        with mock.patch.object(
+            al,
+            "get_runtime_context_capability",
+            return_value={"context_limit": 1200, "output_reserve": 400},
+        ):
+            with self.assertRaises(al.OutputLengthExceededError):
+                al._invoke_and_validate_with_repair(
+                    caller,
+                    [{"role": "system", "content": "reflect"}, {"role": "user", "content": "short"}],
+                    stage="reflection_final",
+                    input_sha="q1_sha",
+                    expected_keys=("should_learn",),
+                    checkpoint_state=ckpt,
+                )
+        self.assertEqual(repair_called[0], 0, "Must not call repair with truncated prefix")
+        self.assertEqual(ckpt["pending_invocation"]["raw_output"], long_raw)
+        self.assertIn("raw_output_sha256", ckpt["pending_invocation"])
+
+    def test_q2_q3_invalid_json_bounded_recovery_and_strict_schema_cache_guard(self) -> None:
+        """Q2 & Q3: expected_keys rejects {'unexpected': true}; invalid finish=stop JSON splits/fails boundedly; invalid finished ckpt is rejected."""
+        # Q3a: expected_keys rejects {"unexpected": true}
+        with self.assertRaises(al.InvalidModelOutputError):
+            al._validate_model_invocation_output(
+                {"content": '{"unexpected": true}', "finish_reason": "stop"},
+                expected_keys=("should_learn",),
+            )
+
+        # Q2: both initial and repair return "not json" with finish=stop -> terminal InvalidModelOutputError (not no_learning)
+        msgs = _make_long_trace(prefix_fact="P", middle_fact="M", tail_fact="T", filler_chars_per_part=200)
+        calls = [0]
+
+        def always_bad(messages, **kwargs):
+            calls[0] += 1
+            return {"content": "not json", "finish_reason": "stop", "request_id": f"b_{calls[0]}"}
+
+        with tempfile.TemporaryDirectory() as td:
+            ckpt = Path(td) / "bad.ckpt.json"
+            with self.assertRaises(al.InvalidModelOutputError):
+                al.model_reflect_session("ses_q2", msgs, max_chunk_chars=50_000, model_caller=always_bad, checkpoint_path=ckpt)
+            self.assertLessEqual(calls[0], 6, "Must fail boundedly without infinite retries")
+
+        # Q3b: Invalid finished checkpoint (reflect_finished=True with missing required fields) MUST NOT be reused!
+        with tempfile.TemporaryDirectory() as td:
+            ckpt_bad = Path(td) / "bad_fin.ckpt.json"
+            full_t, _, _, _ = al._build_lossless_trace(msgs)
+            raw_sha = al._sha256_text(json.dumps(msgs, sort_keys=True, ensure_ascii=False))
+            ckpt_bad.write_text(
+                json.dumps({
+                    "raw_trace_sha": raw_sha,
+                    "reflect_input_sha": "ignored_will_recheck",
+                    "pending_chunks": [],
+                    "reflect_finished": True,
+                    "final_parsed": {"unexpected": True},
+                }),
+                encoding="utf-8",
+            )
+            synth_calls = [0]
+
+            def good_caller(messages, **kwargs):
+                synth_calls[0] += 1
+                return {"content": json.dumps({"should_learn": False, "skip_reason": "fresh_run"}), "finish_reason": "stop"}
+
+            res = al.model_reflect_session("ses_q3b", msgs, max_chunk_chars=50_000, model_caller=good_caller, checkpoint_path=ckpt_bad)
+            self.assertEqual(res["reason"], "fresh_run")
+            self.assertGreaterEqual(synth_calls[0], 1)
+
+    def test_q4_l03_single_session_1m_chars_contradicting_evidence_and_archive_index(self) -> None:
+        """L03 & Q4: Single session >= 1,000,000 chars with scattered facts & contradicting evidence; proactive consolidation exposes archived_findings_index."""
+        msgs_1m = _make_long_trace(
+            prefix_fact="COND_ONLY_SQL2022",
+            middle_fact="CONTRADICT_DBCC_DENIED_ON_READONLY",
+            tail_fact="USE_DMV_LOG_SPACE_USAGE",
+            filler_chars_per_part=520_000,
+        )
+        raw_len = len(json.dumps(msgs_1m, ensure_ascii=False))
+        self.assertGreaterEqual(raw_len, 1_000_000, f"Single session must be >=1M chars, got {raw_len}")
+
+        seen_archive_index = [False]
+        extracted_facts: list[str] = []
+
+        def dynamic_caller(messages, **kwargs):
+            sys_p = messages[0]["content"]
+            usr_p = messages[1]["content"]
+            if "Consolidate/summarize" in sys_p:
+                u = json.loads(usr_p)
+                items_txt = json.dumps(u.get("items") or [], ensure_ascii=False)
+                kept = [tok for tok in ("COND_ONLY_SQL2022", "CONTRADICT_DBCC_DENIED_ON_READONLY") if tok in items_txt]
+                return {"content": json.dumps({"summary_items": kept or ["condensed"]}), "finish_reason": "stop"}
+            if "reading a multi-chunk lossless session trace" in sys_p:
+                u = json.loads(usr_p)
+                chunk_txt = json.dumps(u.get("trace_chunk") or [], ensure_ascii=False)
+                found = [tok for tok in ("COND_ONLY_SQL2022", "CONTRADICT_DBCC_DENIED_ON_READONLY", "USE_DMV_LOG_SPACE_USAGE") if tok in chunk_txt]
+                extracted_facts.extend(found)
+                return {"content": json.dumps({"chunk_findings": found or ["filler_chunk"], "cited_msg_ids": ["msg_02"]}), "finish_reason": "stop"}
+            u = json.loads(usr_p)
+            if "archived_findings_index" in u:
+                seen_archive_index[0] = True
+            last_txt = json.dumps(u.get("trace_chunk") or [], ensure_ascii=False)
+            if "USE_DMV_LOG_SPACE_USAGE" in last_txt:
+                extracted_facts.append("USE_DMV_LOG_SPACE_USAGE")
+            return {
+                "content": json.dumps({
+                    "should_learn": True,
+                    "category": "sql_optimization",
+                    "title": "Dynamic 1M Synthesis",
+                    "cue": "DMV log space with contradicting DBCC check",
+                    "applicability_conditions": [f for f in extracted_facts if "COND" in f] or ["SQL Server"],
+                    "generalized_lesson": "Synthesized from findings: " + ", ".join(sorted(set(extracted_facts))),
+                    "evidence_citations": [{"msg_id": "msg_02", "part_id": "prt_02", "claim": "Observed", "verified_by_output": True}],
+                    "semantic_relation": "unique",
+                    "target_id": None,
+                }),
+                "finish_reason": "stop",
+            }
+
+        with tempfile.TemporaryDirectory() as td:
+            ckpt = Path(td) / "1m.ckpt.json"
+            with mock.patch.object(
+                al,
+                "get_runtime_context_capability",
+                return_value={"context_limit": 24000, "output_reserve": 16384},
+            ):
+                res = al.model_reflect_session("ses_1m", msgs_1m, max_chunk_chars=48_000, model_caller=dynamic_caller, checkpoint_path=ckpt)
+            self.assertTrue(res["eligible"])
+            self.assertTrue(res["evidence_coverage"]["full_coverage"])
+            self.assertIn("COND_ONLY_SQL2022", res["generalized_lesson"])
+            self.assertIn("CONTRADICT_DBCC_DENIED_ON_READONLY", res["generalized_lesson"])
+            self.assertIn("USE_DMV_LOG_SPACE_USAGE", res["generalized_lesson"])
+
 
 if __name__ == "__main__":
     unittest.main()
