@@ -1335,21 +1335,81 @@ def _resolve_archive_refs(
     *,
     max_chars: int = 48000,
 ) -> dict[str, Any]:
-    """R2: Resolve model-requested claim_id / chunk_sha / msg_id (with optional #part=&offset= cursor) within budget."""
+    """R2: Resolve model-requested claim_id / chunk_sha / msg_id (with #part=&offset= or #offset= cursor) strictly within serialized max_chars."""
     clean_refs = [str(r).strip() for r in requested_refs if str(r).strip()]
     items: list[dict[str, Any]] = []
-    statuses: dict[str, str] = {}
+    statuses: dict[str, str] = {r: "not_found" for r in clean_refs}
     continuation_refs: list[str] = []
-    used_chars = 0
-    per_ref_cap = max(2048, min(max_chars, max_chars // max(1, len(clean_refs))))
+
+    def _serialize_len(
+        cand_items: list[dict[str, Any]],
+        cand_statuses: dict[str, str],
+        cand_cont: list[str],
+    ) -> int:
+        trial = {
+            "items": cand_items,
+            "statuses": cand_statuses,
+            "continuation_refs": cand_cont,
+            "budget_chars_used": 0,
+            "max_chars": max_chars,
+        }
+        # Reserve up to len(str(max_chars)) digits for budget_chars_used
+        s = json.dumps(trial, ensure_ascii=False)
+        return len(s) + len(str(max_chars))
+
+    def _fits_with(
+        extra_item: dict[str, Any] | None,
+        ref_key: str,
+        ref_status: str,
+        extra_cont: str | None = None,
+        reserve_conts: list[str] | None = None,
+    ) -> bool:
+        t_items = items + ([extra_item] if extra_item is not None else [])
+        t_statuses = {**statuses, ref_key: ref_status}
+        t_cont = list(continuation_refs)
+        for rc in ([extra_cont] if extra_cont else []) + (reserve_conts or []):
+            if rc and rc not in t_cont:
+                t_cont.append(rc)
+        return _serialize_len(t_items, t_statuses, t_cont) <= max_chars
+
+    def _find_max_slice(
+        source_str: str,
+        start_off: int,
+        make_item: Callable[[str, int, bool, str | None], dict[str, Any]],
+        make_cont: Callable[[int], str],
+        ref_key: str,
+        reserve_conts: list[str] | None = None,
+    ) -> tuple[dict[str, Any] | None, int, bool, str | None]:
+        """Monotonic binary search on slice length so FULL serialized response <= max_chars."""
+        rem = len(source_str) - start_off
+        if rem <= 0:
+            return None, start_off, False, None
+        # Fast check if full remaining string fits as fulfilled (only if no reserve_conts; else status is partial)
+        full_slice = source_str[start_off:]
+        full_item = make_item(full_slice, len(source_str), False, None)
+        full_st = "partial" if reserve_conts else "fulfilled"
+        if _fits_with(full_item, ref_key, full_st, None, reserve_conts=reserve_conts):
+            return full_item, len(source_str), False, None
+        # Binary search for largest hi in [1, rem - 1] that fits as partial with continuation_ref
+        lo, hi = 1, max(1, rem - 1)
+        best_len = 0
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            end_off = start_off + mid
+            c_ref = make_cont(end_off)
+            cand_item = make_item(source_str[start_off:end_off], end_off, True, c_ref)
+            if _fits_with(cand_item, ref_key, "partial", c_ref, reserve_conts=reserve_conts):
+                best_len = mid
+                lo = mid + 1
+            else:
+                hi = mid - 1
+        if best_len <= 0:
+            return None, start_off, True, make_cont(start_off)
+        end_off = start_off + best_len
+        c_ref = make_cont(end_off)
+        return make_item(source_str[start_off:end_off], end_off, True, c_ref), end_off, True, c_ref
 
     for raw_ref in clean_refs:
-        if used_chars >= max_chars:
-            statuses[raw_ref] = "partial"
-            continuation_refs.append(raw_ref)
-            continue
-
-        # Parse optional cursor: "<msg_id>#part=<part_id>&offset=<int>"
         base_ref = raw_ref
         req_part: str | None = None
         req_offset = 0
@@ -1365,8 +1425,9 @@ def _resolve_archive_refs(
                         req_offset = 0
 
         matched_any = False
-        # 1. Check archive entries (claim_chunk_i, chunk_sha, or cited_msg_ids when no #part cursor)
-        if "#" not in raw_ref:
+
+        # 1. Check archive entries (claim_chunk_i, chunk_sha, or cited_msg_ids when no #part= cursor)
+        if req_part is None:
             for idx, entry in enumerate(archive, 1):
                 cid = f"claim_chunk_{idx}"
                 csha = str(entry.get("chunk_sha") or "")
@@ -1374,102 +1435,128 @@ def _resolve_archive_refs(
                 mids = {str(m) for m in (note.get("cited_msg_ids") or [])} if isinstance(note, dict) else set()
                 if base_ref == cid or base_ref == csha or (len(base_ref) >= 6 and csha.startswith(base_ref)) or base_ref in mids:
                     matched_any = True
-                    item = {"ref": raw_ref, "ref_type": "archived_finding", "claim_id": cid, "chunk_sha": csha[:12], "note": note}
-                    item_s = json.dumps(item, ensure_ascii=False)
-                    avail_here = max_chars - used_chars
-                    if len(item_s) <= min(avail_here, per_ref_cap) or (len(item_s) <= avail_here and len(clean_refs) == 1):
-                        items.append(item)
-                        used_chars += len(item_s)
+                    note_s = json.dumps(note, ensure_ascii=False)
+                    note_sha = _sha256_text(note_s)
+                    if req_offset >= len(note_s):
                         statuses[raw_ref] = "fulfilled"
+                        continue
+                    def _mk_arch_item(sl: str, end_o: int, is_p: bool, c_ref: str | None) -> dict[str, Any]:
+                        if not is_p and req_offset == 0:
+                            return {"ref": raw_ref, "ref_type": "archived_finding", "claim_id": cid, "chunk_sha": csha[:12], "status": "fulfilled", "note": note}
+                        return {
+                            "ref": raw_ref,
+                            "ref_type": "archived_finding_slice",
+                            "claim_id": cid,
+                            "chunk_sha": csha[:12],
+                            "offset": req_offset,
+                            "end_offset": end_o,
+                            "total_chars": len(note_s),
+                            "full_sha256": note_sha,
+                            "status": "partial" if is_p else "fulfilled",
+                            "note_slice": sl,
+                            "continuation_ref": c_ref,
+                        }
+                    it_a, _, is_p_a, cont_a = _find_max_slice(
+                        note_s,
+                        req_offset,
+                        _mk_arch_item,
+                        lambda eo, _cid=cid: f"{_cid}#offset={eo}",
+                        raw_ref,
+                    )
+                    if it_a is not None:
+                        items.append(it_a)
+                    if is_p_a:
+                        statuses[raw_ref] = "partial"
+                        if cont_a and cont_a not in continuation_refs:
+                            continuation_refs.append(cont_a)
                     else:
-                        # Bounded preview of note so archive never silently drops or overflows max_chars
-                        note_s = json.dumps(note, ensure_ascii=False)
-                        take = max(256, min(avail_here, per_ref_cap) - 200)
-                        if take < len(note_s) and avail_here > 300:
-                            items.append({
-                                "ref": raw_ref,
-                                "ref_type": "archived_finding",
-                                "claim_id": cid,
-                                "chunk_sha": csha[:12],
-                                "status": "partial",
-                                "note_excerpt": note_s[:take],
-                                "full_sha256": _sha256_text(note_s),
-                                "total_chars": len(note_s),
-                            })
-                            used_chars += take + 200
-                            statuses[raw_ref] = "partial"
-                        else:
-                            statuses[raw_ref] = "partial"
-                            continuation_refs.append(raw_ref)
+                        statuses[raw_ref] = "fulfilled"
 
-        # 2. Check full_trace raw messages by msg_id (with bounded part paging so oversized tool outputs never exceed max_chars)
+        # 2. Check full_trace raw messages by msg_id (never silently drop unread parts!)
         for msg in full_trace:
             mid = str(msg.get("msg_id") or "")
             if not mid or mid != base_ref:
                 continue
             matched_any = True
             parts = msg.get("parts") or []
-            any_partial = False
-            any_added = False
+            target_parts: list[tuple[str, dict[str, Any]]] = []
             for p_idx, part in enumerate(parts):
                 pid = str(part.get("id") or part.get("part_index") or p_idx)
                 if req_part is not None and pid != req_part:
                     continue
+                target_parts.append((pid, part))
+
+            if not target_parts:
+                statuses[raw_ref] = "not_found"
+                continue
+
+            any_incomplete = False
+            for tp_idx, (pid, part) in enumerate(target_parts):
                 part_json = json.dumps(part, ensure_ascii=False)
                 total_p = len(part_json)
                 full_sha = _sha256_text(part_json)
-                start_off = req_offset if req_part == pid or req_part is None else 0
+                start_off = req_offset if (req_part == pid or (req_part is None and tp_idx == 0)) else 0
                 if start_off >= total_p:
                     continue
-                avail_here = max_chars - used_chars
-                if avail_here < 400:
-                    any_partial = True
-                    continuation_refs.append(f"{mid}#part={pid}&offset={start_off}")
+
+                def _mk_part_item(sl: str, end_o: int, is_p: bool, c_ref: str | None, _pid: str = pid, _so: int = start_off, _tp: int = total_p, _sha: str = full_sha) -> dict[str, Any]:
+                    return {
+                        "ref": raw_ref,
+                        "ref_type": "raw_trace_part_slice",
+                        "msg_id": mid,
+                        "part_id": _pid,
+                        "offset": _so,
+                        "end_offset": end_o,
+                        "total_chars": _tp,
+                        "full_sha256": _sha,
+                        "status": "partial" if is_p else "fulfilled",
+                        "content_slice": sl,
+                        "continuation_ref": c_ref,
+                    }
+
+                rem_part_conts = [f"{mid}#part={rem_pid}&offset=0" for rem_pid, _ in target_parts[tp_idx + 1 :]]
+                it_p, _, is_p_p, cont_p = _find_max_slice(
+                    part_json,
+                    start_off,
+                    _mk_part_item,
+                    lambda eo, _mid=mid, _pid=pid: f"{_mid}#part={_pid}&offset={eo}",
+                    raw_ref,
+                    reserve_conts=rem_part_conts,
+                )
+                if it_p is not None:
+                    items.append(it_p)
+                if is_p_p:
+                    any_incomplete = True
+                    if cont_p and cont_p not in continuation_refs:
+                        continuation_refs.append(cont_p)
+                    for rem_c in rem_part_conts:
+                        if rem_c not in continuation_refs and _serialize_len(items, {**statuses, raw_ref: "partial"}, continuation_refs + [rem_c]) <= max_chars:
+                            continuation_refs.append(rem_c)
                     break
-                slice_cap = max(300, min(avail_here - 220, per_ref_cap - 220))
-                chunk_slice = part_json[start_off : start_off + slice_cap]
-                end_off = start_off + len(chunk_slice)
-                is_partial = end_off < total_p
-                cont = f"{mid}#part={pid}&offset={end_off}" if is_partial else None
-                item_m = {
-                    "ref": raw_ref,
-                    "ref_type": "raw_trace_part_slice",
-                    "msg_id": mid,
-                    "part_id": pid,
-                    "offset": start_off,
-                    "end_offset": end_off,
-                    "total_chars": total_p,
-                    "full_sha256": full_sha,
-                    "status": "partial" if is_partial else "fulfilled",
-                    "content_slice": chunk_slice,
-                    "continuation_ref": cont,
-                }
-                item_ms = json.dumps(item_m, ensure_ascii=False)
-                items.append(item_m)
-                used_chars += len(item_ms)
-                any_added = True
-                if is_partial:
-                    any_partial = True
-                    continuation_refs.append(cont)  # type: ignore[arg-type]
-                if used_chars >= max_chars:
-                    break
-            if any_partial or not any_added:
+                # This part was fulfilled; if there are more parts in target_parts, ensure next part is checked/continued
+            if any_incomplete:
                 statuses[raw_ref] = "partial"
-                if not any_added and raw_ref not in continuation_refs:
-                    continuation_refs.append(raw_ref)
             else:
                 statuses[raw_ref] = "fulfilled"
 
         if not matched_any:
             statuses[raw_ref] = "not_found"
 
-    return {
+    # Compute exact serialized budget_chars_used
+    out_obj: dict[str, Any] = {
         "items": items,
         "statuses": statuses,
         "continuation_refs": continuation_refs,
-        "budget_chars_used": used_chars,
+        "budget_chars_used": 0,
         "max_chars": max_chars,
     }
+    raw_len = len(json.dumps(out_obj, ensure_ascii=False))
+    out_obj["budget_chars_used"] = raw_len - 1 + len(str(raw_len))
+    # Final adjustment if digit count shifted by 1
+    actual_len = len(json.dumps(out_obj, ensure_ascii=False))
+    if actual_len != out_obj["budget_chars_used"]:
+        out_obj["budget_chars_used"] = actual_len
+    return out_obj
 
 
 def model_reflect_session(
@@ -1843,7 +1930,11 @@ def model_reflect_session(
                                 ledger["items"].append(it)
                                 seen_keys.add(k)
                         ledger["statuses"].update(details["statuses"])
-                        ledger["continuation_refs"] = details["continuation_refs"]
+                        prev_cont = [c for c in (ledger.get("continuation_refs") or []) if details["statuses"].get(c) != "fulfilled" and c not in turn_parsed["request_archive_refs"]]
+                        for nc in details["continuation_refs"]:
+                            if nc not in prev_cont:
+                                prev_cont.append(nc)
+                        ledger["continuation_refs"] = prev_cont
                         reflect_ckpt_state["readback_turns_done"] = _rb_turn + 1
                         _save_reflect_ckpt()
                         u_payload_obj["retrieved_archive_details"] = ledger
@@ -2414,7 +2505,11 @@ def model_verify_knowledge(
                                 v_ledger["items"].append(it)
                                 v_seen.add(k)
                         v_ledger["statuses"].update(v_details["statuses"])
-                        v_ledger["continuation_refs"] = v_details["continuation_refs"]
+                        v_prev_cont = [c for c in (v_ledger.get("continuation_refs") or []) if v_details["statuses"].get(c) != "fulfilled" and c not in v_turn_parsed["request_archive_refs"]]
+                        for nc in v_details["continuation_refs"]:
+                            if nc not in v_prev_cont:
+                                v_prev_cont.append(nc)
+                        v_ledger["continuation_refs"] = v_prev_cont
                         ckpt_obj_full["verify_readback_turns_done"] = _vrb_turn + 1
                         _save_verify_ckpt()
                         u_payload_v_obj["retrieved_archive_details"] = v_ledger

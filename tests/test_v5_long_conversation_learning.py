@@ -694,7 +694,7 @@ class TestV5LongConversationLearning(unittest.TestCase):
         archive = [{"chunk_sha": "abc123456789", "note": {"chunk_findings": ["small note"], "cited_msg_ids": ["msg_02"]}}]
         res_rb = al._resolve_archive_refs(["claim_chunk_1", "msg_02", "msg_missing_999"], archive, full_t, max_chars=48_000)
         res_json_len = len(json.dumps(res_rb, ensure_ascii=False))
-        self.assertLessEqual(res_json_len, 49_000, f"Read-back exceeded max_chars cap: {res_json_len}")
+        self.assertLessEqual(res_json_len, 48_000, f"Read-back exceeded strict max_chars cap: {res_json_len}")
         self.assertEqual(res_rb["statuses"]["claim_chunk_1"], "fulfilled")
         self.assertEqual(res_rb["statuses"]["msg_02"], "partial")
         self.assertEqual(res_rb["statuses"]["msg_missing_999"], "not_found")
@@ -803,6 +803,67 @@ class TestV5LongConversationLearning(unittest.TestCase):
 
                 ver_rb = al.model_verify_knowledge(res_rb_done, msgs, max_chunk_chars=1200, model_caller=rb_yield_caller)
                 self.assertTrue(ver_rb["knowledge_verified"])
+
+    def test_r2_strict_serialized_budget_escaping_and_multipart_paging_invariants(self) -> None:
+        """R2 invariants: strict <= max_chars after JSON escaping; multi-part boundary never reports fulfilled while parts remain; full canonical reconstruction."""
+        import random
+        rng = random.Random(42)
+
+        # 1. Single 574,161 ASCII ref, max_chars=48000 -> strict <= 48000
+        m574 = [{"msg_id": "msg_1", "parts": [{"id": "p1", "type": "tool", "state": {"output": "A" * 574_161}}]}]
+        r1 = al._resolve_archive_refs(["msg_1"], [], m574, max_chars=48_000)
+        self.assertLessEqual(len(json.dumps(r1, ensure_ascii=False)), 48_000)
+        self.assertEqual(r1["statuses"]["msg_1"], "partial")
+        self.assertTrue(r1["continuation_refs"])
+
+        # 2. Heavily escaped SQL/JSON (750k chars) with varied max_chars caps -> strict <= cap
+        escaped_unit = 'SELECT "col" FROM \\"tbl\\" WHERE x = \'a\\nb\\tc\';\n'
+        big_escaped = escaped_unit * (750_000 // len(escaped_unit) + 1)
+        m_esc = [{"msg_id": "msg_esc", "parts": [{"id": "pe", "type": "tool", "state": {"output": big_escaped}}]}]
+        for cap in (12_000, 24_000, 48_000):
+            re_cap = al._resolve_archive_refs(["msg_esc"], [], m_esc, max_chars=cap)
+            ser_len = len(json.dumps(re_cap, ensure_ascii=False))
+            self.assertLessEqual(ser_len, cap, f"Escaped output exceeded cap={cap}: {ser_len}")
+            self.assertEqual(re_cap["statuses"]["msg_esc"], "partial")
+            self.assertTrue(re_cap["continuation_refs"])
+
+        # 3. Two parts near boundary: p1='a'*47700, p2='EVIDENCE_SECOND_PART', max_chars=48000
+        p1_obj = {"id": "p1", "type": "text", "text": "a" * 47_700}
+        p2_obj = {"id": "p2", "type": "text", "text": "EVIDENCE_SECOND_PART"}
+        m_multi = [{"msg_id": "msg_m", "parts": [p1_obj, p2_obj]}]
+        rm = al._resolve_archive_refs(["msg_m"], [], m_multi, max_chars=48_000)
+        self.assertLessEqual(len(json.dumps(rm, ensure_ascii=False)), 48_000)
+        self.assertEqual(rm["statuses"]["msg_m"], "partial", "Must NOT report fulfilled when p2 is unread")
+        self.assertTrue(rm["continuation_refs"], "Must provide continuation_ref for unread p2")
+
+        # 4. Page to completion across random escaped multi-part message and verify canonical SHA-256 reconstruction
+        rand_parts = []
+        for idx in range(3):
+            txt = "".join(rng.choice(['a', '"', '\\', '\n', 'ế', ' ']) for _ in range(3500))
+            rand_parts.append({"id": f"rp_{idx}", "type": "text", "text": txt})
+        m_rand = [{"msg_id": "msg_rand", "parts": rand_parts}]
+        collected_by_part: dict[str, list[str]] = {}
+        queue = ["msg_rand"]
+        steps = 0
+        while queue and steps < 50:
+            steps += 1
+            cur_ref = queue.pop(0)
+            res_p = al._resolve_archive_refs([cur_ref], [], m_rand, max_chars=2500)
+            self.assertLessEqual(len(json.dumps(res_p, ensure_ascii=False)), 2500)
+            for it in res_p["items"]:
+                collected_by_part.setdefault(it["part_id"], []).append(it["content_slice"])
+            for cr in res_p["continuation_refs"]:
+                if cr not in queue:
+                    queue.append(cr)
+        self.assertEqual(set(collected_by_part.keys()), {"rp_0", "rp_1", "rp_2"})
+        for p in rand_parts:
+            expected_json = json.dumps(p, ensure_ascii=False)
+            reconstructed_json = "".join(collected_by_part[p["id"]])
+            self.assertEqual(
+                al._sha256_text(reconstructed_json),
+                al._sha256_text(expected_json),
+                f"Canonical reconstruction SHA mismatch for {p['id']}",
+            )
 
 
 if __name__ == "__main__":
