@@ -57,7 +57,7 @@ class EvidenceGroundedReflectionTests(unittest.TestCase):
                 model_caller=caller_bad_part,
             )
             self.assertFalse(ver_bad["knowledge_verified"])
-            self.assertTrue(any("lacks valid msg_id/part_id binding" in x for x in ver_bad["unsupported_claims"]))
+            self.assertTrue(any("lacks valid msg_id+part_id+quote binding" in x for x in ver_bad["unsupported_claims"]))
 
             # 2. Negative control: missing verifier verdict for C2 -> rejected
             def caller_missing_c2(messages, stage="x", max_tokens=2048):
@@ -104,7 +104,7 @@ class EvidenceGroundedReflectionTests(unittest.TestCase):
                                 "unresolved_factual_claims": ["C2: DB_ID is in internal validator allowlist"],
                                 "hypotheses_or_recommendations": [],
                                 "claim_verdicts": [
-                                    {"claim_id": "C1", "statement": "total_log_size_in_bytes=209707008 observed", "status": "supported", "reason": "in p2", "evidence_refs": [{"msg_id": "m2", "part_id": "p2"}]},
+                                    {"claim_id": "C1", "statement": "total_log_size_in_bytes=209707008 observed", "status": "supported", "reason": "in p2", "evidence_refs": [{"msg_id": "m2", "part_id": "p2", "quote": "209707008"}]},
                                     {"claim_id": "C2", "statement": "DB_ID is in internal validator allowlist", "status": "unsupported", "reason": "not in trace", "evidence_refs": []},
                                 ],
                             }),
@@ -118,7 +118,7 @@ class EvidenceGroundedReflectionTests(unittest.TestCase):
                             "unresolved_factual_claims": [],
                             "hypotheses_or_recommendations": ["Validator internals were not inspected"],
                             "claim_verdicts": [
-                                {"claim_id": "C1", "statement": "total_log_size_in_bytes=209707008 observed", "status": "supported", "reason": "in p2", "evidence_refs": [{"msg_id": "m2", "part_id": "p2"}]},
+                                {"claim_id": "C1", "statement": "total_log_size_in_bytes=209707008 observed", "status": "supported", "reason": "in p2", "evidence_refs": [{"msg_id": "m2", "part_id": "p2", "quote": "209707008"}]},
                             ],
                         }),
                         "request_id": "req_v2",
@@ -170,13 +170,93 @@ class EvidenceGroundedReflectionTests(unittest.TestCase):
             self.assertIn("draft_candidate", seen_repair_feedback)
             self.assertIn("supported_claims", seen_repair_feedback)
             self.assertIn("claim_verdicts", seen_repair_feedback)
+            self.assertIn("claim_verdicts", res["candidate"])
+            self.assertIn("verification_identity", res["candidate"])
 
-            # 4. Legacy v5.2 stage checkpoint isolation: old v5.2 stage_ctx_sha must NOT match v5.3
+            # 4. Legacy v5.2 stage checkpoint isolation: old v5.2 stage_ctx_sha must NOT match v5.4
             ckpt_file = root / "al" / "checkpoints" / f"ses_legacy_{al._sha256_bytes(json.dumps(msgs, sort_keys=True, ensure_ascii=False).encode('utf-8'))[:12]}.stages.json"
             ckpt_file.parent.mkdir(parents=True, exist_ok=True)
             ckpt_file.write_text(json.dumps({"stage_ctx_sha": "legacy_v52_sha", "initial_verify": {"ver_res": {"knowledge_verified": False}}}), encoding="utf-8")
             res_leg = store.record_from_session("ses_legacy", msgs, provenance_scope="evaluation", evaluation_scope="eval-v53")
             self.assertEqual(res_leg["outcome"], "admitted")
+
+    def test_qa_five_negative_probes_canonical_payload_and_cache_invalidation(self) -> None:
+        """All 5 QA probes on model_verify_knowledge must fail closed; canonical payload includes claims; changed claim invalidates cache."""
+        msgs = _make_trace_msgs()
+        cand = {
+            "candidate_id": "c_qa",
+            "version": 1,
+            "category": "operational_experience",
+            "session_title": "Log Bytes",
+            "cue": "log bytes",
+            "generalized_lesson": "Use sys.dm_db_log_space_usage",
+            "applicability_conditions": ["SQL Server"],
+            "claims": [{"claim_id": "C1", "statement": "total_log_size_in_bytes=209707008", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "m2", "part_id": "p2", "quote": "209707008"}]}],
+            "evidence_citations": [{"msg_id": "m2", "tool": "db_read", "claim": "total_log_size_in_bytes=209707008", "verified_by_output": True}],
+        }
+        seen_payloads: list[dict] = []
+
+        def _make_probe_caller(resp_obj: dict):
+            def _call(messages, stage="x", max_tokens=2048):
+                if "chunk_observations" in messages[0]["content"]:
+                    return {"content": json.dumps({"chunk_observations": ["obs"]}), "request_id": "req_vc"}
+                seen_payloads.append(json.loads(messages[-1]["content"]))
+                return {"content": json.dumps(resp_obj), "request_id": "req_p"}
+            return _call
+
+        # Probe 1: {"knowledge_verified": true, "verification_reason": "OK"}
+        v1 = al.model_verify_knowledge(cand, msgs, model_caller=_make_probe_caller({"knowledge_verified": True, "verification_reason": "OK"}))
+        self.assertFalse(v1["knowledge_verified"])
+        # Confirm verifier actually received candidate.claims, title, and cue
+        self.assertEqual(seen_payloads[-1]["candidate"]["claims"], cand["claims"])
+        self.assertEqual(seen_payloads[-1]["candidate"]["cue"], "log bytes")
+        self.assertEqual(seen_payloads[-1]["candidate"]["title"], "Log Bytes")
+
+        # Probe 2: claim_verdicts=[] + empty lists
+        v2 = al.model_verify_knowledge(cand, msgs, model_caller=_make_probe_caller({
+            "knowledge_verified": True, "verification_reason": "OK",
+            "claim_verdicts": [], "verified_claims": [], "unresolved_factual_claims": [], "hypotheses_or_recommendations": [],
+        }))
+        self.assertFalse(v2["knowledge_verified"])
+
+        # Probe 3: C1 verdict statement differs + missing part_id & quote
+        v3 = al.model_verify_knowledge(cand, msgs, model_caller=_make_probe_caller({
+            "knowledge_verified": True, "verification_reason": "OK",
+            "claim_verdicts": [{"claim_id": "C1", "statement": "DIFFERENT_STATEMENT", "status": "supported", "reason": "ok", "evidence_refs": [{"msg_id": "m2"}]}],
+        }))
+        self.assertFalse(v3["knowledge_verified"])
+
+        # Probe 4: C1 status="maybe", refs=[] -> rejected by strict schema validator
+        with self.assertRaises(ValueError):
+            al.model_verify_knowledge(cand, msgs, model_caller=_make_probe_caller({
+                "knowledge_verified": True, "verification_reason": "OK",
+                "claim_verdicts": [{"claim_id": "C1", "statement": "total_log_size_in_bytes=209707008", "status": "maybe", "reason": "ok", "evidence_refs": []}],
+            }))
+
+        # Probe 6: quote mismatch (part exists, quote not in part)
+        v6 = al.model_verify_knowledge(cand, msgs, model_caller=_make_probe_caller({
+            "knowledge_verified": True, "verification_reason": "OK",
+            "claim_verdicts": [{"claim_id": "C1", "statement": "total_log_size_in_bytes=209707008", "status": "supported", "reason": "ok", "evidence_refs": [{"msg_id": "m2", "part_id": "p2", "quote": "QUOTE_NOT_IN_TRACE"}]}],
+        }))
+        self.assertFalse(v6["knowledge_verified"])
+
+        # Changed claim with same ID must invalidate verify_input_sha cache
+        with tempfile.TemporaryDirectory() as td:
+            ckpt_p = Path(td) / "ver.ckpt.json"
+            good_caller = _make_probe_caller({
+                "knowledge_verified": True, "verification_reason": "OK",
+                "verified_claims": ["C1"], "unresolved_factual_claims": [], "hypotheses_or_recommendations": [],
+                "claim_verdicts": [{"claim_id": "C1", "statement": "total_log_size_in_bytes=209707008", "status": "supported", "reason": "ok", "evidence_refs": [{"msg_id": "m2", "part_id": "p2", "quote": "209707008"}]}],
+            })
+            v_ok = al.model_verify_knowledge(cand, msgs, model_caller=good_caller, checkpoint_path=ckpt_p)
+            self.assertTrue(v_ok["knowledge_verified"])
+
+            cand_changed = json.loads(json.dumps(cand))
+            cand_changed["claims"][0]["statement"] = "CHANGED_CLAIM_SAME_ID"
+            v_stale_recheck = al.model_verify_knowledge(cand_changed, msgs, model_caller=good_caller, checkpoint_path=ckpt_p)
+            # Must NOT reuse cached True verdict; statement mismatch causes rejection!
+            self.assertFalse(v_stale_recheck["knowledge_verified"])
+            self.assertNotEqual(v_ok["verification_identity"]["verify_input_sha"], v_stale_recheck["verification_identity"]["verify_input_sha"])
 
 
 if __name__ == "__main__":

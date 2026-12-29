@@ -1274,6 +1274,32 @@ def _validate_reflection_final_schema(obj: dict[str, Any]) -> None:
     _require_str(obj, "generalized_lesson")
     if "ephemeral_observations" in obj:
         _require_str_list(obj, "ephemeral_observations")
+    if "claims" in obj:
+        claims_raw = obj.get("claims")
+        if not isinstance(claims_raw, list) or not claims_raw:
+            raise ValueError("Strict schema error: 'claims' must be a non-empty list when present")
+        seen_cids: set[str] = set()
+        for cl in claims_raw:
+            if not isinstance(cl, dict):
+                raise ValueError("Strict schema error: each claim must be an object")
+            cid = _require_str(cl, "claim_id")
+            if cid in seen_cids:
+                raise ValueError(f"Strict schema error: duplicate claim_id '{cid}'")
+            seen_cids.add(cid)
+            _require_str(cl, "statement")
+            ctype = _require_str(cl, "claim_type")
+            if ctype not in ("observed_fact", "conditional_inference"):
+                raise ValueError(f"Strict schema error: invalid claim_type '{ctype}'")
+            refs = cl.get("evidence_refs")
+            if not isinstance(refs, list) or not refs:
+                raise ValueError(f"Strict schema error: claim '{cid}' missing non-empty evidence_refs")
+            for rf in refs:
+                if not isinstance(rf, dict):
+                    raise ValueError(f"Strict schema error: claim '{cid}' evidence_ref must be an object")
+                _require_str(rf, "msg_id")
+                if not (str(rf.get("part_id") or "").strip() or rf.get("offset") is not None):
+                    raise ValueError(f"Strict schema error: claim '{cid}' evidence_ref must include part_id or offset")
+                _require_str(rf, "quote")
     cites = obj.get("evidence_citations")
     if not isinstance(cites, list) or not cites:
         raise ValueError("Strict schema error: 'evidence_citations' must be a non-empty list")
@@ -1302,6 +1328,38 @@ def _validate_verify_final_schema(obj: dict[str, Any]) -> None:
         _require_str_list(obj, "verified_claims")
     if "hypotheses_or_recommendations" in obj:
         _require_str_list(obj, "hypotheses_or_recommendations")
+    if "claim_verdicts" in obj:
+        cvs = obj.get("claim_verdicts")
+        if not isinstance(cvs, list):
+            raise ValueError("Strict schema error: 'claim_verdicts' must be a list")
+        for cv in cvs:
+            if not isinstance(cv, dict):
+                raise ValueError("Strict schema error: each claim_verdict must be an object")
+            _require_str(cv, "claim_id")
+            _require_str(cv, "statement")
+            st_v = _require_str(cv, "status").lower()
+            if st_v not in ("supported", "unsupported", "contradicted"):
+                raise ValueError(f"Strict schema error: invalid claim_verdict status '{st_v}'")
+
+
+def _canonical_candidate_for_verification(cand: dict[str, Any]) -> dict[str, Any]:
+    """Single canonical candidate payload shared between verify_input_sha and verifier prompt."""
+    return {
+        "candidate_id": cand.get("candidate_id"),
+        "version": cand.get("version"),
+        "category": cand.get("category"),
+        "title": cand.get("session_title") or cand.get("title") or "",
+        "cue": cand.get("cue") or "",
+        "applicability_conditions": cand.get("applicability_conditions") or [],
+        "generalized_lesson": cand.get("generalized_lesson") or "",
+        "claims": cand.get("claims") or [],
+        "hypotheses_or_recommendations": cand.get("hypotheses_or_recommendations") or [],
+        "research_claims": cand.get("research_claims") or [],
+        "sources": cand.get("sources") or [],
+        "ephemeral_observations": cand.get("ephemeral_observations") or [],
+        "evidence_citations": cand.get("evidence_citations") or [],
+        "evidence_coverage": cand.get("evidence_coverage") or {},
+    }
 
 
 def _build_archived_findings_index(archive: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -2194,17 +2252,24 @@ def validate_candidate_schema(cand: dict[str, Any], valid_msg_ids: set[str] | No
     if claims_raw is not None:
         if not isinstance(claims_raw, list):
             return False, "Invalid claims format (must be list)"
+        seen_cids: set[str] = set()
         for cl in claims_raw:
             if not isinstance(cl, dict) or not str(cl.get("claim_id") or "").strip() or not str(cl.get("statement") or "").strip():
                 return False, "Each claim must have non-empty claim_id and statement"
+            cid = str(cl.get("claim_id") or "").strip()
+            if cid in seen_cids:
+                return False, f"Duplicate claim_id: {cid}"
+            seen_cids.add(cid)
             refs = cl.get("evidence_refs")
             if not isinstance(refs, list) or not refs:
-                return False, f"Claim {cl.get('claim_id')} missing non-empty evidence_refs"
+                return False, f"Claim {cid} missing non-empty evidence_refs"
             for rf in refs:
                 if not isinstance(rf, dict) or not str(rf.get("msg_id") or "").strip():
-                    return False, f"Claim {cl.get('claim_id')} has invalid evidence_ref"
+                    return False, f"Claim {cid} has invalid evidence_ref"
+                if not (str(rf.get("part_id") or "").strip() or rf.get("offset") is not None):
+                    return False, f"Claim {cid} evidence_ref missing part_id or offset"
                 if valid_msg_ids is not None and str(rf.get("msg_id") or "") not in valid_msg_ids:
-                    return False, f"Claim {cl.get('claim_id')} ref msg_id not found: {rf.get('msg_id')}"
+                    return False, f"Claim {cid} ref msg_id not found: {rf.get('msg_id')}"
     return True, "Schema and provenance anchors valid"
 
 
@@ -2245,7 +2310,7 @@ def model_verify_knowledge(
         "{\"knowledge_verified\": boolean (true/false), \"verification_reason\": string, "
         "\"verified_claims\": array of strings, \"hypotheses_or_recommendations\": array of strings, "
         "\"unresolved_factual_claims\": array of strings, "
-        "\"claim_verdicts\": optional array of {\"claim_id\": string, \"statement\": string, \"status\": \"supported\"|\"unsupported\"|\"contradicted\", \"reason\": string, \"evidence_refs\": [{\"msg_id\": string, \"part_id\": string}]}}."
+        "\"claim_verdicts\": array of {\"claim_id\": string, \"statement\": string, \"status\": \"supported\"|\"unsupported\"|\"contradicted\", \"reason\": string, \"evidence_refs\": [{\"msg_id\": string, \"part_id\": string, \"quote\": string}]}}."
     )
     eff_chunk_chars = _compute_effective_chunk_chars(
         requested_max_chars=max_chunk_chars,
@@ -2267,25 +2332,19 @@ def model_verify_knowledge(
         or getattr(model_caller, "__name__", None)
         or type(model_caller).__name__
     )
+    canonical_cand = _canonical_candidate_for_verification(cand)
+    canonical_cand_sha = _sha256_bytes(json.dumps(canonical_cand, sort_keys=True, ensure_ascii=False).encode("utf-8"))
     verify_input_sha = _sha256_bytes(
         json.dumps(
             {
                 "raw_trace_sha": raw_trace_sha,
-                "candidate": {
-                    "candidate_id": cand.get("candidate_id"),
-                    "version": cand.get("version"),
-                    "category": cand.get("category"),
-                    "cue": cand.get("cue"),
-                    "generalized_lesson": cand.get("generalized_lesson"),
-                    "applicability_conditions": cand.get("applicability_conditions"),
-                    "evidence_citations": cand.get("evidence_citations"),
-                    "evidence_coverage": cand.get("evidence_coverage"),
-                },
+                "candidate": canonical_cand,
                 "verifier_sys_msg": sys_msg,
                 "max_chunk_chars": max_chunk_chars,
                 "eff_chunk_chars": eff_chunk_chars,
                 "initial_chunk_count": len(initial_ver_chunks),
                 "model_caller": caller_id,
+                "prompt_schema_version": "v5.4",
             },
             sort_keys=True,
             ensure_ascii=False,
@@ -2459,12 +2518,7 @@ def model_verify_knowledge(
                 continue
 
             u_payload_v_obj = {
-                "candidate": {
-                    "category": cand.get("category"),
-                    "generalized_lesson": cand.get("generalized_lesson"),
-                    "applicability_conditions": cand.get("applicability_conditions"),
-                    "evidence_citations": cand.get("evidence_citations"),
-                },
+                "candidate": canonical_cand,
                 "prior_chunk_observations": prior_ver_notes,
                 "authoritative_trace_chunk": chunk,
             }
@@ -2667,41 +2721,118 @@ def model_verify_knowledge(
     hyps = _require_str_list(parsed, "hypotheses_or_recommendations") if "hypotheses_or_recommendations" in parsed else []
     claim_verdicts_raw = parsed.get("claim_verdicts") if isinstance(parsed.get("claim_verdicts"), list) else []
     claim_verdicts: list[dict[str, Any]] = []
-    # Build authoritative (msg_id -> set(part_id)) map from full_trace to validate claim_verdicts bindings
-    auth_parts_by_msg: dict[str, set[str]] = {}
+    # Build authoritative (msg_id -> {part_id -> serialized_part_text}) map from full_trace to validate bindings & quotes
+    auth_parts_by_msg: dict[str, dict[str, str]] = {}
     for _tm in full_trace:
         _tmid = str(_tm.get("msg_id") or "")
-        _pids = {str(_tp.get("id") or _tp.get("part_index") or _pi) for _pi, _tp in enumerate(_tm.get("parts") or [])}
+        _pmap: dict[str, str] = {}
+        for _pi, _tp in enumerate(_tm.get("parts") or []):
+            _pid = str(_tp.get("id") or _tp.get("part_index") or _pi)
+            _pmap[_pid] = json.dumps(_tp, ensure_ascii=False)
         if _tmid:
-            auth_parts_by_msg[_tmid] = _pids
+            auth_parts_by_msg[_tmid] = _pmap
+
+    cand_claims_list = [c for c in (cand.get("claims") or []) if isinstance(c, dict)]
+    cand_claims_by_id = {str(c.get("claim_id") or "").strip(): c for c in cand_claims_list if str(c.get("claim_id") or "").strip()}
+    seen_verdict_ids: set[str] = set()
+
+    def _norm_ws(s: str) -> str:
+        return " ".join(str(s or "").split()).strip().lower()
+
     for cv in claim_verdicts_raw:
         if not isinstance(cv, dict):
+            unsup.append("Invalid non-object entry in claim_verdicts")
             continue
         cid_v = str(cv.get("claim_id") or "").strip()
         st_v = str(cv.get("status") or "").strip().lower()
         stmt_v = str(cv.get("statement") or "").strip()
         refs_v = cv.get("evidence_refs") if isinstance(cv.get("evidence_refs"), list) else []
-        if st_v == "supported":
-            ref_ok = bool(refs_v) and all(
-                isinstance(rf, dict)
-                and str(rf.get("msg_id") or "") in auth_parts_by_msg
-                and (not str(rf.get("part_id") or "").strip() or str(rf.get("part_id") or "") in auth_parts_by_msg[str(rf.get("msg_id") or "")])
-                for rf in refs_v
-            )
-            if not ref_ok:
-                st_v = "unsupported"
-                unsup.append(f"Claim {cid_v or stmt_v}: supported verdict lacks valid msg_id/part_id binding in trace")
+        if not cid_v:
+            unsup.append("claim_verdict missing claim_id")
+            st_v = "unsupported"
+        elif cid_v in seen_verdict_ids:
+            unsup.append(f"Duplicate claim_verdict for claim_id {cid_v}")
+            st_v = "unsupported"
+        else:
+            seen_verdict_ids.add(cid_v)
+
+        if st_v not in ("supported", "unsupported", "contradicted"):
+            unsup.append(f"Claim {cid_v or stmt_v}: invalid verdict status '{st_v}'")
+            st_v = "unsupported"
+        elif st_v == "supported":
+            # If candidate declared structured claims, enforce exact ID & statement match
+            if cand_claims_by_id:
+                if cid_v not in cand_claims_by_id:
+                    unsup.append(f"Extra/unknown claim_verdict ID '{cid_v}' not in candidate.claims")
+                    st_v = "unsupported"
+                else:
+                    exp_stmt = str(cand_claims_by_id[cid_v].get("statement") or "").strip()
+                    if _norm_ws(stmt_v) != _norm_ws(exp_stmt):
+                        unsup.append(f"Claim {cid_v}: verdict statement does not match candidate claim statement")
+                        st_v = "unsupported"
+            if st_v == "supported":
+                if not refs_v:
+                    st_v = "unsupported"
+                    unsup.append(f"Claim {cid_v or stmt_v}: supported verdict has empty evidence_refs")
+                else:
+                    all_refs_ok = True
+                    for rf in refs_v:
+                        if not isinstance(rf, dict):
+                            all_refs_ok = False
+                            break
+                        rmid = str(rf.get("msg_id") or "").strip()
+                        rpid = str(rf.get("part_id") or "").strip()
+                        rquote = str(rf.get("quote") or "").strip()
+                        if not rmid or not rpid or not rquote:
+                            all_refs_ok = False
+                            break
+                        part_txt = (auth_parts_by_msg.get(rmid) or {}).get(rpid)
+                        if part_txt is None:
+                            all_refs_ok = False
+                            break
+                        if _norm_ws(rquote) not in _norm_ws(part_txt):
+                            # Also check unescaped decoded text inside part JSON (e.g. quotes/newlines)
+                            try:
+                                p_obj = json.loads(part_txt)
+                                flat_text = json.dumps(p_obj, ensure_ascii=False)
+                                raw_fields = []
+                                if isinstance(p_obj, dict):
+                                    for _k in ("text",):
+                                        if isinstance(p_obj.get(_k), str):
+                                            raw_fields.append(p_obj[_k])
+                                    st_p = p_obj.get("state")
+                                    if isinstance(st_p, dict):
+                                        for _sk in ("output", "error"):
+                                            if isinstance(st_p.get(_sk), str):
+                                                raw_fields.append(st_p[_sk])
+                                        if isinstance(st_p.get("input"), (dict, str)):
+                                            raw_fields.append(json.dumps(st_p["input"], ensure_ascii=False) if isinstance(st_p["input"], dict) else st_p["input"])
+                                haystack = _norm_ws(flat_text + "\n" + "\n".join(raw_fields))
+                                if _norm_ws(rquote) not in haystack:
+                                    all_refs_ok = False
+                                    break
+                            except Exception:
+                                all_refs_ok = False
+                                break
+                    if not all_refs_ok:
+                        st_v = "unsupported"
+                        unsup.append(f"Claim {cid_v or stmt_v}: supported verdict lacks valid msg_id+part_id+quote binding in trace")
         elif st_v in ("unsupported", "contradicted"):
             if stmt_v and stmt_v not in unsup:
                 unsup.append(stmt_v)
         claim_verdicts.append({**cv, "status": st_v})
-    if isinstance(cand.get("claims"), list) and cand["claims"] and claim_verdicts:
-        verdict_ids = {str(cv.get("claim_id") or "").strip() for cv in claim_verdicts}
-        for orig_c in cand["claims"]:
-            if isinstance(orig_c, dict):
-                ocid = str(orig_c.get("claim_id") or "").strip()
-                if ocid and ocid not in verdict_ids:
+
+    if cand_claims_by_id:
+        if not claim_verdicts:
+            unsup.append("Verifier returned empty claim_verdicts for candidate with structured claims")
+        else:
+            for ocid in cand_claims_by_id:
+                if ocid not in seen_verdict_ids:
                     unsup.append(f"Missing verifier verdict for claim {ocid}")
+            for vid in seen_verdict_ids:
+                if vid not in cand_claims_by_id:
+                    unsup.append(f"Extra verifier verdict for unknown claim {vid}")
+
     if unsup:
         k_verified = False
     return {
@@ -2710,6 +2841,11 @@ def model_verify_knowledge(
         "unsupported_claims": unsup,
         "verified_claims": verified_claims,
         "claim_verdicts": claim_verdicts,
+        "verification_identity": {
+            "verify_input_sha": verify_input_sha,
+            "canonical_candidate_sha": canonical_cand_sha,
+            "prompt_schema_version": "v5.4",
+        },
         "hypotheses_or_recommendations": hyps,
         "verification_invocation": ver_invocations[-1] if ver_invocations else None,
         "verification_invocations": ver_invocations,
@@ -3968,7 +4104,7 @@ class AutoLearningStore:
                         "max_chunk_chars": self.max_chunk_chars,
                         "model_caller": caller_id,
                         "model_id": str(model_rev),
-                        "prompt_schema_version": "v5.3",
+                        "prompt_schema_version": "v5.4",
                     },
                     sort_keys=True,
                     ensure_ascii=False,
@@ -4274,6 +4410,8 @@ class AutoLearningStore:
                         "verification_reason": ver_res["verification_reason"],
                         "unsupported_claims": ver_res["unsupported_claims"],
                         "verified_claims": ver_res.get("verified_claims", []),
+                        "claim_verdicts": ver_res.get("claim_verdicts", []),
+                        "verification_identity": ver_res.get("verification_identity", {}),
                         "hypotheses_or_recommendations": ver_res.get("hypotheses_or_recommendations", []),
                         "verification_invocation": ver_res["verification_invocation"],
                         "self_correction_attempted": self_correction_attempted,
