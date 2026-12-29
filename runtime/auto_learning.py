@@ -1305,24 +1305,60 @@ def _validate_verify_final_schema(obj: dict[str, Any]) -> None:
 
 
 def _build_archived_findings_index(archive: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Q4: Build compact claim/msg/part reference index from full_findings_archive when notes are consolidated."""
+    """Q4/R2: Build bounded claim/msg reference index from full_findings_archive, preserving middle/conflicting refs."""
     refs: list[dict[str, Any]] = []
     for idx, entry in enumerate(archive, 1):
         note = entry.get("note") if isinstance(entry, dict) else {}
         if not isinstance(note, dict):
             continue
         findings = note.get("chunk_findings") or note.get("chunk_observations") or []
+        previews: list[str] = []
+        if isinstance(findings, list):
+            for f_item in findings[:8]:
+                previews.append(str(f_item)[:120])
         refs.append(
             {
                 "claim_id": f"claim_chunk_{idx}",
                 "chunk_sha": str(entry.get("chunk_sha") or "")[:12],
                 "cited_msg_ids": list(note.get("cited_msg_ids") or []),
                 "findings_count": len(findings) if isinstance(findings, list) else 0,
-                "findings_head": str(findings[0])[:180] if isinstance(findings, list) and findings else "",
-                "findings_tail": str(findings[-1])[:180] if isinstance(findings, list) and len(findings) > 1 else "",
+                "findings_preview": previews,
             }
         )
     return refs
+
+
+def _resolve_archive_refs(
+    requested_refs: list[str],
+    archive: list[dict[str, Any]],
+    full_trace: list[dict[str, Any]],
+    *,
+    max_chars: int = 48000,
+) -> list[dict[str, Any]]:
+    """R2: Resolve model-requested claim_id / chunk_sha / msg_id refs from full archive & raw trace within budget."""
+    wanted = {str(r).strip() for r in requested_refs if str(r).strip()}
+    resolved: list[dict[str, Any]] = []
+    used_chars = 0
+    for idx, entry in enumerate(archive, 1):
+        cid = f"claim_chunk_{idx}"
+        csha = str(entry.get("chunk_sha") or "")
+        note = entry.get("note") if isinstance(entry, dict) else {}
+        mids = set(str(m) for m in (note.get("cited_msg_ids") or [])) if isinstance(note, dict) else set()
+        if cid in wanted or csha[:12] in wanted or csha in wanted or (mids & wanted):
+            item = {"ref_type": "archived_finding", "claim_id": cid, "chunk_sha": csha[:12], "note": note}
+            item_s = json.dumps(item, ensure_ascii=False)
+            if used_chars + len(item_s) <= max_chars or not resolved:
+                resolved.append(item)
+                used_chars += len(item_s)
+    for msg in full_trace:
+        mid = str(msg.get("msg_id") or "")
+        if mid and mid in wanted:
+            item_m = {"ref_type": "raw_trace_message", "msg_id": mid, "parts": msg.get("parts") or []}
+            item_ms = json.dumps(item_m, ensure_ascii=False)
+            if used_chars + len(item_ms) <= max_chars or not resolved:
+                resolved.append(item_m)
+                used_chars += len(item_ms)
+    return resolved
 
 
 def model_reflect_session(
@@ -1435,6 +1471,27 @@ def model_reflect_session(
                             reflect_finished = True
                         except ValueError:
                             reflect_finished = False
+                            final_parsed = {}
+                            reflect_ckpt_state.pop("pending_invocation", None)
+                    if not reflect_finished and not pending_chunks:
+                        # R1: Rebuild missing/empty pending_chunks from initial_chunks & verified ckpt_done_chunks
+                        rebuilt = [
+                            c for c in initial_chunks[:-1]
+                            if _sha256_text(json.dumps(c, ensure_ascii=False)) not in ckpt_done_chunks
+                        ]
+                        rebuilt.append(initial_chunks[-1])
+                        pending_chunks = deque(rebuilt)
+                        succeeded_chunks = [
+                            c for c in initial_chunks[:-1]
+                            if _sha256_text(json.dumps(c, ensure_ascii=False)) in ckpt_done_chunks
+                        ]
+                        if not prior_notes and ckpt_done_chunks:
+                            prior_notes = [
+                                ckpt_done_chunks[_sha256_text(json.dumps(c, ensure_ascii=False))]["note"]
+                                for c in succeeded_chunks
+                                if _sha256_text(json.dumps(c, ensure_ascii=False)) in ckpt_done_chunks
+                            ]
+                        chunks_viewed = len(succeeded_chunks)
         except Exception as ck_exc:
             warnings.warn(f"Failed to load reflection checkpoint {checkpoint_path}: {ck_exc}", RuntimeWarning)
             ckpt_done_chunks = {}
@@ -1614,27 +1671,47 @@ def model_reflect_session(
                     raise
                 except Exception:
                     pass
+            def _reflect_or_readback_validator(obj: dict[str, Any]) -> None:
+                if (
+                    full_findings_archive
+                    and isinstance(obj.get("request_archive_refs"), list)
+                    and obj["request_archive_refs"]
+                    and all(isinstance(x, str) for x in obj["request_archive_refs"])
+                ):
+                    return
+                _validate_reflection_final_schema(obj)
+
             try:
-                final_parsed, final_invs = _invoke_and_validate_with_repair(
-                    model_caller,
-                    [{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}],
-                    stage=stage_name,
-                    input_sha=_sha256_text(u_payload),
-                    expected_keys=("should_learn",),
-                    schema_validator=_validate_reflection_final_schema,
-                    repair_schema_hint=(
-                        "a SINGLE valid JSON object matching the exact schema "
-                        "(keys: should_learn, title, category, cue, applicability_conditions, "
-                        "generalized_lesson, evidence_citations, semantic_relation, target_id)"
-                    ),
-                    should_yield=should_yield,
-                    checkpoint_state=reflect_ckpt_state,
-                    save_ckpt_fn=_save_reflect_ckpt,
-                )
+                for _rb_turn in range(3):
+                    turn_stage = stage_name if _rb_turn == 0 else f"{stage_name}_readback_{_rb_turn}"
+                    allow_rb = bool(full_findings_archive and _rb_turn < 2)
+                    turn_parsed, final_invs = _invoke_and_validate_with_repair(
+                        model_caller,
+                        [{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}],
+                        stage=turn_stage,
+                        input_sha=_sha256_text(u_payload),
+                        expected_keys=None if allow_rb else ("should_learn",),
+                        schema_validator=_reflect_or_readback_validator if allow_rb else _validate_reflection_final_schema,
+                        repair_schema_hint=(
+                            "a SINGLE valid JSON object matching the exact schema "
+                            "(keys: should_learn, title, category, cue, applicability_conditions, "
+                            "generalized_lesson, evidence_citations, semantic_relation, target_id)"
+                        ),
+                        should_yield=should_yield,
+                        checkpoint_state=reflect_ckpt_state,
+                        save_ckpt_fn=_save_reflect_ckpt,
+                    )
+                    invocations.extend(final_invs)
+                    if allow_rb and isinstance(turn_parsed.get("request_archive_refs"), list) and "should_learn" not in turn_parsed:
+                        details = _resolve_archive_refs(turn_parsed["request_archive_refs"], full_findings_archive, full_trace)
+                        u_payload_obj["retrieved_archive_details"] = details
+                        u_payload = json.dumps(u_payload_obj, ensure_ascii=False)
+                        continue
+                    final_parsed = turn_parsed
+                    break
             except WatcherYieldRequested:
                 _save_reflect_ckpt()
                 raise
-            invocations.extend(final_invs)
             succeeded_chunks.append(chunk)
             viewed_chars += len(chunk_str)
             chunks_viewed += 1
@@ -1976,6 +2053,21 @@ def model_verify_knowledge(
                             verify_finished = True
                         except ValueError:
                             verify_finished = False
+                            parsed = {}
+                            ckpt_obj_full.pop("pending_invocation", None)
+                    if not verify_finished and not pending_ver:
+                        # R1: Rebuild missing/empty pending_ver from initial_ver_chunks
+                        ver_rebuilt = [
+                            c for c in initial_ver_chunks[:-1]
+                            if _sha256_text(json.dumps(c, ensure_ascii=False)) not in {
+                                v.get("chunk_sha") for v in ver_ckpt_chunks.values() if isinstance(v, dict)
+                            }
+                        ]
+                        ver_rebuilt.append(initial_ver_chunks[-1])
+                        pending_ver = deque(ver_rebuilt)
+                        if ver_succeeded and ver_succeeded[-1] == ver_rebuilt[-1]:
+                            ver_succeeded = ver_succeeded[:-1]
+                        ver_chunks_done = len(ver_succeeded)
         except Exception as ck_exc:
             warnings.warn(f"Failed to load verification checkpoint {checkpoint_path}: {ck_exc}", RuntimeWarning)
             ckpt_obj_full = {}
@@ -2129,22 +2221,42 @@ def model_verify_knowledge(
                     raise
                 except Exception:
                     pass
+            def _verify_or_readback_validator(obj: dict[str, Any]) -> None:
+                if (
+                    full_ver_findings_archive
+                    and isinstance(obj.get("request_archive_refs"), list)
+                    and obj["request_archive_refs"]
+                    and all(isinstance(x, str) for x in obj["request_archive_refs"])
+                ):
+                    return
+                _validate_verify_final_schema(obj)
+
             try:
-                parsed, v_final_invs = _invoke_and_validate_with_repair(
-                    model_caller,
-                    [{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}],
-                    stage="verify_final",
-                    input_sha=_sha256_text(u_payload),
-                    schema_validator=_validate_verify_final_schema,
-                    repair_schema_hint='JSON {"knowledge_verified": bool, "verification_reason": str, "verified_claims": [...], "hypotheses_or_recommendations": [...], "unresolved_factual_claims": [...]}',
-                    should_yield=should_yield,
-                    checkpoint_state=ckpt_obj_full,
-                    save_ckpt_fn=_save_verify_ckpt,
-                )
+                for _vrb_turn in range(3):
+                    v_turn_stage = "verify_final" if _vrb_turn == 0 else f"verify_final_readback_{_vrb_turn}"
+                    v_allow_rb = bool(full_ver_findings_archive and _vrb_turn < 2)
+                    v_turn_parsed, v_final_invs = _invoke_and_validate_with_repair(
+                        model_caller,
+                        [{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}],
+                        stage=v_turn_stage,
+                        input_sha=_sha256_text(u_payload),
+                        schema_validator=_verify_or_readback_validator if v_allow_rb else _validate_verify_final_schema,
+                        repair_schema_hint='JSON {"knowledge_verified": bool, "verification_reason": str, "verified_claims": [...], "hypotheses_or_recommendations": [...], "unresolved_factual_claims": [...]}',
+                        should_yield=should_yield,
+                        checkpoint_state=ckpt_obj_full,
+                        save_ckpt_fn=_save_verify_ckpt,
+                    )
+                    ver_invocations.extend(v_final_invs)
+                    if v_allow_rb and isinstance(v_turn_parsed.get("request_archive_refs"), list) and "knowledge_verified" not in v_turn_parsed:
+                        v_details = _resolve_archive_refs(v_turn_parsed["request_archive_refs"], full_ver_findings_archive, full_trace)
+                        u_payload_v_obj["retrieved_archive_details"] = v_details
+                        u_payload = json.dumps(u_payload_v_obj, ensure_ascii=False)
+                        continue
+                    parsed = v_turn_parsed
+                    break
             except WatcherYieldRequested:
                 _save_verify_ckpt()
                 raise
-            ver_invocations.extend(v_final_invs)
             ver_succeeded.append(chunk)
             ver_chunks_done += 1
             pending_ver.popleft()

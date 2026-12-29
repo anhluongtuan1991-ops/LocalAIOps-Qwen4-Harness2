@@ -539,6 +539,151 @@ class TestV5LongConversationLearning(unittest.TestCase):
             self.assertIn("CONTRADICT_DBCC_DENIED_ON_READONLY", res["generalized_lesson"])
             self.assertIn("USE_DMV_LOG_SPACE_USAGE", res["generalized_lesson"])
 
+    def test_r1_corrupt_final_parsed_in_valid_checkpoint_rebuilds_and_reruns_both_phases(self) -> None:
+        """R1: Exact QA scenario — matching raw/input SHA + empty pending + finished=True + {'unexpected': True} reruns synthesis/verify cleanly."""
+        msgs = _make_long_trace(prefix_fact="P1", middle_fact="M1", tail_fact="T1", filler_chars_per_part=2500)
+        chunk_calls = [0]
+        final_calls = [0]
+        ver_chunk_calls = [0]
+        ver_final_calls = [0]
+
+        def caller(messages, **kwargs):
+            sys_p = messages[0]["content"]
+            if "reading a multi-chunk lossless session trace" in sys_p:
+                chunk_calls[0] += 1
+                return {"content": json.dumps({"chunk_findings": ["f1"], "cited_msg_ids": ["msg_02"]}), "finish_reason": "stop", "request_id": "rc"}
+            if "Knowledge Verification Auditor" in sys_p:
+                if "inspecting a chunk" in sys_p:
+                    ver_chunk_calls[0] += 1
+                    return {"content": json.dumps({"chunk_observations": ["vo1"]}), "finish_reason": "stop", "request_id": "rvc"}
+                ver_final_calls[0] += 1
+                return {
+                    "content": json.dumps({
+                        "knowledge_verified": True,
+                        "verification_reason": "Verified",
+                        "verified_claims": ["c1"],
+                        "hypotheses_or_recommendations": [],
+                        "unresolved_factual_claims": [],
+                    }),
+                    "finish_reason": "stop",
+                    "request_id": "rvf",
+                }
+            final_calls[0] += 1
+            return {
+                "content": json.dumps({
+                    "should_learn": True,
+                    "category": "sql_optimization",
+                    "title": "R1 Title",
+                    "cue": "R1 Cue",
+                    "applicability_conditions": ["SQL"],
+                    "generalized_lesson": "R1 Lesson",
+                    "evidence_citations": [{"msg_id": "msg_02", "part_id": "prt_02", "claim": "c1", "verified_by_output": True}],
+                    "semantic_relation": "unique",
+                    "target_id": None,
+                }),
+                "finish_reason": "stop",
+                "request_id": "rf",
+            }
+
+        with tempfile.TemporaryDirectory() as td:
+            ckpt_r = Path(td) / "r1_reflect.ckpt.json"
+            res1 = al.model_reflect_session("ses_r1", msgs, max_chunk_chars=1200, model_caller=caller, checkpoint_path=ckpt_r)
+            self.assertTrue(res1["eligible"])
+            chunks_after_1 = chunk_calls[0]
+            self.assertEqual(final_calls[0], 1)
+
+            # Corrupt ONLY final_parsed while keeping raw_trace_sha, reflect_input_sha, empty pending_chunks, reflect_finished=True
+            ck = json.loads(ckpt_r.read_text(encoding="utf-8"))
+            self.assertTrue(ck["reflect_finished"])
+            self.assertEqual(ck["pending_chunks"], [])
+            ck["final_parsed"] = {"unexpected": True}
+            ckpt_r.write_text(json.dumps(ck), encoding="utf-8")
+
+            res2 = al.model_reflect_session("ses_r1", msgs, max_chunk_chars=1200, model_caller=caller, checkpoint_path=ckpt_r)
+            self.assertTrue(res2["eligible"])
+            self.assertEqual(final_calls[0], 2, "Must re-run final synthesis when final_parsed in checkpoint is invalid")
+            self.assertEqual(chunk_calls[0], chunks_after_1, "Must not re-run already completed chunks")
+            self.assertTrue(res2["evidence_coverage"]["full_coverage"])
+
+            # Same exact corruption test for model_verify_knowledge
+            ckpt_v = Path(td) / "r1_verify.ckpt.json"
+            ver1 = al.model_verify_knowledge(res2, msgs, max_chunk_chars=1200, model_caller=caller, checkpoint_path=ckpt_v)
+            self.assertTrue(ver1["knowledge_verified"])
+            vchunks_after_1 = ver_chunk_calls[0]
+            self.assertEqual(ver_final_calls[0], 1)
+
+            ckv = json.loads(ckpt_v.read_text(encoding="utf-8"))
+            self.assertTrue(ckv["verify_finished"])
+            self.assertEqual(ckv["verify_pending_chunks"], [])
+            ckv["verify_final_parsed"] = {"unexpected": True}
+            ckpt_v.write_text(json.dumps(ckv), encoding="utf-8")
+
+            ver2 = al.model_verify_knowledge(res2, msgs, max_chunk_chars=1200, model_caller=caller, checkpoint_path=ckpt_v)
+            self.assertTrue(ver2["knowledge_verified"])
+            self.assertEqual(ver_final_calls[0], 2, "Must re-run verify_final when verify_final_parsed in checkpoint is invalid")
+            self.assertEqual(ver_chunk_calls[0], vchunks_after_1)
+
+    def test_r2_archive_index_preserves_middle_and_model_requests_readback(self) -> None:
+        """R2: Middle finding is preserved in index; model double (stateless, using ONLY invocation input) requests readback and retrieves archive."""
+        idx = al._build_archived_findings_index([
+            {"chunk_sha": "abc123456789", "note": {"chunk_findings": ["head", "MIDDLE_CRITICAL", "tail"], "cited_msg_ids": ["msg_02"]}}
+        ])
+        self.assertIn("MIDDLE_CRITICAL", json.dumps(idx))
+
+        msgs = _make_long_trace(
+            prefix_fact="HEAD_SQL2022",
+            middle_fact="MIDDLE_CRITICAL_CONFLICT",
+            tail_fact="TAIL_DMV",
+            filler_chars_per_part=2500,
+        )
+        readback_requested = [0]
+
+        def stateless_caller(messages, **kwargs):
+            sys_p = messages[0]["content"]
+            usr_p = messages[1]["content"]
+            if "Consolidate/summarize" in sys_p:
+                # Deliberately condense down so full details live in full_findings_archive
+                return {"content": json.dumps({"summary_items": ["condensed_summary_only"]}), "finish_reason": "stop"}
+            if "reading a multi-chunk lossless session trace" in sys_p:
+                u = json.loads(usr_p)
+                chunk_txt = json.dumps(u.get("trace_chunk") or [], ensure_ascii=False)
+                findings = [t for t in ("HEAD_SQL2022", "MIDDLE_CRITICAL_CONFLICT", "TAIL_DMV") if t in chunk_txt]
+                return {"content": json.dumps({"chunk_findings": findings or ["filler"], "cited_msg_ids": ["msg_02"]}), "finish_reason": "stop"}
+            # Final synthesis inspects ONLY `usr_p` (no external state!)
+            u = json.loads(usr_p)
+            if "retrieved_archive_details" not in u and "archived_findings_index" in u and readback_requested[0] == 0:
+                readback_requested[0] += 1
+                ref_id = u["archived_findings_index"][0]["claim_id"]
+                return {"content": json.dumps({"request_archive_refs": [ref_id, "msg_02"]}), "finish_reason": "stop"}
+            # Now build lesson purely from what is present in `usr_p`!
+            has_middle = "MIDDLE_CRITICAL_CONFLICT" in usr_p
+            return {
+                "content": json.dumps({
+                    "should_learn": True,
+                    "category": "sql_optimization",
+                    "title": "Readback Verified Lesson",
+                    "cue": "DMV with conflict check",
+                    "applicability_conditions": ["SQL 2022"],
+                    "generalized_lesson": "Retrieved MIDDLE_CRITICAL_CONFLICT from archive" if has_middle else "Missing middle",
+                    "evidence_citations": [{"msg_id": "msg_02", "part_id": "prt_02", "claim": "MIDDLE_CRITICAL_CONFLICT" if has_middle else "none", "verified_by_output": has_middle}],
+                    "semantic_relation": "unique",
+                    "target_id": None,
+                }),
+                "finish_reason": "stop",
+            }
+
+        with tempfile.TemporaryDirectory() as td:
+            ckpt = Path(td) / "r2.ckpt.json"
+            with mock.patch.object(
+                al,
+                "get_runtime_context_capability",
+                return_value={"context_limit": 20000, "output_reserve": 16384},
+            ):
+                res = al.model_reflect_session("ses_r2", msgs, max_chunk_chars=1200, model_caller=stateless_caller, checkpoint_path=ckpt)
+            self.assertTrue(res["eligible"])
+            self.assertEqual(readback_requested[0], 1, "Model should request archive readback when consolidated")
+            self.assertIn("MIDDLE_CRITICAL_CONFLICT", res["generalized_lesson"])
+
 
 if __name__ == "__main__":
     unittest.main()
