@@ -1,0 +1,56 @@
+{
+  "schema_version": "promote_evidence_v4",
+  "generated_at": "2026-12-29T17:26:00Z",
+  "baseline_sha": "f6ed5430f7f21eb271e58a0d6d204b50597c66e5",
+  "deployed_sha": "9ce6ede45f63250b7e3e7307f6c1c0230be4c3a4",
+  "backup_dir": "/data/aiops-qwen4/backups/pre_promote_9ce6ede_20261229T171306Z",
+  "regression_on_final_sha": {
+    "command": "python -m pytest -q tests/test_v5_evidence_grounded_reflection.py tests/test_watcher_priority_and_telemetry.py tests/test_v5_long_conversation_learning.py tests/test_v5_automatic_learning.py tests/test_v5_core_cycle_closure.py tests/test_v5_final_c1_c6.py tests/test_v5_remediation_c01_c05.py tests/test_k3_knowledge_integration.py tests/test_k4_native_learning.py tests/test_chat_status_and_telemetry_contract.py tests/test_chat_live_guard.py tests/test_harness_integrity_sync.py tests/test_runtime_and_harness2.py tests/test_scoped_grants_and_permissions.py tests/test_sql_native_permission.py tests/test_core_completion_and_learning.py tests/test_r01_output_validator.py tests/test_qa_metrics_m1.py tests/test_v15_final_acceptance.py",
+    "result": "146 passed in 102.89s (0 failed, 0 skipped)",
+    "harness2_integrity": "MATCH (39/39, skills=22, teacher=34)"
+  },
+  "p42_real_qwen4_replay_before_after": {
+    "isolated_scope": "p42-replay-9ce6ede-20261229",
+    "auto_bd5b1eaf9f": {
+      "session_id": "ses_d3df97910ffeEcm2wR2D0KxpQ0",
+      "before": {"admission_status": "VALIDATION_FAILED", "knowledge_verified": false, "unsupported_count": 5},
+      "after": {
+        "admission_status": "ADMITTED",
+        "knowledge_verified": true,
+        "self_correction_attempted": true,
+        "unsupported_count": 0,
+        "verified_claims_count": 10,
+        "claims_count": 10,
+        "hypotheses_count": 5,
+        "elapsed_s": 812.06,
+        "prompt_tokens": 12503,
+        "completion_tokens": 6271
+      }
+    },
+    "auto_76a331de37": {
+      "session_id": "ses_d41a5f9cbffeujUcSuEL88Q0yN",
+      "before": {"admission_status": "VALIDATION_FAILED", "knowledge_verified": false, "unsupported_count": 7},
+      "after": {
+        "admission_status": "VALIDATION_FAILED",
+        "knowledge_verified": false,
+        "self_correction_attempted": true,
+        "unsupported_count": 3,
+        "verified_claims_count": 14,
+        "claims_count": 11,
+        "hypotheses_count": 6,
+        "elapsed_s": 1046.03,
+        "prompt_tokens": 20961,
+        "completion_tokens": 8064
+      }
+    }
+  },
+  "live_verification_on_9ce6ede": {
+    "p3_max_dispatches_float_reject": "HTTP 400 INVALID_MAX_DISPATCHES",
+    "session_a_9ce6ede": {"session_id": "ses_d3d34c3dbffefMywxG451jLvH7", "scope": "core-v5-live-9ce6ede-20261229", "priority": "pri_4", "watcher_status": "completed (no_learning, 410.7s)"},
+    "l04_48k": {"session_id": "ses_d4d31c2abffee4hDnCLCKIa6ox", "status": "completed", "candidate": "auto_b1771f0491 (VALIDATION_FAILED)", "active_inference_seconds": 1196.1},
+    "l04_574k": {"session_id": "ses_d49ce2cf9ffeGfThUCWZ6kACqE", "status": "requeued", "priority": "pri_7 active", "active_inference_seconds": 1666.6},
+    "l04_remaining_5": "deferred_error awaiting sequential recovery",
+    "l02_compaction": "PASS (ses_d3e198682ffekn1Dhtb1CnycWQ, auto=true/prune=false, cold=156.22s, warm=2.88s, 3/3 anchors recalled)"
+  },
+  "gate_status": "PARTIAL_LIVE_VERIFIED / V5_EVIDENCE_GROUNDED_PROMOTED_L04_DRAINING"
+}
