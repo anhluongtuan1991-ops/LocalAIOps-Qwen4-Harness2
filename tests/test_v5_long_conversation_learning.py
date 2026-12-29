@@ -1,0 +1,402 @@
+import hashlib
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import runtime.auto_learning as al
+
+
+def _make_long_trace(
+    *,
+    prefix_fact: str,
+    middle_fact: str,
+    tail_fact: str,
+    filler_chars_per_part: int = 120_000,
+) -> list[dict]:
+    """Build a multi-message lossless trace with Vietnamese Unicode, SQL, JSON, and facts at start/middle/end."""
+    sql_block = (
+        "SELECT d.name, d.recovery_model_desc, ls.used_log_space_in_bytes "
+        "FROM sys.databases d CROSS APPLY sys.dm_db_log_space_usage ls "
+        "WHERE d.name = N'BệnhÁn_175';"
+    )
+    filler = ("Tiếng Việt có dấu — JSON {\"k\": \"v\", \"sql\": \"" + sql_block + "\"}\n") * max(
+        1, filler_chars_per_part // 120
+    )
+    return [
+        {
+            "info": {"id": "msg_01", "role": "user"},
+            "parts": [{"id": "prt_01", "type": "text", "text": f"Khởi đầu: {prefix_fact}\n{filler[:3000]}"}],
+        },
+        {
+            "info": {"id": "msg_02", "role": "assistant", "finish": "tool-calls"},
+            "parts": [
+                {
+                    "id": "prt_02",
+                    "type": "tool",
+                    "tool": "db_read",
+                    "state": {
+                        "status": "completed",
+                        "input": {"endpoint_id": "ep_lab", "sql": sql_block},
+                        "output": f"START_BLOCK\n{filler}\nMID_FACT: {middle_fact}\n{filler}",
+                    },
+                }
+            ],
+        },
+        {
+            "info": {"id": "msg_03", "role": "assistant", "finish": "stop"},
+            "parts": [
+                {
+                    "id": "prt_03",
+                    "type": "text",
+                    "text": f"Kết luận cuối phiên: {tail_fact}",
+                }
+            ],
+        },
+    ]
+
+
+class TestV5LongConversationLearning(unittest.TestCase):
+    def test_l01_budget_enforcement_before_provider_call(self) -> None:
+        """_invoke_model_with_budget must enforce full prompt + output_reserve against context_limit."""
+        called = [0]
+
+        def never_called(messages, **kwargs):
+            called[0] += 1
+            return {"content": "{}", "finish_reason": "stop"}
+
+        with mock.patch.object(
+            al,
+            "get_runtime_context_capability",
+            return_value={"context_limit": 1200, "output_reserve": 400},
+        ), mock.patch.object(
+            al,
+            "count_chat_tokens",
+            return_value={"mode": "EXACT", "tokens": 1500},
+        ):
+            msgs = [{"role": "system", "content": "sys"}, {"role": "user", "content": "word " * 1500}]
+            with self.assertRaises(al.ContextBudgetExceededError):
+                al._invoke_model_with_budget(never_called, msgs, stage="reflection_final", max_tokens=400)
+        self.assertEqual(called[0], 0)
+
+    def test_l01_json_repair_no_silent_12000_truncation_and_error_distinction(self) -> None:
+        """JSON repair preserves >12000 char raw_output when within budget, and distinguishes finish=stop invalid JSON vs escalation->invalid."""
+        big_bad = '{"should_learn": true, "pad": "' + ("A" * 16000) + '", BAD_JSON'
+        seen_repair_len = [0]
+
+        def caller_repair(messages, **kwargs):
+            sys_p = messages[0]["content"]
+            usr_p = messages[1]["content"]
+            if "Repair the malformed JSON" in sys_p:
+                u = json.loads(usr_p)
+                seen_repair_len[0] = len(u["raw_output"])
+                self.assertIn("raw_output_sha256", u)
+                return {"content": json.dumps({"should_learn": False, "skip_reason": "repaired"}), "finish_reason": "stop"}
+            return {"content": big_bad, "finish_reason": "stop"}
+
+        ckpt: dict = {}
+        parsed, invs = al._invoke_and_validate_with_repair(
+            caller_repair,
+            [{"role": "system", "content": "reflect"}, {"role": "user", "content": "trace"}],
+            stage="reflection_final",
+            input_sha="abc",
+            expected_keys=("should_learn",),
+            checkpoint_state=ckpt,
+        )
+        self.assertFalse(parsed["should_learn"])
+        self.assertGreater(seen_repair_len[0], 15000, "Silent [:12000] truncation must not occur within budget")
+        self.assertEqual(len(invs), 2)
+
+        # Length escalation followed by invalid JSON on escalated call -> enters json_repair cleanly
+        seq = [0]
+
+        def caller_esc_then_bad(messages, **kwargs):
+            seq[0] += 1
+            if seq[0] == 1:
+                return {"content": "{", "finish_reason": "length"}
+            if seq[0] == 2:
+                return {"content": "{bad_json_on_stop", "finish_reason": "stop"}
+            return {"content": json.dumps({"should_learn": False}), "finish_reason": "stop"}
+
+        parsed2, invs2 = al._invoke_and_validate_with_repair(
+            caller_esc_then_bad,
+            [{"role": "system", "content": "reflect"}, {"role": "user", "content": "trace"}],
+            stage="reflection_chunk_1",
+            input_sha="def",
+            expected_keys=("should_learn",),
+            checkpoint_state={},
+        )
+        self.assertFalse(parsed2["should_learn"])
+        self.assertEqual([i["stage"] for i in invs2], ["reflection_chunk_1", "reflection_chunk_1_escalated", "reflection_chunk_1_json_repair"])
+
+    def test_l01_l03_574k_plus_1m_lossless_reconstruct_and_atomic_last_chunk_resume(self) -> None:
+        """Reproduce >574k char single trace (>=1M chars across 2 traces) with facts at start/mid/end + crash on last chunk."""
+        msgs_580k = _make_long_trace(
+            prefix_fact="PREFIX_FACT_ALPHA",
+            middle_fact="MIDDLE_FACT_BETA",
+            tail_fact="TAIL_FACT_GAMMA",
+            filler_chars_per_part=290_000,
+        )
+        raw_json_len = len(json.dumps(msgs_580k, ensure_ascii=False))
+        self.assertGreater(raw_json_len, 574_000)
+
+        full_trace, v_mids, v_pids, auth_ok = al._build_lossless_trace(msgs_580k)
+        self.assertTrue(auth_ok)
+        self.assertEqual(v_mids, {"msg_01", "msg_02", "msg_03"})
+        self.assertEqual(v_pids, {"prt_01", "prt_02", "prt_03"})
+
+        chunks = al._chunk_lossless_trace(full_trace, max_chunk_chars=48_000)
+        self.assertGreaterEqual(len(chunks), 12)
+        reconstructed = al.reconstruct_lossless_trace(chunks)
+        self.assertEqual(
+            hashlib.sha256(json.dumps(reconstructed, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest(),
+            hashlib.sha256(json.dumps(full_trace, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest(),
+        )
+
+        # Simulate crash/yield right when the LAST chunk (reflection_final) is in-flight!
+        with tempfile.TemporaryDirectory() as td:
+            ckpt_path = Path(td) / "ses_580k.ckpt.json"
+            yield_on_final = [True]
+            chunk_calls = [0]
+            final_calls = [0]
+
+            def caller(messages, **kwargs):
+                sys_p = messages[0]["content"]
+                if "reading a multi-chunk lossless session trace" in sys_p:
+                    chunk_calls[0] += 1
+                    return {
+                        "content": json.dumps({
+                            "chunk_findings": [f"Finding_{chunk_calls[0]}"],
+                            "cited_msg_ids": ["msg_02"],
+                        }),
+                        "finish_reason": "stop",
+                        "prompt_tokens": 1000,
+                        "completion_tokens": 80,
+                    }
+                final_calls[0] += 1
+                return {
+                    "content": json.dumps({
+                        "should_learn": True,
+                        "category": "sql_optimization",
+                        "title": "SQL Server DMV Log Space",
+                        "cue": "Use sys.dm_db_log_space_usage for OpsLabDB",
+                        "applicability_conditions": ["SQL Server 2022"],
+                        "generalized_lesson": "Observed PREFIX_FACT_ALPHA, MIDDLE_FACT_BETA, TAIL_FACT_GAMMA.",
+                        "evidence_citations": [
+                            {"msg_id": "msg_01", "part_id": "prt_01", "claim": "PREFIX_FACT_ALPHA", "verified_by_output": True},
+                            {"msg_id": "msg_02", "part_id": "prt_02", "claim": "MIDDLE_FACT_BETA", "verified_by_output": True},
+                            {"msg_id": "msg_03", "part_id": "prt_03", "claim": "TAIL_FACT_GAMMA", "verified_by_output": True},
+                        ],
+                        "semantic_relation": "unique",
+                        "target_id": None,
+                    }),
+                    "finish_reason": "stop",
+                    "prompt_tokens": 2000,
+                    "completion_tokens": 200,
+                }
+
+            def should_yield():
+                # Yield ONLY when we reach the last chunk (all non-last chunks done)
+                if yield_on_final[0] and ckpt_path.is_file():
+                    ck = json.loads(ckpt_path.read_text(encoding="utf-8"))
+                    if len(ck.get("pending_chunks") or []) == 1:
+                        yield_on_final[0] = False
+                        return True
+                return False
+
+            with self.assertRaises(al.WatcherYieldRequested):
+                al.model_reflect_session(
+                    "ses_580k",
+                    msgs_580k,
+                    max_chunk_chars=48_000,
+                    model_caller=caller,
+                    should_yield=should_yield,
+                    checkpoint_path=ckpt_path,
+                )
+            ck_mid = json.loads(ckpt_path.read_text(encoding="utf-8"))
+            self.assertEqual(len(ck_mid["pending_chunks"]), 1, "Last chunk MUST remain in pending_chunks on yield/crash")
+            self.assertGreaterEqual(len(ck_mid.get("full_findings_archive") or []), 11)
+            calls_before_resume = chunk_calls[0]
+
+            # Resume: must NOT re-run completed chunks, and must complete final synthesis!
+            res = al.model_reflect_session(
+                "ses_580k",
+                msgs_580k,
+                max_chunk_chars=48_000,
+                model_caller=caller,
+                should_yield=lambda: False,
+                checkpoint_path=ckpt_path,
+            )
+            self.assertTrue(res["eligible"])
+            self.assertEqual(chunk_calls[0], calls_before_resume, "Completed chunks must not be re-run on resume")
+            self.assertEqual(final_calls[0], 1)
+            self.assertTrue(res["evidence_coverage"]["full_coverage"])
+
+            # Calling reflect again with finished checkpoint must return cached final_parsed without calling model!
+            res2 = al.model_reflect_session(
+                "ses_580k",
+                msgs_580k,
+                max_chunk_chars=48_000,
+                model_caller=caller,
+                should_yield=lambda: False,
+                checkpoint_path=ckpt_path,
+            )
+            self.assertTrue(res2["eligible"])
+            self.assertEqual(final_calls[0], 1)
+
+    def test_l01_proactive_prior_notes_consolidation_before_overflow(self) -> None:
+        """When prior_notes pushes request over available_input, proactive consolidation triggers before overflow while archiving full notes."""
+        msgs = _make_long_trace(
+            prefix_fact="P1",
+            middle_fact="M1",
+            tail_fact="T1",
+            filler_chars_per_part=2500,
+        )
+        consolidate_calls = [0]
+
+        def caller(messages, **kwargs):
+            sys_p = messages[0]["content"]
+            if "Consolidate/summarize" in sys_p:
+                consolidate_calls[0] += 1
+                return {"content": json.dumps({"summary_items": ["compact_note"]}), "finish_reason": "stop"}
+            if "reading a multi-chunk lossless session trace" in sys_p:
+                return {
+                    "content": json.dumps({
+                        "chunk_findings": ["Detailed finding " + ("X" * 400)],
+                        "cited_msg_ids": ["msg_02"],
+                    }),
+                    "finish_reason": "stop",
+                }
+            return {
+                "content": json.dumps({
+                    "should_learn": False,
+                    "skip_reason": "no_new_pattern",
+                }),
+                "finish_reason": "stop",
+            }
+
+        with tempfile.TemporaryDirectory() as td:
+            ckpt = Path(td) / "proactive.ckpt.json"
+            with mock.patch.object(
+                al,
+                "get_runtime_context_capability",
+                return_value={"context_limit": 20000, "output_reserve": 16384},
+            ):
+                res = al.model_reflect_session(
+                    "ses_pro",
+                    msgs,
+                    max_chunk_chars=1200,
+                    model_caller=caller,
+                    checkpoint_path=ckpt,
+                )
+            self.assertFalse(res["eligible"])
+            self.assertEqual(res["reason"], "no_new_pattern")
+            self.assertGreaterEqual(consolidate_calls[0], 1, "Proactive consolidation must trigger before provider overflow")
+
+    def test_l03_a_to_b_scoped_reuse_with_different_host_and_wording(self) -> None:
+        """L03: End-to-end A->B learning in evaluation scope with different host/wording and negative scope isolation."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            msgs_a = _make_long_trace(
+                prefix_fact="DBCC SQLPERF(LOGSPACE) blocked by AST",
+                middle_fact="sys.dm_db_log_space_usage returned 12.4% on ep_0e752282",
+                tail_fact="Use sys.dm_db_log_space_usage for SQL Server log usage",
+                filler_chars_per_part=25_000,
+            )
+
+            def caller(messages, **kwargs):
+                sys_p = messages[0]["content"]
+                if "reading a multi-chunk lossless session trace" in sys_p:
+                    return {"content": json.dumps({"chunk_findings": ["DBCC blocked; DMV worked"], "cited_msg_ids": ["msg_02"]}), "finish_reason": "stop", "request_id": "rc"}
+                if "Knowledge Verification Auditor" in sys_p:
+                    if "inspecting a chunk" in sys_p:
+                        return {"content": json.dumps({"chunk_observations": ["Verified DMV output"]}), "finish_reason": "stop", "request_id": "rvc"}
+                    return {
+                        "content": json.dumps({
+                            "knowledge_verified": True,
+                            "verification_reason": "Verified against lossless trace",
+                            "verified_claims": ["sys.dm_db_log_space_usage works under db_read"],
+                            "hypotheses_or_recommendations": [],
+                            "unresolved_factual_claims": [],
+                        }),
+                        "finish_reason": "stop",
+                        "request_id": "rv",
+                    }
+                return {
+                    "content": json.dumps({
+                        "should_learn": True,
+                        "category": "sql_optimization",
+                        "title": "SQL Server Log Usage via DMV",
+                        "cue": "Check transaction log space without DBCC",
+                        "applicability_conditions": ["SQL Server read-only db_read"],
+                        "generalized_lesson": "Query sys.dm_db_log_space_usage instead of DBCC SQLPERF(LOGSPACE).",
+                        "evidence_citations": [{"msg_id": "msg_02", "part_id": "prt_02", "claim": "DMV returned 12.4%", "verified_by_output": True}],
+                        "semantic_relation": "unique",
+                        "target_id": None,
+                    }),
+                    "finish_reason": "stop",
+                    "request_id": "rr",
+                }
+
+            store = al.AutoLearningStore(root, max_chunk_chars=20_000, model_caller=caller, auto_admit=True)
+            store.auto_admit_policy["evaluation"] = True
+            res_a = store.record_from_session(
+                "ses_a_eval",
+                msgs_a,
+                provenance_scope="evaluation",
+                evaluation_scope="l03-scope-1",
+            )
+            self.assertTrue(res_a["ok"])
+            self.assertEqual(res_a["outcome"], "admitted")
+            cid = res_a["candidate"]["candidate_id"]
+
+            # Negative scope check: operational INDEX.md must NOT contain evaluation candidate
+            op_idx = root / "harness_library" / "aiops" / "INDEX.md"
+            if op_idx.is_file():
+                self.assertNotIn(cid, op_idx.read_text(encoding="utf-8"))
+
+            # B in same evaluation scope reads A's EXPERIENCE.md via read tool -> assessment records APPLIED
+            exp_path = Path(res_a["candidate"]["admitted_path"])
+            self.assertTrue(exp_path.is_file())
+            exp_text = exp_path.read_text(encoding="utf-8")
+            msgs_b = [
+                {"info": {"id": "m1", "role": "user"}, "parts": [{"id": "p1", "type": "text", "text": "Measure transaction log space on ep_hinno_sql"}]},
+                {
+                    "info": {"id": "m2", "role": "assistant", "finish": "stop"},
+                    "parts": [
+                        {"id": "p2", "type": "tool", "tool": "read", "state": {"status": "completed", "input": {"filePath": str(exp_path)}, "output": exp_text}},
+                        {"id": "p3", "type": "tool", "tool": "db_read", "state": {"status": "completed", "input": {"endpoint_id": "ep_hinno_sql", "sql": "SELECT * FROM sys.dm_db_log_space_usage;"}, "output": "used_log_space_in_percent=8.1"}},
+                        {"id": "p4", "type": "text", "text": "Used log space on ep_hinno_sql is 8.1%."},
+                    ],
+                },
+            ]
+
+            def assess_caller(messages, **kwargs):
+                return {
+                    "content": json.dumps({
+                        "application_status": "APPLIED",
+                        "demonstrated_benefit": True,
+                        "assessment_reason": "Read A's experience and queried sys.dm_db_log_space_usage on ep_hinno_sql.",
+                        "cited_evidence": [
+                            {"msg_id": "m2", "part_id": "p3", "tool": "db_read", "claim": "Queried sys.dm_db_log_space_usage"}
+                        ],
+                    }),
+                    "finish_reason": "stop",
+                    "request_id": "ra",
+                }
+
+            store.model_caller = assess_caller
+            ass = store.assess_session_retrievals("ses_b_eval", msgs_b)
+            self.assertEqual(len(ass), 1)
+            self.assertEqual(ass[0]["application_status"], "APPLIED")
+
+
+if __name__ == "__main__":
+    unittest.main()

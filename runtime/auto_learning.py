@@ -26,6 +26,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import warnings
 from pathlib import Path
 from typing import Any, Callable
 
@@ -91,12 +92,25 @@ def _invoke_model_with_budget(
     stage: str,
     max_tokens: int | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Shared Model invocation wrapper: records token telemetry (never blocks on telemetry failure) and catches real HTTP 400 overflow."""
+    """Shared Model invocation wrapper: enforces full-request token budget + output reserve and catches real HTTP 400 overflow."""
+    eff_max = max_tokens if max_tokens is not None else _adaptive_max_tokens_for_stage(stage)
     try:
-        budget = count_chat_tokens(messages)
+        cap = get_runtime_context_capability()
+    except Exception:
+        cap = {"context_limit": 262144, "output_reserve": 16384}
+    context_limit = int(cap.get("context_limit") or 262144)
+    output_reserve = max(int(cap.get("output_reserve") or 0), int(eff_max))
+    available_input = max(512, context_limit - output_reserve)
+    try:
+        budget = dict(count_chat_tokens(messages))
     except Exception:
         budget = {"mode": "UNKNOWN", "tokens": 0}
-    eff_max = max_tokens if max_tokens is not None else _adaptive_max_tokens_for_stage(stage)
+    budget.setdefault("mode", "UNKNOWN")
+    budget["context_limit"] = context_limit
+    budget["output_reserve"] = output_reserve
+    budget["available_input_tokens"] = available_input
+    if budget.get("mode") == "EXACT" and int(budget.get("tokens") or 0) > available_input:
+        raise ContextBudgetExceededError(budget, stage)
     call_kwargs: dict[str, Any] = {}
     try:
         sig = inspect.signature(model_caller)
@@ -454,13 +468,25 @@ def _invoke_and_validate_with_repair(
         if phase == "json_repair":
             if should_yield is not None and should_yield():
                 raise WatcherYieldRequested("yielded_to_foreground_chat")
-            raw_bad = str(pend_inv.get("raw_output") or "")[:12000]
+            raw_bad_full = str(pend_inv.get("raw_output") or "")
+            raw_bad = raw_bad_full
             parse_err_str = str(pend_inv.get("parse_error") or "Invalid JSON")
             rep_sys = (
                 f"Repair the malformed JSON output below into {repair_schema_hint}. "
                 "Do NOT change meaning, invent facts, or add prose/markdown fences. Output ONLY the valid JSON object."
             )
-            rep_usr = json.dumps({"original_error": parse_err_str, "raw_output": raw_bad}, ensure_ascii=False)
+            rep_usr = json.dumps({"original_error": parse_err_str, "raw_output": raw_bad, "raw_output_sha256": _sha256_text(raw_bad_full)}, ensure_ascii=False)
+            try:
+                cap_r = get_runtime_context_capability()
+                avail_r = max(512, int(cap_r.get("context_limit") or 262144) - max(int(cap_r.get("output_reserve") or 16384), cur_max))
+                tok_r = count_chat_tokens([{"role": "system", "content": rep_sys}, {"role": "user", "content": rep_usr}])
+                if tok_r.get("mode") in ("EXACT", "ESTIMATED") and int(tok_r.get("tokens") or 0) > avail_r and len(raw_bad_full) > 2000:
+                    ratio = max(0.1, (avail_r * 0.8) / max(1, int(tok_r.get("tokens") or 1)))
+                    keep_n = max(1000, int(len(raw_bad_full) * ratio))
+                    raw_bad = raw_bad_full[:keep_n]
+                    rep_usr = json.dumps({"original_error": parse_err_str, "raw_output": raw_bad, "raw_output_truncated_for_budget": True, "raw_output_sha256": _sha256_text(raw_bad_full)}, ensure_ascii=False)
+            except Exception:
+                pass
             rep_inv, rep_b = _invoke_model_with_budget(
                 model_caller,
                 [{"role": "system", "content": rep_sys}, {"role": "user", "content": rep_usr}],
@@ -533,9 +559,51 @@ def _invoke_and_validate_with_repair(
                     "max_tokens": 16384,
                 }
             )
-            parsed = _validate_model_invocation_output(inv, required_list_key=required_list_key, expected_keys=expected_keys)
-            _clear_pending()
-            return parsed, invs_out
+            try:
+                parsed = _validate_model_invocation_output(inv, required_list_key=required_list_key, expected_keys=expected_keys)
+                _clear_pending()
+                return parsed, invs_out
+            except ValueError as esc_err:
+                if isinstance(esc_err, OutputLengthExceededError):
+                    _clear_pending()
+                    raise
+                invs_out[-1]["parse_error"] = str(esc_err)
+                _persist_pending("json_repair", raw_output=str(inv.get("content") or ""), parse_error=str(esc_err))
+                if should_yield is not None and should_yield():
+                    raise WatcherYieldRequested("yielded_to_foreground_chat")
+                raw_bad_full = str(inv.get("content") or "")
+                raw_bad = raw_bad_full
+                rep_sys = (
+                    f"Repair the malformed JSON output below into {repair_schema_hint}. "
+                    "Do NOT change meaning, invent facts, or add prose/markdown fences. Output ONLY the valid JSON object."
+                )
+                rep_usr = json.dumps({"original_error": str(esc_err), "raw_output": raw_bad, "raw_output_sha256": _sha256_text(raw_bad_full)}, ensure_ascii=False)
+                rep_inv, rep_b = _invoke_model_with_budget(
+                    model_caller,
+                    [{"role": "system", "content": rep_sys}, {"role": "user", "content": rep_usr}],
+                    stage=f"{stage}_json_repair",
+                    max_tokens=cur_max,
+                )
+                invs_out.append(
+                    {
+                        "stage": f"{stage}_json_repair",
+                        "request_id": rep_inv.get("request_id"),
+                        "model": rep_inv.get("model"),
+                        "input_sha256": _sha256_text(rep_usr),
+                        "preflight_tokens": rep_b.get("tokens"),
+                        "token_count_mode": rep_b.get("mode"),
+                        "prompt_tokens": rep_inv.get("prompt_tokens", 0),
+                        "completion_tokens": rep_inv.get("completion_tokens", 0),
+                        "reasoning_tokens": rep_inv.get("reasoning_tokens", 0),
+                        "cached_tokens": rep_inv.get("cached_tokens", 0),
+                        "elapsed_s": rep_inv.get("elapsed_s", 0.0),
+                        "finish_reason": rep_inv.get("finish_reason"),
+                        "max_tokens": cur_max,
+                    }
+                )
+                parsed = _validate_model_invocation_output(rep_inv, required_list_key=required_list_key, expected_keys=expected_keys)
+                _clear_pending()
+                return parsed, invs_out
         raise
     except ValueError as parse_err:
         if isinstance(parse_err, OutputLengthExceededError):
@@ -546,12 +614,24 @@ def _invoke_and_validate_with_repair(
         _persist_pending("json_repair", raw_output=str(inv.get("content") or ""), parse_error=str(parse_err))
         if should_yield is not None and should_yield():
             raise WatcherYieldRequested("yielded_to_foreground_chat")
-        raw_bad = str(inv.get("content") or "")[:12000]
+        raw_bad_full = str(inv.get("content") or "")
+        raw_bad = raw_bad_full
         rep_sys = (
             f"Repair the malformed JSON output below into {repair_schema_hint}. "
             "Do NOT change meaning, invent facts, or add prose/markdown fences. Output ONLY the valid JSON object."
         )
-        rep_usr = json.dumps({"original_error": str(parse_err), "raw_output": raw_bad}, ensure_ascii=False)
+        rep_usr = json.dumps({"original_error": str(parse_err), "raw_output": raw_bad, "raw_output_sha256": _sha256_text(raw_bad_full)}, ensure_ascii=False)
+        try:
+            cap_r2 = get_runtime_context_capability()
+            avail_r2 = max(512, int(cap_r2.get("context_limit") or 262144) - max(int(cap_r2.get("output_reserve") or 16384), cur_max))
+            tok_r2 = count_chat_tokens([{"role": "system", "content": rep_sys}, {"role": "user", "content": rep_usr}])
+            if tok_r2.get("mode") in ("EXACT", "ESTIMATED") and int(tok_r2.get("tokens") or 0) > avail_r2 and len(raw_bad_full) > 2000:
+                ratio2 = max(0.1, (avail_r2 * 0.8) / max(1, int(tok_r2.get("tokens") or 1)))
+                keep_n2 = max(1000, int(len(raw_bad_full) * ratio2))
+                raw_bad = raw_bad_full[:keep_n2]
+                rep_usr = json.dumps({"original_error": str(parse_err), "raw_output": raw_bad, "raw_output_truncated_for_budget": True, "raw_output_sha256": _sha256_text(raw_bad_full)}, ensure_ascii=False)
+        except Exception:
+            pass
         rep_inv, rep_b = _invoke_model_with_budget(
             model_caller,
             [{"role": "system", "content": rep_sys}, {"role": "user", "content": rep_usr}],
@@ -1269,6 +1349,8 @@ def model_reflect_session(
     ckpt_done_chunks: dict[str, dict[str, Any]] = {}
     reflect_ckpt_state: dict[str, Any] = {}
     unsplittable_timeouts: dict[str, int] = {}
+    full_findings_archive: list[dict[str, Any]] = []
+    reflect_finished = False
     if checkpoint_path is not None and checkpoint_path.is_file():
         try:
             ckpt_obj = json.loads(checkpoint_path.read_text(encoding="utf-8"))
@@ -1284,7 +1366,9 @@ def model_reflect_session(
                     unsplittable_timeouts = {str(k): int(v) for k, v in ckpt_obj["unsplittable_timeouts"].items()}
                 if isinstance(ckpt_obj.get("consolidation"), dict):
                     reflect_ckpt_state["consolidation"] = ckpt_obj["consolidation"]
-                if isinstance(ckpt_obj.get("pending_chunks"), list) and ckpt_obj["pending_chunks"]:
+                if isinstance(ckpt_obj.get("full_findings_archive"), list):
+                    full_findings_archive = ckpt_obj["full_findings_archive"]
+                if isinstance(ckpt_obj.get("pending_chunks"), list) and (ckpt_obj["pending_chunks"] or ckpt_obj.get("reflect_finished")):
                     pending_chunks = deque(ckpt_obj["pending_chunks"])
                     succeeded_chunks = ckpt_obj.get("succeeded_chunks") if isinstance(ckpt_obj.get("succeeded_chunks"), list) else []
                     prior_notes = ckpt_obj.get("prior_notes") if isinstance(ckpt_obj.get("prior_notes"), list) else []
@@ -1296,7 +1380,11 @@ def model_reflect_session(
                     chunks_viewed = int(ckpt_obj.get("chunks_viewed") or 0)
                     if isinstance(ckpt_obj.get("invocations"), list):
                         invocations = ckpt_obj["invocations"]
-        except Exception:
+                    if ckpt_obj.get("reflect_finished") and isinstance(ckpt_obj.get("final_parsed"), dict) and not pending_chunks:
+                        final_parsed = ckpt_obj["final_parsed"]
+                        reflect_finished = True
+        except Exception as ck_exc:
+            warnings.warn(f"Failed to load reflection checkpoint {checkpoint_path}: {ck_exc}", RuntimeWarning)
             ckpt_done_chunks = {}
 
     def _save_reflect_ckpt() -> None:
@@ -1314,6 +1402,7 @@ def model_reflect_session(
                         "pending_invocation": reflect_ckpt_state.get("pending_invocation"),
                         "unsplittable_timeouts": unsplittable_timeouts,
                         "consolidation": reflect_ckpt_state.get("consolidation"),
+                        "full_findings_archive": full_findings_archive,
                         "pending_chunks": list(pending_chunks),
                         "succeeded_chunks": succeeded_chunks,
                         "prior_notes": prior_notes,
@@ -1323,24 +1412,28 @@ def model_reflect_session(
                         "viewed_chars": viewed_chars,
                         "chunks_viewed": chunks_viewed,
                         "invocations": invocations,
+                        "reflect_finished": reflect_finished,
+                        "final_parsed": final_parsed if reflect_finished else None,
                     },
                     ensure_ascii=False,
                 ),
                 encoding="utf-8",
             )
             tmp_ck.replace(checkpoint_path)
-        except Exception:
-            pass
+            reflect_ckpt_state.pop("ckpt_write_error", None)
+        except Exception as ck_w_exc:
+            reflect_ckpt_state["ckpt_write_error"] = f"{type(ck_w_exc).__name__}: {ck_w_exc}"
+            warnings.warn(f"Failed to persist reflection checkpoint {checkpoint_path}: {ck_w_exc}", RuntimeWarning)
 
-    while pending_chunks:
+    while pending_chunks and not reflect_finished:
         if should_yield is not None and should_yield():
             _save_reflect_ckpt()
             raise WatcherYieldRequested("yielded_to_foreground_chat")
-        chunk = pending_chunks.popleft()
+        chunk = pending_chunks[0]
         chunk_str = json.dumps(chunk, ensure_ascii=False)
         chunk_sha = _sha256_text(chunk_str)
-        is_last = len(pending_chunks) == 0
-        est_total = chunks_viewed + 1 + len(pending_chunks)
+        is_last = len(pending_chunks) == 1
+        est_total = chunks_viewed + len(pending_chunks)
         dispatched_chunks += 1
 
         try:
@@ -1353,6 +1446,7 @@ def model_reflect_session(
                     succeeded_chunks.append(chunk)
                     viewed_chars += len(chunk_str)
                     chunks_viewed += 1
+                    pending_chunks.popleft()
                     continue
                 sys_chunk = (
                     "You are an AIOps Knowledge Reflection analyst reading a multi-chunk lossless session trace. "
@@ -1368,6 +1462,38 @@ def model_reflect_session(
                     },
                     ensure_ascii=False,
                 )
+                if prior_notes:
+                    try:
+                        cap_c = get_runtime_context_capability()
+                        avail_c = max(512, int(cap_c.get("context_limit") or 262144) - max(int(cap_c.get("output_reserve") or 16384), _adaptive_max_tokens_for_stage(f"reflection_chunk_{chunks_viewed + 1}")))
+                        tok_c = count_chat_tokens([{"role": "system", "content": sys_chunk}, {"role": "user", "content": u_chunk}])
+                        if tok_c.get("mode") in ("EXACT", "ESTIMATED") and int(tok_c.get("tokens") or 0) > avail_c:
+                            condensed_pro = _consolidate_list_via_model(
+                                model_caller,
+                                label="prior_chunk_findings",
+                                items=prior_notes,
+                                stage_prefix="reflection_notes_consolidate",
+                                should_yield=should_yield,
+                                checkpoint_state=reflect_ckpt_state,
+                                save_ckpt_fn=_save_reflect_ckpt,
+                            )
+                            if condensed_pro is not None:
+                                prior_notes = condensed_pro
+                                _save_reflect_ckpt()
+                                u_chunk = json.dumps(
+                                    {
+                                        "session_id": session_id,
+                                        "chunk": f"{chunks_viewed + 1}/{est_total}",
+                                        "trace_chunk": chunk,
+                                        "prior_chunk_findings": prior_notes,
+                                    },
+                                    ensure_ascii=False,
+                                )
+                    except WatcherYieldRequested:
+                        _save_reflect_ckpt()
+                        raise
+                    except Exception:
+                        pass
                 try:
                     note_obj, chunk_invs = _invoke_and_validate_with_repair(
                         model_caller,
@@ -1381,15 +1507,16 @@ def model_reflect_session(
                         save_ckpt_fn=_save_reflect_ckpt,
                     )
                 except WatcherYieldRequested:
-                    pending_chunks.appendleft(chunk)
                     _save_reflect_ckpt()
                     raise
                 invocations.extend(chunk_invs)
                 prior_notes.append(note_obj)
+                full_findings_archive.append({"chunk_sha": chunk_sha, "note": note_obj})
                 ckpt_done_chunks[chunk_sha] = {"note": note_obj, "invocation": invocations[-1]}
                 succeeded_chunks.append(chunk)
                 viewed_chars += len(chunk_str)
                 chunks_viewed += 1
+                pending_chunks.popleft()
                 _save_reflect_ckpt()
                 continue
 
@@ -1405,6 +1532,31 @@ def model_reflect_session(
                 u_payload_obj["correction_feedback"] = correction_feedback
             u_payload = json.dumps(u_payload_obj, ensure_ascii=False)
             stage_name = "reflection_final" if not correction_feedback else "reflection_self_correction"
+            if prior_notes:
+                try:
+                    cap_f = get_runtime_context_capability()
+                    avail_f = max(512, int(cap_f.get("context_limit") or 262144) - max(int(cap_f.get("output_reserve") or 16384), _adaptive_max_tokens_for_stage(stage_name)))
+                    tok_f = count_chat_tokens([{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}])
+                    if tok_f.get("mode") in ("EXACT", "ESTIMATED") and int(tok_f.get("tokens") or 0) > avail_f:
+                        condensed_pro_f = _consolidate_list_via_model(
+                            model_caller,
+                            label="prior_chunk_findings",
+                            items=prior_notes,
+                            stage_prefix="reflection_notes_consolidate",
+                            should_yield=should_yield,
+                            checkpoint_state=reflect_ckpt_state,
+                            save_ckpt_fn=_save_reflect_ckpt,
+                        )
+                        if condensed_pro_f is not None:
+                            prior_notes = condensed_pro_f
+                            _save_reflect_ckpt()
+                            u_payload_obj["prior_chunk_findings"] = prior_notes
+                            u_payload = json.dumps(u_payload_obj, ensure_ascii=False)
+                except WatcherYieldRequested:
+                    _save_reflect_ckpt()
+                    raise
+                except Exception:
+                    pass
             try:
                 final_parsed, final_invs = _invoke_and_validate_with_repair(
                     model_caller,
@@ -1422,19 +1574,21 @@ def model_reflect_session(
                     save_ckpt_fn=_save_reflect_ckpt,
                 )
             except WatcherYieldRequested:
-                pending_chunks.appendleft(chunk)
                 _save_reflect_ckpt()
                 raise
             invocations.extend(final_invs)
             succeeded_chunks.append(chunk)
             viewed_chars += len(chunk_str)
             chunks_viewed += 1
+            pending_chunks.popleft()
+            reflect_finished = True
             _save_reflect_ckpt()
             break
         except (ContextBudgetExceededError, OutputLengthExceededError, StrataCallTimeoutError) as exc:
             split_pair = _split_overflowing_chunk(chunk)
             if split_pair is not None:
                 left_c, right_c = split_pair
+                pending_chunks.popleft()
                 pending_chunks.appendleft(right_c)
                 pending_chunks.appendleft(left_c)
                 overflow_splits += 1
@@ -1447,7 +1601,6 @@ def model_reflect_session(
                 if cnt_to >= 2:
                     raise exc
             if should_yield is not None and should_yield():
-                pending_chunks.appendleft(chunk)
                 _save_reflect_ckpt()
                 raise WatcherYieldRequested("yielded_to_foreground_chat")
             try:
@@ -1461,18 +1614,15 @@ def model_reflect_session(
                     save_ckpt_fn=_save_reflect_ckpt,
                 )
             except WatcherYieldRequested:
-                pending_chunks.appendleft(chunk)
                 _save_reflect_ckpt()
                 raise
             if condensed_notes is not None:
                 prior_notes = condensed_notes
-                pending_chunks.appendleft(chunk)
                 overflow_splits += 1
                 _save_reflect_ckpt()
                 continue
             if is_last and catalog_view:
                 if should_yield is not None and should_yield():
-                    pending_chunks.appendleft(chunk)
                     _save_reflect_ckpt()
                     raise WatcherYieldRequested("yielded_to_foreground_chat")
                 try:
@@ -1486,12 +1636,10 @@ def model_reflect_session(
                         save_ckpt_fn=_save_reflect_ckpt,
                     )
                 except WatcherYieldRequested:
-                    pending_chunks.appendleft(chunk)
                     _save_reflect_ckpt()
                     raise
                 if condensed_cat is not None:
                     catalog_view = condensed_cat
-                    pending_chunks.appendleft(chunk)
                     overflow_splits += 1
                     _save_reflect_ckpt()
                     continue
@@ -1716,6 +1864,9 @@ def model_verify_knowledge(
     ckpt_obj_full: dict[str, Any] = {}
     ver_ckpt_chunks: dict[str, dict[str, Any]] = {}
     ver_unsplittable_timeouts: dict[str, int] = {}
+    full_ver_findings_archive: list[dict[str, Any]] = []
+    verify_finished = False
+    parsed: dict[str, Any] = {}
     if checkpoint_path is not None and checkpoint_path.is_file():
         try:
             loaded_ck = json.loads(checkpoint_path.read_text(encoding="utf-8"))
@@ -1725,10 +1876,12 @@ def model_verify_knowledge(
                     ver_ckpt_chunks = loaded_ck["verify_chunks"]
                 if loaded_ck.get("verify_input_sha") == verify_input_sha and isinstance(loaded_ck.get("ver_unsplittable_timeouts"), dict):
                     ver_unsplittable_timeouts = {str(k): int(v) for k, v in loaded_ck["ver_unsplittable_timeouts"].items()}
+                if loaded_ck.get("verify_input_sha") == verify_input_sha and isinstance(loaded_ck.get("verify_full_findings_archive"), list):
+                    full_ver_findings_archive = loaded_ck["verify_full_findings_archive"]
                 if (
                     loaded_ck.get("verify_input_sha") == verify_input_sha
                     and isinstance(loaded_ck.get("verify_pending_chunks"), list)
-                    and loaded_ck["verify_pending_chunks"]
+                    and (loaded_ck["verify_pending_chunks"] or loaded_ck.get("verify_finished"))
                 ):
                     pending_ver = deque(loaded_ck["verify_pending_chunks"])
                     if isinstance(loaded_ck.get("verify_succeeded"), list):
@@ -1740,7 +1893,11 @@ def model_verify_knowledge(
                     ver_chunks_done = int(loaded_ck.get("verify_chunks_done") or 0)
                     if isinstance(loaded_ck.get("verify_invocations"), list):
                         ver_invocations = loaded_ck["verify_invocations"]
-        except Exception:
+                    if loaded_ck.get("verify_finished") and isinstance(loaded_ck.get("verify_final_parsed"), dict) and not pending_ver:
+                        parsed = loaded_ck["verify_final_parsed"]
+                        verify_finished = True
+        except Exception as ck_exc:
+            warnings.warn(f"Failed to load verification checkpoint {checkpoint_path}: {ck_exc}", RuntimeWarning)
             ckpt_obj_full = {}
             ver_ckpt_chunks = {}
 
@@ -1752,6 +1909,7 @@ def model_verify_knowledge(
             ckpt_obj_full["verify_input_sha"] = verify_input_sha
             ckpt_obj_full["verify_chunks"] = ver_ckpt_chunks
             ckpt_obj_full["ver_unsplittable_timeouts"] = ver_unsplittable_timeouts
+            ckpt_obj_full["verify_full_findings_archive"] = full_ver_findings_archive
             ckpt_obj_full["verify_pending_chunks"] = list(pending_ver)
             ckpt_obj_full["verify_succeeded"] = ver_succeeded
             ckpt_obj_full["verify_prior_notes"] = prior_ver_notes
@@ -1759,21 +1917,25 @@ def model_verify_knowledge(
             ckpt_obj_full["verify_dispatched"] = ver_dispatched
             ckpt_obj_full["verify_chunks_done"] = ver_chunks_done
             ckpt_obj_full["verify_invocations"] = ver_invocations
+            ckpt_obj_full["verify_finished"] = verify_finished
+            ckpt_obj_full["verify_final_parsed"] = parsed if verify_finished else None
             checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
             tmp_ck = checkpoint_path.with_name(f".{checkpoint_path.name}.tmp.{os.getpid()}")
             tmp_ck.write_text(json.dumps(ckpt_obj_full, ensure_ascii=False), encoding="utf-8")
             tmp_ck.replace(checkpoint_path)
-        except Exception:
-            pass
+            ckpt_obj_full.pop("verify_ckpt_write_error", None)
+        except Exception as ck_w_exc:
+            ckpt_obj_full["verify_ckpt_write_error"] = f"{type(ck_w_exc).__name__}: {ck_w_exc}"
+            warnings.warn(f"Failed to persist verification checkpoint {checkpoint_path}: {ck_w_exc}", RuntimeWarning)
 
-    while pending_ver:
+    while pending_ver and not verify_finished:
         if should_yield is not None and should_yield():
             _save_verify_ckpt()
             raise WatcherYieldRequested("yielded_to_foreground_chat")
-        chunk = pending_ver.popleft()
+        chunk = pending_ver[0]
         chunk_sha = _sha256_text(json.dumps(chunk, ensure_ascii=False))
-        is_last = len(pending_ver) == 0
-        est_total = ver_chunks_done + 1 + len(pending_ver)
+        is_last = len(pending_ver) == 1
+        est_total = ver_chunks_done + len(pending_ver)
         ver_dispatched += 1
         try:
             if not is_last:
@@ -1815,6 +1977,7 @@ def model_verify_knowledge(
                         ver_invocations.append(c_entry["invocation"])
                     ver_succeeded.append(chunk)
                     ver_chunks_done += 1
+                    pending_ver.popleft()
                     continue
                 try:
                     note_v, v_chunk_invs = _invoke_and_validate_with_repair(
@@ -1829,11 +1992,11 @@ def model_verify_knowledge(
                         save_ckpt_fn=_save_verify_ckpt,
                     )
                 except WatcherYieldRequested:
-                    pending_ver.appendleft(chunk)
                     _save_verify_ckpt()
                     raise
                 ver_invocations.extend(v_chunk_invs)
                 prior_ver_notes.append(note_v)
+                full_ver_findings_archive.append({"chunk_sha": chunk_sha, "note": note_v})
                 ver_ckpt_chunks[chunk_cache_key] = {
                     "verify_input_sha": verify_input_sha,
                     "chunk_sha": chunk_sha,
@@ -1842,22 +2005,46 @@ def model_verify_knowledge(
                 }
                 ver_succeeded.append(chunk)
                 ver_chunks_done += 1
+                pending_ver.popleft()
                 _save_verify_ckpt()
                 continue
 
-            u_payload = json.dumps(
-                {
-                    "candidate": {
-                        "category": cand.get("category"),
-                        "generalized_lesson": cand.get("generalized_lesson"),
-                        "applicability_conditions": cand.get("applicability_conditions"),
-                        "evidence_citations": cand.get("evidence_citations"),
-                    },
-                    "prior_chunk_observations": prior_ver_notes,
-                    "authoritative_trace_chunk": chunk,
+            u_payload_v_obj = {
+                "candidate": {
+                    "category": cand.get("category"),
+                    "generalized_lesson": cand.get("generalized_lesson"),
+                    "applicability_conditions": cand.get("applicability_conditions"),
+                    "evidence_citations": cand.get("evidence_citations"),
                 },
-                ensure_ascii=False,
-            )
+                "prior_chunk_observations": prior_ver_notes,
+                "authoritative_trace_chunk": chunk,
+            }
+            u_payload = json.dumps(u_payload_v_obj, ensure_ascii=False)
+            if prior_ver_notes:
+                try:
+                    cap_v = get_runtime_context_capability()
+                    avail_v = max(512, int(cap_v.get("context_limit") or 262144) - max(int(cap_v.get("output_reserve") or 16384), _adaptive_max_tokens_for_stage("verify_final")))
+                    tok_v = count_chat_tokens([{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}])
+                    if tok_v.get("mode") in ("EXACT", "ESTIMATED") and int(tok_v.get("tokens") or 0) > avail_v:
+                        condensed_v_pro = _consolidate_list_via_model(
+                            model_caller,
+                            label="prior_chunk_observations",
+                            items=prior_ver_notes,
+                            stage_prefix="verify_notes_consolidate",
+                            should_yield=should_yield,
+                            checkpoint_state=ckpt_obj_full,
+                            save_ckpt_fn=_save_verify_ckpt,
+                        )
+                        if condensed_v_pro is not None:
+                            prior_ver_notes = condensed_v_pro
+                            _save_verify_ckpt()
+                            u_payload_v_obj["prior_chunk_observations"] = prior_ver_notes
+                            u_payload = json.dumps(u_payload_v_obj, ensure_ascii=False)
+                except WatcherYieldRequested:
+                    _save_verify_ckpt()
+                    raise
+                except Exception:
+                    pass
             try:
                 parsed, v_final_invs = _invoke_and_validate_with_repair(
                     model_caller,
@@ -1870,16 +2057,20 @@ def model_verify_knowledge(
                     save_ckpt_fn=_save_verify_ckpt,
                 )
             except WatcherYieldRequested:
-                pending_ver.appendleft(chunk)
                 _save_verify_ckpt()
                 raise
             ver_invocations.extend(v_final_invs)
             ver_succeeded.append(chunk)
+            ver_chunks_done += 1
+            pending_ver.popleft()
+            verify_finished = True
+            _save_verify_ckpt()
             break
         except (ContextBudgetExceededError, OutputLengthExceededError, StrataCallTimeoutError) as exc:
             split_pair = _split_overflowing_chunk(chunk)
             if split_pair is not None:
                 left_c, right_c = split_pair
+                pending_ver.popleft()
                 pending_ver.appendleft(right_c)
                 pending_ver.appendleft(left_c)
                 ver_overflow_splits += 1
@@ -1892,7 +2083,6 @@ def model_verify_knowledge(
                 if cnt_to >= 2:
                     raise exc
             if should_yield is not None and should_yield():
-                pending_ver.appendleft(chunk)
                 _save_verify_ckpt()
                 raise WatcherYieldRequested("yielded_to_foreground_chat")
             try:
@@ -1906,12 +2096,10 @@ def model_verify_knowledge(
                     save_ckpt_fn=_save_verify_ckpt,
                 )
             except WatcherYieldRequested:
-                pending_ver.appendleft(chunk)
                 _save_verify_ckpt()
                 raise
             if condensed_ver is not None:
                 prior_ver_notes = condensed_ver
-                pending_ver.appendleft(chunk)
                 ver_overflow_splits += 1
                 _save_verify_ckpt()
                 continue
