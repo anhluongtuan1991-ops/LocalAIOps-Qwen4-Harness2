@@ -865,6 +865,20 @@ class TestV5LongConversationLearning(unittest.TestCase):
                 f"Canonical reconstruction SHA mismatch for {p['id']}",
             )
 
+        # 5. Two independent refs near cap (50,000 chars each, max_chars=48,000 and max_chars=2,000) -> strict <= cap
+        m_two = [
+            {"msg_id": "msg_a", "parts": [{"id": "pa", "type": "text", "text": "A" * 50_000}]},
+            {"msg_id": "msg_b", "parts": [{"id": "pb", "type": "text", "text": "B" * 50_000}]},
+        ]
+        for cap in (48_000, 2_000):
+            rtwo = al._resolve_archive_refs(["msg_a", "msg_b"], [], m_two, max_chars=cap)
+            ser_two = len(json.dumps(rtwo, ensure_ascii=False))
+            self.assertLessEqual(ser_two, cap, f"2-ref output exceeded cap={cap}: {ser_two}")
+            self.assertEqual(rtwo["statuses"]["msg_a"], "partial")
+            self.assertEqual(rtwo["statuses"]["msg_b"], "partial")
+            self.assertTrue(any("msg_a" in c for c in rtwo["continuation_refs"]))
+            self.assertTrue(any("msg_b" in c for c in rtwo["continuation_refs"]))
+
 
 if __name__ == "__main__":
     unittest.main()

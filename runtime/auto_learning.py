@@ -1379,16 +1379,18 @@ def _resolve_archive_refs(
         make_cont: Callable[[int], str],
         ref_key: str,
         reserve_conts: list[str] | None = None,
+        extra_reserve_conts: list[str] | None = None,
     ) -> tuple[dict[str, Any] | None, int, bool, str | None]:
         """Monotonic binary search on slice length so FULL serialized response <= max_chars."""
         rem = len(source_str) - start_off
         if rem <= 0:
             return None, start_off, False, None
-        # Fast check if full remaining string fits as fulfilled (only if no reserve_conts; else status is partial)
+        all_reserves = list(reserve_conts or []) + list(extra_reserve_conts or [])
+        # Fast check if full remaining string fits as fulfilled (only if no own-ref reserve_conts; else status is partial)
         full_slice = source_str[start_off:]
         full_item = make_item(full_slice, len(source_str), False, None)
         full_st = "partial" if reserve_conts else "fulfilled"
-        if _fits_with(full_item, ref_key, full_st, None, reserve_conts=reserve_conts):
+        if _fits_with(full_item, ref_key, full_st, None, reserve_conts=all_reserves):
             return full_item, len(source_str), False, None
         # Binary search for largest hi in [1, rem - 1] that fits as partial with continuation_ref
         lo, hi = 1, max(1, rem - 1)
@@ -1398,7 +1400,7 @@ def _resolve_archive_refs(
             end_off = start_off + mid
             c_ref = make_cont(end_off)
             cand_item = make_item(source_str[start_off:end_off], end_off, True, c_ref)
-            if _fits_with(cand_item, ref_key, "partial", c_ref, reserve_conts=reserve_conts):
+            if _fits_with(cand_item, ref_key, "partial", c_ref, reserve_conts=all_reserves):
                 best_len = mid
                 lo = mid + 1
             else:
@@ -1409,7 +1411,17 @@ def _resolve_archive_refs(
         c_ref = make_cont(end_off)
         return make_item(source_str[start_off:end_off], end_off, True, c_ref), end_off, True, c_ref
 
-    for raw_ref in clean_refs:
+    def _append_cont_if_fits(cont_ref: str | None, ref_key: str) -> None:
+        if not cont_ref or cont_ref in continuation_refs:
+            return
+        if _serialize_len(items, {**statuses, ref_key: "partial"}, continuation_refs + [cont_ref]) <= max_chars:
+            continuation_refs.append(cont_ref)
+
+    for ref_idx, raw_ref in enumerate(clean_refs):
+        later_ref_conts = [
+            f"{r}#part=000&offset=0" if "#" not in r else r
+            for r in clean_refs[ref_idx + 1 :]
+        ]
         base_ref = raw_ref
         req_part: str | None = None
         req_offset = 0
@@ -1462,13 +1474,13 @@ def _resolve_archive_refs(
                         _mk_arch_item,
                         lambda eo, _cid=cid: f"{_cid}#offset={eo}",
                         raw_ref,
+                        extra_reserve_conts=later_ref_conts,
                     )
                     if it_a is not None:
                         items.append(it_a)
                     if is_p_a:
                         statuses[raw_ref] = "partial"
-                        if cont_a and cont_a not in continuation_refs:
-                            continuation_refs.append(cont_a)
+                        _append_cont_if_fits(cont_a, raw_ref)
                     else:
                         statuses[raw_ref] = "fulfilled"
 
@@ -1522,16 +1534,15 @@ def _resolve_archive_refs(
                     lambda eo, _mid=mid, _pid=pid: f"{_mid}#part={_pid}&offset={eo}",
                     raw_ref,
                     reserve_conts=rem_part_conts,
+                    extra_reserve_conts=later_ref_conts,
                 )
                 if it_p is not None:
                     items.append(it_p)
                 if is_p_p:
                     any_incomplete = True
-                    if cont_p and cont_p not in continuation_refs:
-                        continuation_refs.append(cont_p)
+                    _append_cont_if_fits(cont_p, raw_ref)
                     for rem_c in rem_part_conts:
-                        if rem_c not in continuation_refs and _serialize_len(items, {**statuses, raw_ref: "partial"}, continuation_refs + [rem_c]) <= max_chars:
-                            continuation_refs.append(rem_c)
+                        _append_cont_if_fits(rem_c, raw_ref)
                     break
                 # This part was fulfilled; if there are more parts in target_parts, ensure next part is checked/continued
             if any_incomplete:
