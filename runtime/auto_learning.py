@@ -1596,6 +1596,11 @@ def model_reflect_session(
     sys_msg = (
         "You are an AIOps Knowledge Reflection & Semantic Deduplication analyst. "
         "Analyze the complete lossless conversation trace (and any prior chunk findings) and return ONLY a single valid JSON object. "
+        "EVIDENCE GROUNDING RULES: Strictly separate (1) directly observed facts from tool outputs/arguments/file reads, "
+        "(2) conditional/bounded inferences (must state conditions explicitly, NEVER present as universal facts or internal tool/validator internals), and "
+        "(3) unverified hypotheses/recommendations (`hypotheses_or_recommendations`). "
+        "NEVER generalize a narrow projection into a full schema claim, NEVER infer internal allowlists/mechanics from a single success, "
+        "NEVER cite historical errors or behaviors not present in this trace, and NEVER place unverified assertions into `cue`, `applicability_conditions`, or `generalized_lesson`. "
         "Strict types required: "
         "`should_learn` (boolean true/false, NEVER string), "
         "`category` (one of: " + ", ".join(LEARNING_CATEGORIES) + "), "
@@ -1603,6 +1608,8 @@ def model_reflect_session(
         "`cue` (string: write as generalized semantic problem-domain triggers, symptoms, tools, and synonyms so future paraphrased or cross-host tasks match — NEVER phrase as 'được yêu cầu...' or tie to one test prompt), "
         "`applicability_conditions` (array of strings), "
         "`generalized_lesson` (string), "
+        "`claims` (optional array of {\"claim_id\": string, \"statement\": string, \"claim_type\": \"observed_fact\"|\"conditional_inference\", \"evidence_refs\": [{\"msg_id\": string, \"part_id\": string, \"quote\": string}]}), "
+        "`hypotheses_or_recommendations` (optional array of strings for unverified follow-ups), "
         "`research_claims` (array of strings: when category is 'verified_research', list concise atomic technical claims directly observed in fetched files/URLs — excluding meta-commentary about token counts or assistant response phrasing; otherwise []), "
         "`sources` (array of strings: exact fetched filePaths or URLs from tool inputs when category is 'verified_research'; otherwise []), "
         "`ephemeral_observations` (array of strings for volatile PIDs/timestamps/counts), "
@@ -1611,7 +1618,7 @@ def model_reflect_session(
         "`target_id` (string or null), `relation_reason` (string). "
         "When `archived_findings_index` is present and you need full details of a finding or raw trace message (or next page via `continuation_ref`), "
         "you MAY output ONLY `{\"request_archive_refs\": [\"claim_chunk_1\", \"msg_02#part=prt_02&offset=0\"]}` (NEVER mix `request_archive_refs` with final schema keys). "
-        "If `correction_feedback` is provided, revise the lesson to fix any schema/citation/verification issues using ONLY exact msg_ids and facts proven in the trace."
+        "If `correction_feedback` is provided, revise `draft_candidate` to preserve supported claims, fix/drop/demote unsupported claims to `hypotheses_or_recommendations` using ONLY exact msg_ids and facts proven in the trace (or set `should_learn: false` if no grounded reusable value remains)."
     )
     catalog_view = _build_full_catalog_view(existing_catalog)
     eff_chunk_chars = _compute_effective_chunk_chars(
@@ -1626,6 +1633,8 @@ def model_reflect_session(
                 "correction_feedback": correction_feedback or None,
                 "eff_chunk_chars": eff_chunk_chars,
                 "catalog_view_sha": _sha256_text(json.dumps(catalog_view, sort_keys=True, ensure_ascii=False)),
+                "sys_prompt_sha": _sha256_text(sys_msg),
+                "prompt_schema_version": "v5.3",
             },
             sort_keys=True,
             ensure_ascii=False,
@@ -1777,7 +1786,8 @@ def model_reflect_session(
                     continue
                 sys_chunk = (
                     "You are an AIOps Knowledge Reflection analyst reading a multi-chunk lossless session trace. "
-                    "Extract key facts, tool errors, fixes, verified outputs, and exact `msg_id`s from this chunk. "
+                    "Extract directly observed tool facts, errors, fixes, verified outputs, and exact `msg_id`/`part_id` anchors from this chunk; "
+                    "do NOT extrapolate unverified rules or cite prior-session assumptions. "
                     "Return ONLY JSON: {\"chunk_findings\": [\"...\"], \"cited_msg_ids\": [\"...\"]}."
                 )
                 u_chunk = json.dumps(
@@ -2118,6 +2128,8 @@ def model_reflect_session(
     sources_list = _require_str_list(final_parsed, "sources") if isinstance(final_parsed.get("sources"), list) else []
     research_claims_list = _require_str_list(final_parsed, "research_claims") if isinstance(final_parsed.get("research_claims"), list) else []
     verified_claims_list = _require_str_list(final_parsed, "verified_claims") if isinstance(final_parsed.get("verified_claims"), list) else []
+    claims_list = final_parsed.get("claims") if isinstance(final_parsed.get("claims"), list) else []
+    hypotheses_list = _require_str_list(final_parsed, "hypotheses_or_recommendations") if isinstance(final_parsed.get("hypotheses_or_recommendations"), list) else []
 
     return {
         "eligible": True,
@@ -2127,6 +2139,8 @@ def model_reflect_session(
         "cue": cue,
         "applicability_conditions": applicability,
         "generalized_lesson": generalized_lesson,
+        "claims": claims_list,
+        "hypotheses_or_recommendations": hypotheses_list,
         "research_claims": research_claims_list,
         "ephemeral_observations": ephemeral_obs,
         "sources": sources_list,
@@ -2176,6 +2190,21 @@ def validate_candidate_schema(cand: dict[str, Any], valid_msg_ids: set[str] | No
             return False, "Invalid citation format or verified_by_output not boolean"
         if valid_msg_ids is not None and str(c.get("msg_id") or "") not in valid_msg_ids:
             return False, f"Citation msg_id not found in authoritative session trace: {c.get('msg_id')}"
+    claims_raw = cand.get("claims")
+    if claims_raw is not None:
+        if not isinstance(claims_raw, list):
+            return False, "Invalid claims format (must be list)"
+        for cl in claims_raw:
+            if not isinstance(cl, dict) or not str(cl.get("claim_id") or "").strip() or not str(cl.get("statement") or "").strip():
+                return False, "Each claim must have non-empty claim_id and statement"
+            refs = cl.get("evidence_refs")
+            if not isinstance(refs, list) or not refs:
+                return False, f"Claim {cl.get('claim_id')} missing non-empty evidence_refs"
+            for rf in refs:
+                if not isinstance(rf, dict) or not str(rf.get("msg_id") or "").strip():
+                    return False, f"Claim {cl.get('claim_id')} has invalid evidence_ref"
+                if valid_msg_ids is not None and str(rf.get("msg_id") or "") not in valid_msg_ids:
+                    return False, f"Claim {cl.get('claim_id')} ref msg_id not found: {rf.get('msg_id')}"
     return True, "Schema and provenance anchors valid"
 
 
@@ -2203,7 +2232,7 @@ def model_verify_knowledge(
 
     sys_msg = (
         "You are an independent Knowledge Verification Auditor. "
-        "Verify whether the candidate lesson is genuinely supported by independent verified tool outputs or verified facts in the trace. "
+        "Verify whether EACH claim in the candidate lesson is genuinely supported by independent verified tool outputs or verified facts in the trace. "
         "Distinguish: (1) directly observed tool/file facts, (2) claims from verified official documentation, "
         "(3) general inference/hypotheses, and (4) ephemeral/scope/reset-dependent state. "
         "Reject (`knowledge_verified: false`) if: (a) an error occurred and an unrelated tool succeeded without fixing the original error, "
@@ -2215,7 +2244,8 @@ def model_verify_knowledge(
         "Return ONLY JSON with strict types: "
         "{\"knowledge_verified\": boolean (true/false), \"verification_reason\": string, "
         "\"verified_claims\": array of strings, \"hypotheses_or_recommendations\": array of strings, "
-        "\"unresolved_factual_claims\": array of strings}."
+        "\"unresolved_factual_claims\": array of strings, "
+        "\"claim_verdicts\": optional array of {\"claim_id\": string, \"statement\": string, \"status\": \"supported\"|\"unsupported\"|\"contradicted\", \"reason\": string, \"evidence_refs\": [{\"msg_id\": string, \"part_id\": string}]}}."
     )
     eff_chunk_chars = _compute_effective_chunk_chars(
         requested_max_chars=max_chunk_chars,
@@ -2635,6 +2665,43 @@ def model_verify_knowledge(
     unsup = _require_str_list(parsed, unsup_key) if unsup_key in parsed else []
     verified_claims = _require_str_list(parsed, "verified_claims") if "verified_claims" in parsed else []
     hyps = _require_str_list(parsed, "hypotheses_or_recommendations") if "hypotheses_or_recommendations" in parsed else []
+    claim_verdicts_raw = parsed.get("claim_verdicts") if isinstance(parsed.get("claim_verdicts"), list) else []
+    claim_verdicts: list[dict[str, Any]] = []
+    # Build authoritative (msg_id -> set(part_id)) map from full_trace to validate claim_verdicts bindings
+    auth_parts_by_msg: dict[str, set[str]] = {}
+    for _tm in full_trace:
+        _tmid = str(_tm.get("msg_id") or "")
+        _pids = {str(_tp.get("id") or _tp.get("part_index") or _pi) for _pi, _tp in enumerate(_tm.get("parts") or [])}
+        if _tmid:
+            auth_parts_by_msg[_tmid] = _pids
+    for cv in claim_verdicts_raw:
+        if not isinstance(cv, dict):
+            continue
+        cid_v = str(cv.get("claim_id") or "").strip()
+        st_v = str(cv.get("status") or "").strip().lower()
+        stmt_v = str(cv.get("statement") or "").strip()
+        refs_v = cv.get("evidence_refs") if isinstance(cv.get("evidence_refs"), list) else []
+        if st_v == "supported":
+            ref_ok = bool(refs_v) and all(
+                isinstance(rf, dict)
+                and str(rf.get("msg_id") or "") in auth_parts_by_msg
+                and (not str(rf.get("part_id") or "").strip() or str(rf.get("part_id") or "") in auth_parts_by_msg[str(rf.get("msg_id") or "")])
+                for rf in refs_v
+            )
+            if not ref_ok:
+                st_v = "unsupported"
+                unsup.append(f"Claim {cid_v or stmt_v}: supported verdict lacks valid msg_id/part_id binding in trace")
+        elif st_v in ("unsupported", "contradicted"):
+            if stmt_v and stmt_v not in unsup:
+                unsup.append(stmt_v)
+        claim_verdicts.append({**cv, "status": st_v})
+    if isinstance(cand.get("claims"), list) and cand["claims"] and claim_verdicts:
+        verdict_ids = {str(cv.get("claim_id") or "").strip() for cv in claim_verdicts}
+        for orig_c in cand["claims"]:
+            if isinstance(orig_c, dict):
+                ocid = str(orig_c.get("claim_id") or "").strip()
+                if ocid and ocid not in verdict_ids:
+                    unsup.append(f"Missing verifier verdict for claim {ocid}")
     if unsup:
         k_verified = False
     return {
@@ -2642,6 +2709,7 @@ def model_verify_knowledge(
         "verification_reason": v_reason,
         "unsupported_claims": unsup,
         "verified_claims": verified_claims,
+        "claim_verdicts": claim_verdicts,
         "hypotheses_or_recommendations": hyps,
         "verification_invocation": ver_invocations[-1] if ver_invocations else None,
         "verification_invocations": ver_invocations,
@@ -3900,7 +3968,7 @@ class AutoLearningStore:
                         "max_chunk_chars": self.max_chunk_chars,
                         "model_caller": caller_id,
                         "model_id": str(model_rev),
-                        "prompt_schema_version": "v5.2",
+                        "prompt_schema_version": "v5.3",
                     },
                     sort_keys=True,
                     ensure_ascii=False,
@@ -4047,12 +4115,34 @@ class AutoLearningStore:
                         {
                             "schema_error": schema_reason,
                             "valid_msg_ids": sorted(valid_msg_ids),
+                            "draft_candidate": {
+                                "category": reflection.get("category"),
+                                "title": reflection.get("session_title"),
+                                "cue": reflection.get("cue"),
+                                "applicability_conditions": reflection.get("applicability_conditions"),
+                                "generalized_lesson": reflection.get("generalized_lesson"),
+                                "claims": reflection.get("claims") or [],
+                                "evidence_citations": reflection.get("evidence_citations") or [],
+                            },
                             "note": "Fix schema or citation msg_id using ONLY exact msg_ids from valid_msg_ids.",
                         }
                         if not schema_ok
                         else {
+                            "draft_candidate": {
+                                "category": reflection.get("category"),
+                                "title": reflection.get("session_title"),
+                                "cue": reflection.get("cue"),
+                                "applicability_conditions": reflection.get("applicability_conditions"),
+                                "generalized_lesson": reflection.get("generalized_lesson"),
+                                "claims": reflection.get("claims") or [],
+                                "hypotheses_or_recommendations": reflection.get("hypotheses_or_recommendations") or [],
+                                "evidence_citations": reflection.get("evidence_citations") or [],
+                            },
+                            "supported_claims": ver_res.get("verified_claims") or [],
+                            "unsupported_claims": ver_res.get("unsupported_claims") or [],
+                            "claim_verdicts": ver_res.get("claim_verdicts") or [],
                             "verification_reason": ver_res["verification_reason"],
-                            "unsupported_claims": ver_res["unsupported_claims"],
+                            "instruction": "Preserve supported claims; fix, remove, or demote unsupported claims into hypotheses_or_recommendations (or set should_learn=false if no grounded value remains). Do NOT invent new unverified claims.",
                         }
                     )
                     if stage_callback is not None:
@@ -4349,7 +4439,12 @@ class AutoLearningStore:
                     "registry_sync_error": reg_err,
                     "error": reg_err,
                 }
-            outcome = "admitted" if (auto_admission and auto_admission.get("ok")) else "candidate_recorded"
+            if auto_admission and auto_admission.get("ok"):
+                outcome = "admitted"
+            elif cand.get("knowledge_verified"):
+                outcome = "candidate_recorded"
+            else:
+                outcome = "verification_failed"
             return {
                 "ok": True,
                 "outcome": outcome,

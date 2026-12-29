@@ -273,3 +273,67 @@ def test_q1_q2_same_second_cancel_claim_expiry_and_non_finite_validation(tmp_pat
     # Expiry before second dispatch
     assert ws._claim_watcher_priority_dispatch(restarted, "ses_q1", "sha_q1", time.time() + 9999.0) is False
     assert ws._load_durable_watcher_state()["priority_requests"]["ses_q1"]["status"] == "expired_ttl"
+
+
+def test_p3_two_target_stale_prune_strict_int_max_and_verification_failed_telemetry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """P3: QA 2-target stale prune interleaving must NOT clobber newer grant; float/1.5 max_dispatches rejected; verification_failed != success_count."""
+    data_dir = _setup_isolated_state(tmp_path, monkeypatch)
+    scopes = {
+        "ses_a": {"provenance_scope": "evaluation", "evaluation_scope": "eval-a"},
+        "ses_b": {"provenance_scope": "evaluation", "evaluation_scope": "eval-b"},
+    }
+    (data_dir / "auto_learning" / "session_scopes.json").write_text(json.dumps(scopes), encoding="utf-8")
+
+    # Strict integer max_dispatches & overflow protection
+    for bad_m in (1.5, "1.5", float("inf"), True, False, 0, 11):
+        rm, cm = ws.manage_watcher_priority({"session_id": "ses_a", "max_dispatches": bad_m})
+        assert cm == 400 and rm["error_code"] == "INVALID_MAX_DISPATCHES", f"Expected 400 for max={bad_m!r}"
+
+    # QA exact interleaving: grant B TTL60 (seq1), grant A TTL60 (seq2), copy stale, cancel A (seq3), grant A TTL300 (pri_4/seq4/active)
+    now0 = time.time()
+    assert ws.manage_watcher_priority({"session_id": "ses_b", "ttl_seconds": 60})[1] == 200
+    assert ws.manage_watcher_priority({"session_id": "ses_a", "ttl_seconds": 60})[1] == 200
+    stale_snap = ws._load_durable_watcher_state()
+    assert ws.manage_watcher_priority({"session_id": "ses_a", "action": "cancel"})[1] == 200
+    r_new, c_new = ws.manage_watcher_priority({"session_id": "ses_a", "ttl_seconds": 300})
+    assert c_new == 200 and r_new["priority"]["status"] == "active"
+    new_req_id = r_new["priority"]["request_id"]
+
+    # Prune with stale snapshot at now0 + 61 -> B expires, A MUST remain new_req_id / active!
+    ws._prune_and_sync_priority_requests(stale_snap, scopes, now0 + 61.0)
+    disk_after = ws._load_durable_watcher_state()
+    assert disk_after["priority_requests"]["ses_b"]["status"] == "expired_ttl"
+    assert disk_after["priority_requests"]["ses_a"]["request_id"] == new_req_id
+    assert disk_after["priority_requests"]["ses_a"]["status"] == "active"
+
+    # Telemetry: verification_failed must NOT increment success_count
+    class FakeVerFailStore:
+        def needs_reflection(self, sid, msgs):
+            return True
+        def pending_post_reflection_stage(self, sid, msgs):
+            return None
+        def needs_assessment(self, sid, msgs):
+            return False
+        def record_from_session(self, sid, msgs, **kwargs):
+            return {"ok": True, "outcome": "verification_failed", "eligible": True, "candidate": {"admission_status": "VALIDATION_FAILED", "knowledge_verified": False}}
+
+    class FakeResp:
+        def __init__(self, payload):
+            self._b = json.dumps(payload).encode("utf-8")
+        def read(self):
+            return self._b
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+
+    import urllib.request as _ur
+    monkeypatch.setattr(_ur, "urlopen", lambda url, timeout=6: FakeResp({}) if "/session/status" in str(url) else (FakeResp([{"id": "ses_a", "title": "A", "time": {"updated": 100}}]) if "/session?" in str(url) else FakeResp([{"info": {"id": "m1", "role": "user"}, "parts": [{"type": "text", "text": "x"}]}])))
+    monkeypatch.setattr(ws, "AUTO_LEARNING_STORE", FakeVerFailStore())
+    durable = {"sessions": {}, "priority_requests": {}}
+    ws._run_watcher_cycle("http://127.0.0.1:4096", "/tmp/ws", durable, [], slot_status_fn=lambda: {"status": "measured", "running": 0, "queued": 0})
+    prog = ws.get_watcher_progress()
+    assert prog["candidate_recorded_count"] == 1
+    assert prog["verification_failed_count"] == 1
+    assert prog["success_count"] == 0
+    assert prog["knowledge_verified_count"] == 0
