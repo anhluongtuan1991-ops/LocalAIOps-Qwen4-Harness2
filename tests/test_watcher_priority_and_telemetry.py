@@ -212,3 +212,64 @@ def test_concurrent_save_preserves_priority_and_requeued_and_incomplete_finish_t
     assert prog["last_dispatch_kind"] in ("normal", "priority")
     assert durable["priority_requests"]["ses_nolearn"]["status"] in ("completed", "exhausted")
     assert durable["sessions"]["ses_inc"]["status"] == "awaiting_trace_change"
+
+
+def test_q1_q2_same_second_cancel_claim_expiry_and_non_finite_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Q1 & Q2: same-second cancel must never resurrect under stale save; claim re-validates; NaN/inf/bool rejected."""
+    data_dir = _setup_isolated_state(tmp_path, monkeypatch)
+    scopes = {"ses_q1": {"provenance_scope": "evaluation", "evaluation_scope": "eval-q1"}}
+    (data_dir / "auto_learning" / "session_scopes.json").write_text(json.dumps(scopes), encoding="utf-8")
+
+    # Q2: NaN / inf / -inf / bool rejected with 400
+    for bad_ttl in ("NaN", "nan", float("nan"), "inf", "-inf", float("inf"), True, False):
+        r_bad, c_bad = ws.manage_watcher_priority({"session_id": "ses_q1", "ttl_seconds": bad_ttl})
+        assert c_bad == 400 and r_bad["error_code"] == "INVALID_TTL", f"Expected 400 for ttl={bad_ttl!r}"
+    for bad_max in (True, False, 0, 11, "abc"):
+        r_bm, c_bm = ws.manage_watcher_priority({"session_id": "ses_q1", "max_dispatches": bad_max})
+        assert c_bm == 400 and r_bm["error_code"] == "INVALID_MAX_DISPATCHES"
+
+    # Q1.1: Fixed clock same-second grant -> Watcher snapshot -> cancel -> stale _save_durable_watcher_state(snapshot)
+    fixed_dt = ws.datetime(2026, 12, 29, 15, 0, 0, tzinfo=ws.timezone.utc)
+    class FixedDT(ws.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed_dt
+    monkeypatch.setattr(ws, "datetime", FixedDT)
+
+    rg, cg = ws.manage_watcher_priority({"session_id": "ses_q1", "max_dispatches": 3, "ttl_seconds": 300})
+    assert cg == 200 and rg["priority"]["mutation_seq"] == 1
+    watcher_snap = ws._load_durable_watcher_state()
+
+    rc, cc = ws.manage_watcher_priority({"session_id": "ses_q1", "action": "cancel"})
+    assert cc == 200 and rc["priority"]["status"] == "cancelled" and rc["priority"]["mutation_seq"] == 2
+
+    # Stale snapshot save must NOT resurrect cancelled priority
+    ws._save_durable_watcher_state(watcher_snap)
+    after_stale = ws._load_durable_watcher_state()
+    assert after_stale["priority_requests"]["ses_q1"]["status"] == "cancelled"
+    assert after_stale["priority_requests"]["ses_q1"]["mutation_seq"] == 2
+
+    # Q1.2: Cancel between scan and dispatch claim -> _claim_watcher_priority_dispatch must return False
+    assert ws._claim_watcher_priority_dispatch(watcher_snap, "ses_q1", "sha_q1", time.time()) is False
+    assert ws._load_durable_watcher_state()["priority_requests"]["ses_q1"]["status"] == "cancelled"
+
+    # Q1.3: Stale terminal finalization after cancel must NOT overwrite cancelled
+    ws._finalize_watcher_priority_terminal(watcher_snap, "ses_q1", "completed")
+    assert ws._load_durable_watcher_state()["priority_requests"]["ses_q1"]["status"] == "cancelled"
+
+    # Q1.4: New grant after cancel gets higher mutation_seq and beats old snapshot
+    rg2, cg2 = ws.manage_watcher_priority({"session_id": "ses_q1", "max_dispatches": 2, "ttl_seconds": 120})
+    assert cg2 == 200 and rg2["priority"]["status"] == "active" and rg2["priority"]["mutation_seq"] > 2
+    ws._save_durable_watcher_state(watcher_snap)
+    assert ws._load_durable_watcher_state()["priority_requests"]["ses_q1"]["status"] == "active"
+
+    # Q1.5: Claim succeeds while valid, persists caps across restart, and fails on TTL expiry before dispatch
+    snap2 = ws._load_durable_watcher_state()
+    assert ws._claim_watcher_priority_dispatch(snap2, "ses_q1", "sha_q1", time.time()) is True
+    restarted = ws._load_durable_watcher_state()
+    assert restarted["priority_requests"]["ses_q1"]["remaining_dispatches"] == 1
+    assert restarted["priority_requests"]["ses_q1"]["dispatched_count"] == 1
+
+    # Expiry before second dispatch
+    assert ws._claim_watcher_priority_dispatch(restarted, "ses_q1", "sha_q1", time.time() + 9999.0) is False
+    assert ws._load_durable_watcher_state()["priority_requests"]["ses_q1"]["status"] == "expired_ttl"
