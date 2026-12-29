@@ -1274,14 +1274,18 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 summary["context_capability"] = get_runtime_context_capability()
                 summary["watcher_progress"] = get_watcher_progress()
+                summary["watcher_priority"] = get_watcher_priority_summary()
                 from runtime.knowledge_sync import discover_research_notes, discover_validated_scripts
                 summary["scripts_count"] = len(discover_validated_scripts(DEFAULT_DATA_DIR))
-                summary["research_notes_count"] = len(discover_research_notes(DEFAULT_DATA_DIR))
+                summary["research_notes_count"] = len(discover_validated_scripts(DEFAULT_DATA_DIR)) if False else len(discover_research_notes(DEFAULT_DATA_DIR))
                 summary["last_registry_sync_error"] = getattr(AUTO_LEARNING_STORE, "last_registry_sync_error", None)
                 summary["contract_version"] = "v2.1"
                 self._send_json(200, {"ok": True, **summary})
             except Exception as exc:
                 self._send_json(500, {"ok": False, "error_code": "LEARNING_METADATA_CORRUPT", "error": str(exc)})
+            return
+        if path == "/api/learning/priority":
+            self._send_json(200, {"ok": True, **get_watcher_priority_summary()})
             return
         if path == "/api/learning/scripts":
             from runtime.knowledge_sync import discover_validated_scripts
@@ -2403,6 +2407,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, res)
                 return
 
+            if path == "/api/learning/priority":
+                allowed, code, err_body = _is_admin_mutation_allowed(self.headers)
+                if not allowed:
+                    self._send_json(code, err_body)
+                    return
+                body = self._read_json() or {}
+                res, status_code = manage_watcher_priority(body)
+                self._send_json(status_code, res)
+                return
+
             if path == "/api/learning/scripts/register":
                 body = self._read_json() or {}
                 from runtime.knowledge_sync import register_validated_script
@@ -2577,6 +2591,11 @@ LEARNING_WATCHER_PROGRESS: dict[str, Any] = {
     "fair_queue_aged_count": 0,
     "deferred_historical_count": 0,
     "new_failure_count": 0,
+    "awaiting_trace_change_count": 0,
+    "unchanged_completed_count": 0,
+    "priority_queue_count": 0,
+    "priority_active_requests": 0,
+    "last_dispatch_kind": None,
     "updated_at": None,
 }
 
@@ -2769,6 +2788,17 @@ def _save_durable_watcher_state(state: dict[str, Any]) -> None:
                         if isinstance(m_rec, dict) and m_rec.get("status") in ("deferred_error", "transient_backoff"):
                             if d_rec.get("status") in ("requeued", "reflection_done") and str(d_rec.get("requeued_at") or "") > str(m_rec.get("requeued_at") or ""):
                                 mem_sess[k_sid] = dict(d_rec)
+                disk_pri = disk_wd.get("priority_requests") if isinstance(disk_wd, dict) else None
+                mem_pri = clean_state.get("priority_requests") if isinstance(clean_state.get("priority_requests"), dict) else None
+                if isinstance(disk_pri, dict):
+                    merged_pri: dict[str, Any] = dict(mem_pri) if isinstance(mem_pri, dict) else {}
+                    for p_sid, d_prec in disk_pri.items():
+                        if not isinstance(d_prec, dict):
+                            continue
+                        m_prec = merged_pri.get(p_sid)
+                        if not isinstance(m_prec, dict) or str(d_prec.get("updated_at") or "") > str(m_prec.get("updated_at") or ""):
+                            merged_pri[p_sid] = dict(d_prec)
+                    clean_state["priority_requests"] = merged_pri
             except Exception:
                 pass
         tmp = p.with_name(f".watcher_state.json.tmp.{os.getpid()}.{threading.get_ident()}")
@@ -2868,6 +2898,162 @@ def requeue_deferred_sessions(session_id: str | None = None) -> dict[str, Any]:
     return {"ok": True, "requeued_count": len(requeued), "requeued_sessions": requeued}
 
 
+def _prune_and_sync_priority_requests(
+    durable: dict[str, Any],
+    scopes_map: dict[str, Any],
+    now_ts: float,
+) -> dict[str, dict[str, Any]]:
+    """Evaluate active priority requests against expiry, dispatch cap, terminal status, and authoritative scope."""
+    pri_map: dict[str, dict[str, Any]] = durable.setdefault("priority_requests", {})
+    sess_meta: dict[str, dict[str, Any]] = durable.get("sessions") or {}
+    active: dict[str, dict[str, Any]] = {}
+    changed = False
+    for sid, prec in list(pri_map.items()):
+        if not isinstance(prec, dict) or prec.get("status") != "active":
+            continue
+        cur_prov, cur_eval = _resolve_session_scope(scopes_map, sid)
+        srec = sess_meta.get(sid) or {}
+        if cur_prov == "unknown":
+            prec["status"] = "rejected_unknown_scope"
+            prec["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            changed = True
+            continue
+        if cur_prov != prec.get("provenance_scope") or cur_eval != prec.get("evaluation_scope"):
+            prec["status"] = "expired_scope_changed"
+            prec["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            changed = True
+            continue
+        if srec.get("status") == "completed":
+            prec["status"] = "completed"
+            prec["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            changed = True
+            continue
+        if float(prec.get("expires_at") or 0) <= now_ts:
+            prec["status"] = "expired_ttl"
+            prec["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            changed = True
+            continue
+        if int(prec.get("remaining_dispatches") or 0) <= 0:
+            prec["status"] = "exhausted"
+            prec["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            changed = True
+            continue
+        active[sid] = prec
+    if changed:
+        _save_durable_watcher_state(durable)
+    return active
+
+
+def get_watcher_priority_summary() -> dict[str, Any]:
+    with _WATCHER_STATE_LOCK:
+        durable = _load_durable_watcher_state()
+        scopes_map = _load_session_scopes()
+        active = _prune_and_sync_priority_requests(durable, scopes_map, time.time())
+        pri_map = durable.get("priority_requests") or {}
+        return {
+            "active_count": len(active),
+            "active_session_ids": list(active.keys()),
+            "requests": {k: dict(v) for k, v in pri_map.items() if isinstance(v, dict)},
+            "consecutive_priority_dispatches": int(durable.get("consecutive_priority_dispatches") or 0),
+        }
+
+
+def manage_watcher_priority(body: dict[str, Any]) -> tuple[dict[str, Any], int]:
+    """Admin-only finite priority grant/cancel bound to session_id, authoritative scope, TTL, and max_dispatches."""
+    sid = str(body.get("session_id") or "").strip()
+    if not sid:
+        return {"ok": False, "error_code": "INVALID_SESSION_ID", "error": "session_id is required."}, 400
+    action = str(body.get("action") or "grant").strip().lower()
+    if action not in ("grant", "cancel"):
+        return {"ok": False, "error_code": "INVALID_ACTION", "error": "action must be 'grant' or 'cancel'."}, 400
+
+    with _WATCHER_STATE_LOCK:
+        durable = _load_durable_watcher_state()
+        pri_map: dict[str, dict[str, Any]] = durable.setdefault("priority_requests", {})
+        now_ts = time.time()
+        now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        if action == "cancel":
+            cur = pri_map.get(sid)
+            if not isinstance(cur, dict) or cur.get("status") != "active":
+                return {"ok": True, "idempotent": True, "session_id": sid, "status": cur.get("status") if isinstance(cur, dict) else "none"}, 200
+            cur["status"] = "cancelled"
+            cur["updated_at"] = now_iso
+            _save_durable_watcher_state(durable)
+            return {"ok": True, "idempotent": False, "session_id": sid, "priority": dict(cur)}, 200
+
+        try:
+            max_dispatches = int(body.get("max_dispatches") if body.get("max_dispatches") is not None else 3)
+        except (TypeError, ValueError):
+            return {"ok": False, "error_code": "INVALID_MAX_DISPATCHES", "error": "max_dispatches must be integer 1..10."}, 400
+        if max_dispatches < 1 or max_dispatches > 10:
+            return {"ok": False, "error_code": "INVALID_MAX_DISPATCHES", "error": "max_dispatches must be in 1..10."}, 400
+
+        try:
+            ttl_seconds = float(body.get("ttl_seconds") if body.get("ttl_seconds") is not None else 7200)
+        except (TypeError, ValueError):
+            return {"ok": False, "error_code": "INVALID_TTL", "error": "ttl_seconds must be in 60..86400."}, 400
+        if ttl_seconds < 60 or ttl_seconds > 86400:
+            return {"ok": False, "error_code": "INVALID_TTL", "error": "ttl_seconds must be in 60..86400."}, 400
+
+        scopes_map = _load_session_scopes()
+        prov_sc, eval_sc = _resolve_session_scope(scopes_map, sid)
+        if prov_sc == "unknown":
+            return {
+                "ok": False,
+                "error_code": "UNKNOWN_OR_UNVERIFIED_SCOPE",
+                "error": f"Cannot prioritize session {sid}: provenance_scope is unknown/unverified.",
+            }, 400
+
+        exp_prov = body.get("expected_provenance_scope")
+        exp_eval = body.get("expected_evaluation_scope")
+        if exp_prov is not None and str(exp_prov).strip() != prov_sc:
+            return {"ok": False, "error_code": "SCOPE_MISMATCH", "error": f"provenance_scope mismatch: {prov_sc} != {exp_prov}"}, 409
+        if exp_eval is not None and (str(exp_eval).strip() or None) != eval_sc:
+            return {"ok": False, "error_code": "SCOPE_MISMATCH", "error": f"evaluation_scope mismatch: {eval_sc} != {exp_eval}"}, 409
+
+        srec = (durable.get("sessions") or {}).get(sid) or {}
+        s_status = srec.get("status")
+        if s_status == "completed":
+            return {"ok": False, "error_code": "ALREADY_TERMINAL", "error": f"Session {sid} is already completed."}, 409
+        if s_status == "awaiting_trace_change":
+            return {"ok": False, "error_code": "AWAITING_TRACE_CHANGE", "error": f"Session {sid} is awaiting_trace_change (incomplete trace)."}, 409
+
+        existing = pri_map.get(sid)
+        bound_sha = str(srec.get("trace_sha") or "") or None
+        if bound_sha == "__prescan__":
+            bound_sha = None
+        if (
+            isinstance(existing, dict)
+            and existing.get("status") == "active"
+            and float(existing.get("expires_at") or 0) > now_ts
+            and existing.get("provenance_scope") == prov_sc
+            and existing.get("evaluation_scope") == eval_sc
+            and int(existing.get("max_dispatches") or 0) == max_dispatches
+        ):
+            return {"ok": True, "idempotent": True, "session_id": sid, "priority": dict(existing)}, 200
+
+        reason = str(body.get("reason") or "owner_admin_priority").strip()[:240]
+        rec = {
+            "session_id": sid,
+            "status": "active",
+            "provenance_scope": prov_sc,
+            "evaluation_scope": eval_sc,
+            "bound_trace_sha": bound_sha,
+            "max_dispatches": max_dispatches,
+            "remaining_dispatches": max_dispatches,
+            "dispatched_count": 0,
+            "ttl_seconds": ttl_seconds,
+            "expires_at": now_ts + ttl_seconds,
+            "reason": reason,
+            "created_at": now_iso,
+            "updated_at": now_iso,
+        }
+        pri_map[sid] = rec
+        _save_durable_watcher_state(durable)
+        return {"ok": True, "idempotent": False, "session_id": sid, "priority": dict(rec)}, 200
+
+
 def _record_watcher_failure(
     sess_meta: dict[str, dict[str, Any]],
     durable: dict[str, Any],
@@ -2914,16 +3100,46 @@ def _build_fair_watcher_schedule(
     now_ts: float,
     *,
     durable: dict[str, Any] | None = None,
+    scopes_map: dict[str, Any] | None = None,
 ) -> tuple[list[tuple[str, str, list[dict[str, Any]], str, str, str, str]], int, int]:
-    """Build weighted fair / round-robin schedule across fresh vs aged and across scopes with starvation bound."""
+    """Build weighted fair / round-robin schedule across fresh vs aged and across scopes with finite priority & starvation bound."""
     from collections import defaultdict, deque
+
+    active_pri: dict[str, dict[str, Any]] = {}
+    if isinstance(durable, dict):
+        pri_raw = durable.get("priority_requests")
+        if isinstance(pri_raw, dict) and pri_raw:
+            sc_map = scopes_map if isinstance(scopes_map, dict) else _load_session_scopes()
+            active_pri = _prune_and_sync_priority_requests(durable, sc_map, now_ts)
+
+    priority_items: list[tuple[int, str, int, tuple[str, str, list[dict[str, Any]], str, str, str, str]]] = []
+    normal_pending: list[tuple[str, str, list[dict[str, Any]], str, str, str, str]] = []
+    for item in pending_work:
+        sid, _st, msgs, tsha, _start_st, _qd, _scope_key = item
+        prec = active_pri.get(sid)
+        if isinstance(prec, dict):
+            bsha = prec.get("bound_trace_sha")
+            if bsha and bsha != tsha:
+                prec["status"] = "expired_trace_changed"
+                prec["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                normal_pending.append(item)
+            else:
+                if not bsha:
+                    prec["bound_trace_sha"] = tsha
+                rec_p = sess_meta.get(sid) or {}
+                if not rec_p.get("first_queued_at"):
+                    rec_p["first_queued_at"] = now_ts
+                sess_meta[sid] = rec_p
+                priority_items.append((int(rec_p.get("last_dispatched_seq") or 0), str(prec.get("created_at") or ""), len(json.dumps(msgs, ensure_ascii=False)), item))
+        else:
+            normal_pending.append(item)
 
     fresh_by_scope: dict[str, list[tuple[int, int, tuple[str, str, list[dict[str, Any]], str, str, str, str]]]] = defaultdict(list)
     aged_by_scope: dict[str, list[tuple[int, int, int, float, int, tuple[str, str, list[dict[str, Any]], str, str, str, str]]]] = defaultdict(list)
     fresh_cnt = 0
     aged_cnt = 0
 
-    for item in pending_work:
+    for item in normal_pending:
         sid, _st, msgs, _tsha, start_st, _qd, scope_key = item
         rec = sess_meta.get(sid) or {}
         if not rec.get("first_queued_at"):
@@ -2968,6 +3184,21 @@ def _build_fair_watcher_schedule(
                     ordered.append(fresh_queues[sk].popleft())
             if aged_queues[sk]:
                 ordered.append(aged_queues[sk].popleft())
+
+    if priority_items:
+        pri_sorted = deque([x[-1] for x in sorted(priority_items, key=lambda t: (t[0], t[1], t[2]))])
+        norm_q = deque(ordered)
+        merged: list[tuple[str, str, list[dict[str, Any]], str, str, str, str]] = []
+        consec_pri = int(durable.get("consecutive_priority_dispatches") or 0) if isinstance(durable, dict) else 0
+        # Anti-starvation: if previous cycle already led with a priority item, lead with 1 normal item first when available.
+        if consec_pri >= 1 and norm_q:
+            merged.append(norm_q.popleft())
+        while pri_sorted or norm_q:
+            if pri_sorted:
+                merged.append(pri_sorted.popleft())
+            if norm_q:
+                merged.append(norm_q.popleft())
+        ordered = merged
     return ordered, fresh_cnt, aged_cnt
 
 
@@ -3011,6 +3242,8 @@ def _run_watcher_cycle(
     failed_cnt = 0
     success_cnt = 0
     no_learning_cnt = 0
+    awaiting_trace_cnt = 0
+    unchanged_completed_cnt = 0
     scopes_map = _load_session_scopes()
 
     for cur_qdir in qdirs:
@@ -3045,6 +3278,7 @@ def _run_watcher_cycle(
                 rec = sess_meta.get(sid) or {}
                 if rec.get("trace_sha") == "__prescan__":
                     if rec.get("status") == "awaiting_trace_change":
+                        awaiting_trace_cnt += 1
                         continue
                     if rec.get("status") == "deferred_error":
                         deferred_cnt += 1
@@ -3062,6 +3296,7 @@ def _run_watcher_cycle(
                 pending_post = None if needs_ref else AUTO_LEARNING_STORE.pending_post_reflection_stage(sid, msgs)
                 if rec.get("trace_sha") == trace_sha:
                     if rec.get("status") == "awaiting_trace_change":
+                        awaiting_trace_cnt += 1
                         continue
                     if rec.get("status") == "deferred_error":
                         deferred_cnt += 1
@@ -3089,6 +3324,8 @@ def _run_watcher_cycle(
                         if AUTO_LEARNING_STORE.needs_assessment(sid, msgs) or (rec.get("status") == "transient_backoff" and rec.get("last_stage") == "assessment"):
                             pending_work.append((sid, stitle, msgs, trace_sha, "assessment", cur_qdir, scope_key))
                             seen_work_sids.add(sid)
+                        elif rec.get("status") == "completed" and rec.get("trace_sha") == trace_sha:
+                            unchanged_completed_cnt += 1
                     except Exception as ass_exc:
                         st_fail = _record_watcher_failure(sess_meta, durable, sid, trace_sha, "assessment", ass_exc, max_transient_retries)
                         if st_fail == "transient_backoff":
@@ -3109,9 +3346,11 @@ def _run_watcher_cycle(
 
     fresh_cnt = 0
     aged_cnt = 0
+    active_priorities = _prune_and_sync_priority_requests(durable, scopes_map, now_ts)
     if pending_work:
-        pending_work, fresh_cnt, aged_cnt = _build_fair_watcher_schedule(pending_work, sess_meta, now_ts, durable=durable)
+        pending_work, fresh_cnt, aged_cnt = _build_fair_watcher_schedule(pending_work, sess_meta, now_ts, durable=durable, scopes_map=scopes_map)
         _save_durable_watcher_state(durable)
+    pri_queue_cnt = sum(1 for item in pending_work if item[0] in active_priorities)
 
     work_n = len(pending_work)
     eta_val: float | None = round((sum(inference_durations) / len(inference_durations)) * work_n, 1) if (inference_durations and work_n > 0) else (0.0 if (work_n == 0 and backoff_cnt == 0 and deferred_cnt == 0) else None)
@@ -3135,6 +3374,10 @@ def _run_watcher_cycle(
         transient_retry_count=backoff_cnt,
         fair_queue_fresh_count=fresh_cnt,
         fair_queue_aged_count=aged_cnt,
+        awaiting_trace_change_count=awaiting_trace_cnt,
+        unchanged_completed_count=unchanged_completed_cnt,
+        priority_queue_count=pri_queue_cnt,
+        priority_active_requests=len(active_priorities),
         percent=init_pct,
         eta_seconds=eta_val,
         eta_status=eta_status,
@@ -3143,6 +3386,7 @@ def _run_watcher_cycle(
     interrupted = False
     yield_reason: str | None = None
     completed_in_cycle = 0
+    awaiting_in_cycle = 0
     cycle_t0 = time.monotonic()
     for idx, (sid, stitle, msgs, trace_sha, start_stage, _item_qdir, _scope_key) in enumerate(pending_work):
         if idx >= max_items_per_cycle or (idx > 0 and (time.monotonic() - cycle_t0) >= cycle_time_budget_s):
@@ -3163,6 +3407,22 @@ def _run_watcher_cycle(
         rec_s["first_queued_at"] = float(rec_s.get("first_queued_at") or now_ts)
         rec_s["active_inference_seconds"] = float(rec_s.get("active_inference_seconds") or 0.0)
         sess_meta[sid] = rec_s
+        pri_entry = (durable.get("priority_requests") or {}).get(sid)
+        is_pri_dispatch = isinstance(pri_entry, dict) and pri_entry.get("status") == "active" and int(pri_entry.get("remaining_dispatches") or 0) > 0
+        if is_pri_dispatch:
+            if not pri_entry.get("bound_trace_sha"):
+                pri_entry["bound_trace_sha"] = trace_sha
+            pri_entry["remaining_dispatches"] = max(0, int(pri_entry.get("remaining_dispatches") or 0) - 1)
+            pri_entry["dispatched_count"] = int(pri_entry.get("dispatched_count") or 0) + 1
+            pri_entry["last_dispatched_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            pri_entry["updated_at"] = pri_entry["last_dispatched_at"]
+            if pri_entry["remaining_dispatches"] <= 0:
+                pri_entry["status"] = "exhausted"
+            durable["consecutive_priority_dispatches"] = int(durable.get("consecutive_priority_dispatches") or 0) + 1
+            _set_watcher_progress(last_dispatch_kind="priority")
+        else:
+            durable["consecutive_priority_dispatches"] = 0
+            _set_watcher_progress(last_dispatch_kind="normal")
         _save_durable_watcher_state(durable)
         prior_active_s = rec_s["active_inference_seconds"]
         first_q_ts = rec_s["first_queued_at"]
@@ -3261,11 +3521,20 @@ def _run_watcher_cycle(
                             "last_error": str(rec_res.get("reason") or "incomplete_finish"),
                             "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                         }
+                        if isinstance((durable.get("priority_requests") or {}).get(sid), dict) and durable["priority_requests"][sid].get("status") == "active":
+                            durable["priority_requests"][sid]["status"] = "expired_awaiting_trace_change"
+                            durable["priority_requests"][sid]["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                         _save_durable_watcher_state(durable)
-                        no_learning_cnt += 1
-                        done_n = idx + 1
-                        rem_n = max(0, work_n - done_n)
-                        _set_watcher_progress(processed_sessions=done_n, remaining_sessions=rem_n, pending_count=rem_n, no_learning_count=no_learning_cnt)
+                        awaiting_trace_cnt += 1
+                        awaiting_in_cycle += 1
+                        rem_n = max(0, work_n - completed_in_cycle - awaiting_in_cycle)
+                        _set_watcher_progress(
+                            processed_sessions=completed_in_cycle,
+                            remaining_sessions=rem_n,
+                            pending_count=rem_n,
+                            no_learning_count=no_learning_cnt,
+                            awaiting_trace_change_count=awaiting_trace_cnt,
+                        )
                         continue
                     if outcome == "admission_failed":
                         cur_stage = "admission"
@@ -3428,6 +3697,9 @@ def _run_watcher_cycle(
                 "resume_count": resume_cnt_s,
                 "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             }
+            if isinstance((durable.get("priority_requests") or {}).get(sid), dict) and durable["priority_requests"][sid].get("status") in ("active", "exhausted"):
+                durable["priority_requests"][sid]["status"] = "completed"
+                durable["priority_requests"][sid]["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             _save_durable_watcher_state(durable)
         except Exception as sess_exc:
             failed_cnt += 1
@@ -3447,7 +3719,7 @@ def _run_watcher_cycle(
                 deferred_cnt += 1
 
         done_n = completed_in_cycle
-        rem_n = max(0, work_n - done_n)
+        rem_n = max(0, work_n - done_n - awaiting_in_cycle)
         total_tracked = work_n + (backoff_cnt + deferred_cnt - failed_cnt)
         completed_ok = success_cnt + no_learning_cnt
         pct = round((completed_ok / total_tracked) * 100.0, 1) if total_tracked > 0 else 100.0
@@ -3465,7 +3737,7 @@ def _run_watcher_cycle(
             percent=pct,
         )
 
-    remaining_after = max(0, work_n - completed_in_cycle)
+    remaining_after = max(0, work_n - completed_in_cycle - awaiting_in_cycle)
     if interrupted:
         if yield_reason == "quantum_expired":
             return "quantum_yielded"

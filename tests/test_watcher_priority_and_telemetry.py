@@ -1,0 +1,210 @@
+import json
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from runtime import web_server as ws
+
+
+def _make_pending_item(sid: str, scope_key: str = "operational:", start_stage: str = "reflection", text: str = "ok") -> tuple:
+    msgs = [
+        {"info": {"id": f"u_{sid}", "role": "user"}, "parts": [{"type": "text", "text": text}]},
+        {"info": {"id": f"a_{sid}", "role": "assistant", "finish": "stop"}, "parts": [{"type": "text", "text": "done"}]},
+    ]
+    return (sid, f"Title {sid}", msgs, f"sha_{sid}", start_stage, "/tmp/ws", scope_key)
+
+
+def _setup_isolated_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    data_dir = tmp_path / "data"
+    (data_dir / "auto_learning").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(ws, "DEFAULT_DATA_DIR", data_dir)
+    monkeypatch.setattr(ws, "LEARNING_PER_SESSION_ERRORS", {})
+    monkeypatch.setattr(ws, "LEARNING_FAILED_SESSION_REVS", {})
+    return data_dir
+
+
+def test_priority_validation_auth_scope_and_idempotency(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    data_dir = _setup_isolated_state(tmp_path, monkeypatch)
+    # Configure admin token
+    monkeypatch.setenv("AIOPS_ADMIN_TOKEN", "secret_admin_tok")
+    ok_adm, _, _ = ws._is_admin_mutation_allowed({"X-Admin-Token": "secret_admin_tok"})
+    assert ok_adm is True
+    bad_adm, code_bad, _ = ws._is_admin_mutation_allowed({"X-Admin-Token": "wrong_tok"})
+    assert bad_adm is False and code_bad == 403
+    qa_only, code_qa, _ = ws._is_admin_mutation_allowed({"X-QA-Eval-Token": "qa_tok"})
+    assert qa_only is False and code_qa == 403
+
+    # Unknown scope must be rejected
+    res_unk, code_unk = ws.manage_watcher_priority({"session_id": "ses_unknown"})
+    assert code_unk == 400 and res_unk["error_code"] == "UNKNOWN_OR_UNVERIFIED_SCOPE"
+
+    # Register authoritative scopes
+    scopes_file = data_dir / "auto_learning" / "session_scopes.json"
+    scopes_file.write_text(
+        json.dumps(
+            {
+                "ses_eval_a": {"provenance_scope": "evaluation", "evaluation_scope": "scope-a"},
+                "ses_done": {"provenance_scope": "operational", "evaluation_scope": None},
+                "ses_await": {"provenance_scope": "operational", "evaluation_scope": None},
+            }
+        ),
+        encoding="utf-8",
+    )
+    ws._save_durable_watcher_state(
+        {
+            "sessions": {
+                "ses_done": {"status": "completed", "trace_sha": "s1"},
+                "ses_await": {"status": "awaiting_trace_change", "trace_sha": "s2"},
+            }
+        }
+    )
+
+    # Terminal / awaiting / mismatch / bounds rejected
+    assert ws.manage_watcher_priority({"session_id": "ses_done"})[1] == 409
+    assert ws.manage_watcher_priority({"session_id": "ses_await"})[1] == 409
+    assert ws.manage_watcher_priority({"session_id": "ses_eval_a", "expected_evaluation_scope": "wrong"})[1] == 409
+    assert ws.manage_watcher_priority({"session_id": "ses_eval_a", "max_dispatches": 99})[1] == 400
+    assert ws.manage_watcher_priority({"session_id": "ses_eval_a", "ttl_seconds": 10})[1] == 400
+
+    # Valid grant + idempotent repeat + cancel
+    r1, c1 = ws.manage_watcher_priority({"session_id": "ses_eval_a", "max_dispatches": 2, "ttl_seconds": 600, "reason": "qa_ab"})
+    assert c1 == 200 and r1["ok"] is True and r1["idempotent"] is False
+    r2, c2 = ws.manage_watcher_priority({"session_id": "ses_eval_a", "max_dispatches": 2, "ttl_seconds": 600})
+    assert c2 == 200 and r2["ok"] is True and r2["idempotent"] is True
+
+    # Reload from disk simulates restart recovery
+    reloaded = ws._load_durable_watcher_state()
+    assert reloaded["priority_requests"]["ses_eval_a"]["status"] == "active"
+
+    rc, cc = ws.manage_watcher_priority({"session_id": "ses_eval_a", "action": "cancel"})
+    assert cc == 200 and rc["priority"]["status"] == "cancelled"
+    rc2, cc2 = ws.manage_watcher_priority({"session_id": "ses_eval_a", "action": "cancel"})
+    assert cc2 == 200 and rc2["idempotent"] is True
+
+
+def test_scheduler_50_sessions_finite_priority_no_starvation_and_expiry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    data_dir = _setup_isolated_state(tmp_path, monkeypatch)
+    scopes = {f"ses_norm_{i:02d}": {"provenance_scope": "operational", "evaluation_scope": None} for i in range(50)}
+    scopes["ses_target_1"] = {"provenance_scope": "evaluation", "evaluation_scope": "eval-x"}
+    scopes["ses_target_2"] = {"provenance_scope": "evaluation", "evaluation_scope": "eval-x"}
+    (data_dir / "auto_learning" / "session_scopes.json").write_text(json.dumps(scopes), encoding="utf-8")
+
+    now_ts = time.time()
+    sess_meta = {
+        f"ses_norm_{i:02d}": {"first_queued_at": now_ts - 3600 + i, "dispatch_attempts": 0}
+        for i in range(50)
+    }
+    sess_meta["ses_target_1"] = {"first_queued_at": now_ts - 10, "dispatch_attempts": 0, "trace_sha": "sha_ses_target_1"}
+    sess_meta["ses_target_2"] = {"first_queued_at": now_ts - 5, "dispatch_attempts": 0, "trace_sha": "sha_ses_target_2"}
+    ws._save_durable_watcher_state({"sessions": sess_meta})
+
+    assert ws.manage_watcher_priority({"session_id": "ses_target_1", "max_dispatches": 1, "ttl_seconds": 300})[1] == 200
+    assert ws.manage_watcher_priority({"session_id": "ses_target_2", "max_dispatches": 2, "ttl_seconds": 300})[1] == 200
+
+    durable = ws._load_durable_watcher_state()
+    pending = [_make_pending_item(f"ses_norm_{i:02d}") for i in range(50)]
+    pending.append(_make_pending_item("ses_target_1", scope_key="evaluation:eval-x"))
+    pending.append(_make_pending_item("ses_target_2", scope_key="evaluation:eval-x"))
+
+    # Cycle 1: consecutive_priority_dispatches == 0 -> priority leads at index 0, followed by normal item at index 1 (interleaved)
+    ordered1, fresh1, aged1 = ws._build_fair_watcher_schedule(pending, durable["sessions"], now_ts, durable=durable, scopes_map=scopes)
+    assert len(ordered1) == 52
+    assert ordered1[0][0] in ("ses_target_1", "ses_target_2")
+    assert ordered1[1][0].startswith("ses_norm_")
+
+    # Cycle 2: consecutive_priority_dispatches >= 1 -> normal item MUST lead at index 0 (zero starvation!)
+    durable["consecutive_priority_dispatches"] = 1
+    ordered2, _, _ = ws._build_fair_watcher_schedule(pending, durable["sessions"], now_ts, durable=durable, scopes_map=scopes)
+    assert ordered2[0][0].startswith("ses_norm_")
+    assert ordered2[1][0] in ("ses_target_1", "ses_target_2")
+
+    # Trace revision change expires priority automatically
+    pending_changed = [x for x in pending if x[0] != "ses_target_1"] + [
+        ("ses_target_1", "Title", [], "sha_NEW_REV", "reflection", "/tmp/ws", "evaluation:eval-x")
+    ]
+    durable["consecutive_priority_dispatches"] = 0
+    ordered3, _, _ = ws._build_fair_watcher_schedule(pending_changed, durable["sessions"], now_ts, durable=durable, scopes_map=scopes)
+    assert durable["priority_requests"]["ses_target_1"]["status"] == "expired_trace_changed"
+    assert ordered3[0][0] == "ses_target_2"
+
+
+def test_concurrent_save_preserves_priority_and_requeued_and_incomplete_finish_telemetry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    data_dir = _setup_isolated_state(tmp_path, monkeypatch)
+    scopes = {
+        "ses_inc": {"provenance_scope": "operational", "evaluation_scope": None},
+        "ses_nolearn": {"provenance_scope": "operational", "evaluation_scope": None},
+        "ses_def": {"provenance_scope": "operational", "evaluation_scope": None},
+    }
+    (data_dir / "auto_learning" / "session_scopes.json").write_text(json.dumps(scopes), encoding="utf-8")
+
+    # Test lost-update protection: stale in-memory durable must not overwrite disk requeued_at or newer priority_requests
+    ws._save_durable_watcher_state({
+        "sessions": {"ses_def": {"status": "deferred_error", "trace_sha": "s_def"}},
+        "priority_requests": {},
+    })
+    stale_mem = ws._load_durable_watcher_state()
+    assert ws.requeue_deferred_sessions("ses_def")["requeued_count"] == 1
+    assert ws.manage_watcher_priority({"session_id": "ses_def", "max_dispatches": 2})[1] == 200
+    # Now watcher thread saves stale_mem
+    ws._save_durable_watcher_state(stale_mem)
+    after = ws._load_durable_watcher_state()
+    assert after["sessions"]["ses_def"]["status"] == "requeued"
+    assert after["priority_requests"]["ses_def"]["status"] == "active"
+
+    # Test _run_watcher_cycle separates awaiting_trace_change from no_learning_count
+    class FakeStore:
+        def needs_reflection(self, sid, msgs):
+            return True
+        def pending_post_reflection_stage(self, sid, msgs):
+            return None
+        def needs_assessment(self, sid, msgs):
+            return False
+        def record_from_session(self, sid, msgs, **kwargs):
+            if sid == "ses_inc":
+                return {"ok": False, "outcome": "retry_pending", "reason": "incomplete_finish:length"}
+            return {"ok": True, "outcome": "no_learning", "eligible": False}
+
+    class FakeResp:
+        def __init__(self, payload):
+            self._b = json.dumps(payload).encode("utf-8")
+        def read(self):
+            return self._b
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+
+    import urllib.request as _ur
+    def fake_urlopen(url, timeout=6):
+        u = str(url)
+        if "/session/status" in u:
+            return FakeResp({})
+        if "/session?" in u:
+            return FakeResp([
+                {"id": "ses_inc", "title": "Inc", "time": {"updated": 100}},
+                {"id": "ses_nolearn", "title": "NoLearn", "time": {"updated": 90}},
+            ])
+        if "/ses_inc/message" in u:
+            return FakeResp([{"info": {"id": "m1", "role": "user"}, "parts": [{"type": "text", "text": "x"}]}])
+        return FakeResp([{"info": {"id": "m2", "role": "user"}, "parts": [{"type": "text", "text": "y"}]}])
+
+    monkeypatch.setattr(_ur, "urlopen", fake_urlopen)
+    monkeypatch.setattr(ws, "AUTO_LEARNING_STORE", FakeStore())
+    durable = {"sessions": {}, "priority_requests": {}}
+    st_cycle = ws._run_watcher_cycle(
+        "http://127.0.0.1:4096",
+        "/tmp/ws",
+        durable,
+        [],
+        slot_status_fn=lambda: {"status": "measured", "running": 0, "queued": 0},
+        max_items_per_cycle=5,
+        cycle_time_budget_s=60.0,
+    )
+    assert st_cycle == "idle"
+    prog = ws.get_watcher_progress()
+    assert prog["awaiting_trace_change_count"] == 1
+    assert prog["no_learning_count"] == 1
+    assert prog["processed_sessions"] == 1
+    assert durable["sessions"]["ses_inc"]["status"] == "awaiting_trace_change"
