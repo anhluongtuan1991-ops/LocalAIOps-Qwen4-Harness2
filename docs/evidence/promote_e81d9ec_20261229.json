@@ -1,0 +1,55 @@
+{
+  "schema_version": "promote_evidence_v2",
+  "generated_at": "2026-12-29T15:00:00Z",
+  "baseline_sha": "3d2129b62b66f8fd4311374cdcd7b03989fe1b62",
+  "deployed_sha": "e81d9ecf5e13957c7e33a2995450486af5cd02a2",
+  "backup_dir": "/data/aiops-qwen4/backups/pre_promote_bcb008c_20261229T144227Z",
+  "p01_inventory_before_promote": {
+    "total_sessions": 163,
+    "busy_skipped_sessions": 2,
+    "eligible_sessions": 47,
+    "watcher_state_counts": {"completed": 85, "deferred_error": 6, "requeued": 1, "awaiting_trace_change": 6, "pending_none": 46},
+    "skip_reasons": {
+      "awaiting_trace_change": "6 incomplete_finish sessions (previously miscounted into no_learning_count)",
+      "deferred_error": "6 historical deferred sessions (incl. 574K ses_d49ce2cf9ffeGfThUCWZ6kACqE)",
+      "busy": "2 active OpenCode sessions"
+    }
+  },
+  "p04_1_regression": {
+    "command": "python -m pytest -q tests/test_watcher_priority_and_telemetry.py <17_modules>",
+    "result": "143 passed in 90.20s (0 failed, 0 skipped)",
+    "note_145_vs_140": "140 tests across the 17 regression modules + 3 new priority/telemetry tests = 143 passed; prior 145 count included legacy module overlap before 17-module pin",
+    "disk_sync_followup_test": "18 passed in 38.04s on e81d9ecf5e13957c7e33a2995450486af5cd02a2",
+    "harness2_knowledge_diff": "empty (39/39 MATCH)"
+  },
+  "p02_p03_live_verification": {
+    "unauth_priority_reject": "HTTP 403 admin_auth_required",
+    "unknown_scope_48k_reject": "HTTP 400 UNKNOWN_OR_UNVERIFIED_SCOPE (ses_d4d31c2abffee4hDnCLCKIa6ox)",
+    "terminal_session_a_reject": "HTTP 409 ALREADY_TERMINAL (ses_d3df97910ffeEcm2wR2D0KxpQ0)",
+    "574k_priority_grant": "HTTP 200 active (ses_d49ce2cf9ffeGfThUCWZ6kACqE, provenance_scope=operational, max_dispatches=5, ttl=7200s)",
+    "live_priority_dispatch": {
+      "current_session_id": "ses_d49ce2cf9ffeGfThUCWZ6kACqE",
+      "last_dispatch_kind": "priority",
+      "priority_queue_count": 1,
+      "priority_active_requests": 1,
+      "remaining_dispatches": 4,
+      "dispatched_count": 1,
+      "consecutive_priority_dispatches": 1
+    },
+    "telemetry_separation": {
+      "awaiting_trace_change_count": 6,
+      "unchanged_completed_count": 85,
+      "no_learning_count": 0
+    }
+  },
+  "l02_and_v5_and_l04_status": {
+    "l02_compaction": "PASS (ses_d3e198682ffekn1Dhtb1CnycWQ, auto=true/prune=false, cold=156.22s, warm=2.88s, 3/3 anchors recalled)",
+    "v5_session_a_old": "ses_d41a5f9cbffeujUcSuEL88Q0yN -> auto_76a331de37 VALIDATION_FAILED",
+    "v5_session_a_new": "ses_d3df97910ffeEcm2wR2D0KxpQ0 -> completed in Watcher, auto_bd5b1eaf9f VALIDATION_FAILED",
+    "v5_session_b_eval": "ses_d3decf738ffei4hn3jfWTfaJ2f (scope sqlserver-v5-requal-20261228, admitted auto_76b1387d59) -> 3 parallel db_read queries succeeded cleanly",
+    "l04_48k": "ses_d4d31c2abffee4hDnCLCKIa6ox active_inference_seconds=672.6, yield_count=2, stage=verification",
+    "l04_574k": "ses_d49ce2cf9ffeGfThUCWZ6kACqE actively running reflection via priority dispatch",
+    "l04_remaining_5": "pending sequential targeted recovery after 48K & 574K finish"
+  },
+  "gate_status": "PARTIAL_LIVE_VERIFIED / PRIORITY_LIVE_VERIFIED_DEFERRED_DRAINING"
+}
