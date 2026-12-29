@@ -2756,6 +2756,21 @@ def _save_durable_watcher_state(state: dict[str, Any]) -> None:
         if migrated_any or (legacy_scopes and not sp.is_file()):
             _save_session_scopes(auth_scopes)
         clean_state = {k: v for k, v in state.items() if k != "session_scopes"}
+        if p.is_file():
+            try:
+                disk_wd = json.loads(p.read_text(encoding="utf-8"))
+                disk_sess = disk_wd.get("sessions") if isinstance(disk_wd, dict) else None
+                mem_sess = clean_state.get("sessions") if isinstance(clean_state.get("sessions"), dict) else None
+                if isinstance(disk_sess, dict) and isinstance(mem_sess, dict):
+                    for k_sid, d_rec in disk_sess.items():
+                        if not isinstance(d_rec, dict) or not d_rec.get("requeued_at"):
+                            continue
+                        m_rec = mem_sess.get(k_sid)
+                        if isinstance(m_rec, dict) and m_rec.get("status") in ("deferred_error", "transient_backoff"):
+                            if d_rec.get("status") in ("requeued", "reflection_done") and str(d_rec.get("requeued_at") or "") > str(m_rec.get("requeued_at") or ""):
+                                mem_sess[k_sid] = dict(d_rec)
+            except Exception:
+                pass
         tmp = p.with_name(f".watcher_state.json.tmp.{os.getpid()}.{threading.get_ident()}")
         tmp.write_text(json.dumps(clean_state, indent=2, ensure_ascii=False), encoding="utf-8")
         tmp.replace(p)
