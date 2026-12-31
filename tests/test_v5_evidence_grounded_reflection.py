@@ -367,6 +367,225 @@ class EvidenceGroundedReflectionTests(unittest.TestCase):
             self.assertIn("candidate", chunk_payloads[0])
             self.assertEqual(chunk_payloads[0]["candidate"]["claims"], cand_chunk["claims"])
 
+    def test_v54_publish_hypothesis_immutability_and_pre590b77e_stage_resume_and_gates(self) -> None:
+        """QA 8245208220: (a) hypothesis immutability across verify->publish->admit, (b) pre-590b77e stage ckpt upgrade, (c) fail-closed gates & legacy ADMITTED preserved."""
+        import hashlib
+        import json
+        import tempfile
+        from pathlib import Path
+        import runtime.auto_learning as al
+
+        msgs = [
+            {"info": {"id": "m1", "role": "user"}, "parts": [{"id": "p1", "type": "text", "text": "Check SQL Server log usage"}]},
+            {
+                "info": {"id": "m2", "role": "assistant", "finish": "stop"},
+                "parts": [
+                    {
+                        "id": "p2",
+                        "type": "tool",
+                        "tool": "db_read",
+                        "state": {
+                            "status": "completed",
+                            "input": {"sql": "SELECT total_log_size_in_bytes FROM sys.dm_db_log_space_usage"},
+                            "output": '[{"total_log_size_in_bytes": 209707008}]',
+                        },
+                    },
+                    {"id": "p3", "type": "text", "text": "total_log_size_in_bytes is 209707008."},
+                ],
+            },
+        ]
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            lib_root = root / "lib" / "aiops"
+            (lib_root / "harnesses").mkdir(parents=True, exist_ok=True)
+            (lib_root / "INDEX.md").write_text("# Index\n", encoding="utf-8")
+            (root / "workspace" / "portal_live").mkdir(parents=True, exist_ok=True)
+            (root / "workspace" / "portal_live" / "AGENTS.md").write_text("# Portal\n", encoding="utf-8")
+
+            # (a) Reflection has hypotheses_or_recommendations=["check other host"]; Verifier omits it (returns []).
+            # Must NOT mutate canonical candidate or break canonical_candidate_sha at publish/admit!
+            def caller_hyp(messages, stage="x", max_tokens=2048):
+                sys_txt = messages[0]["content"]
+                if "Knowledge Verification Auditor" in sys_txt:
+                    if "inspecting a chunk" in sys_txt:
+                        return {"content": json.dumps({"chunk_observations": ["obs"]}), "finish_reason": "stop", "request_id": "rvc"}
+                    return {
+                        "content": json.dumps({
+                            "knowledge_verified": True,
+                            "verification_reason": "Observed 209707008 in db_read",
+                            "verified_claims": ["total_log_size_in_bytes is 209707008"],
+                            "unresolved_factual_claims": [],
+                            "claim_verdicts": [
+                                {
+                                    "claim_id": "C1",
+                                    "statement": "total_log_size_in_bytes is 209707008",
+                                    "status": "supported",
+                                    "reason": "Matched db_read",
+                                    "evidence_refs": [{"msg_id": "m2", "part_id": "p2", "quote": "209707008"}],
+                                }
+                            ],
+                        }),
+                        "finish_reason": "stop",
+                        "request_id": "rv_hyp",
+                    }
+                return {
+                    "content": json.dumps({
+                        "should_learn": True,
+                        "category": "operational_experience",
+                        "title": "SQL Log Space DMV",
+                        "cue": "Check sys.dm_db_log_space_usage",
+                        "applicability_conditions": ["SQL Server"],
+                        "generalized_lesson": "Use sys.dm_db_log_space_usage to inspect log size.",
+                        "hypotheses_or_recommendations": ["check other host"],
+                        "claims": [
+                            {
+                                "claim_id": "C1",
+                                "statement": "total_log_size_in_bytes is 209707008",
+                                "claim_type": "observed_fact",
+                                "evidence_refs": [{"msg_id": "m2", "part_id": "p2", "quote": "209707008"}],
+                            }
+                        ],
+                        "evidence_citations": [{"msg_id": "m2", "tool": "db_read", "claim": "209707008", "verified_by_output": True}],
+                        "semantic_relation": "unique",
+                        "target_id": None,
+                    }),
+                    "finish_reason": "stop",
+                    "request_id": "rr_hyp",
+                }
+
+            store = al.AutoLearningStore(root / "al_a", library_root=lib_root, model_caller=caller_hyp, auto_admit=True)
+            store.auto_admit_policy["evaluation"] = True
+            res_a = store.record_from_session("ses_hyp", msgs, provenance_scope="evaluation", evaluation_scope="eval-hyp")
+            self.assertTrue(res_a["ok"], res_a)
+            self.assertEqual(res_a["outcome"], "admitted", res_a)
+            cand_a = res_a["candidate"]
+            self.assertEqual(cand_a["hypotheses_or_recommendations"], ["check other host"])
+            self.assertEqual(cand_a["verifier_hypotheses_or_recommendations"], [])
+            self.assertEqual(cand_a["admission_status"], "ADMITTED")
+            self.assertTrue(store._verify_v54_contract_for_admission(cand_a)[0])
+
+            # Manual review path on same hypothesis-immutable shape (auto_admit=False -> CANDIDATE_PENDING_REVIEW -> review_candidate(admit))
+            store_man = al.AutoLearningStore(root / "al_man", library_root=lib_root / "man", model_caller=caller_hyp, auto_admit=False)
+            res_man = store_man.record_from_session("ses_hyp_man", msgs, provenance_scope="operational")
+            self.assertEqual(res_man["outcome"], "candidate_recorded", res_man)
+            cid_man = res_man["candidate"]["candidate_id"]
+            rev_man = store_man.review_candidate(cid_man, action="admit", expected_sha256=res_man["candidate"]["sha256"])
+            self.assertTrue(rev_man["ok"], rev_man)
+            self.assertEqual(rev_man["candidate"]["admission_status"], "ADMITTED")
+
+            # (b) Genuine pre-590b77e stored stage checkpoint (matching stage_ctx_sha, unversioned reflection without claims & initial_verify without claim_verdicts)
+            store_b = al.AutoLearningStore(root / "al_b", library_root=lib_root / "b", model_caller=caller_hyp, auto_admit=True)
+            store_b.auto_admit_policy["evaluation"] = True
+            raw_sha = hashlib.sha256(json.dumps(msgs, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+            caller_id = getattr(caller_hyp, "__qualname__", None) or getattr(caller_hyp, "__name__", None) or type(caller_hyp).__name__
+            model_rev = getattr(caller_hyp, "model_id", None) or "qwen4-35b-a3b-compact"
+            stage_ctx_sha = hashlib.sha256(
+                json.dumps(
+                    {
+                        "raw_trace_sha": raw_sha,
+                        "provenance_scope": "evaluation",
+                        "evaluation_scope": "eval-pre590",
+                        "max_chunk_chars": store_b.max_chunk_chars,
+                        "model_caller": caller_id,
+                        "model_id": str(model_rev),
+                        "prompt_schema_version": "v5.4",
+                    },
+                    sort_keys=True,
+                    ensure_ascii=False,
+                ).encode("utf-8")
+            ).hexdigest()
+            ckpt_dir = store_b.checkpoint_dir
+            ckpt_dir.mkdir(parents=True, exist_ok=True)
+            stage_ckpt_path = ckpt_dir / f"ses_pre590_{raw_sha[:12]}.stages.json"
+            stage_ckpt_path.write_text(
+                json.dumps({
+                    "stage_ctx_sha": stage_ctx_sha,
+                    "raw_trace_sha": raw_sha,
+                    "catalog_snapshot": [],
+                    "catalog_snapshot_sha": hashlib.sha256(b"[]").hexdigest(),
+                    "reflection": {
+                        "eligible": True,
+                        "session_id": "ses_pre590",
+                        "category": "operational_experience",
+                        "session_title": "Legacy Pre590",
+                        "cue": "Legacy cue",
+                        "applicability_conditions": ["SQL Server"],
+                        "generalized_lesson": "Legacy cached lesson without claims",
+                        "evidence_citations": [{"msg_id": "m2", "tool": "db_read", "claim": "209707008", "verified_by_output": True}],
+                        "semantic_relation": {"relation": "unique", "target_id": None},
+                        "valid_msg_ids": ["m1", "m2"],
+                        "provenance": {"raw_trace_sha256": raw_sha, "message_count": 2, "model_invocation": {"request_id": "old_r"}},
+                    },
+                    "initial_verify": {
+                        "ver_res": {
+                            "knowledge_verified": True,
+                            "verification_reason": "Old verify without claim_verdicts",
+                            "unsupported_claims": [],
+                            "verified_claims": ["209707008"],
+                            "hypotheses_or_recommendations": [],
+                            "verification_invocation": {"request_id": "old_v"},
+                        }
+                    },
+                }),
+                encoding="utf-8",
+            )
+            res_b = store_b.record_from_session("ses_pre590", msgs, provenance_scope="evaluation", evaluation_scope="eval-pre590")
+            self.assertTrue(res_b["ok"], res_b)
+            self.assertEqual(res_b["outcome"], "admitted", res_b)
+            cand_b = res_b["candidate"]
+            self.assertEqual(cand_b["contract_version"], "v5.4")
+            self.assertTrue(cand_b["claims"])
+            self.assertTrue(cand_b["claim_verdicts"])
+            self.assertEqual(cand_b["provenance"]["model_invocation"]["request_id"], "rr_hyp")
+
+            # (c) Missing/altered identity blocked (unversioned candidate, "not-a-digest", altered trace sha), historical ADMITTED preserved
+            unver_cand = {
+                "candidate_id": "auto_unver",
+                "eligible": True,
+                "schema_valid": True,
+                "knowledge_verified": True,
+                "evidence_coverage": {"full_coverage": True},
+                "provenance_scope": "operational",
+                "provenance": {"raw_trace_sha256": raw_sha},
+                "verified_source_revision": raw_sha,
+            }
+            self.assertFalse(store_b._is_auto_admit_eligible(unver_cand, "operational", {"knowledge_verified": True}, "unique"))
+            self.assertFalse(store_b._verify_v54_contract_for_admission(unver_cand)[0])
+
+            bad_digest_cand = {
+                **cand_a,
+                "verification_identity": {**cand_a["verification_identity"], "verify_input_sha": "not-a-digest"},
+            }
+            self.assertFalse(store._verify_v54_contract_for_admission(bad_digest_cand)[0])
+            self.assertFalse(store._is_auto_admit_eligible(bad_digest_cand, "evaluation", {"knowledge_verified": True}, "unique"))
+
+            # Historical ADMITTED record without contract_version stays ADMITTED
+            hist_dir = store_man.cand_dir / "auto_hist_01"
+            hist_dir.mkdir(parents=True, exist_ok=True)
+            hist_md = hist_dir / "EXPERIENCE.md"
+            hist_md.write_text("# Historical Experience\n", encoding="utf-8")
+            hist_sha = hashlib.sha256(hist_md.read_bytes()).hexdigest()
+            db_hist = store_man._load()
+            db_hist["candidates"]["auto_hist_01"] = {
+                "candidate_id": "auto_hist_01",
+                "session_id": "ses_hist",
+                "category": "operational_experience",
+                "cue": "historical cue",
+                "generalized_lesson": "historical lesson",
+                "admission_status": "ADMITTED",
+                "lifecycle_state": "ADMITTED",
+                "provenance_scope": "operational",
+                "artifact_path": str(hist_md),
+                "sha256": hist_sha,
+                "verified_artifact_sha256": hist_sha,
+            }
+            store_man._save(db_hist)
+            loaded_hist = store_man.get_candidate("auto_hist_01")
+            self.assertEqual(loaded_hist["admission_status"], "ADMITTED")
+            self.assertEqual(loaded_hist["lifecycle_state"], "ADMITTED")
+
+
 
 if __name__ == "__main__":
     unittest.main()

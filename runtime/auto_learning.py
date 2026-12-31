@@ -2850,7 +2850,8 @@ def model_verify_knowledge(
         "verification_identity": {
             "verify_input_sha": verify_input_sha,
             "canonical_candidate_sha": canonical_cand_sha,
-            "prompt_schema_version": "v5.4",
+            "raw_trace_sha256": raw_trace_sha,
+            "prompt_schema_version": CURRENT_CONTRACT_VERSION,
         },
         "hypotheses_or_recommendations": hyps,
         "verification_invocation": ver_invocations[-1] if ver_invocations else None,
@@ -4136,6 +4137,45 @@ class AutoLearningStore:
                 tmp_sc.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
                 tmp_sc.replace(stage_ckpt_path)
 
+            def _is_sha256_hex(val: Any) -> bool:
+                s = str(val or "").strip()
+                return len(s) == 64 and all(c in "0123456789abcdef" for c in s)
+
+            def _is_compatible_v54_reflection(obj: Any) -> bool:
+                if not isinstance(obj, dict) or obj.get("contract_version") != CURRENT_CONTRACT_VERSION:
+                    return False
+                if not obj.get("eligible"):
+                    return True
+                cls = obj.get("claims")
+                if not isinstance(cls, list) or not cls:
+                    return False
+                mids = set(obj.get("valid_msg_ids") or [])
+                ok_s, _ = validate_candidate_schema(obj, mids if mids else None)
+                return ok_s
+
+            def _is_compatible_v54_verification(ver_obj: Any, cand_obj: dict[str, Any]) -> bool:
+                if not isinstance(ver_obj, dict):
+                    return False
+                vid = ver_obj.get("verification_identity")
+                if not isinstance(vid, dict) or vid.get("prompt_schema_version") != CURRENT_CONTRACT_VERSION:
+                    return False
+                if not _is_sha256_hex(vid.get("verify_input_sha")) or not _is_sha256_hex(vid.get("canonical_candidate_sha")):
+                    return False
+                if not _is_sha256_hex(vid.get("raw_trace_sha256")) or str(vid.get("raw_trace_sha256") or "") != raw_sha:
+                    return False
+                exp_canon = _sha256_bytes(json.dumps(_canonical_candidate_for_verification(cand_obj), sort_keys=True, ensure_ascii=False).encode("utf-8"))
+                if str(vid.get("canonical_candidate_sha") or "") != exp_canon:
+                    return False
+                if ver_obj.get("knowledge_verified"):
+                    c_ids = [str(c.get("claim_id") or "").strip() for c in (cand_obj.get("claims") or []) if isinstance(c, dict) and str(c.get("claim_id") or "").strip()]
+                    cvs = ver_obj.get("claim_verdicts")
+                    if not c_ids or not isinstance(cvs, list) or len(cvs) != len(c_ids):
+                        return False
+                    v_map = {str(v.get("claim_id") or "").strip(): v for v in cvs if isinstance(v, dict) and str(v.get("claim_id") or "").strip()}
+                    if set(v_map.keys()) != set(c_ids) or any(str(v.get("status") or "").lower() != "supported" for v in v_map.values()):
+                        return False
+                return True
+
             stage_state = _load_stage_ckpt()
             if not isinstance(stage_state.get("catalog_snapshot"), list):
                 stage_state["catalog_snapshot"] = copy.deepcopy(existing_catalog)
@@ -4144,9 +4184,13 @@ class AutoLearningStore:
             job_catalog = stage_state["catalog_snapshot"]
             if stage_callback is not None:
                 stage_callback("reflection")
-            if isinstance(stage_state.get("reflection"), dict):
+            if _is_compatible_v54_reflection(stage_state.get("reflection")):
                 reflection = copy.deepcopy(stage_state["reflection"])
             else:
+                if "reflection" in stage_state:
+                    for _stale_k in ("reflection", "initial_verify", "repair_reflect", "repair_verify"):
+                        stage_state.pop(_stale_k, None)
+                    _save_stage_ckpt(stage_state)
                 try:
                     reflection = model_reflect_session(
                         session_id,
@@ -4221,10 +4265,14 @@ class AutoLearningStore:
             try:
                 if stage_callback is not None:
                     stage_callback("verification")
-                if isinstance(stage_state.get("initial_verify"), dict):
+                if isinstance(stage_state.get("initial_verify"), dict) and _is_compatible_v54_verification(stage_state["initial_verify"].get("ver_res"), reflection):
                     iv = stage_state["initial_verify"]
                     ver_res = copy.deepcopy(iv["ver_res"])
                 else:
+                    if "initial_verify" in stage_state:
+                        stage_state.pop("initial_verify", None)
+                        stage_state.pop("repair_verify", None)
+                        _save_stage_ckpt(stage_state)
                     ver_res = (
                         model_verify_knowledge(
                             reflection,
@@ -4290,9 +4338,13 @@ class AutoLearningStore:
                     if stage_callback is not None:
                         stage_callback("repair")
                     repair_ckpt_path = ckpt_path.with_name(f"{ckpt_path.stem}.repair{ckpt_path.suffix}") if ckpt_path is not None else None
-                    if isinstance(stage_state.get("repair_reflect"), dict):
+                    if _is_compatible_v54_reflection(stage_state.get("repair_reflect")):
                         revised = copy.deepcopy(stage_state["repair_reflect"])
                     else:
+                        if "repair_reflect" in stage_state:
+                            stage_state.pop("repair_reflect", None)
+                            stage_state.pop("repair_verify", None)
+                            _save_stage_ckpt(stage_state)
                         revised = model_reflect_session(
                             session_id,
                             messages,
@@ -4313,9 +4365,12 @@ class AutoLearningStore:
                         if rev_schema_ok:
                             reflection = revised
                             schema_ok, schema_reason = rev_schema_ok, rev_schema_reason
-                            if isinstance(stage_state.get("repair_verify"), dict):
+                            if _is_compatible_v54_verification(stage_state.get("repair_verify"), reflection):
                                 ver_res = copy.deepcopy(stage_state["repair_verify"])
                             else:
+                                if "repair_verify" in stage_state:
+                                    stage_state.pop("repair_verify", None)
+                                    _save_stage_ckpt(stage_state)
                                 ver_res = model_verify_knowledge(
                                     reflection,
                                     messages,
@@ -4418,7 +4473,8 @@ class AutoLearningStore:
                         "verified_claims": ver_res.get("verified_claims", []),
                         "claim_verdicts": ver_res.get("claim_verdicts", []),
                         "verification_identity": ver_res.get("verification_identity", {}),
-                        "hypotheses_or_recommendations": ver_res.get("hypotheses_or_recommendations", []),
+                        "hypotheses_or_recommendations": list(reflection.get("hypotheses_or_recommendations") or []),
+                        "verifier_hypotheses_or_recommendations": list(ver_res.get("hypotheses_or_recommendations") or []),
                         "verification_invocation": ver_res["verification_invocation"],
                         "self_correction_attempted": self_correction_attempted,
                         "initial_verification": initial_verification,
@@ -4619,9 +4675,13 @@ class AutoLearningStore:
         return "\n".join(out_lines).strip() + "\n"
 
     def _verify_v54_contract_for_admission(self, cand: dict[str, Any]) -> tuple[bool, str]:
-        """Fail-closed check that any v5.4 candidate carries valid non-empty claims, 1-to-1 supported verdicts, and matching verification_identity."""
+        """Fail-closed check that any candidate being admitted carries valid v5.4 contract, claims, 1-to-1 supported verdicts, and verified SHA bindings."""
+        def _is_sha256_hex(val: Any) -> bool:
+            s = str(val or "").strip()
+            return len(s) == 64 and all(c in "0123456789abcdef" for c in s)
+
         if cand.get("contract_version") != CURRENT_CONTRACT_VERSION:
-            return True, "legacy_contract"
+            return False, f"v5.4 admission blocked: missing or untrusted contract_version ({cand.get('contract_version')!r})"
         claims = cand.get("claims")
         if not isinstance(claims, list) or not claims:
             return False, "v5.4 admission blocked: missing non-empty claims"
@@ -4637,8 +4697,23 @@ class AutoLearningStore:
         if any(str(v.get("status") or "").lower() != "supported" for v in verdict_map.values()):
             return False, "v5.4 admission blocked: not all claim_verdicts are supported"
         vid = cand.get("verification_identity")
-        if not isinstance(vid, dict) or vid.get("prompt_schema_version") != CURRENT_CONTRACT_VERSION or not str(vid.get("verify_input_sha") or "").strip():
-            return False, "v5.4 admission blocked: missing or mismatched verification_identity"
+        if (
+            not isinstance(vid, dict)
+            or vid.get("prompt_schema_version") != CURRENT_CONTRACT_VERSION
+            or not _is_sha256_hex(vid.get("verify_input_sha"))
+            or not _is_sha256_hex(vid.get("canonical_candidate_sha"))
+            or not _is_sha256_hex(vid.get("raw_trace_sha256"))
+        ):
+            return False, "v5.4 admission blocked: missing or invalid verification_identity digests"
+        prov = cand.get("provenance") or {}
+        prov_trace_sha = str(prov.get("raw_trace_sha256") or "").strip()
+        if not _is_sha256_hex(prov_trace_sha) or str(vid.get("raw_trace_sha256") or "").strip() != prov_trace_sha:
+            return False, "v5.4 admission blocked: verification_identity.raw_trace_sha256 mismatch"
+        if str(cand.get("verified_source_revision") or "").strip() != prov_trace_sha:
+            return False, "v5.4 admission blocked: verified_source_revision mismatch"
+        if cand.get("sha256") or cand.get("verified_artifact_sha256") or cand.get("artifact_path"):
+            if not _is_sha256_hex(cand.get("sha256")) or str(cand.get("verified_artifact_sha256") or "").lower() != str(cand.get("sha256") or "").lower():
+                return False, "v5.4 admission blocked: verified_artifact_sha256 mismatch"
         expected_canon_sha = _sha256_bytes(json.dumps(_canonical_candidate_for_verification(cand), sort_keys=True, ensure_ascii=False).encode("utf-8"))
         if str(vid.get("canonical_candidate_sha") or "") != expected_canon_sha:
             return False, "v5.4 admission blocked: canonical_candidate_sha mismatch"

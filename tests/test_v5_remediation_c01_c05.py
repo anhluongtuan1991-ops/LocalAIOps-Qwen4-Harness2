@@ -474,7 +474,7 @@ class TestV5RemediationC01C05(unittest.TestCase):
             self.assertLess(resumed_chunk_calls, len(b_chunk_calls))
 
     def test_r2_resume_pending_stage_enforces_policy_and_factual_integrity(self) -> None:
-        from runtime.auto_learning import AutoLearningStore, _sha256_bytes
+        from runtime.auto_learning import AutoLearningStore, _canonical_candidate_for_verification, _sha256_bytes
 
         rnd = uuid.uuid4().hex[:8]
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
@@ -493,14 +493,17 @@ class TestV5RemediationC01C05(unittest.TestCase):
                 exp_file.write_text(f"# Lesson {rnd}\n", encoding="utf-8")
                 art_sha = _sha256_bytes(exp_file.read_bytes())
                 state = st._load()
-                state["candidates"][cid] = {
+                cand_obj = {
                     "candidate_id": cid,
                     "session_id": sid,
+                    "contract_version": "v5.4",
                     "category": "sql",
                     "version": 1,
                     "cue": f"cue {rnd}",
                     "generalized_lesson": f"lesson {rnd}",
                     "applicability_conditions": ["SQL"],
+                    "claims": [{"claim_id": "C1", "statement": f"lesson {rnd}", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "m1", "part_id": "p1", "quote": "q"}]}],
+                    "claim_verdicts": [{"claim_id": "C1", "statement": f"lesson {rnd}", "status": "supported", "reason": "ok", "evidence_refs": [{"msg_id": "m1", "part_id": "p1", "quote": "q"}]}],
                     "evidence_citations": [{"msg_id": "m1", "quote": "q"}],
                     "evidence_coverage": {"full_coverage": True},
                     "schema_valid": True,
@@ -517,6 +520,13 @@ class TestV5RemediationC01C05(unittest.TestCase):
                     "verified_source_revision": trace_sha,
                     "provenance": {"lossless_trace_path": str(trace_file), "raw_trace_sha256": trace_sha},
                 }
+                cand_obj["verification_identity"] = {
+                    "verify_input_sha": _sha256_bytes(b"verify_input"),
+                    "canonical_candidate_sha": _sha256_bytes(json.dumps(_canonical_candidate_for_verification(cand_obj), sort_keys=True, ensure_ascii=False).encode("utf-8")),
+                    "raw_trace_sha256": trace_sha,
+                    "prompt_schema_version": "v5.4",
+                }
+                state["candidates"][cid] = cand_obj
                 state["reflected_sessions"][sid] = {
                     "eligible": True,
                     "candidate_id": cid,
