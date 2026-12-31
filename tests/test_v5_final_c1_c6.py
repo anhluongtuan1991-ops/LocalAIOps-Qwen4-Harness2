@@ -210,7 +210,7 @@ class TestV5FinalC1C6(unittest.TestCase):
             if "chunk_observations" in sys_t:
                 return {"content": json.dumps({"chunk_observations": ["obs ok"]}), "finish_reason": "stop"}
             if "Knowledge Verification Auditor" in sys_t:
-                return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "ok", "verified_claims": ["c1"], "hypotheses_or_recommendations": [], "unresolved_factual_claims": []}), "finish_reason": "stop"}
+                return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "ok", "verified_claims": ["c1"], "claim_verdicts": [{"claim_id": "C1", "statement": "c", "status": "supported", "reason": "ok", "evidence_refs": [{"msg_id": f"m2_{rnd}", "part_id": "0", "quote": f"DATA_{rnd}"}]}], "hypotheses_or_recommendations": [], "unresolved_factual_claims": []}), "finish_reason": "stop"}
             return {
                 "content": json.dumps({
                     "should_learn": True,
@@ -219,6 +219,7 @@ class TestV5FinalC1C6(unittest.TestCase):
                     "cue": f"Cue {rnd}",
                     "applicability_conditions": ["SQL"],
                     "generalized_lesson": f"Lesson {rnd}",
+                    "claims": [{"claim_id": "C1", "statement": "c", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": f"m2_{rnd}", "part_id": "0", "quote": f"DATA_{rnd}"}]}],
                     "research_claims": [],
                     "sources": [],
                     "ephemeral_observations": [],
@@ -407,7 +408,7 @@ class TestV5FinalC1C6(unittest.TestCase):
             if "Knowledge Verification Auditor" in sys_t:
                 stage_calls.append("verify_final")
                 clock[0] += 1.0
-                return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "ok", "verified_claims": ["c"], "hypotheses_or_recommendations": [], "unresolved_factual_claims": []}), "finish_reason": "stop", "request_id": f"req_v_{rnd}"}
+                return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "ok", "verified_claims": ["c"], "claim_verdicts": [{"claim_id": "C1", "statement": "c", "status": "supported", "reason": "ok", "evidence_refs": [{"msg_id": f"m2_{rnd}", "part_id": "0", "quote": f"PG14_OK_{rnd}"}]}], "hypotheses_or_recommendations": [], "unresolved_factual_claims": []}), "finish_reason": "stop", "request_id": f"req_v_{rnd}"}
             stage_calls.append("reflection_final")
             clock[0] += 301.0
             return {
@@ -418,6 +419,7 @@ class TestV5FinalC1C6(unittest.TestCase):
                     "cue": f"PostgreSQL 14 operational check cue and symptom matching for {rnd}",
                     "applicability_conditions": ["PostgreSQL"],
                     "generalized_lesson": f"Always verify PostgreSQL 14 stats_reset before interpreting last_vacuum NULL for {rnd}.",
+                    "claims": [{"claim_id": "C1", "statement": "c", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": f"m2_{rnd}", "part_id": "0", "quote": f"PG14_OK_{rnd}"}]}],
                     "research_claims": [],
                     "sources": [],
                     "ephemeral_observations": [],
@@ -619,6 +621,7 @@ class TestV5FinalC1C6(unittest.TestCase):
                         "knowledge_verified": True,
                         "verification_reason": "Direct tool output observed",
                         "verified_claims": [f"cl_waiting=42_{rnd}"],
+                        "claim_verdicts": [{"claim_id": "C1", "statement": f"cl_waiting=42_{rnd}", "status": "supported", "reason": "ok", "evidence_refs": [{"msg_id": f"a_{rnd}", "part_id": "0", "quote": f"cl_waiting=42_{rnd}"}]}],
                         "hypotheses_or_recommendations": [],
                         "unresolved_factual_claims": [],
                     }),
@@ -633,6 +636,7 @@ class TestV5FinalC1C6(unittest.TestCase):
                     "cue": long_cue,
                     "applicability_conditions": conds,
                     "generalized_lesson": f"Always inspect SHOW POOLS cl_waiting before restarting PgBouncer {rnd}.",
+                    "claims": [{"claim_id": "C1", "statement": f"cl_waiting=42_{rnd}", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": f"a_{rnd}", "part_id": "0", "quote": f"cl_waiting=42_{rnd}"}]}],
                     "evidence_citations": [{"msg_id": f"a_{rnd}", "claim": f"cl_waiting=42_{rnd}", "verified_by_output": True}],
                     "semantic_relation": "unique",
                     "target_id": None,

@@ -51,6 +51,7 @@ def test_fp_a1_source_manifest_and_5stage_coverage() -> None:
                 "applicability_conditions": ["a"],
                 "generalized_lesson": "L",
                 "ephemeral_observations": [],
+                "claims": [{"claim_id": "C1", "statement": "ok", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "m2", "part_id": "p2", "quote": "ok"}]}],
                 "evidence_citations": [{"msg_id": "m2", "tool": "bash", "claim": "ok", "verified_by_output": True}],
                 "semantic_relation": "unique",
                 "target_id": None,

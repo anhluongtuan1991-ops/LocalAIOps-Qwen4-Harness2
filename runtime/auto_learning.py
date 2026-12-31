@@ -1260,6 +1260,9 @@ def _check_request_budget(sys_str: str, user_str: str) -> tuple[bool, int]:
     return bool(b.get("fits")), int(b.get("tokens") or 0)
 
 
+CURRENT_CONTRACT_VERSION = "v5.4"
+
+
 def _validate_reflection_final_schema(obj: dict[str, Any]) -> None:
     """Q3: Full strict schema validation for reflection_final / reflection_self_correction before durable finish."""
     should_learn = _require_bool(obj, "should_learn")
@@ -1274,32 +1277,31 @@ def _validate_reflection_final_schema(obj: dict[str, Any]) -> None:
     _require_str(obj, "generalized_lesson")
     if "ephemeral_observations" in obj:
         _require_str_list(obj, "ephemeral_observations")
-    if "claims" in obj:
-        claims_raw = obj.get("claims")
-        if not isinstance(claims_raw, list) or not claims_raw:
-            raise ValueError("Strict schema error: 'claims' must be a non-empty list when present")
-        seen_cids: set[str] = set()
-        for cl in claims_raw:
-            if not isinstance(cl, dict):
-                raise ValueError("Strict schema error: each claim must be an object")
-            cid = _require_str(cl, "claim_id")
-            if cid in seen_cids:
-                raise ValueError(f"Strict schema error: duplicate claim_id '{cid}'")
-            seen_cids.add(cid)
-            _require_str(cl, "statement")
-            ctype = _require_str(cl, "claim_type")
-            if ctype not in ("observed_fact", "conditional_inference"):
-                raise ValueError(f"Strict schema error: invalid claim_type '{ctype}'")
-            refs = cl.get("evidence_refs")
-            if not isinstance(refs, list) or not refs:
-                raise ValueError(f"Strict schema error: claim '{cid}' missing non-empty evidence_refs")
-            for rf in refs:
-                if not isinstance(rf, dict):
-                    raise ValueError(f"Strict schema error: claim '{cid}' evidence_ref must be an object")
-                _require_str(rf, "msg_id")
-                if not (str(rf.get("part_id") or "").strip() or rf.get("offset") is not None):
-                    raise ValueError(f"Strict schema error: claim '{cid}' evidence_ref must include part_id or offset")
-                _require_str(rf, "quote")
+    claims_raw = obj.get("claims")
+    if not isinstance(claims_raw, list) or not claims_raw:
+        raise ValueError("Strict schema error: 'claims' must be a non-empty list when should_learn=true")
+    seen_cids: set[str] = set()
+    for cl in claims_raw:
+        if not isinstance(cl, dict):
+            raise ValueError("Strict schema error: each claim must be an object")
+        cid = _require_str(cl, "claim_id")
+        if cid in seen_cids:
+            raise ValueError(f"Strict schema error: duplicate claim_id '{cid}'")
+        seen_cids.add(cid)
+        _require_str(cl, "statement")
+        ctype = _require_str(cl, "claim_type")
+        if ctype not in ("observed_fact", "conditional_inference"):
+            raise ValueError(f"Strict schema error: invalid claim_type '{ctype}'")
+        refs = cl.get("evidence_refs")
+        if not isinstance(refs, list) or not refs:
+            raise ValueError(f"Strict schema error: claim '{cid}' missing non-empty evidence_refs")
+        for rf in refs:
+            if not isinstance(rf, dict):
+                raise ValueError(f"Strict schema error: claim '{cid}' evidence_ref must be an object")
+            _require_str(rf, "msg_id")
+            if not (str(rf.get("part_id") or "").strip() or rf.get("offset") is not None):
+                raise ValueError(f"Strict schema error: claim '{cid}' evidence_ref must include part_id or offset")
+            _require_str(rf, "quote")
     cites = obj.get("evidence_citations")
     if not isinstance(cites, list) or not cites:
         raise ValueError("Strict schema error: 'evidence_citations' must be a non-empty list")
@@ -1343,10 +1345,8 @@ def _validate_verify_final_schema(obj: dict[str, Any]) -> None:
 
 
 def _canonical_candidate_for_verification(cand: dict[str, Any]) -> dict[str, Any]:
-    """Single canonical candidate payload shared between verify_input_sha and verifier prompt."""
+    """Single canonical candidate payload shared between verify_input_sha, verifier prompt, and admission identity."""
     return {
-        "candidate_id": cand.get("candidate_id"),
-        "version": cand.get("version"),
         "category": cand.get("category"),
         "title": cand.get("session_title") or cand.get("title") or "",
         "cue": cand.get("cue") or "",
@@ -1666,7 +1666,7 @@ def model_reflect_session(
         "`cue` (string: write as generalized semantic problem-domain triggers, symptoms, tools, and synonyms so future paraphrased or cross-host tasks match — NEVER phrase as 'được yêu cầu...' or tie to one test prompt), "
         "`applicability_conditions` (array of strings), "
         "`generalized_lesson` (string), "
-        "`claims` (optional array of {\"claim_id\": string, \"statement\": string, \"claim_type\": \"observed_fact\"|\"conditional_inference\", \"evidence_refs\": [{\"msg_id\": string, \"part_id\": string, \"quote\": string}]}), "
+        "`claims` (REQUIRED non-empty array when should_learn=true: [{\"claim_id\": string (unique), \"statement\": string, \"claim_type\": \"observed_fact\"|\"conditional_inference\", \"evidence_refs\": [{\"msg_id\": string, \"part_id\": string, \"quote\": string}]}]), "
         "`hypotheses_or_recommendations` (optional array of strings for unverified follow-ups), "
         "`research_claims` (array of strings: when category is 'verified_research', list concise atomic technical claims directly observed in fetched files/URLs — excluding meta-commentary about token counts or assistant response phrasing; otherwise []), "
         "`sources` (array of strings: exact fetched filePaths or URLs from tool inputs when category is 'verified_research'; otherwise []), "
@@ -1692,7 +1692,7 @@ def model_reflect_session(
                 "eff_chunk_chars": eff_chunk_chars,
                 "catalog_view_sha": _sha256_text(json.dumps(catalog_view, sort_keys=True, ensure_ascii=False)),
                 "sys_prompt_sha": _sha256_text(sys_msg),
-                "prompt_schema_version": "v5.3",
+                "prompt_schema_version": CURRENT_CONTRACT_VERSION,
             },
             sort_keys=True,
             ensure_ascii=False,
@@ -2191,6 +2191,7 @@ def model_reflect_session(
 
     return {
         "eligible": True,
+        "contract_version": CURRENT_CONTRACT_VERSION,
         "session_id": session_id,
         "session_title": title,
         "category": category,
@@ -2249,6 +2250,9 @@ def validate_candidate_schema(cand: dict[str, Any], valid_msg_ids: set[str] | No
         if valid_msg_ids is not None and str(c.get("msg_id") or "") not in valid_msg_ids:
             return False, f"Citation msg_id not found in authoritative session trace: {c.get('msg_id')}"
     claims_raw = cand.get("claims")
+    is_v54 = cand.get("contract_version") == CURRENT_CONTRACT_VERSION
+    if is_v54 and (not isinstance(claims_raw, list) or not claims_raw):
+        return False, "v5.4 candidate requires non-empty structured claims list"
     if claims_raw is not None:
         if not isinstance(claims_raw, list):
             return False, "Invalid claims format (must be list)"
@@ -2455,7 +2459,7 @@ def model_verify_knowledge(
                 u_c = json.dumps(
                     {
                         "chunk_index": f"{ver_chunks_done + 1}/{est_total}",
-                        "candidate_lesson": cand.get("generalized_lesson"),
+                        "candidate": canonical_cand,
                         "trace_chunk": chunk,
                     },
                     ensure_ascii=False,
@@ -2822,6 +2826,8 @@ def model_verify_knowledge(
                 unsup.append(stmt_v)
         claim_verdicts.append({**cv, "status": st_v})
 
+    if cand.get("contract_version") == CURRENT_CONTRACT_VERSION and not cand_claims_by_id:
+        unsup.append("v5.4 candidate missing structured claims for verification")
     if cand_claims_by_id:
         if not claim_verdicts:
             unsup.append("Verifier returned empty claim_verdicts for candidate with structured claims")
@@ -4612,6 +4618,32 @@ class AutoLearningStore:
                 out_lines.append(line)
         return "\n".join(out_lines).strip() + "\n"
 
+    def _verify_v54_contract_for_admission(self, cand: dict[str, Any]) -> tuple[bool, str]:
+        """Fail-closed check that any v5.4 candidate carries valid non-empty claims, 1-to-1 supported verdicts, and matching verification_identity."""
+        if cand.get("contract_version") != CURRENT_CONTRACT_VERSION:
+            return True, "legacy_contract"
+        claims = cand.get("claims")
+        if not isinstance(claims, list) or not claims:
+            return False, "v5.4 admission blocked: missing non-empty claims"
+        claim_ids = [str(c.get("claim_id") or "").strip() for c in claims if isinstance(c, dict) and str(c.get("claim_id") or "").strip()]
+        if len(claim_ids) != len(claims) or len(set(claim_ids)) != len(claims):
+            return False, "v5.4 admission blocked: duplicate or missing claim_id"
+        verdicts = cand.get("claim_verdicts")
+        if not isinstance(verdicts, list) or not verdicts:
+            return False, "v5.4 admission blocked: missing claim_verdicts"
+        verdict_map = {str(v.get("claim_id") or "").strip(): v for v in verdicts if isinstance(v, dict) and str(v.get("claim_id") or "").strip()}
+        if set(verdict_map.keys()) != set(claim_ids) or len(verdicts) != len(claim_ids):
+            return False, "v5.4 admission blocked: claim_verdicts do not match claims 1-to-1"
+        if any(str(v.get("status") or "").lower() != "supported" for v in verdict_map.values()):
+            return False, "v5.4 admission blocked: not all claim_verdicts are supported"
+        vid = cand.get("verification_identity")
+        if not isinstance(vid, dict) or vid.get("prompt_schema_version") != CURRENT_CONTRACT_VERSION or not str(vid.get("verify_input_sha") or "").strip():
+            return False, "v5.4 admission blocked: missing or mismatched verification_identity"
+        expected_canon_sha = _sha256_bytes(json.dumps(_canonical_candidate_for_verification(cand), sort_keys=True, ensure_ascii=False).encode("utf-8"))
+        if str(vid.get("canonical_candidate_sha") or "") != expected_canon_sha:
+            return False, "v5.4 admission blocked: canonical_candidate_sha mismatch"
+        return True, "v5.4_contract_ok"
+
     def _is_auto_admit_eligible(
         self,
         cand: dict[str, Any],
@@ -4619,7 +4651,7 @@ class AutoLearningStore:
         ver_res: dict[str, Any],
         rel_type: str,
     ) -> bool:
-        """Centralized fail-closed auto-admission gate: requires scope policy, schema, verification, full coverage, zero unsupported claims."""
+        """Centralized fail-closed auto-admission gate: requires scope policy, schema, verification, full coverage, zero unsupported claims, and v5.4 contract."""
         if not self.should_auto_admit_scope(prov_scope) or self.recovery_required:
             return False
         if not cand.get("schema_valid") or not cand.get("knowledge_verified"):
@@ -4630,6 +4662,9 @@ class AutoLearningStore:
         if ver_res.get("unresolved_factual_claims") or ver_res.get("unsupported_claims"):
             return False
         if rel_type in ("duplicate", "contradicts"):
+            return False
+        v54_ok, _ = self._verify_v54_contract_for_admission(cand)
+        if not v54_ok:
             return False
         return True
 
@@ -4764,6 +4799,13 @@ class AutoLearningStore:
                     "ok": False,
                     "error_code": "UNSUPPORTED_CLAIMS_BLOCKED",
                     "error": "Cannot admit candidate with unresolved or unsupported factual claims.",
+                }
+            v54_ok, v54_reason = self._verify_v54_contract_for_admission(cand)
+            if not v54_ok:
+                return {
+                    "ok": False,
+                    "error_code": "V54_CONTRACT_VIOLATION",
+                    "error": v54_reason,
                 }
             if admission_actor == "auto":
                 if not self.should_auto_admit_scope(cand_scope):

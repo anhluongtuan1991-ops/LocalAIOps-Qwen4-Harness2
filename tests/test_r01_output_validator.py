@@ -141,6 +141,7 @@ def test_r01_length_truncation_recovers_by_splitting_large_chunk() -> None:
             "content": json.dumps({
                 "should_learn": True, "category": "first_try_success", "title": "T", "cue": "C",
                 "applicability_conditions": ["a"], "generalized_lesson": "L", "ephemeral_observations": [],
+                "claims": [{"claim_id": "C1", "statement": "Fixed observed", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "m2", "part_id": "p2", "quote": "Fixed"}]}],
                 "evidence_citations": [{"msg_id": "m2", "tool": "none", "claim": "ok", "verified_by_output": True}],
                 "semantic_relation": "unique", "target_id": None, "relation_reason": "r",
             }),

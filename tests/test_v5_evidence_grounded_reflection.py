@@ -258,6 +258,115 @@ class EvidenceGroundedReflectionTests(unittest.TestCase):
             self.assertFalse(v_stale_recheck["knowledge_verified"])
             self.assertNotEqual(v_ok["verification_identity"]["verify_input_sha"], v_stale_recheck["verification_identity"]["verify_input_sha"])
 
+    def test_v54_mandatory_contract_no_omission_no_legacy_fallback_and_chunk_payload(self) -> None:
+        """QA 5135a0b probe: omitting claims in new v5.4 reflection MUST fail; admission/review/resume cannot bypass v5.4; no_learning & legacy preserved; verify_chunk gets canonical candidate."""
+        msgs = _make_trace_msgs()
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            lib_root = root / "lib"
+
+            # 1. Exact QA probe: reflection omits claims when should_learn=true, verifier returns {"knowledge_verified":true,"verification_reason":"OK"} -> MUST NOT admit!
+            def caller_no_claims(messages, stage="x", max_tokens=2048):
+                sys_txt = messages[0]["content"]
+                if "chunk_findings" in sys_txt:
+                    return {"content": json.dumps({"chunk_findings": ["ok"], "cited_msg_ids": ["m2"]}), "request_id": "rc"}
+                if "Knowledge Verification Auditor" in sys_txt:
+                    return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "OK"}), "request_id": "rv"}
+                return {
+                    "content": json.dumps({
+                        "should_learn": True,
+                        "category": "operational_experience",
+                        "title": "No claims test",
+                        "cue": "sql log",
+                        "applicability_conditions": ["SQL"],
+                        "generalized_lesson": "Use DMV.",
+                        "evidence_citations": [{"msg_id": "m2", "tool": "db_read", "claim": "ok", "verified_by_output": True}],
+                        "semantic_relation": "unique",
+                        "target_id": None,
+                        "relation_reason": "new",
+                    }),
+                    "request_id": "rr",
+                }
+
+            with self.assertRaises(Exception):
+                al.model_reflect_session("ses_omitted", msgs, model_caller=caller_no_claims)
+
+            # 2. Boundary checks: validate_candidate_schema, model_verify_knowledge, _is_auto_admit_eligible, review_candidate(admit)
+            bad_v54 = {
+                "candidate_id": "c_bad54",
+                "contract_version": "v5.4",
+                "session_id": "ses_b54",
+                "category": "operational_experience",
+                "applicability_conditions": ["SQL"],
+                "generalized_lesson": "Use DMV",
+                "evidence_citations": [{"msg_id": "m2", "tool": "db_read", "claim": "ok", "verified_by_output": True}],
+                "provenance": {"raw_trace_sha256": "abc", "model_invocation": {"request_id": "r1"}},
+                "claims": [],
+                "schema_valid": True,
+                "knowledge_verified": True,
+                "evidence_coverage": {"full_coverage": True},
+            }
+            ok_sch, _ = al.validate_candidate_schema(bad_v54, {"m2"})
+            self.assertFalse(ok_sch)
+
+            store = al.AutoLearningStore(root / "al", library_root=lib_root, model_caller=caller_no_claims, auto_admit=True)
+            store.auto_admit_policy["evaluation"] = True
+            self.assertFalse(store._is_auto_admit_eligible(bad_v54, "evaluation", {"knowledge_verified": True}, "unique"))
+
+            # Tampered v5.4 candidate with missing verification_identity cannot bypass review_candidate(admit)
+            v54_no_id = {
+                **bad_v54,
+                "claims": [{"claim_id": "C1", "statement": "s1", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "m2", "part_id": "p2", "quote": "209707008"}]}],
+                "claim_verdicts": [{"claim_id": "C1", "statement": "s1", "status": "supported"}],
+            }
+            v54_ok, _ = store._verify_v54_contract_for_admission(v54_no_id)
+            self.assertFalse(v54_ok)
+
+            # 3. Positive no_learning (should_learn=false without claims) -> valid!
+            def caller_nolearn(messages, stage="x", max_tokens=2048):
+                if "chunk_findings" in messages[0]["content"]:
+                    return {"content": json.dumps({"chunk_findings": ["none"], "cited_msg_ids": ["m2"]}), "request_id": "rc_nl"}
+                return {"content": json.dumps({"should_learn": False, "skip_reason": "routine_check"}), "request_id": "rr_nl"}
+
+            store_nl = al.AutoLearningStore(root / "al_nl", library_root=lib_root / "nl", model_caller=caller_nolearn, auto_admit=True)
+            res_nl = store_nl.record_from_session("ses_nl", msgs, provenance_scope="evaluation", evaluation_scope="eval-nl")
+            self.assertEqual(res_nl["outcome"], "no_learning")
+
+            # 4. Verify chunk path receives canonical candidate (not just candidate_lesson)
+            chunk_payloads = []
+
+            def caller_chunk(messages, stage="x", max_tokens=2048):
+                sys_txt = messages[0]["content"]
+                if "chunk_observations" in sys_txt:
+                    chunk_payloads.append(json.loads(messages[-1]["content"]))
+                    return {"content": json.dumps({"chunk_observations": ["obs"]}), "request_id": "rvc"}
+                return {
+                    "content": json.dumps({
+                        "knowledge_verified": True, "verification_reason": "OK",
+                        "verified_claims": ["C1"], "unresolved_factual_claims": [], "hypotheses_or_recommendations": [],
+                        "claim_verdicts": [{"claim_id": "C1", "statement": "total_log_size_in_bytes=209707008", "status": "supported", "reason": "ok", "evidence_refs": [{"msg_id": "m2", "part_id": "p2", "quote": "209707008"}]}],
+                    }),
+                    "request_id": "rvf",
+                }
+
+            cand_chunk = {
+                "candidate_id": "c_ch",
+                "contract_version": "v5.4",
+                "version": 1,
+                "category": "operational_experience",
+                "session_title": "Chunk Title",
+                "cue": "chunk cue",
+                "generalized_lesson": "Chunk lesson",
+                "applicability_conditions": ["SQL"],
+                "claims": [{"claim_id": "C1", "statement": "total_log_size_in_bytes=209707008", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "m2", "part_id": "p2", "quote": "209707008"}]}],
+                "evidence_citations": [{"msg_id": "m2", "tool": "db_read", "claim": "209707008", "verified_by_output": True}],
+            }
+            v_ch = al.model_verify_knowledge(cand_chunk, msgs, max_chunk_chars=300, model_caller=caller_chunk)
+            self.assertTrue(v_ch["knowledge_verified"])
+            self.assertTrue(chunk_payloads)
+            self.assertIn("candidate", chunk_payloads[0])
+            self.assertEqual(chunk_payloads[0]["candidate"]["claims"], cand_chunk["claims"])
+
 
 if __name__ == "__main__":
     unittest.main()

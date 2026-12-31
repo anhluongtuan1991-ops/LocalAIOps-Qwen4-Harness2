@@ -67,7 +67,7 @@ class TestV5RemediationC01C05(unittest.TestCase):
                         "request_id": f"req_{len(calls)}",
                         "model": "qwen4",
                         "finish_reason": "stop",
-                        "content": json.dumps({"knowledge_verified": True, "verification_reason": "ok", "verified_claims": ["Checked lab"], "hypotheses_or_recommendations": [], "unresolved_factual_claims": []}),
+                        "content": json.dumps({"knowledge_verified": True, "verification_reason": "ok", "verified_claims": ["Checked lab"], "claim_verdicts": [{"claim_id": "C1", "statement": "Checked lab", "status": "supported", "reason": "ok", "evidence_refs": [{"msg_id": f"m_a_{sid}_0", "part_id": f"p_t_{sid}_0", "quote": "ok"}]}], "hypotheses_or_recommendations": [], "unresolved_factual_claims": []}),
                     }
                 calls.append("final")
                 return {
@@ -82,6 +82,7 @@ class TestV5RemediationC01C05(unittest.TestCase):
                             "cue": "lab db check",
                             "applicability_conditions": ["read-only"],
                             "generalized_lesson": "Verify endpoint first.",
+                            "claims": [{"claim_id": "C1", "statement": "Checked lab", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": f"m_a_{sid}_0", "part_id": f"p_t_{sid}_0", "quote": "ok"}]}],
                             "research_claims": [],
                             "sources": [],
                             "ephemeral_observations": [],
@@ -128,11 +129,12 @@ class TestV5RemediationC01C05(unittest.TestCase):
                         "content": json.dumps({"chunk_observations": [f"obs_{len(calls)}"]}),
                     }
                 if "Knowledge Verification Auditor" in sys_txt:
+                    sid_v = sid_eval if sid_eval in u_txt else (sid_op if sid_op in u_txt else sid_unk)
                     return {
                         "request_id": "req_v",
                         "model": "qwen4",
                         "finish_reason": "stop",
-                        "content": json.dumps({"knowledge_verified": True, "verification_reason": "ok", "verified_claims": ["ok"], "hypotheses_or_recommendations": [], "unresolved_factual_claims": []}),
+                        "content": json.dumps({"knowledge_verified": True, "verification_reason": "ok", "verified_claims": ["ok"], "claim_verdicts": [{"claim_id": "C1", "statement": "ok", "status": "supported", "reason": "ok", "evidence_refs": [{"msg_id": f"m_a_{sid_v}_0", "part_id": f"p_t_{sid_v}_0", "quote": "ok"}]}], "hypotheses_or_recommendations": [], "unresolved_factual_claims": []}),
                     }
                 sid_m = sid_eval if sid_eval in u_txt else (sid_op if sid_op in u_txt else sid_unk)
                 return {
@@ -147,6 +149,7 @@ class TestV5RemediationC01C05(unittest.TestCase):
                             "cue": f"cue {sid_m}",
                             "applicability_conditions": ["lab"],
                             "generalized_lesson": "Verify before mutating.",
+                            "claims": [{"claim_id": "C1", "statement": "ok", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": f"m_a_{sid_m}_0", "part_id": f"p_t_{sid_m}_0", "quote": "ok"}]}],
                             "research_claims": [],
                             "sources": [],
                             "ephemeral_observations": [],
@@ -191,7 +194,7 @@ class TestV5RemediationC01C05(unittest.TestCase):
                         "request_id": "req_v",
                         "model": "qwen4",
                         "finish_reason": "stop",
-                        "content": json.dumps({"knowledge_verified": True, "verification_reason": "ok", "verified_claims": ["ok"], "hypotheses_or_recommendations": [], "unresolved_factual_claims": []}),
+                        "content": json.dumps({"knowledge_verified": True, "verification_reason": "ok", "verified_claims": ["ok"], "claim_verdicts": [{"claim_id": "C1", "statement": "ok", "status": "supported", "reason": "ok", "evidence_refs": [{"msg_id": f"m_a_{sid}_0", "part_id": f"p_t_{sid}_0", "quote": "ok"}]}], "hypotheses_or_recommendations": [], "unresolved_factual_claims": []}),
                     }
                 return {
                     "request_id": "req_f",
@@ -205,6 +208,7 @@ class TestV5RemediationC01C05(unittest.TestCase):
                             "cue": "qa cue",
                             "applicability_conditions": ["lab"],
                             "generalized_lesson": "Lesson text.",
+                            "claims": [{"claim_id": "C1", "statement": "ok", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": f"m_a_{sid}_0", "part_id": f"p_t_{sid}_0", "quote": "ok"}]}],
                             "research_claims": [],
                             "sources": [],
                             "ephemeral_observations": [],

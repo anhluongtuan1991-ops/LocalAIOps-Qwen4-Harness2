@@ -71,6 +71,7 @@ def test_al02_malformed_json_and_citation_repair_via_model(tmp_path: Path):
                         "cue": "SQL Server DMV check without cross-DB msdb error",
                         "generalized_lesson": "Verify schema before querying.",
                         "applicability_conditions": ["SQL Server"],
+                        "claims": [{"claim_id": "C1", "statement": "Checked DMV", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "msg_wrong_id", "part_id": "part_1", "quote": "Diagnostic step 1"}]}],
                         "evidence_citations": [
                             {"msg_id": "msg_wrong_id", "part_id": "part_1", "claim": "Checked DMV", "verified_by_output": True}
                         ],
@@ -94,6 +95,7 @@ def test_al02_malformed_json_and_citation_repair_via_model(tmp_path: Path):
                             "cue": "SQL Server DMV check without cross-DB msdb error",
                             "generalized_lesson": "Verify schema before querying.",
                             "applicability_conditions": ["SQL Server"],
+                            "claims": [{"claim_id": "C1", "statement": "Checked DMV", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "msg_1", "part_id": "part_1", "quote": "Diagnostic step 1"}]}],
                             "evidence_citations": [
                                 {"msg_id": "msg_1", "part_id": "part_1", "claim": "Checked DMV", "verified_by_output": True}
                             ],
@@ -114,6 +116,7 @@ def test_al02_malformed_json_and_citation_repair_via_model(tmp_path: Path):
                 {
                     "knowledge_verified": True,
                     "verification_reason": "Verified against msg_1",
+                    "claim_verdicts": [{"claim_id": "C1", "statement": "Checked DMV", "status": "supported", "reason": "Verified against msg_1", "evidence_refs": [{"msg_id": "msg_1", "part_id": "part_1", "quote": "Diagnostic step 1"}]}],
                     "unsupported_claims": [],
                 }
             ),
@@ -153,6 +156,7 @@ def test_f01_preserve_full_title_and_cue_240_241_1000_4096_unicode_multiline(tmp
                             "cue": _c,
                             "generalized_lesson": "Full preservation test.",
                             "applicability_conditions": ["Production"],
+                            "claims": [{"claim_id": "C1", "statement": "Observed", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "msg_1", "part_id": "part_1", "quote": "Diagnostic step 1"}]}],
                             "evidence_citations": [
                                 {"msg_id": "msg_1", "part_id": "part_1", "claim": "Observed", "verified_by_output": True}
                             ],
@@ -166,7 +170,7 @@ def test_f01_preserve_full_title_and_cue_240_241_1000_4096_unicode_multiline(tmp
                 }
             return {
                 "content": json.dumps(
-                    {"knowledge_verified": True, "verification_reason": "OK", "unsupported_claims": []}
+                    {"knowledge_verified": True, "verification_reason": "OK", "claim_verdicts": [{"claim_id": "C1", "statement": "Observed", "status": "supported", "reason": "OK", "evidence_refs": [{"msg_id": "msg_1", "part_id": "part_1", "quote": "Diagnostic step 1"}]}], "unsupported_claims": []}
                 ),
                 "finish_reason": "stop",
                 "request_id": f"req_v_{length}",
@@ -343,6 +347,10 @@ def test_al_concurrent_duplicate_admission_idempotency(tmp_path: Path):
 
     def caller(messages):
         sys_txt = messages[0]["content"]
+        if "reading a multi-chunk lossless session trace" in sys_txt:
+            return {"content": json.dumps({"chunk_findings": ["Diagnostic step 1"], "cited_msg_ids": ["msg_1"]}), "finish_reason": "stop", "request_id": "req_conc_c"}
+        if "inspecting a chunk" in sys_txt:
+            return {"content": json.dumps({"chunk_observations": ["Diagnostic step 1"]}), "finish_reason": "stop", "request_id": "req_conc_vc"}
         if "should_learn" in sys_txt:
             return {
                 "content": json.dumps(
@@ -353,6 +361,7 @@ def test_al_concurrent_duplicate_admission_idempotency(tmp_path: Path):
                         "cue": "haproxy reload socket permission check",
                         "generalized_lesson": "Verify HAProxy stats socket permissions before reload.",
                         "applicability_conditions": ["HAProxy"],
+                        "claims": [{"claim_id": "C1", "statement": "Observed", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "msg_1", "part_id": "part_1", "quote": "Diagnostic step 1"}]}],
                         "evidence_citations": [
                             {"msg_id": "msg_1", "part_id": "part_1", "claim": "Observed", "verified_by_output": True}
                         ],
@@ -364,7 +373,7 @@ def test_al_concurrent_duplicate_admission_idempotency(tmp_path: Path):
                 "request_id": "req_conc",
             }
         return {
-            "content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "unsupported_claims": []}),
+            "content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "claim_verdicts": [{"claim_id": "C1", "statement": "Observed", "status": "supported", "reason": "OK", "evidence_refs": [{"msg_id": "msg_1", "part_id": "part_1", "quote": "Diagnostic step 1"}]}], "unsupported_claims": []}),
             "finish_reason": "stop",
             "request_id": "req_conc_v",
         }
@@ -640,6 +649,7 @@ def test_f06_f07_actual_watcher_cycle_prescan_isolation_checkpoint_and_requeue(t
                             "cue": "watcher test cue",
                             "generalized_lesson": "Lesson.",
                             "applicability_conditions": ["Linux"],
+                            "claims": [{"claim_id": "C1", "statement": "Observed", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "msg_1", "part_id": "part_1", "quote": "Diagnostic step 1"}]}],
                             "evidence_citations": [
                                 {"msg_id": "msg_1", "part_id": "part_1", "claim": "Observed", "verified_by_output": True}
                             ],
@@ -649,7 +659,7 @@ def test_f06_f07_actual_watcher_cycle_prescan_isolation_checkpoint_and_requeue(t
                     ),
                     "finish_reason": "stop",
                 }
-            return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "unsupported_claims": []}), "finish_reason": "stop"}
+            return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "claim_verdicts": [{"claim_id": "C1", "statement": "Observed", "status": "supported", "reason": "OK", "evidence_refs": [{"msg_id": "msg_1", "part_id": "part_1", "quote": "Diagnostic step 1"}]}], "unsupported_claims": []}), "finish_reason": "stop"}
 
         store = AutoLearningStore(tmp_path, model_caller=stub_caller, auto_admit=True)
         orig_assess = store.assess_session_retrievals
@@ -925,6 +935,7 @@ def test_research_end_to_end_verified_research_category_via_record_from_session(
                     "generalized_lesson": "checkpoint_timeout caps time between automatic WAL checkpoints.",
                     "sources": ["https://postgresql.org/docs/16/wal"],
                     "verified_claims": ["checkpoint_timeout caps time between automatic WAL checkpoints."],
+                    "claims": [{"claim_id": "C1", "statement": "checkpoint_timeout caps time between automatic WAL checkpoints.", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "msg_1", "part_id": "part_1", "quote": "Maximum time between automatic WAL checkpoints."}]}],
                     "evidence_citations": [{"msg_id": "msg_1", "part_id": "part_1", "claim": "Observed", "verified_by_output": True}],
                     "semantic_relation": "unique",
                     "target_id": None,
@@ -951,7 +962,7 @@ def test_research_end_to_end_verified_research_category_via_record_from_session(
                 "request_id": "req_res_v2",
             }
         return {
-            "content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "unsupported_claims": []}),
+            "content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "claim_verdicts": [{"claim_id": "C1", "statement": "checkpoint_timeout caps time between automatic WAL checkpoints.", "status": "supported", "reason": "OK", "evidence_refs": [{"msg_id": "msg_1", "part_id": "part_1", "quote": "Maximum time between automatic WAL checkpoints."}]}], "unsupported_claims": []}),
             "finish_reason": "stop",
             "request_id": "req_res_v1",
         }
@@ -1072,14 +1083,14 @@ def test_durable_admission_and_registry_sync_stage_recovery(tmp_path: Path, monk
             sys_txt = messages[0]["content"]
             if "should_learn" in sys_txt:
                 flags["reflect_calls"] += 1
-                return {"content": json.dumps({"should_learn": True, "title": "PG16", "category": "verified_research", "cue": "pg16 wal", "applicability_conditions": ["PG16"], "generalized_lesson": "WAL caps checkpoints.", "sources": ["https://postgresql.org/docs/16/wal"], "verified_claims": ["WAL caps checkpoints."], "evidence_citations": [{"msg_id": "msg_1", "part_id": "part_1", "claim": "Observed", "verified_by_output": True}], "semantic_relation": "unique", "target_id": None}), "finish_reason": "stop", "request_id": f"r_{flags['reflect_calls']}"}
+                return {"content": json.dumps({"should_learn": True, "title": "PG16", "category": "verified_research", "cue": "pg16 wal", "applicability_conditions": ["PG16"], "generalized_lesson": "WAL caps checkpoints.", "sources": ["https://postgresql.org/docs/16/wal"], "verified_claims": ["WAL caps checkpoints."], "claims": [{"claim_id": "C1", "statement": "WAL caps checkpoints.", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "msg_1", "part_id": "part_1", "quote": "Maximum time between automatic WAL checkpoints."}]}], "evidence_citations": [{"msg_id": "msg_1", "part_id": "part_1", "claim": "Observed", "verified_by_output": True}], "semantic_relation": "unique", "target_id": None}), "finish_reason": "stop", "request_id": f"r_{flags['reflect_calls']}"}
             if "Deduplication Auditor" in sys_txt:
                 return {"content": json.dumps({"semantic_relation": "unique", "target_id": None, "relation_reason": "independent"}), "finish_reason": "stop", "request_id": "r_dedup"}
             if "research verification engine" in sys_txt:
                 if flags["fail_reg"]:
                     raise TimeoutError("timed out")
                 return {"content": json.dumps({"research_verified": True, "claim_bindings": [{"claim": "WAL caps checkpoints.", "source": "https://postgresql.org/docs/16/wal", "msg_id": "msg_1", "part_id": "part_1", "supported": True, "evidence_excerpt": "Maximum time between automatic WAL checkpoints."}], "contradictions": [], "uncertainty": []}), "finish_reason": "stop", "request_id": "r_res"}
-            return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "unsupported_claims": []}), "finish_reason": "stop", "request_id": "r_ver"}
+            return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "claim_verdicts": [{"claim_id": "C1", "statement": "WAL caps checkpoints.", "status": "supported", "reason": "OK", "evidence_refs": [{"msg_id": "msg_1", "part_id": "part_1", "quote": "Maximum time between automatic WAL checkpoints."}]}], "unsupported_claims": []}), "finish_reason": "stop", "request_id": "r_ver"}
 
         store = AutoLearningStore(tmp_path, model_caller=caller, auto_admit=True)
         orig_review = store.review_candidate
@@ -1153,6 +1164,10 @@ def test_research_claims_separated_from_generalized_lesson_verifies_research_not
 
     def caller(messages):
         sys_txt = messages[0]["content"]
+        if "reading a multi-chunk lossless session trace" in sys_txt:
+            return {"content": json.dumps({"chunk_findings": ["Diagnostic step 1"], "cited_msg_ids": ["msg_1"]}), "finish_reason": "stop", "request_id": "req_conc_c"}
+        if "inspecting a chunk" in sys_txt:
+            return {"content": json.dumps({"chunk_observations": ["Diagnostic step 1"]}), "finish_reason": "stop", "request_id": "req_conc_vc"}
         if "should_learn" in sys_txt:
             return {
                 "content": json.dumps(
@@ -1165,6 +1180,7 @@ def test_research_claims_separated_from_generalized_lesson_verifies_research_not
                         "generalized_lesson": "Meta-lesson mentioning token count 29820 and final phrasing.",
                         "research_claims": ["limit.context is 262144 and limit.output is 16384"],
                         "sources": ["/etc/opencode/opencode.json"],
+                        "claims": [{"claim_id": "C1", "statement": "limit.context is 262144", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "msg_2", "part_id": "part_r1", "quote": "262144"}]}],
                         "evidence_citations": [{"msg_id": "msg_2", "part_id": "part_r1", "claim": "limit.context is 262144", "verified_by_output": True}],
                         "semantic_relation": "unique",
                         "target_id": None,
@@ -1197,7 +1213,7 @@ def test_research_claims_separated_from_generalized_lesson_verifies_research_not
                 "finish_reason": "stop",
                 "request_id": "r2",
             }
-        return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "unsupported_claims": []}), "finish_reason": "stop", "request_id": "r3"}
+        return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "claim_verdicts": [{"claim_id": "C1", "statement": "limit.context is 262144", "status": "supported", "reason": "OK", "evidence_refs": [{"msg_id": "msg_2", "part_id": "part_r1", "quote": "262144"}]}], "unsupported_claims": []}), "finish_reason": "stop", "request_id": "r3"}
 
     store = AutoLearningStore(tmp_path, model_caller=caller, auto_admit=True)
     rec = store.record_from_session("ses_rc_1", msgs, session_title="OpenCode limit audit", provenance_scope="operational")
@@ -1275,6 +1291,14 @@ def test_provenance_boundary_isolates_eval_and_unknown_without_deleting_data(tmp
                         "cue": f"When seeing {ev}",
                         "applicability_conditions": [f"Observed {ev}"],
                         "generalized_lesson": f"Verify {ev} before acting",
+                        "claims": [
+                            {
+                                "claim_id": "C1",
+                                "statement": "Observed trace evidence",
+                                "claim_type": "observed_fact",
+                                "evidence_refs": [{"msg_id": f"m2_{rnd}", "part_id": f"p3_{rnd}", "quote": "Observed"}],
+                            }
+                        ],
                         "evidence_citations": [
                             {
                                 "msg_id": f"m2_{rnd}",
@@ -1291,7 +1315,7 @@ def test_provenance_boundary_isolates_eval_and_unknown_without_deleting_data(tmp
                 "request_id": f"r_{rnd}",
             }
         return {
-            "content": json.dumps({"knowledge_verified": True, "verification_reason": "Matched tool output", "unsupported_claims": []}),
+            "content": json.dumps({"knowledge_verified": True, "verification_reason": "Matched tool output", "claim_verdicts": [{"claim_id": "C1", "statement": "Observed trace evidence", "status": "supported", "reason": "Matched", "evidence_refs": [{"msg_id": f"m2_{rnd}", "part_id": f"p3_{rnd}", "quote": "Observed"}]}], "unsupported_claims": []}),
             "finish_reason": "stop",
             "request_id": f"v_{rnd}",
         }
@@ -1537,6 +1561,7 @@ def test_p01_p03_end_to_end_session_scope_and_lossless_migration(tmp_path):
                         "cue": f"Cue_{tag}",
                         "applicability_conditions": [f"Cond_{tag}"],
                         "generalized_lesson": f"Lesson_{tag}",
+                        "claims": [{"claim_id": "C1", "statement": "Observed trace evidence", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": f"m2_{tag}", "part_id": f"p2_{tag}", "quote": f"out_{tag}"}]}],
                         "evidence_citations": [{"msg_id": f"m2_{tag}", "part_id": f"p2_{tag}", "claim": f"out_{tag}", "verified_by_output": True}],
                         "semantic_relation": "unique",
                         "target_id": None,
@@ -1545,7 +1570,8 @@ def test_p01_p03_end_to_end_session_scope_and_lossless_migration(tmp_path):
                 "finish_reason": "stop",
                 "request_id": f"r_{rnd}",
             }
-        return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "unsupported_claims": []}), "finish_reason": "stop", "request_id": f"v_{rnd}"}
+        tag_v = ev_ses if ev_ses in str(messages) else (bad_ev_ses if bad_ev_ses in str(messages) else (op_ses if op_ses in str(messages) else miss_ses))
+        return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "claim_verdicts": [{"claim_id": "C1", "statement": "Observed trace evidence", "status": "supported", "reason": "OK", "evidence_refs": [{"msg_id": f"m2_{tag_v}", "part_id": f"p2_{tag_v}", "quote": f"out_{tag_v}"}]}], "unsupported_claims": []}), "finish_reason": "stop", "request_id": f"v_{rnd}"}
 
     store = AutoLearningStore(tmp_path, model_caller=caller, auto_admit=True)
 

@@ -67,7 +67,8 @@ class TestV5CoreCycleClosure(unittest.TestCase):
                         "cue": f"Cue {rnd}",
                         "applicability_conditions": ["PostgreSQL"],
                         "generalized_lesson": f"Lesson {rnd}",
-                        "evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
+                        "claims": [{"claim_id": "C1", "statement": "ok_1", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "m_01", "part_id": "p_01", "quote": "ok_1"}]}],
+"evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
                         "semantic_relation": "unique",
                         "target_id": None,
                     }),
@@ -149,11 +150,14 @@ class TestV5CoreCycleClosure(unittest.TestCase):
         def ok_caller(m, max_tokens=None):
             sys_t = m[0]["content"]
             if "Knowledge Verification Auditor" in sys_t:
+                if "inspecting a chunk" in sys_t:
+                    return {"content": json.dumps({"chunk_observations": ["obs1"]}), "finish_reason": "stop", "request_id": f"vc_{rnd}"}
                 return {
                     "content": json.dumps({
                         "knowledge_verified": True,
                         "verification_reason": "Verified",
                         "verified_claims": ["ok_1"],
+"claim_verdicts": [{"claim_id": "C1", "statement": "ok_1", "status": "supported", "reason": "Verified", "evidence_refs": [{"msg_id": "m_01", "part_id": "p_01", "quote": "ok_1"}]}],
                         "hypotheses_or_recommendations": [],
                         "unresolved_factual_claims": [],
                     }),
@@ -168,7 +172,8 @@ class TestV5CoreCycleClosure(unittest.TestCase):
                     "cue": f"Cue {rnd}",
                     "applicability_conditions": ["PostgreSQL"],
                     "generalized_lesson": f"Lesson {rnd}",
-                    "evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
+                    "claims": [{"claim_id": "C1", "statement": "ok_1", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "m_01", "part_id": "p_01", "quote": "ok_1"}]}],
+"evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
                     "semantic_relation": "unique",
                     "target_id": None,
                 }),
@@ -225,6 +230,8 @@ class TestV5CoreCycleClosure(unittest.TestCase):
             usr_t = m[1]["content"]
             clock[0] += 301.0
             if "Knowledge Verification Auditor" in sys_t:
+                if "inspecting a chunk" in sys_t:
+                    return {"content": json.dumps({"chunk_observations": ["obs1"]}), "finish_reason": "stop", "request_id": f"vc_{rnd}"}
                 if "chunk_observations" in sys_t:
                     return {"content": json.dumps({"chunk_observations": ["obs_ok"]}), "finish_reason": "stop", "request_id": f"vc_{rnd}"}
                 return {
@@ -232,6 +239,7 @@ class TestV5CoreCycleClosure(unittest.TestCase):
                         "knowledge_verified": True,
                         "verification_reason": "Verified across 28 tools",
                         "verified_claims": ["ok_1"],
+"claim_verdicts": [{"claim_id": "C1", "statement": "ok_1", "status": "supported", "reason": "Verified", "evidence_refs": [{"msg_id": "m_01", "part_id": "p_01", "quote": "ok_1"}]}],
                         "hypotheses_or_recommendations": [],
                         "unresolved_factual_claims": [],
                     }),
@@ -247,7 +255,8 @@ class TestV5CoreCycleClosure(unittest.TestCase):
                         "cue": f"Cue28 {rnd}",
                         "applicability_conditions": ["PostgreSQL"],
                         "generalized_lesson": f"Lesson28 {rnd}",
-                        "evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
+                        "claims": [{"claim_id": "C1", "statement": "ok_1", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "m_01", "part_id": "p_01", "quote": "ok_1"}]}],
+"evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
                         "semantic_relation": "unique",
                         "target_id": None,
                     }),
@@ -266,7 +275,8 @@ class TestV5CoreCycleClosure(unittest.TestCase):
                         "cue": f"Cue28 {rnd}",
                         "applicability_conditions": ["PostgreSQL"],
                         "generalized_lesson": f"Lesson28 {rnd}",
-                        "evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
+                        "claims": [{"claim_id": "C1", "statement": "ok_1", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "m_01", "part_id": "p_01", "quote": "ok_1"}]}],
+"evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
                         "semantic_relation": "unique",
                         "target_id": None,
                     }),
@@ -392,7 +402,8 @@ class TestV5CoreCycleClosure(unittest.TestCase):
                         "cue": f"Cue {rnd}",
                         "applicability_conditions": ["PostgreSQL"],
                         "generalized_lesson": f"Lesson {rnd}",
-                        "evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
+                        "claims": [{"claim_id": "C1", "statement": "ok_1", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "m_01", "part_id": "p_01", "quote": "ok_1"}]}],
+"evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
                         "semantic_relation": "unique",
                         "target_id": None,
                     }),
@@ -444,11 +455,14 @@ class TestV5CoreCycleClosure(unittest.TestCase):
         def ok_caller(m, max_tokens=None):
             sys_t = m[0]["content"]
             if "Knowledge Verification Auditor" in sys_t:
+                if "inspecting a chunk" in sys_t:
+                    return {"content": json.dumps({"chunk_observations": ["obs1"]}), "finish_reason": "stop", "request_id": f"vc_{rnd}"}
                 return {
                     "content": json.dumps({
                         "knowledge_verified": True,
                         "verification_reason": "OK",
                         "verified_claims": ["ok_1"],
+"claim_verdicts": [{"claim_id": "C1", "statement": "ok_1", "status": "supported", "reason": "Verified", "evidence_refs": [{"msg_id": "m_01", "part_id": "p_01", "quote": "ok_1"}]}],
                         "hypotheses_or_recommendations": [],
                         "unresolved_factual_claims": [],
                     }),
@@ -463,7 +477,8 @@ class TestV5CoreCycleClosure(unittest.TestCase):
                     "cue": f"R3 Cue {rnd}",
                     "applicability_conditions": ["PostgreSQL"],
                     "generalized_lesson": f"R3 Lesson {rnd}",
-                    "evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
+                    "claims": [{"claim_id": "C1", "statement": "ok_1", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "m_01", "part_id": "p_01", "quote": "ok_1"}]}],
+"evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
                     "semantic_relation": "unique",
                     "target_id": None,
                 }),
@@ -588,7 +603,8 @@ class TestV5CoreCycleClosure(unittest.TestCase):
             "category": "operational_experience",
             "generalized_lesson": f"Lesson {rnd}",
             "applicability_conditions": ["PostgreSQL"],
-            "evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
+            "claims": [{"claim_id": "C1", "statement": "ok_1", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "m_01", "part_id": "p_01", "quote": "ok_1"}]}],
+"evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
         }
 
         # 1) Verifier persistent malformed JSON + yield -> resumes repair WITHOUT re-calling original
@@ -606,6 +622,7 @@ class TestV5CoreCycleClosure(unittest.TestCase):
                         "knowledge_verified": True,
                         "verification_reason": "OK",
                         "verified_claims": ["ok_1"],
+"claim_verdicts": [{"claim_id": "C1", "statement": "ok_1", "status": "supported", "reason": "Verified", "evidence_refs": [{"msg_id": "m_01", "part_id": "p_01", "quote": "ok_1"}]}],
                         "hypotheses_or_recommendations": [],
                         "unresolved_factual_claims": [],
                     }),
@@ -683,11 +700,14 @@ class TestV5CoreCycleClosure(unittest.TestCase):
             usr_t = m[1]["content"]
             clock[0] += 301.0
             if "Knowledge Verification Auditor" in sys_t:
+                if "inspecting a chunk" in sys_t:
+                    return {"content": json.dumps({"chunk_observations": ["obs1"]}), "finish_reason": "stop", "request_id": f"vc_{rnd}"}
                 return {
                     "content": json.dumps({
                         "knowledge_verified": True,
                         "verification_reason": "OK",
                         "verified_claims": ["ok_1"],
+"claim_verdicts": [{"claim_id": "C1", "statement": "ok_1", "status": "supported", "reason": "Verified", "evidence_refs": [{"msg_id": "m_01", "part_id": "p_01", "quote": "ok_1"}]}],
                         "hypotheses_or_recommendations": [],
                         "unresolved_factual_claims": [],
                     }),
@@ -706,7 +726,8 @@ class TestV5CoreCycleClosure(unittest.TestCase):
                     "cue": f"Shared Cue {rnd}",
                     "applicability_conditions": ["PostgreSQL"],
                     "generalized_lesson": f"Shared Lesson {rnd}",
-                    "evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
+                    "claims": [{"claim_id": "C1", "statement": "ok_1", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "m_01", "part_id": "p_01", "quote": "ok_1"}]}],
+"evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
                     "semantic_relation": "duplicate" if cat_has_lesson else "unique",
                     "target_id": first_cid if cat_has_lesson else None,
                     "relation_reason": "Already admitted" if cat_has_lesson else "New",
@@ -743,7 +764,10 @@ class TestV5CoreCycleClosure(unittest.TestCase):
         def ok_caller(m, max_tokens=None):
             sys_t = m[0]["content"]
             if "Knowledge Verification Auditor" in sys_t:
-                return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "verified_claims": ["ok_1"], "hypotheses_or_recommendations": [], "unresolved_factual_claims": []}), "finish_reason": "stop", "request_id": f"vc_{rnd}"}
+                if "inspecting a chunk" in sys_t:
+                    return {"content": json.dumps({"chunk_observations": ["obs1"]}), "finish_reason": "stop", "request_id": f"vc_{rnd}"}
+                return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "verified_claims": ["ok_1"],
+"claim_verdicts": [{"claim_id": "C1", "statement": "ok_1", "status": "supported", "reason": "Verified", "evidence_refs": [{"msg_id": "m_01", "part_id": "p_01", "quote": "ok_1"}]}], "hypotheses_or_recommendations": [], "unresolved_factual_claims": []}), "finish_reason": "stop", "request_id": f"vc_{rnd}"}
             return {
                 "content": json.dumps({
                     "should_learn": True,
@@ -752,7 +776,8 @@ class TestV5CoreCycleClosure(unittest.TestCase):
                     "cue": f"Crash Cue {rnd}",
                     "applicability_conditions": ["PostgreSQL"],
                     "generalized_lesson": f"Crash Lesson {rnd}",
-                    "evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
+                    "claims": [{"claim_id": "C1", "statement": "ok_1", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "m_01", "part_id": "p_01", "quote": "ok_1"}]}],
+"evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
                     "semantic_relation": "unique",
                     "target_id": None,
                 }),
@@ -824,7 +849,10 @@ class TestV5CoreCycleClosure(unittest.TestCase):
                 def ok_caller(m, max_tokens=None):
                     sys_t = m[0]["content"]
                     if "Knowledge Verification Auditor" in sys_t:
-                        return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "verified_claims": ["ok_1"], "hypotheses_or_recommendations": [], "unresolved_factual_claims": []}), "finish_reason": "stop", "request_id": f"vd_{rnd}"}
+                        if "inspecting a chunk" in sys_t:
+                            return {"content": json.dumps({"chunk_observations": ["obs1"]}), "finish_reason": "stop", "request_id": f"vc_{rnd}"}
+                        return {"content": json.dumps({"knowledge_verified": True, "verification_reason": "OK", "verified_claims": ["ok_1"],
+"claim_verdicts": [{"claim_id": "C1", "statement": "ok_1", "status": "supported", "reason": "Verified", "evidence_refs": [{"msg_id": "m_01", "part_id": "p_01", "quote": "ok_1"}]}], "hypotheses_or_recommendations": [], "unresolved_factual_claims": []}), "finish_reason": "stop", "request_id": f"vd_{rnd}"}
                     return {
                         "content": json.dumps({
                             "should_learn": True,
@@ -833,7 +861,8 @@ class TestV5CoreCycleClosure(unittest.TestCase):
                             "cue": f"D Cue {rnd}",
                             "applicability_conditions": ["PostgreSQL"],
                             "generalized_lesson": f"D Lesson {rnd}",
-                            "evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
+                            "claims": [{"claim_id": "C1", "statement": "ok_1", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "m_01", "part_id": "p_01", "quote": "ok_1"}]}],
+"evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
                             "semantic_relation": "unique",
                             "target_id": None,
                         }),
@@ -902,12 +931,15 @@ class TestV5CoreCycleClosure(unittest.TestCase):
                 sys_p = str(messages[0].get("content") or "")
                 usr_p = str(messages[1].get("content") or "")
                 if "Verification" in sys_p:
+                    if "inspecting a chunk" in sys_p:
+                        return {"content": json.dumps({"chunk_observations": ["obs1"]}), "finish_reason": "stop", "request_id": "vc"}
                     return {
                         "content": json.dumps({
                             "knowledge_verified": True,
                             "verification_reason": "verified",
                             "unsupported_claims": [],
                             "verified_claims": ["ok_1"],
+"claim_verdicts": [{"claim_id": "C1", "statement": "ok_1", "status": "supported", "reason": "Verified", "evidence_refs": [{"msg_id": "m_01", "part_id": "p_01", "quote": "ok_1"}]}],
                             "hypotheses_or_recommendations": [],
                         }),
                         "finish_reason": "stop",
@@ -960,7 +992,8 @@ class TestV5CoreCycleClosure(unittest.TestCase):
                         "cue": title,
                         "applicability_conditions": ["PostgreSQL" if "PostgreSQL" in lesson else "Nginx"],
                         "generalized_lesson": lesson,
-                        "evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
+                        "claims": [{"claim_id": "C1", "statement": "ok_1", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "m_01", "part_id": "p_01", "quote": "ok_1"}]}],
+"evidence_citations": [{"msg_id": "m_01", "claim": "ok_1", "verified_by_output": True}],
                         "semantic_relation": "unique",
                         "target_id": None,
                     }),
