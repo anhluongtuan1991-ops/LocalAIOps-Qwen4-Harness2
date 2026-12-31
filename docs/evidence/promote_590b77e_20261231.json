@@ -1,0 +1,87 @@
+{
+  "report_timestamp_utc": "2026-12-31T02:53:00Z",
+  "branch": "release/k3-go-live",
+  "source_sha": "590b77ee2afa31f0725768284429c0860418a1b4",
+  "deployed_sha": "590b77ee2afa31f0725768284429c0860418a1b4",
+  "previous_deployed_sha": "5135a0bc7786fd7d9a82baa6580ed8bcf480efdd",
+  "status": "PARTIAL",
+  "qa_directive": "https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/issues/6#issuecomment-8213021490",
+  "contract_enforced": {
+    "current_contract_version": "v5.4",
+    "server_side_reflect_input_sha_and_stamp": true,
+    "non_empty_claims_required_when_should_learn_true": true,
+    "no_learning_without_claims_allowed": true,
+    "verify_chunk_canonical_candidate_payload": true,
+    "full_claim_verdicts_required_with_evidence_refs": true,
+    "fail_closed_v54_admission_and_review": true,
+    "legacy_fallback_for_v54_drafts": false,
+    "legacy_admitted_records_preserved": true
+  },
+  "regression_suite": {
+    "modules_run": 19,
+    "passed": 149,
+    "failed": 0,
+    "skipped": 0,
+    "harness2_and_knowledge_diff_empty": true
+  },
+  "production_promote": {
+    "backup_dir": "pre_promote_590b77e_20261231T025016Z",
+    "backup_sha256": {
+      "config_auto_learning.tar.gz": "cc07fe1938eb195942e0fd007b3e3f90cf9a72cb438761fe5f2fc81eccd1fc3c",
+      "runtime_code.tar.gz": "d3ada7fba26ee15f60b72f869f7de828c5787323f07d8cdeb72520fc376e675c"
+    },
+    "restarted_component": "runtime.web_server (port 18000, sourced auto_learning.env)",
+    "untouched_components": ["strata", "qwen4_model", "opencode_serve", "nginx"],
+    "api_status": {
+      "status": "idle",
+      "strata_up": true,
+      "opencode_serve_up": true,
+      "chat_live_exclusive": true,
+      "parallel": 3
+    },
+    "harness_integrity": {
+      "overall_status": "MATCH",
+      "upstream_harness2": "39/39 MATCH",
+      "skills": "22/22 MATCH"
+    },
+    "learning_status": {
+      "auto_reflection_enabled": true,
+      "auto_admit_enabled": true,
+      "auto_admit_policy": {
+        "operational": true,
+        "evaluation": true,
+        "unknown": false
+      },
+      "teacher_mcp_enabled": false,
+      "total_candidates": 120,
+      "reflected_sessions_count": 219,
+      "counts_by_lifecycle_state": {
+        "FAILED_UNKNOWN": 59,
+        "ADMITTED": 42,
+        "STALE": 3,
+        "KNOWLEDGE_VERIFIED": 16
+      },
+      "provenance_counts": {
+        "total_stored_candidates": 120,
+        "operational_stored": 25,
+        "operational_usable": 6,
+        "evaluation_archived": 83,
+        "unknown_provenance": 12,
+        "teacher_experiences": 34,
+        "excluded_by_provenance": 3
+      }
+    }
+  },
+  "l04_status": {
+    "ses_d49ce2cf9ffeGfThUCWZ6kACqE": "requeued (retries=0, pending Watcher re-run)",
+    "ses_d4d424541ffek50GDJdqp0s6gn": "deferred_error (retries=0)",
+    "ses_d4d26c07effe2hVNIeIz2rv20V": "deferred_error (retries=0)",
+    "ses_d4d2c4158ffeONx7qz5ZeIGZNj": "deferred_error (retries=0)",
+    "ses_d49ed4eecffet2pzBlLn7zmDu5": "deferred_error (retries=0)",
+    "ses_d4a72c1cdffeAblFqaEyNNuFXx": "deferred_error (retries=0)"
+  },
+  "remaining_gates_for_full_closeout": [
+    "Live Watcher native v5.4 reflection -> verification -> admission A->B cycle",
+    "L04 completion for 574K (ses_d49ce2cf9ffeGfThUCWZ6kACqE) and 5 deferred_error sessions"
+  ]
+}
