@@ -337,3 +337,145 @@ def test_p3_two_target_stale_prune_strict_int_max_and_verification_failed_teleme
     assert prog["verification_failed_count"] == 1
     assert prog["success_count"] == 0
     assert prog["knowledge_verified_count"] == 0
+
+
+def test_watcher_per_revision_accounting_cohort_stability_and_eta_comparability(tmp_path: Path, monkeypatch):
+    """QA 8249684325 Part A: per-(session_id, trace_sha) accounting, stable cohort progress, no double counting, and comparability-aware ETA."""
+    data_dir = _setup_isolated_state(tmp_path, monkeypatch)
+    ws_dir = data_dir / "workspace" / "portal_live"
+    ws_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "auto_learning" / "session_scopes.json").write_text(
+        json.dumps({
+            "ses_1": {"provenance_scope": "operational"},
+            "ses_2": {"provenance_scope": "operational"},
+            "ses_3": {"provenance_scope": "operational"},
+        }),
+        encoding="utf-8",
+    )
+
+    clock_wall = [1000.0]
+    clock_mono = [100.0]
+    monkeypatch.setattr(ws.time, "time", lambda: clock_wall[0])
+    monkeypatch.setattr(ws.time, "monotonic", lambda: clock_mono[0])
+
+    sessions_meta = [
+        {"id": "ses_1", "title": "S1", "time": {"updated": 300}},
+        {"id": "ses_2", "title": "S2", "time": {"updated": 200}},
+        {"id": "ses_3", "title": "S3", "time": {"updated": 100}},
+    ]
+    traces = {
+        "ses_1": [{"info": {"id": "m1", "role": "user"}, "parts": [{"type": "text", "text": "A" * 200}]}],
+        "ses_2": [{"info": {"id": "m1", "role": "user"}, "parts": [{"type": "text", "text": "B" * 200}]}],
+        "ses_3": [{"info": {"id": "m1", "role": "user"}, "parts": [{"type": "text", "text": "C" * 200}]}],
+    }
+    completed_sids: set[str] = set()
+    yield_first_call = {"ses_1": True}
+
+    class FakeStore:
+        def needs_reflection(self, sid, msgs):
+            return sid not in completed_sids
+        def pending_post_reflection_stage(self, sid, msgs):
+            return None
+        def needs_assessment(self, sid, msgs):
+            return False
+        def record_from_session(self, sid, msgs, **kwargs):
+            if yield_first_call.get(sid):
+                yield_first_call[sid] = False
+                clock_mono[0] += 5.0
+                clock_wall[0] += 5.0
+                return {"ok": False, "outcome": "yielded_to_chat", "session_id": sid}
+            clock_mono[0] += 10.0
+            clock_wall[0] += 10.0
+            completed_sids.add(sid)
+            return {"ok": True, "outcome": "no_learning", "eligible": False, "session_id": sid}
+
+    class FakeResp:
+        def __init__(self, payload):
+            self._b = json.dumps(payload).encode("utf-8")
+        def read(self):
+            return self._b
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+
+    import urllib.request as _ur
+    def fake_urlopen(url, timeout=6):
+        u = str(url)
+        if "/session/status" in u:
+            return FakeResp({})
+        if "/session?" in u:
+            return FakeResp(sessions_meta)
+        for sid in traces:
+            if f"/session/{sid}/message" in u:
+                return FakeResp(traces[sid])
+        return FakeResp([])
+
+    monkeypatch.setattr(_ur, "urlopen", fake_urlopen)
+    monkeypatch.setattr(ws, "AUTO_LEARNING_STORE", FakeStore())
+    durable = {"sessions": {}, "priority_requests": {}}
+    durs: list[float] = []
+    idle = lambda: {"status": "measured", "running": 0, "queued": 0}
+
+    # Cycle 1: ses_1 yields after 5s active -> ETA UNKNOWN (insufficient samples)
+    st1 = ws._run_watcher_cycle("http://127.0.0.1:4096", "/tmp/ws", durable, durs, slot_status_fn=idle)
+    assert st1 == "yielding_to_chat"
+    p1 = ws.get_watcher_progress()
+    assert p1["eta_status"] == "UNKNOWN"
+    assert p1["eta_reason"] == "insufficient_samples"
+    assert p1["active_inference_seconds"] == 5.0
+
+    # Simulate 20s foreground pause before Cycle 2
+    clock_wall[0] += 20.0
+    # Cycle 2 (max_items_per_cycle=1): fair queue dispatches fresh ses_2 (+10s active), finishes -> 1st sample, ETA still UNKNOWN
+    st2 = ws._run_watcher_cycle("http://127.0.0.1:4096", "/tmp/ws", durable, durs, max_items_per_cycle=1, slot_status_fn=idle)
+    assert st2 == "quantum_yielded"
+    p2 = ws.get_watcher_progress()
+    assert p2["processed_sessions"] == 1 and p2["remaining_sessions"] == 2
+    assert round(p2["percent"], 1) == 33.3
+    assert durable["sessions"]["ses_2"]["active_inference_seconds"] == 10.0
+    assert len(durable["completion_samples"]) == 1
+    assert p2["eta_status"] == "UNKNOWN"
+
+    # Cycle 3 (max_items_per_cycle=1): starts with cohort_completed=1 (NOT reset to 0%!), finishes ses_3 (2nd sample) -> ETA ESTIMATED for remaining ses_1!
+    st3 = ws._run_watcher_cycle("http://127.0.0.1:4096", "/tmp/ws", durable, durs, max_items_per_cycle=1, slot_status_fn=idle)
+    assert st3 == "quantum_yielded"
+    p3 = ws.get_watcher_progress()
+    assert p3["processed_sessions"] == 2 and p3["remaining_sessions"] == 1
+    assert round(p3["percent"], 1) == 66.7
+    assert p3["eta_status"] == "ESTIMATED" and p3["eta_seconds"] > 0.0
+    assert len(durable["completion_samples"]) == 2
+
+    # Cycle 4: ses_1 resumes (+10s -> 15s active, 55s wall, 40s queue_wait), finishes -> DONE, 100.0%, ETA 0.0
+    st4 = ws._run_watcher_cycle("http://127.0.0.1:4096", "/tmp/ws", durable, durs, slot_status_fn=idle)
+    assert st4 == "idle"
+    p4 = ws.get_watcher_progress()
+    assert p4["percent"] == 100.0 and p4["eta_status"] == "DONE" and p4["eta_seconds"] == 0.0
+    assert durable["sessions"]["ses_1"]["active_inference_seconds"] == 15.0
+    assert durable["sessions"]["ses_1"]["queue_wait_seconds"] == 40.0
+    assert durable["sessions"]["ses_1"]["wall_elapsed_seconds"] == 55.0
+    assert len(durable["completion_samples"]) == 3
+
+    # Restart recovery + no double counting: re-run with fresh durs=[] on same durable -> 3 samples preserved, 100% DONE
+    st_res = ws._run_watcher_cycle("http://127.0.0.1:4096", "/tmp/ws", durable, [], slot_status_fn=idle)
+    assert st_res == "idle" and len(durable["completion_samples"]) == 3
+
+    # Same session new trace revision -> resets per-revision active/wall counters, does NOT inherit old ses_1 15s active!
+    traces["ses_1"] = [{"info": {"id": "m1", "role": "user"}, "parts": [{"type": "text", "text": "A_NEW_" + ("X" * 200)}]}]
+    completed_sids.discard("ses_1")
+    st_rev2 = ws._run_watcher_cycle("http://127.0.0.1:4096", "/tmp/ws", durable, [], slot_status_fn=idle)
+    assert st_rev2 == "idle"
+    assert durable["sessions"]["ses_1"]["active_inference_seconds"] == 10.0
+    assert durable["sessions"]["ses_1"]["queue_wait_seconds"] == 0.0
+    assert len(durable["completion_samples"]) == 4
+
+    # Poor comparability: tiny 200-char samples vs huge 500KB pending trace -> ETA_UNKNOWN (poor_comparability)
+    durable["completion_samples"] = durable["completion_samples"][:2]
+    traces["ses_huge"] = [{"info": {"id": "m1", "role": "user"}, "parts": [{"type": "text", "text": "H" * 100000}]}]
+    sessions_meta.append({"id": "ses_huge", "title": "Huge", "time": {"updated": 50}})
+    yield_first_call["ses_huge"] = True
+    st_huge = ws._run_watcher_cycle("http://127.0.0.1:4096", "/tmp/ws", durable, [], slot_status_fn=idle)
+    assert st_huge == "yielding_to_chat"
+    p_huge = ws.get_watcher_progress()
+    assert p_huge["eta_status"] == "UNKNOWN"
+    assert p_huge["eta_reason"] == "poor_comparability"

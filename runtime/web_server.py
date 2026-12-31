@@ -2601,6 +2601,10 @@ LEARNING_WATCHER_PROGRESS: dict[str, Any] = {
     "priority_queue_count": 0,
     "priority_active_requests": 0,
     "last_dispatch_kind": None,
+    "eta_reason": None,
+    "paused_for_foreground": False,
+    "cohort_total": 0,
+    "cohort_completed": 0,
     "updated_at": None,
 }
 
@@ -2614,9 +2618,12 @@ def get_watcher_progress() -> dict[str, Any]:
             run_elapsed = round(max(0.0, (datetime.now(timezone.utc) - st_dt).total_seconds()), 1)
             snap["current_elapsed_seconds"] = run_elapsed
             prior_active = float(snap.get("_prior_active_inference_seconds") or 0.0)
-            snap["active_inference_seconds"] = round(prior_active + run_elapsed, 1)
+            active_now = round(prior_active + run_elapsed, 1)
+            snap["active_inference_seconds"] = active_now
             if snap.get("_first_queued_at"):
-                snap["wall_elapsed_seconds"] = round(max(0.0, time.time() - float(snap["_first_queued_at"])), 1)
+                wall_now = round(max(active_now, time.time() - float(snap["_first_queued_at"])), 1)
+                snap["wall_elapsed_seconds"] = wall_now
+                snap["queue_wait_seconds"] = round(max(0.0, wall_now - active_now), 1)
         except Exception:
             snap["current_elapsed_seconds"] = None
     else:
@@ -3415,9 +3422,9 @@ def _run_watcher_cycle(
                 sess_meta[d_sid] = dict(d_rec)
     slot_st = _slot_fn()
     if slot_st.get("status") != "measured" or (slot_st.get("running") or 0) > 0 or (slot_st.get("queued") or 0) > 0:
-        _set_watcher_progress(state="yielding_to_chat", current_stage=None)
+        _set_watcher_progress(state="yielding_to_chat", current_stage=None, paused_for_foreground=True)
         return "yielding_to_chat"
-    _set_watcher_progress(state="scanning", current_stage=None, current_session_id=None, current_session_title=None)
+    _set_watcher_progress(state="scanning", current_stage=None, current_session_id=None, current_session_title=None, paused_for_foreground=False)
 
     qdirs = [qdir] if isinstance(qdir, str) else [str(x) for x in qdir if str(x)]
     now_ts = time.time()
@@ -3547,14 +3554,58 @@ def _run_watcher_cycle(
     pri_queue_cnt = sum(1 for item in pending_work if item[0] in active_priorities)
 
     work_n = len(pending_work)
-    eta_val: float | None = round((sum(inference_durations) / len(inference_durations)) * work_n, 1) if (inference_durations and work_n > 0) else (0.0 if (work_n == 0 and backoff_cnt == 0 and deferred_cnt == 0) else None)
-    eta_status = "ESTIMATED" if (inference_durations and work_n > 0) else ("DONE" if eta_val == 0.0 else "UNKNOWN")
-    init_pct = 100.0 if (work_n == 0 and backoff_cnt == 0 and deferred_cnt == 0) else 0.0
+    completion_samples = durable.setdefault("completion_samples", [])
+    if not isinstance(completion_samples, list):
+        completion_samples = []
+        durable["completion_samples"] = completion_samples
+    seen_sample_keys = {str(s.get("key") or "") for s in completion_samples if isinstance(s, dict) and s.get("key")}
+
+    def _estimate_cohort_eta(rem_items: list[tuple[str, str, list[dict[str, Any]], str, str, str, str]]) -> tuple[float | None, str, str | None]:
+        if not rem_items:
+            if backoff_cnt == 0 and deferred_cnt == 0:
+                return 0.0, "DONE", None
+            return None, "UNKNOWN", "pending_backoff_or_deferred"
+        valid_samples = [
+            s for s in completion_samples
+            if isinstance(s, dict) and float(s.get("active_seconds") or 0.0) > 0.0 and int(s.get("trace_chars") or 0) > 0
+        ]
+        if len(valid_samples) < 2:
+            return None, "UNKNOWN", "insufficient_samples"
+        sample_chars = [int(s["trace_chars"]) for s in valid_samples]
+        sample_secs = [float(s["active_seconds"]) for s in valid_samples]
+        rem_chars = [max(1, len(json.dumps(it[2], ensure_ascii=False))) for it in rem_items]
+        max_sample_c = max(sample_chars)
+        min_sample_c = min(sample_chars)
+        max_rem_c = max(rem_chars)
+        # If observed samples are all tiny compared to pending items, comparability is poor -> ETA_UNKNOWN
+        if max_rem_c > max(10000, max_sample_c * 8) and len(valid_samples) < 4:
+            return None, "UNKNOWN", "poor_comparability"
+        # If heterogeneity across few samples is extreme (>20x) without size scaling, mark UNKNOWN
+        if len(valid_samples) < 3 and min_sample_c > 0 and (max_sample_c / min_sample_c) > 20.0 and max(sample_secs) / max(0.1, min(sample_secs)) > 20.0:
+            return None, "UNKNOWN", "poor_comparability"
+        total_chars = sum(sample_chars)
+        total_secs = sum(sample_secs)
+        throughput_cps = total_chars / max(0.1, total_secs)
+        est_rem = 0.0
+        for (p_sid, _, p_msgs, p_sha, _, _, _) in rem_items:
+            p_chars = max(1, len(json.dumps(p_msgs, ensure_ascii=False)))
+            est_item = p_chars / max(1e-6, throughput_cps)
+            p_rec = sess_meta.get(p_sid) or {}
+            p_active = float(p_rec.get("active_inference_seconds") or 0.0) if p_rec.get("trace_sha") == p_sha else 0.0
+            est_rem += max(1.0, est_item - p_active)
+        return round(est_rem, 1), "ESTIMATED", None
+
+    eta_val, eta_status, eta_reason = _estimate_cohort_eta(pending_work)
+    cohort_total = unchanged_completed_cnt + work_n + backoff_cnt + deferred_cnt
+    cohort_completed = unchanged_completed_cnt
+    init_pct = 100.0 if (work_n == 0 and backoff_cnt == 0 and deferred_cnt == 0) else (
+        round((cohort_completed / cohort_total) * 100.0, 1) if cohort_total > 0 else 0.0
+    )
     _set_watcher_progress(
         total_sessions=total_s,
         busy_skipped_sessions=busy_n,
         eligible_sessions=work_n,
-        processed_sessions=0,
+        processed_sessions=cohort_completed,
         remaining_sessions=work_n,
         pending_count=work_n,
         retry_count=backoff_cnt,
@@ -3572,9 +3623,12 @@ def _run_watcher_cycle(
         unchanged_completed_count=unchanged_completed_cnt,
         priority_queue_count=pri_queue_cnt,
         priority_active_requests=len(active_priorities),
+        cohort_total=cohort_total,
+        cohort_completed=cohort_completed,
         percent=init_pct,
         eta_seconds=eta_val,
         eta_status=eta_status,
+        eta_reason=eta_reason,
     )
 
     interrupted = False
@@ -3593,9 +3647,23 @@ def _run_watcher_cycle(
             interrupted = True
             break
         cur_stage = start_stage
-        rec_s = sess_meta.get(sid) or {}
+        raw_rec_s = sess_meta.get(sid) or {}
+        if raw_rec_s.get("trace_sha") == trace_sha:
+            rec_s = dict(raw_rec_s)
+        else:
+            rec_s = {
+                "trace_sha": trace_sha,
+                "first_queued_at": now_ts,
+                "active_inference_seconds": 0.0,
+                "wall_elapsed_seconds": 0.0,
+                "queue_wait_seconds": 0.0,
+                "yield_count": 0,
+                "resume_count": 0,
+                "dispatch_attempts": 0,
+            }
         disp_seq = int(durable.get("dispatch_seq") or 0) + 1
         durable["dispatch_seq"] = disp_seq
+        rec_s["trace_sha"] = trace_sha
         rec_s["last_dispatched_seq"] = disp_seq
         rec_s["dispatch_attempts"] = int(rec_s.get("dispatch_attempts") or 0) + 1
         rec_s["first_queued_at"] = float(rec_s.get("first_queued_at") or now_ts)
@@ -3610,7 +3678,8 @@ def _run_watcher_cycle(
             _save_durable_watcher_state(durable)
         prior_active_s = rec_s["active_inference_seconds"]
         first_q_ts = rec_s["first_queued_at"]
-        q_wait_s = round(max(0.0, time.time() - first_q_ts), 1)
+        wall_now_s = round(max(prior_active_s, time.time() - first_q_ts), 1)
+        q_wait_s = round(max(0.0, wall_now_s - prior_active_s), 1)
         yield_cnt_s = int(rec_s.get("yield_count") or 0)
         resume_cnt_s = int(rec_s.get("resume_count") or 0) + (1 if yield_cnt_s > 0 else 0)
         t0 = time.monotonic()
@@ -3661,19 +3730,22 @@ def _run_watcher_cycle(
                 if rec_res.get("outcome") == "yielded_to_chat":
                     elapsed_y = round(max(0.0, time.monotonic() - t0), 1)
                     rec_s["active_inference_seconds"] = round(prior_active_s + elapsed_y, 1)
-                    rec_s["wall_elapsed_seconds"] = round(max(0.0, time.time() - first_q_ts), 1)
+                    rec_s["wall_elapsed_seconds"] = round(max(rec_s["active_inference_seconds"], time.time() - first_q_ts), 1)
+                    rec_s["queue_wait_seconds"] = round(max(0.0, rec_s["wall_elapsed_seconds"] - rec_s["active_inference_seconds"]), 1)
                     rec_s["yield_count"] = yield_cnt_s + 1
                     rec_s["resume_count"] = resume_cnt_s
                     rec_s["first_queued_at"] = first_q_ts
                     sess_meta[sid] = rec_s
                     _save_durable_watcher_state(durable)
-                    rem_y = max(0, work_n - completed_in_cycle)
+                    rem_y = max(0, work_n - completed_in_cycle - awaiting_in_cycle)
                     _set_watcher_progress(
                         state="quantum_yielded" if yield_reason == "quantum_expired" else "yielding_to_chat",
+                        paused_for_foreground=(yield_reason == "foreground_chat"),
                         current_stage=None,
                         current_started_at=None,
                         remaining_sessions=rem_y,
                         pending_count=rem_y,
+                        queue_wait_seconds=rec_s["queue_wait_seconds"],
                         active_inference_seconds=rec_s["active_inference_seconds"],
                         wall_elapsed_seconds=rec_s["wall_elapsed_seconds"],
                         yield_count=rec_s["yield_count"],
@@ -3738,6 +3810,7 @@ def _run_watcher_cycle(
                         knowledge_verified_cnt += 1
                         success_cnt += 1
                 sess_meta[sid] = {
+                    **rec_s,
                     "trace_sha": trace_sha,
                     "status": "reflection_done",
                     "last_stage": cur_stage,
@@ -3776,6 +3849,7 @@ def _run_watcher_cycle(
                         )
                 success_cnt += 1
                 sess_meta[sid] = {
+                    **rec_s,
                     "trace_sha": trace_sha,
                     "status": "reflection_done",
                     "last_stage": start_stage,
@@ -3851,6 +3925,7 @@ def _run_watcher_cycle(
             if start_stage == "assessment":
                 success_cnt += 1
                 sess_meta[sid] = {
+                    **rec_s,
                     "trace_sha": trace_sha,
                     "status": "reflection_done",
                     "last_stage": "assessment",
@@ -3860,29 +3935,50 @@ def _run_watcher_cycle(
                 _save_durable_watcher_state(durable)
             dur = round(max(0.0, time.monotonic() - t0), 1)
             cum_active_s = round(prior_active_s + dur, 1)
-            wall_s = round(max(0.0, time.time() - first_q_ts), 1)
-            inference_durations.append(cum_active_s)
-            if len(inference_durations) > 20:
-                inference_durations.pop(0)
-            avg_dur = round(sum(inference_durations) / len(inference_durations), 1)
+            wall_s = round(max(cum_active_s, time.time() - first_q_ts), 1)
+            q_wait_done_s = round(max(0.0, wall_s - cum_active_s), 1)
+            sample_key = f"{sid}:{trace_sha}"
+            if sample_key not in seen_sample_keys:
+                seen_sample_keys.add(sample_key)
+                sample_chars = max(1, len(json.dumps(msgs, ensure_ascii=False)))
+                completion_samples.append({
+                    "key": sample_key,
+                    "session_id": sid,
+                    "trace_sha": trace_sha,
+                    "active_seconds": cum_active_s,
+                    "trace_chars": sample_chars,
+                    "outcome": sess_meta.get(sid, {}).get("outcome") or cur_stage,
+                    "completed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                })
+                if len(completion_samples) > 50:
+                    del completion_samples[:-50]
+                inference_durations.append(cum_active_s)
+                if len(inference_durations) > 20:
+                    inference_durations.pop(0)
+            avg_dur = round(sum(inference_durations) / len(inference_durations), 1) if inference_durations else cum_active_s
             completed_in_cycle += 1
-            rem = max(0, work_n - completed_in_cycle)
+            rem_items_after = pending_work[idx + 1:]
+            eta_next, eta_st_next, eta_rsn_next = _estimate_cohort_eta(rem_items_after)
             _set_watcher_progress(
                 last_duration_seconds=cum_active_s,
                 avg_duration_seconds=avg_dur,
                 active_inference_seconds=cum_active_s,
+                queue_wait_seconds=q_wait_done_s,
                 wall_elapsed_seconds=wall_s,
-                eta_seconds=round(avg_dur * rem, 1) if rem > 0 else 0.0,
-                eta_status="ESTIMATED" if rem > 0 else "DONE",
+                eta_seconds=eta_next,
+                eta_status=eta_st_next,
+                eta_reason=eta_rsn_next,
             )
             LEARNING_PER_SESSION_ERRORS.pop(sid, None)
             LEARNING_FAILED_SESSION_REVS.pop(sid, None)
             sess_meta[sid] = {
+                **rec_s,
                 "trace_sha": trace_sha,
                 "status": "completed",
-                "last_stage": "assessment",
+                "last_stage": cur_stage,
                 "duration_s": dur,
                 "active_inference_seconds": cum_active_s,
+                "queue_wait_seconds": q_wait_done_s,
                 "wall_elapsed_seconds": wall_s,
                 "first_queued_at": first_q_ts,
                 "last_dispatched_seq": disp_seq,
@@ -3909,15 +4005,17 @@ def _run_watcher_cycle(
             else:
                 deferred_cnt += 1
 
-        done_n = completed_in_cycle
-        rem_n = max(0, work_n - done_n - awaiting_in_cycle)
-        total_tracked = work_n + (backoff_cnt + deferred_cnt - failed_cnt)
-        completed_ok = success_cnt + no_learning_cnt + verification_failed_cnt
-        pct = round((completed_ok / total_tracked) * 100.0, 1) if total_tracked > 0 else 100.0
+        done_n = unchanged_completed_cnt + completed_in_cycle
+        rem_n = max(0, work_n - completed_in_cycle - awaiting_in_cycle)
+        cohort_tot_now = unchanged_completed_cnt + work_n + backoff_cnt + deferred_cnt - failed_cnt
+        completed_ok = unchanged_completed_cnt + success_cnt + no_learning_cnt + verification_failed_cnt
+        pct = round((completed_ok / cohort_tot_now) * 100.0, 1) if cohort_tot_now > 0 else 100.0
         _set_watcher_progress(
             processed_sessions=done_n,
             remaining_sessions=rem_n,
             pending_count=rem_n,
+            cohort_total=cohort_tot_now,
+            cohort_completed=completed_ok,
             retry_count=backoff_cnt,
             deferred_count=deferred_cnt,
             failed_count=failed_cnt,
@@ -3940,20 +4038,26 @@ def _run_watcher_cycle(
             return "quantum_yielded"
         return "yielding_to_chat"
     if remaining_after > 0:
-        avg_eta = round((sum(inference_durations) / len(inference_durations)) * remaining_after, 1) if inference_durations else None
-        eta_st = "ESTIMATED" if avg_eta is not None else "UNKNOWN"
-        pct_q = round((completed_in_cycle / work_n) * 100.0, 1) if work_n > 0 else 0.0
+        rem_tail = pending_work[work_n - remaining_after:]
+        avg_eta, eta_st, eta_rsn = _estimate_cohort_eta(rem_tail)
+        cohort_tot_q = unchanged_completed_cnt + work_n + backoff_cnt + deferred_cnt
+        cohort_done_q = unchanged_completed_cnt + completed_in_cycle
+        pct_q = round((cohort_done_q / cohort_tot_q) * 100.0, 1) if cohort_tot_q > 0 else 0.0
         _set_watcher_progress(
             state="quantum_yielded",
             current_session_id=None,
             current_session_title=None,
             current_stage=None,
             current_started_at=None,
+            processed_sessions=cohort_done_q,
             remaining_sessions=remaining_after,
             pending_count=remaining_after,
+            cohort_total=cohort_tot_q,
+            cohort_completed=cohort_done_q,
             percent=pct_q,
             eta_seconds=avg_eta,
             eta_status=eta_st,
+            eta_reason=eta_rsn,
         )
         return "quantum_yielded"
 
@@ -3983,6 +4087,7 @@ def _run_watcher_cycle(
         current_session_title=None,
         current_stage=None,
         current_started_at=None,
+        processed_sessions=unchanged_completed_cnt + success_cnt + no_learning_cnt + verification_failed_cnt,
         remaining_sessions=0,
         pending_count=0,
         retry_count=backoff_cnt,
@@ -3990,9 +4095,12 @@ def _run_watcher_cycle(
         failed_count=failed_cnt,
         success_count=success_cnt,
         no_learning_count=no_learning_cnt,
+        cohort_total=unchanged_completed_cnt + total_tracked_end,
+        cohort_completed=unchanged_completed_cnt + success_cnt + no_learning_cnt + verification_failed_cnt,
         percent=final_pct,
         eta_seconds=final_eta,
         eta_status=final_eta_status,
+        eta_reason=None if final_eta_status == "DONE" else "pending_backoff_or_deferred",
     )
     LAST_LEARNING_WATCHER_ERROR = None
     return final_state
