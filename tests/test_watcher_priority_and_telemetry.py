@@ -456,26 +456,170 @@ def test_watcher_per_revision_accounting_cohort_stability_and_eta_comparability(
     assert durable["sessions"]["ses_1"]["wall_elapsed_seconds"] == 55.0
     assert len(durable["completion_samples"]) == 3
 
-    # Restart recovery + no double counting: re-run with fresh durs=[] on same durable -> 3 samples preserved, 100% DONE
-    st_res = ws._run_watcher_cycle("http://127.0.0.1:4096", "/tmp/ws", durable, [], slot_status_fn=idle)
-    assert st_res == "idle" and len(durable["completion_samples"]) == 3
+    # Restart recovery + no double counting using ACTUAL durable reload from disk
+    ws._save_durable_watcher_state(durable)
+    reloaded_durable = ws._load_durable_watcher_state()
+    st_res = ws._run_watcher_cycle("http://127.0.0.1:4096", "/tmp/ws", reloaded_durable, [], slot_status_fn=idle)
+    assert st_res == "idle" and len(reloaded_durable["completion_samples"]) == 3
 
     # Same session new trace revision -> resets per-revision active/wall counters, does NOT inherit old ses_1 15s active!
     traces["ses_1"] = [{"info": {"id": "m1", "role": "user"}, "parts": [{"type": "text", "text": "A_NEW_" + ("X" * 200)}]}]
     completed_sids.discard("ses_1")
-    st_rev2 = ws._run_watcher_cycle("http://127.0.0.1:4096", "/tmp/ws", durable, [], slot_status_fn=idle)
+    st_rev2 = ws._run_watcher_cycle("http://127.0.0.1:4096", "/tmp/ws", reloaded_durable, [], slot_status_fn=idle)
     assert st_rev2 == "idle"
-    assert durable["sessions"]["ses_1"]["active_inference_seconds"] == 10.0
-    assert durable["sessions"]["ses_1"]["queue_wait_seconds"] == 0.0
-    assert len(durable["completion_samples"]) == 4
+    assert reloaded_durable["sessions"]["ses_1"]["active_inference_seconds"] == 10.0
+    assert reloaded_durable["sessions"]["ses_1"]["queue_wait_seconds"] == 0.0
+    assert len(reloaded_durable["completion_samples"]) == 4
 
-    # Poor comparability: tiny 200-char samples vs huge 500KB pending trace -> ETA_UNKNOWN (poor_comparability)
-    durable["completion_samples"] = durable["completion_samples"][:2]
+    # 4 tiny samples vs large unmatched trace -> ETA_UNKNOWN (poor_comparability, no 4-sample loophole)
     traces["ses_huge"] = [{"info": {"id": "m1", "role": "user"}, "parts": [{"type": "text", "text": "H" * 100000}]}]
     sessions_meta.append({"id": "ses_huge", "title": "Huge", "time": {"updated": 50}})
     yield_first_call["ses_huge"] = True
-    st_huge = ws._run_watcher_cycle("http://127.0.0.1:4096", "/tmp/ws", durable, [], slot_status_fn=idle)
+    st_huge = ws._run_watcher_cycle("http://127.0.0.1:4096", "/tmp/ws", reloaded_durable, [], slot_status_fn=idle)
     assert st_huge == "yielding_to_chat"
     p_huge = ws.get_watcher_progress()
     assert p_huge["eta_status"] == "UNKNOWN"
     assert p_huge["eta_reason"] == "poor_comparability"
+
+    # Exhausted estimate: pending trace whose active_inference_seconds exceeds est_item -> ETA_UNKNOWN (no fabricated 1s)
+    completed_sids.add("ses_huge")
+    traces["ses_exh"] = [{"info": {"id": "m1", "role": "user"}, "parts": [{"type": "text", "text": "E" * 200}]}]
+    sessions_meta.append({"id": "ses_exh", "title": "Exhausted", "time": {"updated": 40}})
+    exh_sha = ws.hashlib.sha256(json.dumps(traces["ses_exh"], sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    reloaded_durable["sessions"]["ses_exh"] = {"trace_sha": exh_sha, "first_queued_at": clock_wall[0] - 50.0, "active_inference_seconds": 999.0}
+    yield_first_call["ses_exh"] = True
+    st_exh = ws._run_watcher_cycle("http://127.0.0.1:4096", "/tmp/ws", reloaded_durable, [], slot_status_fn=idle)
+    assert st_exh == "yielding_to_chat"
+    p_exh = ws.get_watcher_progress()
+    assert p_exh["eta_status"] == "UNKNOWN"
+    assert p_exh["eta_reason"] == "estimate_exhausted"
+
+
+def test_watcher_qa_8269839518_mixed_deferred_verification_failed_and_discovery_queue_wait(tmp_path: Path, monkeypatch):
+    """QA 8269839518 exact probes: (1) 2 unchanged completed + 1 deferred = 66.7%, (2) terminal verification_failed cohort_total=1, (3) 2 fresh queued at t=1000, pause 20s, 2nd runs at t=1030 -> 30s wait, 40s wall."""
+    data_dir = _setup_isolated_state(tmp_path, monkeypatch)
+    (data_dir / "auto_learning" / "session_scopes.json").write_text(
+        json.dumps({"s1": {"provenance_scope": "operational"}, "s2": {"provenance_scope": "operational"}, "s3": {"provenance_scope": "operational"}}),
+        encoding="utf-8",
+    )
+    clock_wall = [1000.0]
+    clock_mono = [100.0]
+    monkeypatch.setattr(ws.time, "time", lambda: clock_wall[0])
+    monkeypatch.setattr(ws.time, "monotonic", lambda: clock_mono[0])
+
+    class FakeResp:
+        def __init__(self, payload):
+            self._b = json.dumps(payload).encode("utf-8")
+        def read(self):
+            return self._b
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+
+    import urllib.request as _ur
+    traces = {
+        "s1": [{"info": {"id": "m1", "role": "user"}, "parts": [{"type": "text", "text": "one"}]}],
+        "s2": [{"info": {"id": "m1", "role": "user"}, "parts": [{"type": "text", "text": "two"}]}],
+        "s3": [{"info": {"id": "m1", "role": "user"}, "parts": [{"type": "text", "text": "three"}]}],
+    }
+    sessions_meta = [
+        {"id": "s1", "title": "S1", "time": {"updated": 300}},
+        {"id": "s2", "title": "S2", "time": {"updated": 200}},
+        {"id": "s3", "title": "S3", "time": {"updated": 100}},
+    ]
+    monkeypatch.setattr(_ur, "urlopen", lambda url, timeout=6: FakeResp({}) if "/session/status" in str(url) else (FakeResp(sessions_meta) if "/session?" in str(url) else FakeResp(traces[next(k for k in traces if f"/session/{k}/" in str(url))])))
+    idle = lambda: {"status": "measured", "running": 0, "queued": 0}
+
+    # Probe 1: 2 unchanged completed + 1 historical deferred -> deferred_pending, processed=2, eligible=0, cohort_completed=2, cohort_total=3, percent=66.7
+    class DoneStore:
+        def needs_reflection(self, sid, msgs):
+            return False
+        def pending_post_reflection_stage(self, sid, msgs):
+            return None
+        def needs_assessment(self, sid, msgs):
+            return False
+
+    monkeypatch.setattr(ws, "AUTO_LEARNING_STORE", DoneStore())
+    shas = {k: ws.hashlib.sha256(json.dumps(v, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest() for k, v in traces.items()}
+    durable_1 = {
+        "sessions": {
+            "s1": {"status": "completed", "trace_sha": shas["s1"]},
+            "s2": {"status": "completed", "trace_sha": shas["s2"]},
+            "s3": {"status": "deferred_error", "trace_sha": shas["s3"], "last_error": "old"},
+        },
+        "priority_requests": {},
+    }
+    st_m = ws._run_watcher_cycle("http://127.0.0.1:4096", "/tmp/ws", durable_1, [], slot_status_fn=idle)
+    assert st_m == "deferred_pending"
+    pm = ws.get_watcher_progress()
+    assert pm["processed_sessions"] == 2
+    assert pm["eligible_sessions"] == 0
+    assert pm["cohort_completed"] == 2
+    assert pm["cohort_total"] == 3
+    assert pm["percent"] == 66.7
+    assert pm["eta_status"] == "UNKNOWN"
+
+    # Probe 2: 1 terminal verification_failed -> idle, processed=1, cohort_completed=1, cohort_total=1, percent=100.0, ETA DONE
+    sessions_meta[:] = [{"id": "s1", "title": "S1", "time": {"updated": 300}}]
+    done_v = set()
+    class VerFailStore:
+        def needs_reflection(self, sid, msgs):
+            return sid not in done_v
+        def pending_post_reflection_stage(self, sid, msgs):
+            return None
+        def needs_assessment(self, sid, msgs):
+            return False
+        def record_from_session(self, sid, msgs, **kwargs):
+            done_v.add(sid)
+            clock_mono[0] += 5.0
+            clock_wall[0] += 5.0
+            return {"ok": True, "outcome": "verification_failed", "eligible": True, "candidate": {"admission_status": "VALIDATION_FAILED", "knowledge_verified": False}}
+
+    monkeypatch.setattr(ws, "AUTO_LEARNING_STORE", VerFailStore())
+    durable_2 = {"sessions": {}, "priority_requests": {}}
+    st_vf = ws._run_watcher_cycle("http://127.0.0.1:4096", "/tmp/ws", durable_2, [], slot_status_fn=idle)
+    assert st_vf == "idle"
+    pvf = ws.get_watcher_progress()
+    assert pvf["processed_sessions"] == 1
+    assert pvf["cohort_completed"] == 1
+    assert pvf["cohort_total"] == 1
+    assert pvf["percent"] == 100.0
+    assert pvf["eta_status"] == "DONE"
+    assert pvf["eta_seconds"] == 0.0
+    assert pvf["success_count"] == 0
+    assert pvf["verification_failed_count"] == 1
+
+    # Probe 3: 2 fresh sessions queued at t=1000; first runs 10s, 20s foreground pause; second runs at t=1030 for 10s -> 30s queue_wait, 40s wall!
+    clock_wall[0] = 1000.0
+    clock_mono[0] = 100.0
+    sessions_meta[:] = [
+        {"id": "s1", "title": "S1", "time": {"updated": 200}},
+        {"id": "s2", "title": "S2", "time": {"updated": 100}},
+    ]
+    done_2 = set()
+    class TwoFreshStore:
+        def needs_reflection(self, sid, msgs):
+            return sid not in done_2
+        def pending_post_reflection_stage(self, sid, msgs):
+            return None
+        def needs_assessment(self, sid, msgs):
+            return False
+        def record_from_session(self, sid, msgs, **kwargs):
+            done_2.add(sid)
+            clock_mono[0] += 10.0
+            clock_wall[0] += 10.0
+            return {"ok": True, "outcome": "no_learning", "eligible": False, "session_id": sid}
+
+    monkeypatch.setattr(ws, "AUTO_LEARNING_STORE", TwoFreshStore())
+    durable_3 = {"sessions": {}, "priority_requests": {}}
+    st_c1 = ws._run_watcher_cycle("http://127.0.0.1:4096", "/tmp/ws", durable_3, [], max_items_per_cycle=1, slot_status_fn=idle)
+    assert st_c1 == "quantum_yielded"
+    # 20s foreground pause before next cycle
+    clock_wall[0] += 20.0
+    st_c2 = ws._run_watcher_cycle("http://127.0.0.1:4096", "/tmp/ws", durable_3, [], slot_status_fn=idle)
+    assert st_c2 == "idle"
+    assert durable_3["sessions"]["s2"]["first_queued_at"] == 1000.0
+    assert durable_3["sessions"]["s2"]["active_inference_seconds"] == 10.0
+    assert durable_3["sessions"]["s2"]["queue_wait_seconds"] == 30.0
+    assert durable_3["sessions"]["s2"]["wall_elapsed_seconds"] == 40.0
