@@ -1,0 +1,130 @@
+{
+  "schema_version": "promote_live_evidence_v1",
+  "generated_at_utc": "2027-01-01T15:52:00Z",
+  "branch": "release/k3-go-live",
+  "deployed_code_sha": "c1c71dac72813ed419f47e2637e3e967d139b859",
+  "previous_deployed_sha": "590b77ee2",
+  "promote_backup": {
+    "backup_dir": "/data/aiops-qwen4/backups/pre_promote_c1c71da_20270101T020809Z",
+    "artifacts": [
+      "config_auto_learning.tar.gz",
+      "runtime_code.tar.gz",
+      "SHA256SUMS"
+    ],
+    "boundary": "scanning",
+    "model_restarted": false,
+    "strata_restarted": false,
+    "opencode_serve_restarted": false,
+    "nginx_restarted": false,
+    "web_server_pid": 628446
+  },
+  "regression_before_promote": {
+    "targeted_watcher_and_c1_c6": "18 passed in 3.49s",
+    "full_suite_19_modules": "152 passed in 111.80s",
+    "harness2_and_knowledge_diff": "empty (0 files changed)"
+  },
+  "live_probes_after_promote": {
+    "api_status": {
+      "status": "idle",
+      "strata_up": true,
+      "opencode_serve_up": true,
+      "chat_live_exclusive": true,
+      "parallel": 3
+    },
+    "api_harness_integrity": {
+      "overall_status": "MATCH",
+      "upstream_harness2": "39/39 MATCH",
+      "skills": "22/22 MATCH (runtime_discovered_count=22, runtime_accessible=true)",
+      "teacher_library": "34 MATCH (teacher_mcp_enabled=false, portal_live_accessible=true)"
+    },
+    "api_learning_status": {
+      "ok": true,
+      "auto_reflection_enabled": true,
+      "auto_admit_enabled": true,
+      "auto_admit_policy": {
+        "operational": true,
+        "evaluation": true,
+        "unknown": false
+      },
+      "teacher_mcp_enabled": false,
+      "total_candidates_before_session_a": 127,
+      "total_candidates_after_session_a": 128,
+      "reflected_sessions_count_before_session_a": 226,
+      "reflected_sessions_count_after_session_a": 227
+    }
+  },
+  "watcher_cohort_telemetry": {
+    "before_session_a": {
+      "percent": 71.9,
+      "cohort_completed": 100,
+      "cohort_total": 139,
+      "active_inference_seconds": 5201.1,
+      "queue_wait_seconds": 346388.7,
+      "wall_elapsed_seconds": 351589.8,
+      "eta_status": "UNKNOWN",
+      "eta_reason": "insufficient_samples"
+    },
+    "after_session_a_completion": {
+      "percent": 72.1,
+      "cohort_completed": 101,
+      "cohort_total": 140,
+      "eta_status": "UNKNOWN",
+      "eta_reason": "insufficient_samples",
+      "completion_samples_count": 1
+    }
+  },
+  "live_ab_verification": {
+    "evaluation_scope": "v54-ab-live-20270101",
+    "overall_status": "PARTIAL_FAIL_CLOSED_VERIFIED",
+    "session_a": {
+      "session_id": "ses_d30fc7b14ffe5qsSBIAWddoiBL",
+      "raw_trace_sha256": "11ef25f527517aca7cf7e0928fffd8c5fc79002857e6fdb1eae693e2b777f819",
+      "target": "SQL Server Lab (ep_0e752282) TempDB & memory read-only audit",
+      "msg_count": 16,
+      "final_finish": "stop",
+      "watcher_terminal_status": "completed",
+      "last_stage": "admission",
+      "dispatch_attempts": 53,
+      "active_inference_seconds": 21241.4,
+      "queue_wait_seconds": 25776.6,
+      "wall_elapsed_seconds": 47018.0,
+      "candidate_id": "auto_c6cdbe1075",
+      "contract_version": "v5.4",
+      "claims_count": 10,
+      "initial_verification_result": "knowledge_verified=false (caught 2 factual contradictions c6 and c9 via readback)",
+      "self_correction_attempted": true,
+      "reverify_result": "knowledge_verified=false",
+      "admission_status": "VALIDATION_FAILED",
+      "admission_retry_pending": false,
+      "failure_reason": "The raw output contained no verifiable content: it consisted solely of an empty 'request_archive_refs' list, so no claims could be checked against sources and the required 'knowledge_verified' field was absent (NoneType).",
+      "unsupported_claims": [
+        "Verifier returned empty claim_verdicts for candidate with structured claims"
+      ],
+      "artifact_preserved": true,
+      "operational_index_contaminated": false,
+      "eval_index_materialized": false
+    },
+    "session_b": {
+      "executed": false,
+      "reason": "Session A candidate auto_c6cdbe1075 ended in VALIDATION_FAILED via v5.4 fail-closed gate; no lesson was admitted into v54-ab-live-20270101 and force-admission is prohibited."
+    }
+  },
+  "l04_backlog_status": {
+    "ses_d49ce2cf9ffeGfThUCWZ6kACqE": {
+      "status": "requeued",
+      "last_stage": "reflection",
+      "dispatch_attempts": 17,
+      "active_inference_seconds": 6309.7,
+      "queue_wait_seconds": 212945.6,
+      "wall_elapsed_seconds": 219255.3
+    },
+    "historical_deferred_error_sessions": [
+      "ses_d4d424541ffek50GDJdqp0s6gn",
+      "ses_d4d26c07effe2hVNIeIz2rv20V",
+      "ses_d4d2c4158ffeONx7qz5ZeIGZNj",
+      "ses_d49ed4eecffet2pzBlLn7zmDu5",
+      "ses_d4a72c1cdffeAblFqaEyNNuFXx"
+    ],
+    "note": "All 5 historical deferred_error sessions remain preserved in deferred_error without reset or deletion."
+  }
+}
