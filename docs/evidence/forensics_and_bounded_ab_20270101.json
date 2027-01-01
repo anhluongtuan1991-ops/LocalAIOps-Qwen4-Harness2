@@ -1,0 +1,126 @@
+{
+  "schema_version": "forensics_and_bounded_ab_v1",
+  "generated_at_utc": "2027-01-01T17:40:00Z",
+  "branch": "release/k3-go-live",
+  "deployed_code_sha": "c1c71dac72813ed419f47e2637e3e967d139b859",
+  "task_1_forensics_session_a1": {
+    "session_id": "ses_d30fc7b14ffe5qsSBIAWddoiBL",
+    "raw_trace_file_bytes": 322941,
+    "raw_trace_chars": 319531,
+    "messages_count": 16,
+    "part_chars_breakdown": {
+      "tool": 173596,
+      "reasoning": 120912,
+      "text": 8941,
+      "step-finish": 4588,
+      "step-start": 2340
+    },
+    "why_6h_active_13h_wall": [
+      "16 messages contained 319,531 chars (primarily tool outputs 173.6K + reasoning 120.9K), not a small trace.",
+      "4 full LLM pipeline stages executed: reflection (19 invocations), initial_verify (37 invocations across 17 chunks due to 9 overflow splits + verify_final + verify_final_readback_1), repair_reflect, and reverify (~27 invocations), totaling ~98 LLM calls.",
+      "Most chunks hit max_tokens=4096 finish_reason=length and escalated to max_tokens=16384 with 8,000-12,300 reasoning tokens per call (120-328s each).",
+      "Round-robin fairness yields added 25,776.6s queue_wait_seconds on top of 21,241.4s active_inference_seconds (47,018.0s wall, 53 dispatches)."
+    ],
+    "initial_verify_vs_final_output_distinction": {
+      "initial_verify": {
+        "classification": "VALID_REJECTION",
+        "readback_request_id": "chatcmpl-1a1009201fdc4d18a9a467dc",
+        "elapsed_s": 328.222,
+        "prompt_tokens": 50181,
+        "completion_tokens": 15155,
+        "reasoning_tokens": 7353,
+        "finding": "Verifier read back assistant report (prt_2cf2203ad001QYDHgse4uhHDFE) and reasoning (prt_2cf2168c1001uzAYpiKCyIpoWZ) and caught two factual contradictions (c6 and c9), legitimately setting knowledge_verified=false and triggering repair_reflect."
+      },
+      "final_reverify_json_repair": {
+        "classification": "INVALID_FINAL_MODEL_OUTPUT",
+        "request_id": "chatcmpl-da3722abe6fe4b90af92b6c0",
+        "elapsed_s": 5.631,
+        "prompt_tokens": 196,
+        "completion_tokens": 177,
+        "reasoning_tokens": 95,
+        "finding": "verify_final_readback_1 (chatcmpl-84e3697717504e0289bba622, 12,527 completion tokens, stop) failed JSON parse; json_repair returned only an empty request_archive_refs list without knowledge_verified or claim_verdicts. v5.4 fail-closed gate properly blocked admission (VALIDATION_FAILED)."
+      }
+    }
+  },
+  "task_2_bounded_ab_attempt": {
+    "evaluation_scope": "v54-ab-live-20270101",
+    "overall_status": "PARTIAL",
+    "session_a2": {
+      "session_id": "ses_d2debcf77ffeygfX8lbCwx6gzU",
+      "trace_sha256": "51bf3642f6f20b28a7e309e16b071bade45107ae48419a05002e721b844852c9",
+      "task": "Bounded read-only audit (max 2 db_read calls) of OpsLabDB recovery_model_desc, log_reuse_wait_desc, and sys.database_files growth on ep_0e752282",
+      "execution_duration_s": 79,
+      "finish_reason": "stop",
+      "watcher_terminal_status": "completed",
+      "last_stage": "admission",
+      "dispatch_attempts": 5,
+      "active_inference_seconds": 1680.1,
+      "queue_wait_seconds": 1971.5,
+      "wall_elapsed_seconds": 3651.6,
+      "candidate_id": "auto_40838ca5f3",
+      "contract_version": "v5.4",
+      "schema_valid": true,
+      "dedup_status": "unique",
+      "claims_count": 10,
+      "claim_verdicts_count": 10,
+      "verifier_hypotheses_count": 8,
+      "verification_invocation": {
+        "stage": "verify_final_escalated",
+        "request_id": "chatcmpl-e02c99c056df4379b3e2a525",
+        "prompt_tokens": 10291,
+        "completion_tokens": 10314,
+        "reasoning_tokens": 5412,
+        "elapsed_s": 162.354,
+        "finish_reason": "stop"
+      },
+      "knowledge_verified": false,
+      "admission_status": "VALIDATION_FAILED",
+      "exact_failure_mechanism": "Verifier narrative (verification_reason) and per-claim reasons confirmed the authoritative 3-message trace supported all 10 load-bearing claims, but claim_verdicts had verdict=None and statements did not verbatim-match candidate claims, triggering strict v5.4 fail-closed rejection: 'Claim c1..c10: verdict statement does not match candidate claim statement'.",
+      "operational_index_contaminated": false,
+      "eval_index_materialized": false
+    },
+    "session_b": {
+      "executed": false,
+      "reason": "Session A2 candidate auto_40838ca5f3 ended in VALIDATION_FAILED under v5.4 fail-closed contract; no forced admission and no weakening of verifier."
+    }
+  },
+  "task_3_l04_and_live_state": {
+    "api_status": {
+      "status": "idle",
+      "strata_up": true,
+      "opencode_serve_up": true,
+      "chat_live_exclusive": true,
+      "parallel": 3
+    },
+    "learning_status": {
+      "total_candidates": 129,
+      "reflected_sessions_count": 228,
+      "cohort_completed": 102,
+      "cohort_total": 141,
+      "percent": 72.3,
+      "eta_status": "UNKNOWN",
+      "eta_reason": "estimate_exhausted"
+    },
+    "l04_574k": {
+      "session_id": "ses_d49ce2cf9ffeGfThUCWZ6kACqE",
+      "trace_file_bytes": 579801,
+      "checkpoint_bytes": 832331,
+      "status": "requeued",
+      "last_stage": "reflection",
+      "pending_chunks": 11,
+      "pending_stage": "reflection_chunk_8",
+      "pending_phase": "escalate_length",
+      "dispatch_attempts": 17,
+      "active_inference_seconds": 6309.7,
+      "queue_wait_seconds": 212945.6,
+      "wall_elapsed_seconds": 219255.3
+    },
+    "historical_deferred_error_preserved": [
+      "ses_d4d424541ffek50GDJdqp0s6gn",
+      "ses_d4d26c07effe2hVNIeIz2rv20V",
+      "ses_d4d2c4158ffeONx7qz5ZeIGZNj",
+      "ses_d49ed4eecffet2pzBlLn7zmDu5",
+      "ses_d4a72c1cdffeAblFqaEyNNuFXx"
+    ]
+  }
+}
