@@ -1,0 +1,147 @@
+{
+  "evidence_id": "promote_b7625fa_v55_live_20270102",
+  "timestamp_utc": "2027-01-02T05:55:00Z",
+  "branch": "release/k3-go-live",
+  "promoted_commit": "b7625fa1eaff1346066edaeed057a1df73037e72",
+  "previous_deployed_sha": "c1c71dac72813ed419f47e2637e3e967d139b859",
+  "deployed_sha_after": "b7625fa1eaff1346066edaeed057a1df73037e72",
+  "backup_dir": "/data/aiops-qwen4/backups/pre_promote_b7625fa_20270102T051533Z",
+  "backup_sha256": {
+    "auto_learning_state.tar.gz": "f7c3c471ad56c630ccaa75125111b334779ad1bcb37a7688a32c117e90331137",
+    "config_auto_learning.tar.gz": "8f07e48da70ca91fb05ed1fde7e695e7e69ee110d476d82cd8ceb3bac196416",
+    "runtime_code.tar.gz": "89756a0476eb541c5caf5706e28b89c1cff1247affbe1889b1f8af28570"
+  },
+  "restarted_services": [
+    "runtime.web_server (PID 1189502)"
+  ],
+  "untouched_services": [
+    "Strata/Qwen4 model",
+    "OpenCode serve",
+    "Nginx"
+  ],
+  "pre_promote_regression": {
+    "unittest_v5_evidence_grounded_reflection": "6/6 OK (1.434s)",
+    "pytest_v5_suite": "32 passed in 10.16s",
+    "harness2_and_knowledge_diff": "empty"
+  },
+  "post_promote_health": {
+    "api_status": {
+      "status": "idle",
+      "strata_up": true,
+      "opencode_serve_up": true,
+      "chat_live_exclusive": true,
+      "parallel": 3,
+      "owner_ingress_verified": true
+    },
+    "api_harness": {
+      "overall_status": "MATCH",
+      "h2": 39,
+      "skills": 22,
+      "teacher": 34,
+      "teacher_mcp": false
+    },
+    "api_learning_status": {
+      "ok": true,
+      "auto_reflection_enabled": true,
+      "auto_admit_enabled": true,
+      "auto_admit_policy": {
+        "operational": true,
+        "evaluation": true,
+        "unknown": false
+      },
+      "total_candidates_before": 129,
+      "total_candidates_after": 130,
+      "reflected_sessions_before": 228,
+      "reflected_sessions_after": 230
+    }
+  },
+  "checkpoint_preservation": {
+    "pre_promote_active_checkpoints": {
+      "total": 34,
+      "reflect_in_progress": 16,
+      "completed_stage_ready": 6,
+      "partial_verify_or_repair": 12
+    },
+    "watcher_session_counts": {
+      "completed": 104,
+      "deferred_error": 5,
+      "awaiting_trace_change": 6,
+      "requeued": 1,
+      "none": 34
+    }
+  },
+  "live_ab_verification": {
+    "evaluation_scope": "v54-ab-live-20270101",
+    "session_a": {
+      "session_id": "ses_d2b2b721effeVy65r91ehHsmeJ",
+      "elapsed_seconds": 54,
+      "finish": "stop",
+      "tokens": {
+        "total": 19820,
+        "input": 715,
+        "output": 436,
+        "reasoning": 28,
+        "cache_read": 18641
+      },
+      "watcher_dispatches": 2,
+      "watcher_active_inference_seconds": 521.2,
+      "watcher_queue_wait_seconds": 464.6,
+      "watcher_wall_elapsed_seconds": 985.8,
+      "last_stage": "registry_sync",
+      "candidate_id": "auto_5d23d64067",
+      "admission_status": "ADMITTED",
+      "knowledge_verified": true,
+      "contract_version": "v5.5",
+      "claims_count": 8,
+      "claim_verdicts_supported": 8,
+      "verification_identity": {
+        "verify_input_sha": "c3088fe8ead40d0c0d1a77a5e9fc68515fd83688c87903570491ea305a8524f7",
+        "canonical_candidate_sha": "6cd769729ddee96b7b856ab734f2b964317b875ca4d4a0e51e004779e5639c51",
+        "raw_trace_sha256": "cacc6bbb4d5f5c0ef9b449d96df03eea95cb8517c9d29d227470eca4f563b748",
+        "prompt_schema_version": "v5.5"
+      },
+      "materialized_eval_agents_md_bytes_before": 17530,
+      "materialized_eval_agents_md_bytes_after": 18667
+    },
+    "session_b1_baseline_without_retrieval": {
+      "session_id": "ses_d2b16d47bffeKj5uB869z3CahS",
+      "target_db": "msdb",
+      "elapsed_seconds": 181.58,
+      "read_experience": false,
+      "db_read_calls": 3,
+      "had_sql_column_error": true,
+      "error_detail": "Used sys.master_files with invalid columns grow/usage, requiring retry and exceeding 2-query cap"
+    },
+    "session_b3_with_retrieval_and_application": {
+      "session_id": "ses_d2b0c9fc8ffed32jkkXaAsHSVq",
+      "title": "V55_Bounded_AB_Session_B3_ModelDB",
+      "target_db": "model",
+      "elapsed_seconds": 149.28,
+      "finish": "stop",
+      "read_experience": true,
+      "retrieved_candidate_id": "auto_5d23d64067",
+      "retrieved_path": "/data/aiops-qwen4/harness_library/aiops/eval_harnesses/v54-ab-live-20270101/auto_5d23d64067/EXPERIENCE.md",
+      "retrieval_evidence": {
+        "discovery_status": "RETRIEVED",
+        "retrieval_status": "RETRIEVED",
+        "cas_integrity_verified": true,
+        "normalized_range_match": true,
+        "range_content_match": true
+      },
+      "db_read_calls": 2,
+      "had_sql_column_error": false,
+      "applied_lesson_behaviors": [
+        "Explicitly selected auto_5d23d64067 from AGENTS.md and read EXPERIENCE.md before querying",
+        "Reused exact 2-query pattern (sys.databases + model.sys.database_files with size, growth, is_percent_growth)",
+        "Stayed strictly within 2 db_read calls with 0 syntax/column errors",
+        "Reported CROSS_DATABASE_BLOCKED honestly without fabricating unmeasured data",
+        "Separated Interpretation vs Measured and listed unmeasured items + owner-approved next steps"
+      ]
+    },
+    "operational_isolation": {
+      "operational_index_contains_auto_5d23d64067": false,
+      "operational_index_contains_ses_a3": false,
+      "operational_index_contains_ses_b3": false
+    }
+  }
+}
