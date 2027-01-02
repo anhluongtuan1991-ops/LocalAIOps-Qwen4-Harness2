@@ -1260,7 +1260,8 @@ def _check_request_budget(sys_str: str, user_str: str) -> tuple[bool, int]:
     return bool(b.get("fits")), int(b.get("tokens") or 0)
 
 
-CURRENT_CONTRACT_VERSION = "v5.4"
+CURRENT_CONTRACT_VERSION = "v5.5"
+SUPPORTED_CONTRACT_VERSIONS = ("v5.4", "v5.5")
 
 
 def _validate_reflection_final_schema(obj: dict[str, Any]) -> None:
@@ -1320,7 +1321,7 @@ def _validate_reflection_final_schema(obj: dict[str, Any]) -> None:
 
 
 def _validate_verify_final_schema(obj: dict[str, Any]) -> None:
-    """Q3: Full strict schema validation for verify_final before durable finish."""
+    """Q3/v5.5: Full strict schema validation for verify_final before durable finish."""
     _require_bool(obj, "knowledge_verified")
     _require_str(obj, "verification_reason")
     unsup_key = "unresolved_factual_claims" if "unresolved_factual_claims" in obj else "unsupported_claims"
@@ -1334,14 +1335,24 @@ def _validate_verify_final_schema(obj: dict[str, Any]) -> None:
         cvs = obj.get("claim_verdicts")
         if not isinstance(cvs, list):
             raise ValueError("Strict schema error: 'claim_verdicts' must be a list")
+        allowed_cv_keys = {"claim_id", "statement", "status", "reason", "evidence_refs"}
         for cv in cvs:
             if not isinstance(cv, dict):
                 raise ValueError("Strict schema error: each claim_verdict must be an object")
+            unexpected_keys = sorted(set(cv.keys()) - allowed_cv_keys)
+            if unexpected_keys:
+                raise ValueError(f"Strict schema error: unexpected claim_verdict fields {unexpected_keys}")
             _require_str(cv, "claim_id")
-            _require_str(cv, "statement")
+            if "statement" in cv and cv.get("statement") is not None and not isinstance(cv.get("statement"), str):
+                raise ValueError("Strict schema type mismatch: 'statement' must be string")
             st_v = _require_str(cv, "status").lower()
             if st_v not in ("supported", "unsupported", "contradicted"):
                 raise ValueError(f"Strict schema error: invalid claim_verdict status '{st_v}'")
+            _require_str(cv, "reason")
+            if "evidence_refs" in cv:
+                refs_v = cv.get("evidence_refs")
+                if not isinstance(refs_v, list) or not all(isinstance(rf, dict) for rf in refs_v):
+                    raise ValueError("Strict schema error: 'evidence_refs' must be a list of objects")
 
 
 def _canonical_candidate_for_verification(cand: dict[str, Any]) -> dict[str, Any]:
@@ -2250,7 +2261,7 @@ def validate_candidate_schema(cand: dict[str, Any], valid_msg_ids: set[str] | No
         if valid_msg_ids is not None and str(c.get("msg_id") or "") not in valid_msg_ids:
             return False, f"Citation msg_id not found in authoritative session trace: {c.get('msg_id')}"
     claims_raw = cand.get("claims")
-    is_v54 = cand.get("contract_version") == CURRENT_CONTRACT_VERSION
+    is_v54 = cand.get("contract_version") in SUPPORTED_CONTRACT_VERSIONS
     if is_v54 and (not isinstance(claims_raw, list) or not claims_raw):
         return False, "v5.4 candidate requires non-empty structured claims list"
     if claims_raw is not None:
@@ -2299,7 +2310,7 @@ def model_verify_knowledge(
             "verification_invocation": None,
         }
 
-    sys_msg = (
+    sys_msg_base = (
         "You are an independent Knowledge Verification Auditor. "
         "Verify whether EACH claim in the candidate lesson is genuinely supported by independent verified tool outputs or verified facts in the trace. "
         "Distinguish: (1) directly observed tool/file facts, (2) claims from verified official documentation, "
@@ -2308,14 +2319,18 @@ def model_verify_knowledge(
         "(b) any factual claim contradicts tool outputs, (c) unresolved factual claims remain unsupported, or "
         "(d) a NULL/zero/empty counter or single-table/single-node observation is generalized into an absolute instance-wide negative claim "
         "without verifying stats reset, scope, or retention window via tool/source evidence. "
-        "When `archived_findings_index` is present and you need full details of an observation or raw trace message (or next page via `continuation_ref`), "
-        "you MAY output ONLY `{\"request_archive_refs\": [\"claim_chunk_1\", \"msg_02#part=prt_02&offset=0\"]}` (NEVER mix `request_archive_refs` with final verification keys). "
         "Return ONLY JSON with strict types: "
         "{\"knowledge_verified\": boolean (true/false), \"verification_reason\": string, "
         "\"verified_claims\": array of strings, \"hypotheses_or_recommendations\": array of strings, "
         "\"unresolved_factual_claims\": array of strings, "
-        "\"claim_verdicts\": array of {\"claim_id\": string, \"statement\": string, \"status\": \"supported\"|\"unsupported\"|\"contradicted\", \"reason\": string, \"evidence_refs\": [{\"msg_id\": string, \"part_id\": string, \"quote\": string}]}}."
+        "\"claim_verdicts\": array of {\"claim_id\": string, \"status\": \"supported\"|\"unsupported\"|\"contradicted\", \"reason\": string, \"evidence_refs\": [{\"msg_id\": string, \"part_id\": string, \"quote\": string}]}}."
     )
+    sys_msg_readback = (
+        sys_msg_base[:-1]
+        + " When `archived_findings_index` is present and you need full details of an observation or raw trace message (or next page via `continuation_ref`), "
+        "you MAY output ONLY `{\"request_archive_refs\": [\"claim_chunk_1\", \"msg_02#part=prt_02&offset=0\"]}` (NEVER mix `request_archive_refs` with final verification keys)."
+    )
+    sys_msg = sys_msg_base
     eff_chunk_chars = _compute_effective_chunk_chars(
         requested_max_chars=max_chunk_chars,
         sys_prompt=sys_msg,
@@ -2348,7 +2363,7 @@ def model_verify_knowledge(
                 "eff_chunk_chars": eff_chunk_chars,
                 "initial_chunk_count": len(initial_ver_chunks),
                 "model_caller": caller_id,
-                "prompt_schema_version": "v5.4",
+                "prompt_schema_version": CURRENT_CONTRACT_VERSION,
             },
             sort_keys=True,
             ensure_ascii=False,
@@ -2582,13 +2597,23 @@ def model_verify_knowledge(
                         raise WatcherYieldRequested("yielded_to_foreground_chat")
                     v_turn_stage = "verify_final" if _vrb_turn == 0 else f"verify_final_readback_{_vrb_turn}"
                     v_allow_rb = bool(full_ver_findings_archive and _vrb_turn < 2)
+                    v_turn_sys_msg = sys_msg_readback if v_allow_rb else sys_msg_base
+                    v_repair_hint = (
+                        'JSON {"knowledge_verified": bool, "verification_reason": str, '
+                        '"verified_claims": [str], "hypotheses_or_recommendations": [str], '
+                        '"unresolved_factual_claims": [str], '
+                        '"claim_verdicts": [{"claim_id": str, "status": "supported"|"unsupported"|"contradicted", '
+                        '"reason": str, "evidence_refs": [{"msg_id": str, "part_id": str, "quote": str}]}]}'
+                    )
+                    if v_allow_rb:
+                        v_repair_hint += ' OR (ONLY if archive readback is needed) {"request_archive_refs": [str]}'
                     v_turn_parsed, v_final_invs = _invoke_and_validate_with_repair(
                         model_caller,
-                        [{"role": "system", "content": sys_msg}, {"role": "user", "content": u_payload}],
+                        [{"role": "system", "content": v_turn_sys_msg}, {"role": "user", "content": u_payload}],
                         stage=v_turn_stage,
                         input_sha=_sha256_text(u_payload),
                         schema_validator=_verify_or_readback_validator if v_allow_rb else _validate_verify_final_schema,
-                        repair_schema_hint='JSON {"knowledge_verified": bool, "verification_reason": str, "verified_claims": [...], "hypotheses_or_recommendations": [...], "unresolved_factual_claims": [...]}',
+                        repair_schema_hint=v_repair_hint,
                         should_yield=should_yield,
                         checkpoint_state=ckpt_obj_full,
                         save_ckpt_fn=_save_verify_ckpt,
@@ -2743,14 +2768,23 @@ def model_verify_knowledge(
     def _norm_ws(s: str) -> str:
         return " ".join(str(s or "").split()).strip().lower()
 
+    allowed_cv_keys = {"claim_id", "statement", "status", "reason", "evidence_refs"}
     for cv in claim_verdicts_raw:
         if not isinstance(cv, dict):
             unsup.append("Invalid non-object entry in claim_verdicts")
             continue
+        unexpected_cv_keys = sorted(set(cv.keys()) - allowed_cv_keys)
         cid_v = str(cv.get("claim_id") or "").strip()
         st_v = str(cv.get("status") or "").strip().lower()
         stmt_v = str(cv.get("statement") or "").strip()
+        reason_v = str(cv.get("reason") or "").strip()
         refs_v = cv.get("evidence_refs") if isinstance(cv.get("evidence_refs"), list) else []
+        bound_stmt = stmt_v
+        if cid_v and cid_v in cand_claims_by_id:
+            bound_stmt = str(cand_claims_by_id[cid_v].get("statement") or "").strip() or stmt_v
+        if unexpected_cv_keys:
+            unsup.append(f"Claim {cid_v or stmt_v}: unexpected claim_verdict fields {unexpected_cv_keys}")
+            st_v = "unsupported"
         if not cid_v:
             unsup.append("claim_verdict missing claim_id")
             st_v = "unsupported"
@@ -2761,73 +2795,73 @@ def model_verify_knowledge(
             seen_verdict_ids.add(cid_v)
 
         if st_v not in ("supported", "unsupported", "contradicted"):
-            unsup.append(f"Claim {cid_v or stmt_v}: invalid verdict status '{st_v}'")
+            unsup.append(f"Claim {cid_v or bound_stmt}: invalid verdict status '{st_v}'")
             st_v = "unsupported"
-        elif st_v == "supported":
-            # If candidate declared structured claims, enforce exact ID & statement match
-            if cand_claims_by_id:
-                if cid_v not in cand_claims_by_id:
-                    unsup.append(f"Extra/unknown claim_verdict ID '{cid_v}' not in candidate.claims")
-                    st_v = "unsupported"
-                else:
-                    exp_stmt = str(cand_claims_by_id[cid_v].get("statement") or "").strip()
-                    if _norm_ws(stmt_v) != _norm_ws(exp_stmt):
-                        unsup.append(f"Claim {cid_v}: verdict statement does not match candidate claim statement")
-                        st_v = "unsupported"
-            if st_v == "supported":
-                if not refs_v:
-                    st_v = "unsupported"
-                    unsup.append(f"Claim {cid_v or stmt_v}: supported verdict has empty evidence_refs")
-                else:
-                    all_refs_ok = True
-                    for rf in refs_v:
-                        if not isinstance(rf, dict):
-                            all_refs_ok = False
-                            break
-                        rmid = str(rf.get("msg_id") or "").strip()
-                        rpid = str(rf.get("part_id") or "").strip()
-                        rquote = str(rf.get("quote") or "").strip()
-                        if not rmid or not rpid or not rquote:
-                            all_refs_ok = False
-                            break
-                        part_txt = (auth_parts_by_msg.get(rmid) or {}).get(rpid)
-                        if part_txt is None:
-                            all_refs_ok = False
-                            break
-                        if _norm_ws(rquote) not in _norm_ws(part_txt):
-                            # Also check unescaped decoded text inside part JSON (e.g. quotes/newlines)
-                            try:
-                                p_obj = json.loads(part_txt)
-                                flat_text = json.dumps(p_obj, ensure_ascii=False)
-                                raw_fields = []
-                                if isinstance(p_obj, dict):
-                                    for _k in ("text",):
-                                        if isinstance(p_obj.get(_k), str):
-                                            raw_fields.append(p_obj[_k])
-                                    st_p = p_obj.get("state")
-                                    if isinstance(st_p, dict):
-                                        for _sk in ("output", "error"):
-                                            if isinstance(st_p.get(_sk), str):
-                                                raw_fields.append(st_p[_sk])
-                                        if isinstance(st_p.get("input"), (dict, str)):
-                                            raw_fields.append(json.dumps(st_p["input"], ensure_ascii=False) if isinstance(st_p["input"], dict) else st_p["input"])
-                                haystack = _norm_ws(flat_text + "\n" + "\n".join(raw_fields))
-                                if _norm_ws(rquote) not in haystack:
-                                    all_refs_ok = False
-                                    break
-                            except Exception:
+        elif cand_claims_by_id and cid_v:
+            if cid_v not in cand_claims_by_id:
+                unsup.append(f"Extra/unknown claim_verdict ID '{cid_v}' not in candidate.claims")
+                st_v = "unsupported"
+            elif stmt_v and _norm_ws(stmt_v) != _norm_ws(bound_stmt):
+                unsup.append(f"Claim {cid_v}: mismatched statement field in claim_verdict")
+                st_v = "unsupported"
+
+        if st_v == "supported":
+            if not reason_v:
+                st_v = "unsupported"
+                unsup.append(f"Claim {cid_v or bound_stmt}: supported verdict missing reason")
+            if not refs_v:
+                st_v = "unsupported"
+                unsup.append(f"Claim {cid_v or bound_stmt}: supported verdict has empty evidence_refs")
+            else:
+                all_refs_ok = True
+                for rf in refs_v:
+                    if not isinstance(rf, dict):
+                        all_refs_ok = False
+                        break
+                    rmid = str(rf.get("msg_id") or "").strip()
+                    rpid = str(rf.get("part_id") or "").strip()
+                    rquote = str(rf.get("quote") or "").strip()
+                    if not rmid or not rpid or not rquote:
+                        all_refs_ok = False
+                        break
+                    part_txt = (auth_parts_by_msg.get(rmid) or {}).get(rpid)
+                    if part_txt is None:
+                        all_refs_ok = False
+                        break
+                    if _norm_ws(rquote) not in _norm_ws(part_txt):
+                        # Also check unescaped decoded text inside part JSON (e.g. quotes/newlines)
+                        try:
+                            p_obj = json.loads(part_txt)
+                            flat_text = json.dumps(p_obj, ensure_ascii=False)
+                            raw_fields = []
+                            if isinstance(p_obj, dict):
+                                for _k in ("text",):
+                                    if isinstance(p_obj.get(_k), str):
+                                        raw_fields.append(p_obj[_k])
+                                st_p = p_obj.get("state")
+                                if isinstance(st_p, dict):
+                                    for _sk in ("output", "error"):
+                                        if isinstance(st_p.get(_sk), str):
+                                            raw_fields.append(st_p[_sk])
+                                    if isinstance(st_p.get("input"), (dict, str)):
+                                        raw_fields.append(json.dumps(st_p["input"], ensure_ascii=False) if isinstance(st_p["input"], dict) else st_p["input"])
+                            haystack = _norm_ws(flat_text + "\n" + "\n".join(raw_fields))
+                            if _norm_ws(rquote) not in haystack:
                                 all_refs_ok = False
                                 break
-                    if not all_refs_ok:
-                        st_v = "unsupported"
-                        unsup.append(f"Claim {cid_v or stmt_v}: supported verdict lacks valid msg_id+part_id+quote binding in trace")
+                        except Exception:
+                            all_refs_ok = False
+                            break
+                if not all_refs_ok:
+                    st_v = "unsupported"
+                    unsup.append(f"Claim {cid_v or bound_stmt}: supported verdict lacks valid msg_id+part_id+quote binding in trace")
         elif st_v in ("unsupported", "contradicted"):
-            if stmt_v and stmt_v not in unsup:
-                unsup.append(stmt_v)
-        claim_verdicts.append({**cv, "status": st_v})
+            if bound_stmt and bound_stmt not in unsup:
+                unsup.append(bound_stmt)
+        claim_verdicts.append({**cv, "claim_id": cid_v, "statement": bound_stmt, "status": st_v})
 
-    if cand.get("contract_version") == CURRENT_CONTRACT_VERSION and not cand_claims_by_id:
-        unsup.append("v5.4 candidate missing structured claims for verification")
+    if cand.get("contract_version") in SUPPORTED_CONTRACT_VERSIONS and not cand_claims_by_id:
+        unsup.append(f"{cand.get('contract_version')} candidate missing structured claims for verification")
     if cand_claims_by_id:
         if not claim_verdicts:
             unsup.append("Verifier returned empty claim_verdicts for candidate with structured claims")
@@ -4111,7 +4145,7 @@ class AutoLearningStore:
                         "max_chunk_chars": self.max_chunk_chars,
                         "model_caller": caller_id,
                         "model_id": str(model_rev),
-                        "prompt_schema_version": "v5.4",
+                        "prompt_schema_version": CURRENT_CONTRACT_VERSION,
                     },
                     sort_keys=True,
                     ensure_ascii=False,
@@ -4142,7 +4176,7 @@ class AutoLearningStore:
                 return len(s) == 64 and all(c in "0123456789abcdef" for c in s)
 
             def _is_compatible_v54_reflection(obj: Any) -> bool:
-                if not isinstance(obj, dict) or obj.get("contract_version") != CURRENT_CONTRACT_VERSION:
+                if not isinstance(obj, dict) or obj.get("contract_version") not in SUPPORTED_CONTRACT_VERSIONS:
                     return False
                 if not obj.get("eligible"):
                     return True
@@ -4157,7 +4191,7 @@ class AutoLearningStore:
                 if not isinstance(ver_obj, dict):
                     return False
                 vid = ver_obj.get("verification_identity")
-                if not isinstance(vid, dict) or vid.get("prompt_schema_version") != CURRENT_CONTRACT_VERSION:
+                if not isinstance(vid, dict) or vid.get("prompt_schema_version") not in SUPPORTED_CONTRACT_VERSIONS:
                     return False
                 if not _is_sha256_hex(vid.get("verify_input_sha")) or not _is_sha256_hex(vid.get("canonical_candidate_sha")):
                     return False
@@ -4680,8 +4714,8 @@ class AutoLearningStore:
             s = str(val or "").strip()
             return len(s) == 64 and all(c in "0123456789abcdef" for c in s)
 
-        if cand.get("contract_version") != CURRENT_CONTRACT_VERSION:
-            return False, f"v5.4 admission blocked: missing or untrusted contract_version ({cand.get('contract_version')!r})"
+        if cand.get("contract_version") not in SUPPORTED_CONTRACT_VERSIONS:
+            return False, f"v5.4+ admission blocked: missing or untrusted contract_version ({cand.get('contract_version')!r})"
         claims = cand.get("claims")
         if not isinstance(claims, list) or not claims:
             return False, "v5.4 admission blocked: missing non-empty claims"
@@ -4699,7 +4733,7 @@ class AutoLearningStore:
         vid = cand.get("verification_identity")
         if (
             not isinstance(vid, dict)
-            or vid.get("prompt_schema_version") != CURRENT_CONTRACT_VERSION
+            or vid.get("prompt_schema_version") not in SUPPORTED_CONTRACT_VERSIONS
             or not _is_sha256_hex(vid.get("verify_input_sha"))
             or not _is_sha256_hex(vid.get("canonical_candidate_sha"))
             or not _is_sha256_hex(vid.get("raw_trace_sha256"))

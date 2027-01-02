@@ -534,7 +534,7 @@ class EvidenceGroundedReflectionTests(unittest.TestCase):
             self.assertTrue(res_b["ok"], res_b)
             self.assertEqual(res_b["outcome"], "admitted", res_b)
             cand_b = res_b["candidate"]
-            self.assertEqual(cand_b["contract_version"], "v5.4")
+            self.assertEqual(cand_b["contract_version"], al.CURRENT_CONTRACT_VERSION)
             self.assertTrue(cand_b["claims"])
             self.assertTrue(cand_b["claim_verdicts"])
             self.assertEqual(cand_b["provenance"]["model_invocation"]["request_id"], "rr_hyp")
@@ -584,6 +584,158 @@ class EvidenceGroundedReflectionTests(unittest.TestCase):
             loaded_hist = store_man.get_candidate("auto_hist_01")
             self.assertEqual(loaded_hist["admission_status"], "ADMITTED")
             self.assertEqual(loaded_hist["lifecycle_state"], "ADMITTED")
+
+    def test_v55_verifier_contract_no_echo_terminal_hint_and_a1_a2_replay(self) -> None:
+        """v5.5: backend binds immutable statement from canonical claims; terminal turn disables request_archive_refs; A1/A2 failure modes stay fail-closed."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cand = {
+                "contract_version": al.CURRENT_CONTRACT_VERSION,
+                "category": "sqlserver_diagnostics",
+                "session_id": "ses_a2_replay",
+                "session_title": "OpsLabDB Log Audit",
+                "cue": "OpsLabDB FULL recovery LOG_BACKUP",
+                "applicability_conditions": ["SQL Server read-only db_read"],
+                "generalized_lesson": "Check recovery_model_desc and log_reuse_wait_desc via db_read.",
+                "claims": [
+                    {
+                        "claim_id": "c1",
+                        "statement": "OpsLabDB uses FULL recovery and LOG_BACKUP wait",
+                        "claim_type": "observed_fact",
+                        "evidence_refs": [{"msg_id": "m2", "part_id": "p1", "quote": "FULL"}],
+                    }
+                ],
+                "evidence_citations": [{"msg_id": "m2", "claim": "FULL", "verified_by_output": True}],
+                "evidence_coverage": {"full_coverage": True, "chunks_viewed": 1, "chunks_total": 1},
+                "provenance": {"raw_trace_sha256": "a" * 64, "model_invocation": {"request_id": "r1"}},
+            }
+            msgs = [
+                {"info": {"id": "m1", "role": "user"}, "parts": [{"id": "p0", "type": "text", "text": "Check OpsLabDB"}]},
+                {
+                    "info": {"id": "m2", "role": "assistant", "finish": "stop"},
+                    "parts": [{"id": "p1", "type": "tool", "tool": "db_read", "state": {"status": "completed", "output": "OpsLabDB | FULL | LOG_BACKUP"}}],
+                },
+            ]
+
+            # 1) A2-style: verifier omits statement echo; backend binds canonical statement cleanly
+            def _caller_no_echo(messages, **kwargs):
+                return {
+                    "content": json.dumps({
+                        "knowledge_verified": True,
+                        "verification_reason": "Directly verified in tool output",
+                        "verified_claims": ["c1"],
+                        "hypotheses_or_recommendations": [],
+                        "unresolved_factual_claims": [],
+                        "claim_verdicts": [
+                            {
+                                "claim_id": "c1",
+                                "status": "supported",
+                                "reason": "Observed FULL and LOG_BACKUP in m2/p1",
+                                "evidence_refs": [{"msg_id": "m2", "part_id": "p1", "quote": "FULL"}],
+                            }
+                        ],
+                    }),
+                    "finish_reason": "stop",
+                    "request_id": "ver_no_echo",
+                }
+
+            ver_ok = al.model_verify_knowledge(cand, msgs, model_caller=_caller_no_echo)
+            self.assertTrue(ver_ok["knowledge_verified"], ver_ok)
+            self.assertEqual(ver_ok["claim_verdicts"][0]["statement"], "OpsLabDB uses FULL recovery and LOG_BACKUP wait")
+            self.assertEqual(ver_ok["verification_identity"]["prompt_schema_version"], al.CURRENT_CONTRACT_VERSION)
+
+            # 2) Unexpected field or mismatched statement in claim_verdicts MUST fail closed
+            with self.assertRaises(ValueError):
+                al._validate_verify_final_schema({
+                    "knowledge_verified": True,
+                    "verification_reason": "ok",
+                    "claim_verdicts": [{"claim_id": "c1", "status": "supported", "reason": "ok", "unexpected": 1}],
+                })
+
+            def _caller_mismatch_stmt(messages, **kwargs):
+                return {
+                    "content": json.dumps({
+                        "knowledge_verified": True,
+                        "verification_reason": "ok",
+                        "claim_verdicts": [
+                            {
+                                "claim_id": "c1",
+                                "statement": "Totally different statement",
+                                "status": "supported",
+                                "reason": "ok",
+                                "evidence_refs": [{"msg_id": "m2", "part_id": "p1", "quote": "FULL"}],
+                            }
+                        ],
+                    }),
+                    "finish_reason": "stop",
+                }
+
+            ver_bad_stmt = al.model_verify_knowledge(cand, msgs, model_caller=_caller_mismatch_stmt)
+            self.assertFalse(ver_bad_stmt["knowledge_verified"])
+            self.assertTrue(any("mismatched statement" in u for u in ver_bad_stmt["unsupported_claims"]))
+
+            # 3) A2 raw replay: model returns status='unsupported' -> MUST remain unsupported (no forced admission)
+            def _caller_a2_raw_unsupported(messages, **kwargs):
+                return {
+                    "content": json.dumps({
+                        "knowledge_verified": True,
+                        "verification_reason": "Narrative says ok",
+                        "claim_verdicts": [
+                            {
+                                "claim_id": "c1",
+                                "status": "unsupported",
+                                "reason": "Not verified",
+                                "evidence_refs": [{"msg_id": "m2", "part_id": "p1", "quote": "FULL"}],
+                            }
+                        ],
+                    }),
+                    "finish_reason": "stop",
+                }
+
+            ver_a2_unsup = al.model_verify_knowledge(cand, msgs, model_caller=_caller_a2_raw_unsupported)
+            self.assertFalse(ver_a2_unsup["knowledge_verified"])
+            self.assertEqual(ver_a2_unsup["claim_verdicts"][0]["status"], "unsupported")
+
+            # 4) A1-style terminal turn: pre-populated 2 readback turns -> terminal turn prompt & repair hint omit request_archive_refs and include claim_verdicts
+            ckpt_a1 = root / "a1_terminal.json"
+            raw_trace_sha = al._sha256_bytes(json.dumps(msgs, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+            full_trace, _, _, _ = al._build_lossless_trace(msgs)
+            # Compute verify_input_sha by running once or inspecting terminal prompt when archive exists
+            seen_prompts = []
+            turn_counter = {"n": 0}
+
+            def _caller_terminal_check(messages_in, **kwargs):
+                turn_counter["n"] += 1
+                seen_prompts.append((kwargs.get("stage"), messages_in[0]["content"], messages_in[1]["content"]))
+                if turn_counter["n"] == 1:
+                    # Simulate repair-triggered invalid empty request_archive_refs on terminal turn
+                    return {"content": json.dumps({"request_archive_refs": []}), "finish_reason": "stop"}
+                return {
+                    "content": json.dumps({
+                        "knowledge_verified": True,
+                        "verification_reason": "Recovered via synchronized repair_schema_hint",
+                        "verified_claims": ["c1"],
+                        "hypotheses_or_recommendations": [],
+                        "unresolved_factual_claims": [],
+                        "claim_verdicts": [
+                            {
+                                "claim_id": "c1",
+                                "status": "supported",
+                                "reason": "Verified FULL in m2/p1",
+                                "evidence_refs": [{"msg_id": "m2", "part_id": "p1", "quote": "FULL"}],
+                            }
+                        ],
+                    }),
+                    "finish_reason": "stop",
+                }
+
+            ver_term = al.model_verify_knowledge(cand, msgs, model_caller=_caller_terminal_check, checkpoint_path=ckpt_a1)
+            self.assertTrue(ver_term["knowledge_verified"], ver_term)
+            # No archive present -> request_archive_refs must NOT be advertised in sys_msg or repair prompt
+            self.assertNotIn("request_archive_refs", seen_prompts[0][1])
+            repair_sys_msg = seen_prompts[1][1]
+            self.assertIn("claim_verdicts", repair_sys_msg)
+            self.assertNotIn("request_archive_refs", repair_sys_msg)
 
 
 
