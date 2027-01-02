@@ -1695,20 +1695,28 @@ def model_reflect_session(
         sys_prompt=sys_msg,
         catalog_view=catalog_view,
     )
-    reflect_input_sha = _sha256_text(
-        json.dumps(
-            {
-                "raw_trace_sha": raw_trace_sha,
-                "correction_feedback": correction_feedback or None,
-                "eff_chunk_chars": eff_chunk_chars,
-                "catalog_view_sha": _sha256_text(json.dumps(catalog_view, sort_keys=True, ensure_ascii=False)),
-                "sys_prompt_sha": _sha256_text(sys_msg),
-                "prompt_schema_version": CURRENT_CONTRACT_VERSION,
-            },
-            sort_keys=True,
-            ensure_ascii=False,
-        )
-    )
+    reflect_input_payload = {
+        "raw_trace_sha": raw_trace_sha,
+        "correction_feedback": correction_feedback or None,
+        "eff_chunk_chars": eff_chunk_chars,
+        "catalog_view_sha": _sha256_text(json.dumps(catalog_view, sort_keys=True, ensure_ascii=False)),
+        "sys_prompt_sha": _sha256_text(sys_msg),
+        "prompt_schema_version": CURRENT_CONTRACT_VERSION,
+    }
+    reflect_input_sha = _sha256_text(json.dumps(reflect_input_payload, sort_keys=True, ensure_ascii=False))
+    compatible_reflect_input_shas = {
+        reflect_input_sha,
+        *[
+            _sha256_text(
+                json.dumps(
+                    {**reflect_input_payload, "prompt_schema_version": ver},
+                    sort_keys=True,
+                    ensure_ascii=False,
+                )
+            )
+            for ver in SUPPORTED_CONTRACT_VERSIONS
+        ],
+    }
     initial_chunks = _chunk_lossless_trace(full_trace, eff_chunk_chars)
     pending_chunks: deque[list[dict[str, Any]]] = deque(initial_chunks)
     overflow_splits = 0
@@ -1730,7 +1738,7 @@ def model_reflect_session(
             if (
                 isinstance(ckpt_obj, dict)
                 and ckpt_obj.get("raw_trace_sha") == raw_trace_sha
-                and ckpt_obj.get("reflect_input_sha") == reflect_input_sha
+                and ckpt_obj.get("reflect_input_sha") in compatible_reflect_input_shas
             ):
                 ckpt_done_chunks = ckpt_obj.get("chunks") if isinstance(ckpt_obj.get("chunks"), dict) else {}
                 if isinstance(ckpt_obj.get("pending_invocation"), dict):
@@ -4155,9 +4163,30 @@ class AutoLearningStore:
             def _load_stage_ckpt() -> dict[str, Any]:
                 if not stage_ckpt_path.is_file():
                     return {}
+                compatible_stage_ctx_shas = {
+                    stage_ctx_sha,
+                    *[
+                        _sha256_bytes(
+                            json.dumps(
+                                {
+                                    "raw_trace_sha": raw_sha,
+                                    "provenance_scope": prov_scope,
+                                    "evaluation_scope": evaluation_scope,
+                                    "max_chunk_chars": self.max_chunk_chars,
+                                    "model_caller": caller_id,
+                                    "model_id": str(model_rev),
+                                    "prompt_schema_version": ver,
+                                },
+                                sort_keys=True,
+                                ensure_ascii=False,
+                            ).encode("utf-8")
+                        )
+                        for ver in SUPPORTED_CONTRACT_VERSIONS
+                    ],
+                }
                 try:
                     obj = json.loads(stage_ckpt_path.read_text(encoding="utf-8"))
-                    if isinstance(obj, dict) and obj.get("stage_ctx_sha") == stage_ctx_sha:
+                    if isinstance(obj, dict) and obj.get("stage_ctx_sha") in compatible_stage_ctx_shas:
                         return obj
                 except Exception:
                     pass

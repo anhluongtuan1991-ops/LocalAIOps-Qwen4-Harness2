@@ -591,7 +591,7 @@ class EvidenceGroundedReflectionTests(unittest.TestCase):
             root = Path(td)
             cand = {
                 "contract_version": al.CURRENT_CONTRACT_VERSION,
-                "category": "sqlserver_diagnostics",
+                "category": sorted(al.LEARNING_CATEGORIES)[0],
                 "session_id": "ses_a2_replay",
                 "session_title": "OpsLabDB Log Audit",
                 "cue": "OpsLabDB FULL recovery LOG_BACKUP",
@@ -736,6 +736,151 @@ class EvidenceGroundedReflectionTests(unittest.TestCase):
             repair_sys_msg = seen_prompts[1][1]
             self.assertIn("claim_verdicts", repair_sys_msg)
             self.assertNotIn("request_archive_refs", repair_sys_msg)
+
+    def test_v54_to_v55_checkpoint_handoff_preserves_valid_work_and_blocks_invalid_cache(self) -> None:
+        """QA #8299286338: v5.4 in-flight reflection & .stages.json checkpoints resume cleanly under v5.5 without relabeling v5.4 or reusing invalid caches."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            msgs = [
+                {"info": {"id": "m1", "role": "user"}, "parts": [{"id": "p0", "type": "text", "text": "Check service"}]},
+                {"info": {"id": "m2", "role": "assistant", "finish": "stop"}, "parts": [{"id": "p1", "type": "tool", "tool": "db_read", "state": {"status": "completed", "output": "OK_DATA_12345"}}]},
+            ]
+            raw_sha = al._sha256_bytes(json.dumps(msgs, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+            full_trace, _, _, _ = al._build_lossless_trace(msgs)
+
+            # Part A: In-flight v5.4 reflection checkpoint (1 chunk done, 1 chunk pending) resumes under v5.5 without re-running chunk 1
+            eff_chars = al._compute_effective_chunk_chars(requested_max_chars=450, sys_prompt="X" * 1000, catalog_view=[])
+            # Use actual sys_prompt from model_reflect_session by computing v5.4 reflect_input_sha
+            chunks = al._chunk_lossless_trace(full_trace, 450)
+            self.assertGreaterEqual(len(chunks), 2)
+            ckpt_r = root / "ses_handoff_r.json"
+            # Run 1st chunk under simulated v5.4 sha by checking actual reflect_input_sha computation
+            # Build exact v5.4 reflect_input_sha by calling model_reflect_session with should_yield after chunk 1, then rewriting sha to v5.4
+            yield_flag = {"y": False}
+            calls_r = []
+
+            def _caller_r(messages_in, **kwargs):
+                user_txt = messages_in[1]["content"]
+                is_chunk = '"trace_chunk"' in user_txt
+                calls_r.append("chunk" if is_chunk else "final")
+                if is_chunk:
+                    yield_flag["y"] = True
+                    return {"content": json.dumps({"chunk_findings": ["observed OK_DATA_12345"], "observed_ids": ["m2/p1"]}), "finish_reason": "stop", "request_id": "req_chunk"}
+                return {
+                    "content": json.dumps({
+                        "should_learn": True,
+                        "category": sorted(al.LEARNING_CATEGORIES)[0],
+                        "title": "Handoff Test",
+                        "cue": "OK_DATA_12345",
+                        "applicability_conditions": ["lab"],
+                        "generalized_lesson": "Use db_read.",
+                        "claims": [{"claim_id": "c1", "statement": "OK_DATA_12345 observed", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "m2", "part_id": "p1", "quote": "OK_DATA_12345"}]}],
+                        "evidence_citations": [{"msg_id": "m2", "claim": "OK_DATA_12345", "verified_by_output": True}],
+                        "semantic_relation": "unique",
+                        "target_id": None,
+                    }),
+                    "finish_reason": "stop",
+                    "request_id": "req_r_final",
+                }
+
+            orig_ver = al.CURRENT_CONTRACT_VERSION
+            try:
+                al.CURRENT_CONTRACT_VERSION = "v5.4"
+                with self.assertRaises(al.WatcherYieldRequested):
+                    al.model_reflect_session("ses_handoff", msgs, max_chunk_chars=450, model_caller=_caller_r, should_yield=lambda: yield_flag["y"], checkpoint_path=ckpt_r)
+            finally:
+                al.CURRENT_CONTRACT_VERSION = orig_ver
+            self.assertEqual(len(calls_r), 1)
+            ck_data = json.loads(ckpt_r.read_text(encoding="utf-8"))
+            v54_sha = ck_data["reflect_input_sha"]
+            # Resume under v5.5: MUST reuse chunk 1 without re-running reflection_chunk_1
+            calls_r.clear()
+            yield_flag["y"] = False
+            res_r = al.model_reflect_session("ses_handoff", msgs, max_chunk_chars=450, model_caller=_caller_r, checkpoint_path=ckpt_r)
+            self.assertTrue(res_r["eligible"])
+            self.assertEqual(calls_r.count("chunk"), len(chunks) - 1)
+            self.assertNotEqual(v54_sha, "")
+            # Negative control: mismatched reflect_input_sha must NOT reuse chunks
+            ck_data["reflect_input_sha"] = "f" * 64
+            ckpt_r.write_text(json.dumps(ck_data), encoding="utf-8")
+            calls_r.clear()
+            al.model_reflect_session("ses_handoff", msgs, max_chunk_chars=450, model_caller=_caller_r, checkpoint_path=ckpt_r)
+            self.assertEqual(calls_r.count("chunk"), len(chunks))
+
+            # Part B: Completed v5.4 .stages.json resumes under v5.5 with 0 model calls and preserves v5.4 identity (no relabeling)
+            def _no_call_v54(*a, **k):
+                raise AssertionError("Should reuse v5.4 stages without calling model")
+
+            store = al.AutoLearningStore(root / "al_store", max_chunk_chars=4000, auto_admit_policy={"evaluation": True, "operational": True, "unknown": False}, model_caller=_no_call_v54)
+            cand_v54 = {
+                "eligible": True,
+                "contract_version": "v5.4",
+                "session_id": "ses_v54_stages",
+                "session_title": "V54 Stages",
+                "category": sorted(al.LEARNING_CATEGORIES)[0],
+                "cue": "OK_DATA_12345",
+                "applicability_conditions": ["lab"],
+                "generalized_lesson": "Use db_read.",
+                "claims": [{"claim_id": "c1", "statement": "OK_DATA_12345 observed", "claim_type": "observed_fact", "evidence_refs": [{"msg_id": "m2", "part_id": "p1", "quote": "OK_DATA_12345"}]}],
+                "hypotheses_or_recommendations": [],
+                "research_claims": [],
+                "ephemeral_observations": [],
+                "sources": [],
+                "verified_claims": ["c1"],
+                "evidence_citations": [{"msg_id": "m2", "claim": "OK_DATA_12345", "verified_by_output": True}],
+                "semantic_relation": {"relation": "unique", "target_id": None, "reason": "unique"},
+                "evidence_coverage": {"full_coverage": True, "chunks_viewed": 1, "chunks_total": 1},
+                "provenance": {"source_type": "model_driven_session_reflection", "session_id": "ses_v54_stages", "raw_trace_sha256": raw_sha, "message_count": 2, "last_message_id": "m2", "model_invocation": {"request_id": "r_v54"}, "invocations": []},
+                "valid_msg_ids": ["m1", "m2"],
+            }
+            canon_sha = al._sha256_bytes(json.dumps(al._canonical_candidate_for_verification(cand_v54), sort_keys=True, ensure_ascii=False).encode("utf-8"))
+            ver_v54 = {
+                "knowledge_verified": True,
+                "verification_reason": "Verified under v5.4",
+                "unsupported_claims": [],
+                "verified_claims": ["c1"],
+                "claim_verdicts": [{"claim_id": "c1", "statement": "OK_DATA_12345 observed", "status": "supported", "reason": "ok", "evidence_refs": [{"msg_id": "m2", "part_id": "p1", "quote": "OK_DATA_12345"}]}],
+                "verification_identity": {"verify_input_sha": "1" * 64, "canonical_candidate_sha": canon_sha, "raw_trace_sha256": raw_sha, "prompt_schema_version": "v5.4"},
+                "hypotheses_or_recommendations": [],
+                "verification_invocation": {"request_id": "v_v54"},
+                "verification_invocations": [],
+                "evidence_coverage": {"full_coverage": True},
+            }
+            stage_ctx_v54 = al._sha256_bytes(json.dumps({
+                "raw_trace_sha": raw_sha,
+                "provenance_scope": "evaluation",
+                "evaluation_scope": "eval-v54-handoff",
+                "max_chunk_chars": 4000,
+                "model_caller": _no_call_v54.__qualname__,
+                "model_id": "qwen4-35b-a3b-compact",
+                "prompt_schema_version": "v5.4",
+            }, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+            st_path = store.checkpoint_dir / f"ses_v54_stages_{raw_sha[:12]}.stages.json"
+            st_path.parent.mkdir(parents=True, exist_ok=True)
+            st_path.write_text(json.dumps({
+                "stage_ctx_sha": stage_ctx_v54,
+                "raw_trace_sha": raw_sha,
+                "reflection": cand_v54,
+                "initial_verify": {"ver_res": ver_v54},
+            }), encoding="utf-8")
+            res_s = store.record_from_session("ses_v54_stages", msgs, provenance_scope="evaluation", evaluation_scope="eval-v54-handoff")
+            self.assertTrue(res_s["ok"], res_s)
+            self.assertEqual(res_s["outcome"], "admitted", res_s)
+            self.assertEqual(res_s["candidate"]["contract_version"], "v5.4")
+            self.assertEqual(res_s["candidate"]["verification_identity"]["prompt_schema_version"], "v5.4")
+
+            # Negative control: invalid/altered stage_ctx_sha (e.g. wrong model_id) MUST NOT reuse cache
+            store_bad = al.AutoLearningStore(root / "al_store2", max_chunk_chars=9999, model_caller=lambda *a, **k: (_ for _ in ()).throw(RuntimeError("cache_not_reused")))
+            st_path2 = store_bad.checkpoint_dir / f"ses_v54_bad_{raw_sha[:12]}.stages.json"
+            st_path2.parent.mkdir(parents=True, exist_ok=True)
+            st_path2.write_text(json.dumps({
+                "stage_ctx_sha": stage_ctx_v54,
+                "raw_trace_sha": raw_sha,
+                "reflection": cand_v54,
+                "initial_verify": {"ver_res": ver_v54},
+            }), encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                store_bad.record_from_session("ses_v54_bad", msgs, provenance_scope="evaluation", evaluation_scope="eval-v54-handoff")
 
 
 
